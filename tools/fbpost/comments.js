@@ -181,6 +181,6 @@ export function createComments({ tb }) {
       }
       return { comments, warn: warn.value() };
     },
-    reset() { box.textContent = ''; renumber(); warn.reset(); }
+    reset() { box.textContent = ''; renumber(); warn.reset(); if (side) $('warnText').style.height = ''; }
   };
 }
