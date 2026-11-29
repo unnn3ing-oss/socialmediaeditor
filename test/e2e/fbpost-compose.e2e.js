@@ -736,7 +736,7 @@ test('隨機背景：照管理頁「列入隨機」（rnd）挑；舊後端沒�
 });
 
 
-test('外掛編輯器：依序貼兩張切純照片，保留貼文格式和浮水印，切回套版仍可使用 T寶', async () => {
+test('外掛編輯器：一次貼兩張切純照片，保留貼文格式和浮水印，切回套版仍可使用 T寶', async () => {
   const { page, frame, posts, errors } = await openFb({ side: true });
   try {
     assert.equal(await frame.isVisible('#sideRawMode'), true);
@@ -745,20 +745,18 @@ test('外掛編輯器：依序貼兩張切純照片，保留貼文格式和浮�
     await frame.fill('#link', 'https://news.tvbs.com.tw/sports/4051394');
     await frame.waitForFunction(() => document.getElementById('pullHint').textContent.includes('主圖'));
     await frame.evaluate(() => {
-      const paste = () => {
-        const transfer = new DataTransfer();
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 16;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#558755';
-        ctx.fillRect(0, 0, 16, 16);
-        return new Promise((resolve) => canvas.toBlob((blob) => {
-          transfer.items.add(new File([blob], 'photo.png', { type: 'image/png' }));
-          document.getElementById('cv').dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
-          resolve();
-        }));
-      };
-      return paste().then(paste);
+      const transfer = new DataTransfer();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 16;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#558755';
+      ctx.fillRect(0, 0, 16, 16);
+      return new Promise((resolve) => canvas.toBlob((blob) => {   // 同一次貼上兩張＝切純照片
+        transfer.items.add(new File([blob], 'photo1.png', { type: 'image/png' }));
+        transfer.items.add(new File([blob], 'photo2.png', { type: 'image/png' }));
+        document.getElementById('cv').dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+        resolve();
+      }));
     });
     await frame.waitForFunction(() => document.getElementById('sideRawMode').getAttribute('aria-pressed') === 'true');
     assert.equal(await frame.isVisible('#titleRow'), false);
@@ -787,7 +785,8 @@ test('外掛編輯器：依序貼兩張切純照片，保留貼文格式和浮�
     await frame.click('#sidePrevPhoto');
     assert.ok(await edgeGap('sideNextPhoto', false) >= 9);
     await frame.click('#modeSeg [data-mode=image]');
-    assert.equal(await frame.isVisible('#titleRow'), true);
+    assert.equal(await frame.isVisible('#titleRow'), false, '照片套版：標題在預覽上直接改，不顯示標題框');
+    assert.equal(await frame.isVisible('#sideRule'), true);
     assert.equal(await frame.isVisible('#fxBtn'), true);
     await frame.click('#fxBtn');
     assert.equal(await frame.isVisible('#fxBar'), true);
@@ -807,18 +806,23 @@ test('外掛編輯器：依序貼兩張切純照片，保留貼文格式和浮�
     assert.equal(await frame.locator('#leadBubbleUrl').evaluate(node => node.isContentEditable), false);
     await frame.fill('#lead', '留言預覽直接編輯');
     assert.equal(await frame.getAttribute('#leadBubbleUrl', 'href'), 'https://news.tvbs.com.tw/sports/4051394');
-    assert.deepEqual(await frame.locator('#leadPreviewActions').evaluate(node => [...node.children].map(child => child.innerText.trim())), ['＋ 新增留言', '警語']);
+    assert.equal(await frame.isVisible('#addComment'), true);
+    assert.equal(await frame.isVisible('#warnBtn'), false, '警語併進活動留言下拉');
+    assert.deepEqual(await frame.locator('#presetPick option').allTextContents(), ['活動留言', '活動：活動範本', '警語留言']);
     assert.equal(await frame.isVisible('#npChk'), false);
-    await frame.click('#warnBtn');
+    await frame.selectOption('#presetPick', 'warn');   // 只要警語也不用先新增第二則
     await frame.getByRole('menuitemcheckbox', { name: '新版警語' }).click();
     assert.equal(await frame.inputValue('#warnText'), '新版警語');
+    assert.equal(await frame.locator('#extras .extra').count(), 0);
+    assert.equal(await frame.textContent('#warnBox .cm-time'), '剛剛');
+    assert.equal(await frame.textContent('#warnBox .cm-name'), '新聞粉專');
     await frame.getByRole('menuitemcheckbox', { name: '新版警語' }).press('Escape');
     await frame.click('#warnDel');
     await frame.click('#addComment');
     assert.equal(await frame.evaluate(() => document.querySelector('.lead-preview-row').nextElementSibling.id), 'extras');
     assert.equal(await frame.evaluate(() => document.getElementById('extras').compareDocumentPosition(document.getElementById('leadPreviewActions')) & Node.DOCUMENT_POSITION_FOLLOWING), 4);
     assert.equal(await frame.textContent('#extras .extra-title'), '第二則');
-    const leftEdges = await frame.evaluate(() => ['#leadPreview', '#extras textarea', '#addComment'].map(
+    const leftEdges = await frame.evaluate(() => ['#leadPreview', '#extras .cm-bubble', '#addComment'].map(
       (selector) => document.querySelector(selector).getBoundingClientRect().left
     ));
     assert.ok(leftEdges.every(left => Math.abs(left - leftEdges[0]) < 1), JSON.stringify(leftEdges));
@@ -831,6 +835,7 @@ test('外掛編輯器：依序貼兩張切純照片，保留貼文格式和浮�
     assert.equal(await frame.inputValue('#extras textarea'), '活動留言');
     const delay = frame.locator('#extras input.delay');
     assert.equal(await delay.inputValue(), '5');
+    assert.equal(await frame.textContent('#extras .cm-time'), '5 分鐘', '留言時間依延遲累計');
     await delay.hover();
     await page.mouse.wheel(0, 100);
     await frame.waitForFunction(() => document.querySelector('#extras input.delay').value === '0');
@@ -839,6 +844,7 @@ test('外掛編輯器：依序貼兩張切純照片，保留貼文格式和浮�
     await frame.waitForFunction(() => document.querySelector('#extras input.delay').value === '5');
     await delay.fill('0');
     await delay.blur();
+    assert.equal(await frame.textContent('#extras .cm-time'), '剛剛');
     await frame.click('#sideRawMode');
     await frame.check('#sideWatermark');
     await frame.click('#pages .chip[data-page="111"] .chip-l');
@@ -850,6 +856,80 @@ test('外掛編輯器：依序貼兩張切純照片，保留貼文格式和浮�
     assert.match(posts[0].toString(), /name="commentLead"\r\n\r\n留言預覽直接編輯/);
     assert.match(posts[0].toString(), /"message":"活動留言","delay":0/);
     assert.doesNotMatch(posts[0].toString(), /name="noPreview"/);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('外掛側邊欄：單次拖入張數決定模式、連點兩下選照片、預覽超字浮框、純文字背景浮框', async () => {
+  const { page, frame, errors } = await openFb({ side: true });
+  try {
+    const drop = (n, sel = '#cv') => frame.evaluate(({ n, sel }) => new Promise((resolve) => {
+      const c = document.createElement('canvas'); c.width = c.height = 16;
+      c.getContext('2d').fillRect(0, 0, 16, 16);
+      c.toBlob((blob) => {
+        const t = new DataTransfer();
+        for (let i = 0; i < n; i++) t.items.add(new File([blob], `d${i}.png`, { type: 'image/png' }));
+        document.querySelector(sel).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: t }));
+        resolve();
+      });
+    }), { n, sel });
+    const raw = () => frame.getAttribute('#sideRawMode', 'aria-pressed');
+    // 1 張：照片套版、換第 1 張
+    await drop(1);
+    await frame.waitForFunction(() => !document.getElementById('cvWrap').classList.contains('is-blank'));
+    assert.equal(await raw(), 'false');
+    await drop(1);   // 再拖 1 張：不切純照片
+    await page.waitForTimeout(300);
+    assert.equal(await raw(), 'false', '單張拖入不切換');
+    // 手動選過娛樂框，拖 2 張：切純照片
+    await frame.click('#frameSeg [data-frame=entertainment]');
+    await drop(2);
+    await frame.waitForFunction(() => document.getElementById('sideRawMode').getAttribute('aria-pressed') === 'true');
+    // 純照片時拖 1 張：留在純照片、多一張
+    const before = await frame.textContent('#sideRawCount');
+    await drop(1);
+    await frame.waitForFunction((b) => document.getElementById('sideRawCount').textContent !== b, before);
+    assert.equal(await raw(), 'true');
+    // 純文字也能拖：1 張切照片套版
+    await frame.click('#modeSeg [data-mode=text]');
+    await drop(1, '#noImg');
+    await frame.waitForFunction(() => document.getElementById('modeSeg').querySelector('[data-mode=image]').classList.contains('is-on'));
+
+    // 連點兩下標題以外＝開選檔；點標題＝編輯
+    let chooser = 0; page.on('filechooser', () => { chooser++; });
+    const box = await frame.locator('#cv').boundingBox();
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + 20);
+    await page.waitForTimeout(200);
+    assert.equal(chooser, 1, '連點兩下開選照片');
+    assert.equal(await frame.isVisible('#titleRow'), false, '照片套版沒有標題框');
+
+    // 超字浮框：剛好 15 字沒有；超過才有；兩行各一個；修短就消失
+    const setTitle = (v) => frame.evaluate((v) => { const t = document.getElementById('title'); t.value = v; t.dispatchEvent(new Event('input')); }, v);
+    await setTitle('一二三四五六七八九十一二三四五');
+    assert.equal(await frame.locator('#overMarks .over-mark').count(), 0);
+    await setTitle('一二三四五六七八九十一二三四五a');
+    assert.equal(await frame.locator('#overMarks .over-mark').count(), 1, '半形累計剛超過才出現');
+    assert.equal(await frame.getAttribute('#overMarks .over-mark', 'title'), '15.5／15 字');
+    await setTitle('一二三四五六七八九十一二三四五六\n一二三四五六七八九十一二三四五六');
+    const tops = await frame.locator('#overMarks .over-mark').evaluateAll((els) => els.map((e) => parseFloat(e.style.top)));
+    assert.equal(tops.length, 2); assert.ok(tops[1] > tops[0]);
+    assert.match(await frame.textContent('#sideRule'), /超過 15 字/);
+    await setTitle('短標題');
+    assert.equal(await frame.locator('#overMarks .over-mark').count(), 0);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.86);
+    assert.equal(await frame.isVisible('#cvWrap .cv-title'), true, '點標題直接編輯');
+    await page.keyboard.press('Escape');
+
+    // 純文字＋背景：每行 11 字
+    await frame.click('#modeSeg [data-mode=text]');
+    await frame.waitForSelector('#bgSws .sw.is-on:not([data-bg=""])', { state: 'attached' });
+    assert.match(await frame.textContent('#titleName'), /^貼文內容$/);
+    await frame.fill('#title', '一二三四五六七八九十一二\n短');
+    await frame.waitForFunction(() => document.querySelectorAll('#bgOver .over-mark').length === 1);
+    assert.equal(await frame.getAttribute('#bgOver .over-mark', 'title'), '12／11 字');
+    assert.equal(await frame.isVisible('#titleLines'), false);
+    await frame.fill('#title', '一二三四五六七八九十一');
+    await frame.waitForFunction(() => document.querySelectorAll('#bgOver .over-mark').length === 0);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

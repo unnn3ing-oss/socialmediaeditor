@@ -10,7 +10,7 @@ export { WARNINGS };
 const lines = (ta) => ta.value.replace(/\r\n/g, '\n').split('\n');
 const has = (ta, w) => lines(ta).some((l) => l.trim() === w);
 
-export function createWarnPicker({ button, box, textarea, clear, load, onChange = () => {} }) {
+export function createWarnPicker({ button, box, textarea, clear, load, onChange = () => {}, focus = () => null }) {   // focus：按鈕隱藏時，關閉選單後焦點回哪裡
   const menu = document.createElement('div');
   menu.className = 'warn-menu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
   menu.setAttribute('aria-label', '選擇警語（可多選）');
@@ -55,6 +55,7 @@ export function createWarnPicker({ button, box, textarea, clear, load, onChange 
   }
   async function open() {
     if (button.disabled) return;
+    if (!menu.hidden) return;
     const current = ++opening;
     menu.hidden = false; button.setAttribute('aria-expanded', 'true');
     if (load) {
@@ -82,7 +83,7 @@ export function createWarnPicker({ button, box, textarea, clear, load, onChange 
   function close(focusBtn) {
     if (menu.hidden) return;
     menu.hidden = true; button.setAttribute('aria-expanded', 'false');
-    if (focusBtn) button.focus();
+    if (focusBtn) (button.hidden && focus() || button).focus();
   }
   button.addEventListener('click', () => (menu.hidden ? open() : close(true)));
   menu.addEventListener('keydown', (e) => {
@@ -97,13 +98,14 @@ export function createWarnPicker({ button, box, textarea, clear, load, onChange 
   });
   document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== button && !button.contains(e.target)) close(false); });
   textarea.addEventListener('input', () => { sync(); onChange(); });
-  if (clear) clear.addEventListener('click', () => { textarea.value = ''; sync(); onChange(); button.focus(); });
+  if (clear) clear.addEventListener('click', () => { textarea.value = ''; sync(); onChange(); (button.hidden && focus() || button).focus(); });
   sync();
 
   return {
     value: () => textarea.value.trim(),
     set(v) { textarea.value = v || ''; sync(); },
     reset() { textarea.value = ''; close(false); sync(); },
+    open,
     close
   };
 }

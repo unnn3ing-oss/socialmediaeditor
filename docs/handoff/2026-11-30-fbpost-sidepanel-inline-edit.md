@@ -32,17 +32,18 @@
 | 檔案 | 內容 | 狀態 |
 | --- | --- | --- |
 | [assets/fbpost-preview-v3.html](assets/fbpost-preview-v3.html) | 封存最後交付的獨立 HTML，可在瀏覽器開啟。用來試操作和辨認本次變更。 | ✅ 完成 |
-| `tools/fbpost/index.html`、`dialog.js`、`fbpost.css` | 修改側邊欄的欄位可見性、預覽浮層及留言泡泡樣式。 | ⬜ 未開始 |
-| `tools/fbpost/compose.js`、`titleedit.js`、`title.js` | 沿用標題編輯、`textCheck`／`titleCheck` 與標題排版資訊，接上逐行提醒、雙擊選檔及純文字內容。 | ⬜ 未開始 |
-| `tools/fbpost/comments.js`、`ui/warnings.js` | 將警語入口放到活動留言選單最後，保留警語分類、編輯、移除、追加留言延遲和後端送出格式。 | ⬜ 未開始 |
+| `tools/fbpost/index.html`、`fbpost.css` | 加 `#overMarks`（畫布上）、`#bgOver`（文字背景上）、`#sideRule`（預覽下字數說明）；留言泡泡 `.cm-*`、實心 ×、間距縮小、`.over-mark`（照原型 v3 的小「過多」標籤，在超字那行右上角）。 | ✅ 完成 |
+| `tools/fbpost/compose.js` | 側邊欄照片套版／純文字圖隱藏標題框；`placeOver()`／`placeBgOver()` 浮框；`addSidePhotos` 改單次張數規則（拿掉 `manualTemplate`）；側邊欄連點兩下標題外＝選照片（`dblclick` capture）；純文字標籤「貼文內容」、`#noImg` 接受拖放。`titleedit.js`、`title.js` 未改。 | ✅ 完成 |
+| `tools/fbpost/comments.js`、`ui/warnings.js` | 側邊欄每則留言泡泡（粉專名稱跟 `#leadBubbleHead`、時間 `agoLabel` 依延遲累計）；`#presetPick` 下拉（活動＝新增並帶入、加滿停用；最後「警語留言」＝`warn.open()`），`#warnBtn` 隱藏；`createWarnPicker` 加 `open`、`focus` 選項。 | ✅ 完成 |
 
 ## 下一步
 
 - [x] 封存 v3 HTML，記錄設計決定與原型差異。
-- [ ] 使用者授權實作後，在 320 px 與 366 px 開啟現行側邊欄，依實際 UI 套入以下改動。
-- [ ] 檢查 `compose.js` 的 `showMode()`、`postText()`、`titleChanged()`、`bgShow()` 和 `images()`，以及 `titleedit.js` 的命中範圍。用畫面上的實際分行定位浮框，浮框用畫布外的 DOM 疊在預覽上。核對雙擊事件順序，避免選檔與標題編輯互相觸發。
-- [ ] 讓 `comments.js` 的 `add()` 沿用首則泡泡的結構與字級。把警語選項附在活動範本最後，保留已填的普通留言與原有序號、延遲和移除行為。確保只需警語時也能開啟選單，不必新增並保存空白的第二則。
-- [ ] 完成下列正式介面與輸出驗收，再更新本交接檔。
+- [x] 使用者授權實作後，在 320 px 與 366 px 開啟現行側邊欄，依實際 UI 套入以下改動。
+- [x] 檢查 `compose.js` 的 `showMode()`、`postText()`、`titleChanged()`、`bgShow()` 和 `images()`，以及 `titleedit.js` 的命中範圍。用畫面上的實際分行定位浮框，浮框用畫布外的 DOM 疊在預覽上。核對雙擊事件順序，避免選檔與標題編輯互相觸發。
+- [x] 讓 `comments.js` 的 `add()` 沿用首則泡泡的結構與字級。把警語選項附在活動範本最後，保留已填的普通留言與原有序號、延遲和移除行為。確保只需警語時也能開啟選單，不必新增並保存空白的第二則。
+- [x] 完成正式介面驗收（366／320px 截圖）。
+- [ ] 獨立審查 → 給使用者看截圖 → 使用者說「推」才併 main（併入時更新 CLAUDE.md 目前進度）。
 
 ## 測試
 
@@ -50,6 +51,11 @@
 - 實作後先跑 `node --test test/fbpost-title.test.js`、`node --test test/e2e/fbpost-compose.e2e.js test/e2e/fbpost.e2e.js test/e2e/sidepanel.e2e.js`、`node build.js --check`。
 - 驗收邊界：等於 15／11 字不出現警示，半形字累計到剛超過時才出現，連續兩行超標各有定位，修短即清除。預覽縮放、切色或切背景後位置仍對。從編輯中直接按送出，檢查實際上傳的 PNG 與送出資料，純文字不附圖。
 - 驗收留言：首則連結唯讀；第二、第三則可選活動範本再編輯；選警語不覆蓋普通留言，也不佔追加名額。核對 `comments`、`warn` 和延遲資料。
+
+### 2026-11-30 實作結果
+- `node --test test/fbpost-title.test.js` 通過；`fbpost-compose`＋`sidepanel` e2e 31 項通過；`build --check` 通過（`shell/catalog.json` 已重產）。
+- 改測試：「依序貼兩張切純照片」改為「一次貼兩張」（使用者定案：依單次張數）；側邊欄照片套版不顯示 `#titleRow`、警語改用 `#presetPick`、留言對齊改比 `.cm-bubble`。新增「單次拖入張數決定模式、連點兩下、超字浮框、純文字背景浮框」。
+- 既有失敗（基準 `a5ccd98` 就失敗，與本次無關）：`fbpost.e2e.js` 4 項（360px 側邊欄、新增發文位置、幫直出多圖「照片套圖」文字、不分步按鈕高度）、`npm test` 1 項（sidepanel opens site）。
 
 ## 注意事項／不能做的事
 

@@ -132,7 +132,9 @@
               <p class="cv-empty" id="cvEmpty"><strong>連點兩下選照片</strong><span>也可以拖曳照片進來，或點一下後按 Ctrl+V 貼上</span></p>
               <input type="file" id="photoFile" accept="image/*" multiple hidden>
               <div class="cv-skel" id="cvSkel" aria-hidden="true" hidden><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
+              <div class="over-marks" id="overMarks" aria-hidden="true"></div>
             </div>
+            <p class="hint side-rule" id="sideRule" role="status" hidden></p>
             <div id="sideRawActions" hidden>
               <label><input type="checkbox" id="sideWatermark" checked> 自動套用浮水印</label>
               <span id="sideRawCount" aria-live="polite"></span>
@@ -162,7 +164,7 @@
             </div>
           </div>
           <div id="noImg" hidden>
-            <div class="bg-prev" id="bgPrev" hidden><p id="bgText" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="在預覽上編輯貼文內容" data-ph="貼文內容會顯示在這裡" spellcheck="false"></p></div>
+            <div class="bg-prev" id="bgPrev" hidden><p id="bgText" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="在預覽上編輯貼文內容" data-ph="貼文內容會顯示在這裡" spellcheck="false"></p><div class="over-marks" id="bgOver" aria-hidden="true"></div></div>
             <p class="noimg" id="noImgTxt">純文字：這則貼文不附圖，只發貼文內容。</p>
             <div class="bg-box" id="bgBox" hidden>
               <div class="sw-head"><strong>文字背景</strong><span id="bgName">無</span></div>

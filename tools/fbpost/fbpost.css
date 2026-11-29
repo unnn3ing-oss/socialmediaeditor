@@ -730,3 +730,33 @@ html:not(.is-side) .live-tip { display: none; }
 .is-side .extra-delay.is-zero:not(:focus-within) input { color: transparent; }
 .is-side .extra-delay.is-zero:not(:focus-within) .extra-delay-zero { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 6px; background: var(--accent-soft); color: var(--accent); pointer-events: none; }
 .is-side .extra-head .extra-del { display: grid; place-items: center; width: 20px; height: 20px; min-height: 20px; margin: 0; padding: 0; color: var(--bad-text); border: 1px solid currentColor; border-radius: 50%; font-size: 16px; line-height: 1; }
+
+/* 外掛側邊欄：預覽上直接改標題，超字浮框（DOM，不畫進圖片） */
+.over-marks { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.over-mark { position: absolute; transform: translate(-50%, -100%); padding: 1px 6px; border: 1px solid #fff; border-radius: 5px; background: #a52724; color: #fff; font-size: 10px; font-weight: 700; line-height: 11px; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .27); }
+.over-mark::after { content: ''; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); border: 3px solid transparent; border-top-color: #a52724; }
+.is-side .bg-prev { position: relative; }
+.is-side #noImg.is-drop { box-shadow: 0 0 0 3px var(--accent); border-radius: var(--radius-card); }
+.side-rule { margin: 6px 0 0; text-align: center; font-size: 12px; }
+.side-rule[hidden] { display: none; }
+
+/* 外掛側邊欄：留言泡泡（首則、第二三則、警語同一個樣子），泡泡裡的文字直接改 */
+.is-side #leadPreview #lead { font-size: 14px; }
+.is-side #leadPreview #lead:focus, .is-side #leadPreview #lead:focus-visible { outline: none; box-shadow: none; }
+.is-side #extras { margin: 0; gap: 0; }
+.is-side #warnBox { margin: 0; padding: 6px 0 0; border: 0; border-radius: 0; background: transparent; }
+.is-side .extra { margin: 0; padding: 6px 0 0; }
+.is-side .warn-head { margin: 0; gap: 6px; font-size: 12px; }
+.is-side .warn-head strong { font-size: 12px; color: var(--warn-text, #b54708); }
+.is-side .warn-head small { font-size: 11px; }
+.is-side .extra-head .extra-del, .is-side .warn-head .extra-del { display: grid; place-items: center; flex: none; width: 20px; height: 20px; min-height: 20px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--bad-text, #d92d20); color: #fff; font-size: 15px; line-height: 1; cursor: pointer; }
+.is-side .extra-head .extra-del:hover, .is-side .warn-head .extra-del:hover { background: #b42318; }
+.is-side .cm-row { display: flex; gap: var(--comment-gap); align-items: flex-start; margin-top: 4px; }
+.is-side .cm-av { flex: 0 0 var(--comment-avatar-width); height: var(--comment-avatar-width); border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; }
+.is-side .cm-main { flex: 1; min-width: 0; }
+.is-side .cm-bubble { background: #f0f2f5; border-radius: 14px; padding: 8px 11px; }
+.is-side .cm-name { display: block; font-size: 12px; font-weight: 700; }
+.is-side .extra textarea.cm-text, .is-side #warnText.cm-text { display: block; width: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; resize: none; overflow: hidden; font-size: 14px; line-height: 1.5; }
+.is-side .cm-meta { margin: 3px 0 0 11px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.is-side #leadPreviewMeta { margin-bottom: 0; }
+.is-side .preset-pick { height: 30px; min-height: 30px; max-width: 160px; padding: 0 6px; border-radius: 10px; font-size: 13px; }

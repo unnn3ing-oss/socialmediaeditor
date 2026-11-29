@@ -5,7 +5,7 @@ import { $, errText, say, confirmBox, segmented, stripLead, hscroll } from './ut
 import { frameForUrl } from './rules.js';
 import { titleCheck, LINE_MAX, syncTitleLine, textCheck, TEXT_LINE_MAX } from './title.js';
 import { createTitleEditor } from './titleedit.js';
-import { autoLines } from '../../sdk/news-rules.js';
+import { autoLines, charWidth } from '../../sdk/news-rules.js';
 import { parseArticle, formatCopy, mainCaption } from '../../sdk/news-article.js';
 import {
   SIZE, PRESET_COLORS, newView, clampView, coverGeometry, MAX_ZOOM, usesDarkTitle, createRenderer, loadTitleGlyphs
@@ -23,7 +23,7 @@ const ARTICLE_RE = /^https?:\/\/\S+\/\d{6,9}\/?(?:[?#]\S*)?$/i;   // 打完一�
 
 export function createComposer({ tb, assets, onState = () => {} }) {   // onState：模式／照片改變（送出鈕要重算能不能送）
   const side = document.documentElement.classList.contains('is-side');
-  let manualPhotos = 0, manualTemplate = false, importedCaption = '', captionRemoved = false;
+  let manualPhotos = 0, importedCaption = '', captionRemoved = false;
   const watermark = side ? loadWatermark(tb).catch(() => null) : Promise.resolve(null);
   let logo = null;
   const positionCache = new WeakMap();
@@ -152,6 +152,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       if (document.activeElement !== ed && ed.textContent !== v) ed.textContent = v;
       fitBg();
     }
+    placeBgOver();
     for (const el of $('bgBox').querySelectorAll('.sw')) { const on = el.dataset.bg === st.bg; el.classList.toggle('is-on', on); el.setAttribute('aria-pressed', String(on)); }
     if (bgRow) bgRow.reveal($('bgSws').querySelector('.sw.is-on'));   // 選到的捲到看得見
   }
@@ -222,7 +223,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       // 有背景：不自動換行，右側每行 N/11（和輸入框的行對齊）；選「無」：自動換行、不顯示
       const ta = $('title'), box = $('titleLines');
       ta.setAttribute('wrap', bg ? 'off' : 'soft');
-      box.hidden = !bg; box.textContent = '';
+      box.hidden = !bg || side; box.textContent = '';
       if (bg) {
         const c = textCheck(ta.value); warn = c.text;
         c.widths.forEach((w) => { const d = document.createElement('div'); d.textContent = w ? `${w}/${TEXT_LINE_MAX}` : ''; d.classList.toggle('bad', w > TEXT_LINE_MAX); box.append(d); });
@@ -282,14 +283,15 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       $('sideRawMode').classList.toggle('is-on', raw);
       if (raw) $('modeSeg').querySelector('[data-mode=image]').setAttribute('aria-pressed', 'false');
       $('modeSeg').querySelector('[data-mode=image]').classList.toggle('is-on', st.mode === 'image' && !raw);
-      $('titleLabel').hidden = $('titleRow').hidden = raw;
+      $('titleLabel').hidden = $('titleRow').hidden = st.mode !== 'text';   // 照片套版／純文字圖：在預覽上直接改標題
+      $('sideRule').hidden = st.mode === 'text' || raw;
       $('imgArea').classList.toggle('side-raw', raw);
       $('sideAddPhoto').hidden = !raw;
       $('photoFile').multiple = raw;
       $('msg').placeholder = raw ? '小編文（第一行）\n【標題】\n#hashtag' : '小編文（第一行）\n【標題】\n（圖說）\n#hashtag';
     }
     $('msg').hidden = text; $('msgLbl').hidden = text;
-    $('titleName').textContent = text ? '標題（貼文內容）' : '標題';
+    $('titleName').textContent = text ? (side ? '貼文內容' : '標題（貼文內容）') : '標題';
     if (!text) { $('titleLines').hidden = isRaw(); $('title').setAttribute('wrap', 'off'); }   // 純文字的換行與每行字數由 msgCount 依有無背景設定
     if (isRaw()) $('titleName').textContent = '標題（不畫在圖上）';
     $('title').placeholder = text ? '純文字貼文只發這一欄的內容' : isRaw() ? '用在 RD 與貼文內容的【標題】' : '帶入時自動換行';
@@ -320,11 +322,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   const setMode = segmented($('modeSeg'), 'mode', (v) => {
     if (titleEd) titleEd.end();
     st.mode = v;
-    if (side && v !== 'image') manualTemplate = false;
-    if (side && v === 'image' && st.frame === 'photo') {
-      manualTemplate = true;
-      pickFrame(defaultFrame());
-    }
+    if (side && v === 'image' && st.frame === 'photo') pickFrame(defaultFrame());
     showMode();
   });
   const applyFrame = (v) => {
@@ -344,7 +342,6 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   const pickFrame = (frame) => { setFrame(frame); applyFrame(frame); };
   if (side) {
     $('sideRawMode').onclick = () => {
-      manualTemplate = false;
       st.mode = 'image';
       setMode('image');
       pickFrame('photo');
@@ -401,11 +398,47 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     const c = titleCheck($('title').value);
     $('titleCount').textContent = c.text;
     $('titleCount').classList.toggle('bad', !c.ok);
+    if (side) { $('sideRule').textContent = c.text; $('sideRule').classList.toggle('bad', !c.ok); }
     const box = $('titleLines'); box.textContent = '';   // 每行右側字數（和圖上的行一致）
     c.widths.forEach((w) => { const d = document.createElement('div'); d.textContent = `${w}/${LINE_MAX}`; d.classList.toggle('bad', w > LINE_MAX); box.append(d); });
     alignTitleLines();
     if ($('title').offsetParent) grow($('title'));
-    draw(); loadTitleGlyphs($('title').value).then(draw);
+    draw(); placeOver(); loadTitleGlyphs($('title').value).then(() => { draw(); placeOver(); });
+  }
+  // 外掛側邊欄：超過每行字數的那一行，在預覽上方疊一個「過多」浮框（DOM，不畫進圖片）
+  function overMark(w, max) { const m = document.createElement('span'); m.className = 'over-mark'; m.textContent = '過多'; m.title = `${w}／${max} 字`; return m; }
+  function placeOver() {
+    const box = $('overMarks'); box.textContent = '';
+    if (!side || st.mode === 'text' || isRaw()) return;
+    const k = canvas.clientWidth / SIZE; if (!k) return;
+    const L = renderer.titleLayout($('title').value, px(), st.mode === 'color' ? 'center' : 'bottom');
+    L.lines.forEach((line, i) => {
+      const w = charWidth(line); if (w <= LINE_MAX) return;
+      const m = overMark(w, LINE_MAX);
+      // 原型 v3：小標籤貼在這一行右上角（行尾、行頂往下一點），不蓋到上一行
+      m.style.left = `${canvas.offsetLeft + Math.min((SIZE / 2 + L.widths[i] / 2) * k - 7, canvas.clientWidth - 23)}px`;
+      m.style.top = `${Math.max(16, canvas.offsetTop + ((L.firstY + (i - 0.5) * L.lineHeight) * k) + 5)}px`;
+      box.append(m);
+    });
+  }
+  if (side) { const ro = new ResizeObserver(() => { placeOver(); placeBgOver(); }); ro.observe(canvas); ro.observe($('bgPrev')); }
+  // 純文字＋文字背景：每行 11 字，超過的那一行在預覽上方疊浮框
+  function placeBgOver() {
+    const box = $('bgOver'); if (!box) return; box.textContent = '';
+    if (!side || !bgOn() || $('bgPrev').hidden) return;
+    const p = $('bgText'), base = $('bgPrev').getBoundingClientRect();
+    const nodes = []; const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); while (walk.nextNode()) nodes.push(walk.currentNode);
+    const at = (off) => { for (const n of nodes) { if (off <= n.length) return [n, off]; off -= n.length; } const n = nodes.at(-1); return [n, n ? n.length : 0]; };
+    let off = 0;
+    for (const line of p.textContent.split('\n')) {
+      const w = charWidth(line);
+      if (w > TEXT_LINE_MAX && nodes.length) {
+        const r = document.createRange(); r.setStart(...at(off)); r.setEnd(...at(off + line.length));
+        const rect = r.getClientRects()[0];
+        if (rect) { const m = overMark(w, TEXT_LINE_MAX); m.style.left = `${Math.min(rect.right - base.left - 7, base.width - 23)}px`; m.style.top = `${Math.max(16, rect.top - base.top + 5)}px`; box.append(m); }
+      }
+      off += line.length + 1;
+    }
   }
   $('title').addEventListener('input', titleChanged);
   // 使用者改標題（標題欄或預覽上直接改）→ 貼文內容的【標題】那一行跟著換；程式帶入時不經這裡
@@ -452,25 +485,34 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     });
   }
   let photoQueue = Promise.resolve(), photoGeneration = 0;
+  // 外掛側邊欄：依「這一次」放入的張數決定模式（拖曳、選檔、貼上都一樣；網址帶入的主圖不算）
+  // 1 張：純照片就加一張；其他模式用照片套版、換掉第 1 張。2 張以上：一律切純照片（手動選過新聞／娛樂框也切）
   function addSidePhotos(files) {
     const valid = [...files].filter((f) => /^image\//.test(f.type));
     if (!valid.length) return;
-    if (st.mode !== 'image') { st.mode = 'image'; setMode('image'); showMode(); }
+    if (titleEd) titleEd.end();
+    const many = valid.length >= 2;
+    if (many) {
+      if (st.mode !== 'image') { st.mode = 'image'; setMode('image'); }
+      if (!isRaw()) { st.cur = 0; pickFrame('photo'); }
+      showMode();
+    } else if (st.mode !== 'image') {   // 純文字／純文字圖拖 1 張：切到照片套版（之前停在純照片框也改回套版）
+      st.mode = 'image'; setMode('image');
+      if (st.frame === 'photo') pickFrame(defaultFrame());
+      showMode();
+    }
     const generation = photoGeneration;
     photoQueue = photoQueue.then(async () => {
       for (const file of valid) {
         if (generation !== photoGeneration) return;
-        if (manualPhotos === 0 && (!isRaw() || st.photos[0]?.imported)) {
-          if (!await loadPhoto(file, false, generation)) continue;
-          st.photos[0].manual = true;
-        } else {
-          if (!await loadPhoto(file, true, generation)) continue;
-          st.photos.at(-1).manual = true;
-        }
+        // 第 1 張是網址帶入的主圖（或套版模式）就換掉；純照片已有手動照片就往後加
+        const replace = !isRaw() || !st.photos.length || (manualPhotos === 0 && st.photos[0]?.imported);
+        if (!await loadPhoto(file, !replace, generation)) continue;
+        (replace ? st.photos[0] : st.photos.at(-1)).manual = true;
         manualPhotos = st.photos.filter((p) => p.manual).length;
-        if (manualPhotos >= 2 && !manualTemplate && !isRaw()) { st.cur = 0; pickFrame('photo'); }
       }
       if (generation !== photoGeneration) return;
+      if (many && isRaw()) { st.cur = 0; syncPhotos(); }   // 一次放多張：從第 1 張開始看
       say('pullHint', st.photos.length >= MAX_PHOTOS ? `最多 ${MAX_PHOTOS} 張` : '');
     }).catch((err) => say('pullHint', errText(err), true));
   }
@@ -483,8 +525,16 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   }
   canvas.addEventListener('pointerdown', () => { if (!source()) $('cvWrap').focus({ preventScroll: true }); });
   // 沒照片時連點兩下＝選照片（搶在標題編輯器的「點兩下改標題」之前）；點在標題上第一下已進入改標題，就不開
-  if (side) canvas.addEventListener('click', () => { if (!source() && st.mode === 'image') $('photoFile').click(); });
-  canvas.addEventListener('dblclick', (e) => { if (!side && !source() && !titleEd.editing()) { e.stopImmediatePropagation(); $('photoFile').click(); } }, true);
+  // 外掛側邊欄：連點兩下標題以外的地方＝選照片（有照片時是換照片）；點在標題上由標題編輯器處理
+  canvas.addEventListener('dblclick', (e) => {
+    if (titleEd.editing()) return;
+    if (side) {
+      const r = canvas.getBoundingClientRect();
+      if (!isRaw() && st.mode !== 'text' && titleEd.hitIndex((e.clientX - r.left) * SIZE / r.width, (e.clientY - r.top) * SIZE / r.height) >= 0) return;
+      e.stopImmediatePropagation(); $('photoFile').click(); return;
+    }
+    if (!source()) { e.stopImmediatePropagation(); $('photoFile').click(); }
+  }, true);
   $('cvWrap').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !source() && e.target === $('cvWrap')) { e.preventDefault(); $('photoFile').click(); } });
   $('photoFile').addEventListener('change', async () => {
     const fs = [...$('photoFile').files]; $('photoFile').value = '';
@@ -507,6 +557,20 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     if (isRaw()) { (async () => { let n = 0; for (const f of fs) { if (st.photos.length >= MAX_PHOTOS) break; if (await loadPhoto(f, true)) n++; } say('pullHint', `已加入 ${n} 張照片`); })(); return; }
     usePhoto(fs[0], '已放入照片');
   });
+
+  // 外掛側邊欄：純文字模式也能把照片拖進預覽區（依張數切套版／純照片）
+  if (side) {
+    $('noImg').addEventListener('dragover', (e) => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); $('noImg').classList.add('is-drop'); });
+    $('noImg').addEventListener('dragleave', () => $('noImg').classList.remove('is-drop'));
+    $('noImg').addEventListener('drop', (e) => {
+      $('noImg').classList.remove('is-drop');
+      const fs = [...(e.dataTransfer?.files || [])];
+      if (!fs.length) return;
+      e.preventDefault();
+      if (!fs.some((x) => /^image\//.test(x.type))) { say('pullHint', '請拖曳圖片檔', true); return; }
+      addSidePhotos(fs);
+    });
+  }
 
   document.addEventListener('paste', async (e) => {
     if ($('postDlg').hidden) return;
@@ -716,7 +780,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     reset() {
       if (titleEd) titleEd.end();
       $('link').value = ''; $('title').value = ''; $('msg').value = ''; $('lead').value = ''; msgCount();
-      photoGeneration++; manualPhotos = 0; manualTemplate = false; importedCaption = ''; captionRemoved = false;
+      photoGeneration++; manualPhotos = 0; importedCaption = ''; captionRemoved = false;
       if (side) { $('sideWatermark').checked = true; $('sideWatermark').onchange(); updateLinkPreview(); }
       st.photos = []; st.cur = 0; st.photo = null; st.photoBlob = null; st.view = newView(); st.fx.length = 0; st.fx.gray = false; lastPulled = ''; st.bg = randomBg();
       say('pullHint', '');
