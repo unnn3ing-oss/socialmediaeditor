@@ -760,3 +760,7 @@ html:not(.is-side) .live-tip { display: none; }
 .is-side .cm-meta { margin: 3px 0 0 11px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .is-side #leadPreviewMeta { margin-bottom: 0; }
 .is-side .preset-pick { height: 30px; min-height: 30px; max-width: 160px; padding: 0 6px; border-radius: 10px; font-size: 13px; }
+/* 側邊欄：警語選單以整列留言操作為基準展開，不從下拉右緣往左長（窄版會被左邊切掉） */
+.is-side #leadPreviewActions { position: relative; }
+.is-side #leadPreviewActions .warn-anchor { position: static; }
+.is-side #leadPreviewActions .warn-menu { left: 0; right: 0; width: auto; max-width: none; }
