@@ -64,3 +64,7 @@
 - 基準版側邊欄在無照片時有單擊選檔的監聽，非側邊欄另有雙擊分支。接手時須針對側邊欄核對使用者指定的雙擊行為，網頁版沿用既有互動。
 - 原型未接正式 API。內嵌示範相片來源為 Unsplash，正式外掛沿用已授權的素材來源。[示範相片](https://images.unsplash.com/photo-1470252649378-9c29740c9fa8) · [Unsplash 授權](https://unsplash.com/license)
 - 現行決定見 [側邊欄發文](2026-11-28-fbpost-sidepanel-composer.md)、[留言對齊](2026-11-28-fbpost-comment-alignment.md)、[留言發布時間](2026-11-28-fbpost-comment-timing.md)及[警語管理](2026-11-28-fbpost-warning-admin.md)。
+
+## 後續修正（2026-11-30）
+
+- 側邊欄選「警語留言」時選單被左邊切掉：`.warn-menu` 原以窄的 `.warn-anchor` 右緣往左長；改為 `.is-side #leadPreviewActions` 當定位基準、選單左右對齊整列（`tools/fbpost/fbpost.css`）。320px 實測 44～308px。fbpost-compose／sidepanel／fbvideo e2e 48 項通過。已併入 main。
