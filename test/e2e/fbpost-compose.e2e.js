@@ -224,7 +224,7 @@ test('純文字文字背景：預設隨機純色／漸層、選「無」不顯�
   assert.equal(await frame.getAttribute('#title', 'wrap'), 'soft');
   // 在白卡上直接打字＝同步到貼文內容
   await frame.click('#bgText');
-  await frame.keyboard.type('白卡打字');
+  await page.keyboard.type('白卡打字');
   assert.equal(await frame.inputValue('#title'), '白卡打字');
   assert.match(await frame.textContent('#bgRule'), /4 字/);
   await setTitle(frame, '今天你投票了嗎？');
@@ -276,6 +276,7 @@ test('純文字背景預覽：可直接編輯並同步標題框；字級自適�
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
   // 標題框改 → 預覽同步（預覽沒在編輯時）
+  await frame.evaluate(() => document.activeElement.blur());
   await setTitle(frame, '短');
   const big = await frame.evaluate(() => parseFloat(document.getElementById('bgText').style.fontSize));
   assert.equal(big, 30, '字少用最大字級');
@@ -561,16 +562,11 @@ test('貼文內容：有填小編文就照原樣送出；字數不算開頭空�
   await page.close();
 });
 
-test('標題右側每行字數和輸入框的行對齊；電腦版聚焦外框不被裁切', async () => {
+test('照片套版不顯示標題框（只留一行字數提醒）；電腦版聚焦外框不被裁切', async () => {
   const { page, frame } = await openFb();
   await setTitle(frame, '第一行\n第二行標題\n第三行\n第四行');
-  const r = await frame.evaluate(() => {
-    const ta = document.getElementById('title'), cs = getComputedStyle(ta);
-    const lh = parseFloat(cs.lineHeight), top = ta.getBoundingClientRect().top + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
-    return [...document.querySelectorAll('#titleLines div')].map((d, i) => { const b = d.getBoundingClientRect(); return Math.abs((b.top + b.height / 2) - (top + lh * (i + 0.5))); });
-  });
-  assert.equal(r.length, 4);
-  r.forEach((d, i) => assert.ok(d < 2, `第 ${i + 1} 行差 ${d}px`));
+  assert.equal(await frame.isHidden('#titleRow'), true, '標題在預覽上改，不顯示標題框');
+  assert.equal(await frame.isVisible('#sideRule'), true);
   assert.equal(await frame.getAttribute('#title', 'wrap'), 'off');
   // 聚焦外框（outline 2px＋offset 2px）完整落在捲動區內
   for (const id of ['link', 'msg']) {
@@ -607,8 +603,9 @@ test('改標題同步貼文內容的【標題】：預覽上改、標題欄改�
   await page.close();
 });
 
-test('標題、貼文內容預設 4 行，多打幾行自動長高、不出現框內捲軸', async () => {
+test('標題（照片框）、貼文內容預設 4 行，多打幾行自動長高、不出現框內捲軸', async () => {
   const { page, frame, errors } = await openFb();
+  await frame.click('#frameRow [data-frame=photo]');   // 只有照片框有標題框
   const box = (id) => frame.$eval(id, (e) => { const cs = getComputedStyle(e); return { h: e.offsetHeight, sh: e.scrollHeight, ch: e.clientHeight, lh: parseFloat(cs.lineHeight), rows: (e.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight) }; });
   const t0 = await box('#title'), m0 = await box('#msg');
   assert.equal(await frame.getAttribute('#msg', 'rows'), '4');
@@ -902,17 +899,16 @@ test('外掛側邊欄：單次拖入張數決定模式、連點兩下選照片�
     assert.equal(await frame.isVisible('#titleRow'), false, '照片套版沒有標題框');
 
     // 超字浮框：剛好 15 字沒有；超過才有；兩行各一個；修短就消失
-    const setTitle = (v) => frame.evaluate((v) => { const t = document.getElementById('title'); t.value = v; t.dispatchEvent(new Event('input')); }, v);
-    await setTitle('一二三四五六七八九十一二三四五');
+    await setTitle(frame, '一二三四五六七八九十一二三四五');
     assert.equal(await frame.locator('#overMarks .over-mark').count(), 0);
-    await setTitle('一二三四五六七八九十一二三四五a');
+    await setTitle(frame, '一二三四五六七八九十一二三四五a');
     assert.equal(await frame.locator('#overMarks .over-mark').count(), 1, '半形累計剛超過才出現');
     assert.equal(await frame.getAttribute('#overMarks .over-mark', 'title'), '15.5／15 字');
-    await setTitle('一二三四五六七八九十一二三四五六\n一二三四五六七八九十一二三四五六');
+    await setTitle(frame, '一二三四五六七八九十一二三四五六\n一二三四五六七八九十一二三四五六');
     const tops = await frame.locator('#overMarks .over-mark').evaluateAll((els) => els.map((e) => parseFloat(e.style.top)));
     assert.equal(tops.length, 2); assert.ok(tops[1] > tops[0]);
     assert.match(await frame.textContent('#sideRule'), /超過 15 字/);
-    await setTitle('短標題');
+    await setTitle(frame, '短標題');
     assert.equal(await frame.locator('#overMarks .over-mark').count(), 0);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.86);
     assert.equal(await frame.isVisible('#cvWrap .cv-title'), true, '點標題直接編輯');

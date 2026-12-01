@@ -290,7 +290,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     }
     $('msg').hidden = text; $('msgLbl').hidden = text;
     // 照片套版／純文字圖：在預覽上點標題直接改；純文字：在預覽上直接打字。只有照片（原樣送出）要標題框
-    $('titleLabel').hidden = $('titleRow').hidden = !isRaw();
+    $('titleLabel').hidden = $('titleRow').hidden = !isRaw() || side;   // 側邊欄純照片：標題在貼文內容的【】裡
     $('sideRule').hidden = text || isRaw();
     $('bgRule').hidden = !text;
     $('titleName').textContent = text ? (side ? '貼文內容' : '標題（貼文內容）') : '標題';
