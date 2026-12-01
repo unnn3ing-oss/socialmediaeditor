@@ -1252,6 +1252,22 @@ test('再發一次：送出記錄帶回網址、照片、發出時的標題與�
   await page.close();
 });
 
+test('列表類型：後端 kind＝video 顯示影片（有縮圖也不算相片）；沒有 kind 照舊看縮圖', async () => {
+  const soon = Math.floor(Date.now() / 1000) + 7200, pic = 'data:image/png;base64,' + fakeAsset().toString('base64');
+  const { page, errors } = await newPage('admin', { width: 1280, height: 900 }, { duty: ['111'], sched: [
+    { id: '111_1', message: '影片', at: soon, picture: pic, kind: 'video', comment: 'none' },
+    { id: '111_2', message: '相片', at: soon + 60, picture: pic, kind: 'photo', comment: 'none' },
+    { id: '111_3', message: '文字', at: soon + 120, picture: null, kind: 'text', comment: 'none' },
+    { id: '111_4', message: '舊後端', at: soon + 180, picture: pic, comment: 'none' }
+  ] });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.waitForFunction(() => document.querySelectorAll('#schedList li .kind').length === 4);
+  const k = await page.$$eval('#schedList li .kind', (els) => els.map((e) => e.textContent.split('．')[0]));
+  assert.deepEqual(k, ['影片', '相片', '文字', '相片']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('再發一次：純文字帶回模式與標題框', async () => {
   const soon = Math.floor(Date.now() / 1000) + 7200;
   const { page } = await newPage('admin', { width: 1280, height: 900 }, { duty: ['111'], sched: [{ id: '111_9', message: 'x', at: soon, picture: null, comment: 'none' }] });
@@ -1634,6 +1650,21 @@ test('「照片」框：加多張、縮圖調順序／移除、不套框不加�
   assert.match(api.posts[0], /name="kind"\r\n\r\ntemplate\r\n/);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('外掛側邊欄窄版：已排程列的按鈕（含垃圾桶）同一列不換行', async () => {
+  for (const width of [320, 349]) {
+    const { page, errors } = await newPage('admin', { width, height: 700 });
+    await page.goto(srv.url + 'tools/fbpost/index.html');
+    await page.waitForSelector('#schedList li .btn-del');
+    await page.evaluate(() => document.documentElement.classList.add('is-side'));
+    const r = await page.$eval('#schedList li .acts', (el) => [...el.children].filter((c) => c.offsetParent).map((c) => { const b = c.getBoundingClientRect(); return { t: Math.round(b.top), txt: c.textContent.trim(), clip: c.scrollWidth > c.clientWidth + 1, out: b.right > el.getBoundingClientRect().right + 1 }; }));
+    assert.ok(r.length >= 4, JSON.stringify(r));
+    assert.equal(new Set(r.map((x) => x.t)).size, 1, width + 'px 按鈕換行：' + JSON.stringify(r));
+    assert.ok(r.every((x) => !x.clip && !x.out), width + 'px 文字被切或超出：' + JSON.stringify(r));
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
 });
 
 test('多圖發多個粉專：一個粉專送一次請求（避免單次請求對外呼叫過多），結果合在一起', async () => {
