@@ -1636,6 +1636,21 @@ test('「照片」框：加多張、縮圖調順序／移除、不套框不加�
   await page.close();
 });
 
+test('外掛側邊欄窄版：已排程列的按鈕（含垃圾桶）同一列不換行', async () => {
+  for (const width of [320, 349]) {
+    const { page, errors } = await newPage('admin', { width, height: 700 });
+    await page.goto(srv.url + 'tools/fbpost/index.html');
+    await page.waitForSelector('#schedList li .btn-del');
+    await page.evaluate(() => document.documentElement.classList.add('is-side'));
+    const r = await page.$eval('#schedList li .acts', (el) => [...el.children].filter((c) => c.offsetParent).map((c) => { const b = c.getBoundingClientRect(); return { t: Math.round(b.top), txt: c.textContent.trim(), clip: c.scrollWidth > c.clientWidth + 1, out: b.right > el.getBoundingClientRect().right + 1 }; }));
+    assert.ok(r.length >= 4, JSON.stringify(r));
+    assert.equal(new Set(r.map((x) => x.t)).size, 1, width + 'px 按鈕換行：' + JSON.stringify(r));
+    assert.ok(r.every((x) => !x.clip && !x.out), width + 'px 文字被切或超出：' + JSON.stringify(r));
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
 test('多圖發多個粉專：一個粉專送一次請求（避免單次請求對外呼叫過多），結果合在一起', async () => {
   const { page, errors, api } = await newPage('admin');
   await page.goto(srv.url + 'tools/fbpost/index.html');

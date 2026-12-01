@@ -570,8 +570,9 @@ body.no-scroll { overflow: hidden; }
 .list .acts a.btn { text-decoration: none; }
 /* 開啟貼文 ↗：窄版五顆平分會擠出框外 → 依文字寬、其他按鈕分剩下的 */
 .list .acts .act-open { flex: 0 0 auto; }
-.is-side .list .acts { gap: var(--space-tight); }
-.is-side .list .acts .btn { flex: 1 1 auto; padding: 0 var(--space-tight); }
+/* 側邊欄 320px：五顆（含垃圾桶）要擠在同一列 → 間距 4、左右內距 4、不換行 */
+.is-side .list .acts { gap: var(--space-micro); flex-wrap: nowrap; }
+.is-side .list .acts .btn { flex: 1 1 auto; padding: 0 var(--space-micro); }
 /* 刪除：側邊欄與手機改紅色垃圾桶圖示（文字留著當按鈕名稱，字級 0 不顯示；處理中只顯示轉圈） */
 .is-side .list .acts .btn.btn-del, .is-side #listCard[data-view=card] .list .acts .btn.btn-del { flex: 0 0 32px; width: 32px; min-width: 32px; padding: 0; font-size: 0; gap: 0; justify-content: center; }
 @media (max-width: 820px) {
