@@ -801,7 +801,7 @@ body.no-scroll { overflow: hidden; }
 .bgq-acts { margin: var(--space-tight) 0 0 18px; display: flex; gap: var(--space-tight); }
 .bgq-note { margin: var(--space-tight) 0 0 18px; color: #b42318; }
 .bgq-note[hidden] { display: none; }
-.bgq-live { margin-top: var(--space-tight); padding-top: var(--space-tight); border-top: 1px solid var(--line); }
+.bgq-live { margin-bottom: var(--space-tight); padding-bottom: var(--space-tight); border-bottom: 1px solid var(--line); }
 .bgq-live[hidden] { display: none; }
 .bgq-h { margin: 0 0 var(--space-micro); font-weight: 600; color: #b42318; }
 .bgq-live ul { margin: 0 0 var(--space-tight); padding-left: 18px; }

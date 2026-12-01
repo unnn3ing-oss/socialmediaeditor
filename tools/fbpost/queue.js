@@ -3,6 +3,7 @@
 //   重新開啟頁面：還沒送完的（wait、run）由呼叫端問要不要繼續；IndexedDB 讀寫失敗（無痕等）只存在記憶體，不影響送出
 const DB = 'tbx-fbpost-queue', STORE = 'jobs';
 export const FAIL_KEEP_MS = 24 * 3600 * 1000;
+export const OK_KEEP = 5;   // 完成的只留最新 5 則，其餘自動移除（失敗的不受限，2026-12-01）
 
 function openDb(idb) {
   return new Promise((resolve, reject) => {
@@ -49,6 +50,8 @@ export function createQueue({ idb = globalThis.indexedDB, onChange = () => {}, n
           // 完成：照片與編輯狀態不再需要，清掉並刪除暫存（畫面上留一列「完成」）
           job.payload = null; job.state = null; job.hist = null;
           await del(job.id);
+          const oks = jobs.filter((j) => j.status === 'ok').sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+          for (const old of oks.slice(OK_KEEP)) jobs.splice(jobs.indexOf(old), 1);
         } else await put(job);
         changed();
       }

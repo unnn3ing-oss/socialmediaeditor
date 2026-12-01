@@ -20,6 +20,11 @@ async function mk(t, handlers) {
 const REC = (at) => ({ pageId: '111', postId: '111_5', message: '看更多新聞內容\nhttps://x', at });
 // 對排程中（還沒發布）的貼文留言：臉書回 (#100) subcode 33
 const NOT_YET = () => Response.json({ error: { code: 100, error_subcode: 33, message: "Unsupported post request. Object with ID '111_5' does not exist, cannot be loaded due to missing permissions" } }, { status: 400 });
+// 粉專已排程清單（2026-12-01：100-33 後先從這裡找新時間）
+const SCHED = (list) => () => ({ data: list.map(([id, at]) => ({ id, scheduled_publish_time: at })) });
+const NO_SCHED = SCHED([]);
+// 等貼文發布到上限（NY_MAX 次）
+const waitAll = async (obj, n = 30) => { for (let i = 0; i < n; i++) await obj.alarm(); };
 const comments = (f) => f.calls.filter((c) => c.method === 'POST' && /\/comments$/.test(c.path));
 // 留言都結束後：鬧鐘改排 14 天後清除
 const DAY = 86400 * 1000;
@@ -61,9 +66,9 @@ test('到點已發布 → 留言一次、done', async (t) => {
   assert.equal(comments(f).length, 1, '再觸發也不重複留言');
 });
 
-test('先留言；臉書回 100-33 才查，臉書時間變了 → 跟著新時間、次數歸零、不提醒', async (t) => {
+test('先留言；臉書回 100-33 才從已排程清單找新時間，時間變了 → 跟著新時間、次數歸零、不提醒、不直接讀貼文', async (t) => {
   const newAt = nowSec() + 7200;
-  const { f, state, obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111_5': () => ({ id: '111_5', is_published: false, scheduled_publish_time: newAt }) });
+  const { f, state, obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': SCHED([['111_9', newAt + 5], ['111_5', newAt]]) });
   await post('arm', REC(nowSec() - 60));
   await obj.alarm();
   const s = await post('status');
@@ -71,18 +76,53 @@ test('先留言；臉書回 100-33 才查，臉書時間變了 → 跟著新時�
   assert.equal(s.items[0].attempts, 0); assert.equal(s.alert, null);
   assert.equal(await state.storage.getAlarm(), (newAt + 60) * 1000);
   assert.equal(comments(f).length, 1, '先試留一次');
+  assert.ok(!f.calls.some((c) => c.method === 'GET' && c.path === '/111_5'), '清單找得到就不直接讀貼文');
+});
+
+test('已排程清單在第 2 頁才找到；最多讀 2 頁', async (t) => {
+  const newAt = nowSec() + 7200;
+  const { f, obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': (c) => (c.query.after ? { data: [{ id: '111_5', scheduled_publish_time: newAt }] } : { data: [{ id: '111_1', scheduled_publish_time: 1 }], paging: { cursors: { after: 'A' }, next: 'https://x' } }) });
+  await post('arm', REC(nowSec() - 60));
+  await obj.alarm();
+  assert.equal((await post('status')).at, newAt);
+  assert.equal(f.calls.filter((c) => c.path === '/111/scheduled_posts').length, 2);
+});
+
+test('已排程清單時間相同（臉書延遲發布）：每 10 秒再試、約 2 分鐘不提醒不算失敗；之後提醒「貼文尚未發布…」每 60 秒；發布後留上就撤', async (t) => {
+  const at = nowSec() - 60;
+  let pub = false;
+  const { f, state, obj, post } = await mk(t, { 'POST /111_5/comments': () => (pub ? { id: 'C1' } : NOT_YET()), 'GET /111/scheduled_posts': () => (pub ? { data: [] } : { data: [{ id: '111_5', scheduled_publish_time: at }] }) });
+  await post('arm', REC(at));
+  await obj.alarm();
+  let s = await post('status');
+  assert.equal(s.items[0].attempts, 0); assert.equal(s.alert, null); assert.equal(s.status, 'pending');
+  let a = await state.storage.getAlarm();
+  assert.ok(a > Date.now() + 9000 && a <= Date.now() + 10000, '10 秒後再試');
+  for (let i = 1; i < 12; i++) await obj.alarm();
+  assert.equal((await post('status')).alert, null, '2 分鐘內不提醒');
+  await obj.alarm();
+  s = await post('status');
+  assert.equal(s.alert.error, '貼文尚未發布，發布後會補留言'); assert.equal(s.alert.notYet, true); assert.equal(s.alert.failed, false);
+  assert.equal(s.items[0].attempts, 0, '不算留言失敗');
+  a = await state.storage.getAlarm();
+  assert.ok(a > Date.now() + 59000 && a <= Date.now() + 60000, '之後每 60 秒');
+  pub = true;
+  await obj.alarm();
+  s = await post('status');
+  assert.equal(s.status, 'done'); assert.equal(s.alert, null);
+  assert.equal(comments(f).length, 14);
 });
 
 test('臉書時間是 ISO 字串也能比對', async (t) => {
   const newAt = nowSec() + 7200;
-  const { obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111_5': () => ({ id: '111_5', is_published: false, scheduled_publish_time: new Date(newAt * 1000).toISOString() }) });
+  const { obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': SCHED([['111_5', new Date(newAt * 1000).toISOString()]]) });
   await post('arm', REC(nowSec() - 60));
   await obj.alarm();
   assert.equal((await post('status')).at, newAt);
 });
 
 test('留言 100-33、查貼文也不存在（HTTP 404）→ canceled，操作紀錄記一筆', async (t) => {
-  const { f, obj, post, env } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111_5': () => gErr(100, 404, 'does not exist') });
+  const { f, obj, post, env } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': () => gErr(100, 404, 'does not exist') });
   await post('arm', { ...REC(nowSec() - 60), title: '測試標題' });
   await obj.alarm();
   const s = await post('status');
@@ -155,17 +195,27 @@ test('沒有紀錄時 status 回 none、retime／cancel 不出錯', async (t) =>
   assert.equal((await post('cancel')).ok, true);
 });
 
-test('還沒發布、臉書沒給新時間：照重試，第 4 次（2 分鐘）提醒「貼文還沒發布」，第 5 次 failed', async (t) => {
-  const { obj, state, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111_5': () => ({ is_published: false }) });
+test('清單沒有、直接讀也還沒發布（沒給新時間）：等待到上限（約 20 分鐘）才標「貼文遲遲未發布」', async (t) => {
+  const { obj, state, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': () => ({ is_published: false }) });
+  await post('arm', REC(nowSec() - 60));
+  await waitAll(obj, 29);
+  let s = await post('status');
+  assert.equal(s.status, 'pending'); assert.equal(s.alert.error, '貼文尚未發布，發布後會補留言');
+  await obj.alarm();
+  s = await post('status');
+  assert.equal(s.status, 'failed'); assert.equal(s.alert.error, '貼文遲遲未發布'); assert.equal(s.items[0].attempts, 0);
+  await assertPurge(state);
+});
+
+test('清單沒有、直接讀被擋（#10）：照一般重試，第 4 次提醒「找不到貼文（可能已刪除）」；中途發布了就留上', async (t) => {
+  const deny = () => Response.json({ error: { code: 10, message: '(#10) denied' } }, { status: 400 });
+  const { obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': deny });
   await post('arm', REC(nowSec() - 60));
   for (let i = 0; i < 3; i++) await obj.alarm();
   assert.equal((await post('status')).alert, null);
   await obj.alarm();
-  assert.equal((await post('status')).alert.error, '貼文還沒發布');
-  await obj.alarm();
   const s = await post('status');
-  assert.equal(s.status, 'failed'); assert.equal(s.alert.error, '貼文還沒發布');
-  await assertPurge(state);
+  assert.equal(s.alert.error, '找不到貼文（可能已刪除）'); assert.equal(s.items[0].attempts, 4);
 });
 
 test('留言送出後回應遺失：重試前先查，臉書上已有就不再留', async (t) => {
@@ -750,27 +800,34 @@ test('先留言：一次就成功只打留言一次，不查發布狀態', async
   assert.deepEqual(fb.map((c) => c.method + ' ' + c.path), ['POST /111_5/comments']);
 });
 
-test('讀取被拒：馬上通知系統管理者＋錯誤紀錄 read_denied（同粉專 24 小時一次）；發文者照 2 分鐘規則', async (t) => {
+test('清單讀取被拒：等待不發系統通知；約 2 分鐘通知發文者「貼文尚未發布」；到上限才通知系統管理者＋read_denied；之後留言成功自動撤回', async (t) => {
   const deny = () => Response.json({ error: { code: 10, message: "(#10) requires 'pages_read_engagement'" } }, { status: 400 });
-  const { obj, post, env } = await mkEnvTimer(t, { 'POST /111_5/comments': NOT_YET, 'GET /111_5': deny }, { SYS_STAFF_ID: 'SYS1' });
+  let ok = false;
+  const { obj, post, env } = await mkEnvTimer(t, { 'POST /111_5/comments': () => (ok ? { id: 'C1' } : NOT_YET()), 'GET /111/scheduled_posts': deny, 'GET /111_5': deny }, { SYS_STAFF_ID: 'SYS1' });
   await post('arm', { ...REC(nowSec() - 60), pageName: '新聞', title: '標題甲', by: 'A1' });
-  await obj.alarm();
-  const msgs = () => env.DB.raw.prepare('SELECT m.body, t.uid FROM staff_msgs m JOIN staff_msg_to t ON t.msg_id = m.id').all();
-  assert.equal(msgs().length, 1); assert.equal(msgs()[0].uid, 'SYS1'); assert.match(msgs()[0].body, /新聞 讀不到貼文狀態（臉書碼 10）.*標題甲/);
-  assert.equal(env.DB.raw.prepare("SELECT * FROM logs WHERE code = 'read_denied'").all().length, 1);
-  assert.equal(notices(env).length, 0, '發文者還沒通知');
-  for (let i = 0; i < 2; i++) await obj.alarm();
-  assert.equal(msgs().length, 1, '24 小時內不重複');
+  const msgs = () => { try { return env.DB.raw.prepare('SELECT m.body, m.recall, t.uid FROM staff_msgs m JOIN staff_msg_to t ON t.msg_id = m.id').all(); } catch { return []; } };
+  await waitAll(obj, 12);
+  assert.equal(msgs().length, 0, '等待中不發系統通知');
   assert.equal(notices(env).length, 0);
   await obj.alarm();
-  assert.equal(notices(env).length, 1, '第 4 次（2 分鐘）通知發文者');
-  assert.equal(notices(env)[0].error, '貼文還沒發布');
+  assert.equal(notices(env).length, 1, '約 2 分鐘通知發文者');
+  assert.equal(notices(env)[0].error, '貼文尚未發布，發布後會補留言');
+  await waitAll(obj, 17);
+  assert.equal(msgs().length, 1); assert.equal(msgs()[0].uid, 'SYS1'); assert.match(msgs()[0].body, /新聞 讀不到貼文狀態（臉書碼 10）.*標題甲/);
+  assert.equal(env.DB.raw.prepare("SELECT * FROM logs WHERE code = 'read_denied'").all().length, 1);
+  assert.equal(notices(env)[0].error, '貼文遲遲未發布');
+  // 列表看到已發佈 → 留上 → 系統通知撤回
+  ok = true;
+  await post('status', { sync: { published: true } });
+  await obj.alarm();
+  assert.equal((await post('status')).status, 'done');
+  assert.equal(msgs()[0].recall, 1, '同粉專留言成功，系統通知自動撤回');
 });
 
 test('列表校正（已排程）：100-33 失敗的貼文，列表看到新時間 → 恢復等待、通知撤掉、改用臉書時間', async (t) => {
-  const { obj, post, env, state } = await mkEnvTimer(t, { 'POST /111_5/comments': NOT_YET, 'GET /111_5': () => ({ is_published: false }) });
+  const { obj, post, env, state } = await mkEnvTimer(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': () => ({ is_published: false }) });
   await post('arm', MULTI(nowSec() - 60));
-  for (let i = 0; i < 5; i++) await obj.alarm();
+  await waitAll(obj);
   let s = await post('status');
   assert.deepEqual(s.items.map((x) => x.status), ['failed', 'failed', 'failed']);
   assert.equal(notices(env).length, 1);
@@ -821,9 +878,9 @@ test('列表校正：已發布確認過的、影片、沒紀錄都不動', async
 });
 
 test('工具改時間（retime）也能救回 100-33 失敗的留言', async (t) => {
-  const { obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111_5': () => ({ is_published: false }) });
+  const { obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': () => ({ is_published: false }) });
   await post('arm', REC(nowSec() - 60));
-  for (let i = 0; i < 5; i++) await obj.alarm();
+  await waitAll(obj);
   assert.equal((await post('status')).status, 'failed');
   const at = nowSec() + 3600;
   assert.equal((await post('retime', { at })).ok, true);
@@ -841,7 +898,7 @@ test('已發布後留言 100-33（不是還沒發布）：不再查貼文，照�
 
 test('先 100-33 後改因別的錯誤失敗：不再顯示「貼文還沒發布」', async (t) => {
   let n = 0;
-  const { obj, post } = await mk(t, { 'POST /111_5/comments': () => (n++ === 0 ? NOT_YET() : gErr(2, 500, 'temporary')), 'GET /111_5': () => ({ is_published: false }), 'GET /111_5/comments': () => ({ data: [] }) });
+  const { obj, post } = await mk(t, { 'POST /111_5/comments': () => (n++ === 0 ? NOT_YET() : gErr(2, 500, 'temporary')), 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': () => ({ is_published: false }), 'GET /111_5/comments': () => ({ data: [] }) });
   await post('arm', REC(nowSec() - 60));
   await obj.alarm();
   assert.equal((await post('status')).items[0].notYet, true);

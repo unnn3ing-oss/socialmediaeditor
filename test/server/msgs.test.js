@@ -124,3 +124,17 @@ test('systemMsg：系統自動通知發給系統管理者＋權限組有 notify 
   assert.equal(await systemMsg(env, '再一次', 'rd:111'), null, '同 key 去重');
   assert.equal(await systemMsg(env, '別的粉專', 'rd:222'), 2);
 });
+
+test('系統通知不列在管理頁「發送通知」；recallSystem 依代號撤回並清掉去重', async (t) => {
+  const { env, sys } = await setup(t);
+  const { systemMsg, recallSystem } = await import('../../server/core/msgs.js');
+  await post(env, sys, '/admin/msgs', { mode: 'all', body: '人發的' });
+  assert.equal(await systemMsg(env, '新聞 讀不到貼文狀態', 'rd:111'), 1);
+  const items = (await call(env, '/admin/msgs', { headers: sys })).body.data.items;
+  assert.deepEqual(items.map((x) => x.body), ['人發的']);
+  assert.equal((await call(env, '/staff/me/msgs', { headers: sys })).body.data.items.length, 2, '收件人還是收得到');
+  assert.equal(await recallSystem(env, 'rd:222'), 0);
+  assert.equal(await recallSystem(env, 'rd:111'), 1);
+  assert.deepEqual((await call(env, '/staff/me/msgs', { headers: sys })).body.data.items.map((x) => x.body), ['人發的']);
+  assert.equal(await systemMsg(env, '又讀不到', 'rd:111'), 1, '撤回後去重清掉，再發生會再通知');
+});

@@ -1926,3 +1926,29 @@ test('已排程／已發佈列表：第 1 則留言移除預覽結果接在留�
   assert.match(await page.textContent('#tab-pub li[data-id="111_6"] .cm'), /第 1 則移除預覽失敗/);
   await page.close();
 });
+
+test('背景送出清單：失敗排最上面，再來是完成；完成只留最新 5 則，失敗一直保留', async () => {
+  const { page, api, errors } = await newPage('admin', { width: 1280, height: 900 });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  const send = async (title, pageId) => {
+    await page.click('#modeSeg [data-mode=text]');
+    await setTitle(page, title);
+    await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
+    if (!(await page.isChecked(chip(pageId) + ' input').catch(() => false))) await page.click(chip(pageId) + ' .chip-l');
+    const n = api.posts.length;
+    await page.click('#sendBtn');
+    if (await page.waitForSelector('#cfDlg[open]', { timeout: 800 }).catch(() => null)) await page.click('#cfYes');   // 娛樂沒有文字 UTM 的提醒
+    for (let i = 0; i < 100 && api.posts.length <= n; i++) await page.waitForTimeout(50);
+    await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0');
+  };
+  await send('失敗那則', '222');
+  for (let i = 1; i <= 6; i++) await send('成功' + i, '111');
+  if (await page.isHidden('#bgqPop')) await page.click('#bgqBtn');
+  await page.waitForSelector('#bgqList li');
+  const names = await page.$$eval('#bgqList .bgq-name', (els) => els.map((e) => e.textContent));
+  assert.deepEqual(names, ['失敗那則', '成功6', '成功5', '成功4', '成功3', '成功2'], names.join('、'));
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-bgq-order.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+});

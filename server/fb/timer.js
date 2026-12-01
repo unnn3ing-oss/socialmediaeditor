@@ -5,7 +5,7 @@ import { postComment, editAfterPost, postFirstNoPreview, finishNoPreview, npHead
 import { setNotice, logCommentFail } from './notices.js';
 import { PTYPES, logEvent } from '../core/logs.js';
 import { audit } from '../core/staff.js';
-import { systemMsg } from '../core/msgs.js';
+import { systemMsg, recallSystem } from '../core/msgs.js';
 async function callTimer(env, postId, action, body) {
   if (!env.FB_TIMER) throw new Error('FB_TIMER 未綁定');
   const stub = env.FB_TIMER.get(env.FB_TIMER.idFromName(String(postId)));
@@ -27,7 +27,13 @@ const FIRST_DELAY = 60;                    // 排定時間後 60 秒第一次檢
 const RETRY = [30, 30, 60, 240];
 const MAX_ATTEMPTS = 5;
 const MAX_RETIMES = 20;                    // 到點還沒發布的追蹤次數上限
-const MAX_RETIMES_VIDEO = 60;              // 影片：臉書處理長影片可能超過 20 分鐘，放寬到約 1 小時
+const MAX_RETIMES_VIDEO = 60;
+// 貼文還沒發布（臉書延遲發布、或讀不到狀態）的等待（2026-12-01）：不算留言失敗
+//   前 NY_FAST 次每 NY_FAST_SEC 秒（約 2 分鐘）不提醒；之後提醒「貼文尚未發布，發布後會補留言」，每 NY_SLOW_SEC 秒，到 NY_MAX 次（約 20 分鐘）標「貼文遲遲未發布」
+export const NY_FAST = 12, NY_FAST_SEC = 10, NY_SLOW_SEC = 60, NY_MAX = 30;
+const SCHED_PAGES = 2;                     // 找新排程時間：讀 /{page}/scheduled_posts 每頁 50、最多 2 頁
+export const NY_WAIT = '貼文尚未發布，發布後會補留言';
+export const NY_LATE = '貼文遲遲未發布';              // 影片：臉書處理長影片可能超過 20 分鐘，放寬到約 1 小時
 export const PURGE_AFTER = 14 * 86400 * 1000;   // 留言全部結束（完成／取消／失敗）後 14 天刪除整筆紀錄（隱私權政策）
 const nowSec = () => Math.floor(Date.now() / 1000);
 const toSec = (v) => (typeof v === 'number' ? v : Number.isFinite(Date.parse(v)) ? Math.floor(Date.parse(v) / 1000) : null);
@@ -76,7 +82,9 @@ export function briefOf(it) {
   const c = it.ecode, msg = String(it.error || '');
   if (msg === CASCADE) return '前一則失敗，未留';
   if (msg.includes('找不到粉專 token')) return '找不到粉專權杖';
-  if (msg.includes('貼文遲遲未發布') || it.notYet) return '貼文還沒發布';
+  if (msg.includes(NY_LATE)) return NY_LATE;
+  if (it.notYet) return it.status === 'failed' ? NY_LATE : NY_WAIT;
+  if (it.missing) return '找不到貼文（可能已刪除）';
   if (it.status === 'failed' && it.unsure) return '可能已留上，請到臉書確認';
   if ([4, 17, 32, 613, 80001].includes(c)) return '臉書限流';
   if (c === 190 || c === 102) return '權杖失效';
@@ -88,12 +96,13 @@ export function briefOf(it) {
 const seqOf = (it, i) => (Number.isInteger(it.n) && it.n > 0 ? it.n : i + 1);
 export function alertOf(rec) {
   if (rec.canceled) return null;   // 整則取消（貼文刪除）就不再提醒
-  const i = rec.items.findIndex((x) => x.status === 'failed' || (open(x) && (x.attempts || 0) >= ALERT_AT));
+  // 等貼文發布中（notYet）：超過約 2 分鐘才提醒（不算留言失敗）
+  const i = rec.items.findIndex((x) => x.status === 'failed' || (open(x) && ((x.attempts || 0) >= ALERT_AT || (x.notYet && (x.nyWait || 0) > NY_FAST))));
   if (i < 0) return null;
   const it = rec.items[i];
   // seq＝使用者看到的「第幾則」（立即發布第 1 則當場留好時，交給計時器的從第 2 則開始）；idx＝rec.items 位置
   // error＝給使用者看的簡短概述（通知卡、列表、即時狀態）；完整說明（含步驟）與臉書原文只進錯誤日誌
-  return { seq: seqOf(it, i), idx: i, error: briefOf(it), failed: it.status === 'failed', attempts: it.attempts || 0 };
+  return { seq: seqOf(it, i), idx: i, error: briefOf(it), failed: it.status === 'failed', attempts: it.attempts || 0, ...(it.notYet ? { notYet: true } : {}) };
 }
 
 function normCross(body) {
@@ -122,7 +131,7 @@ function normItems(body, allowEmpty) {
 // 可以恢復的留言（2026-11-26）：還在等的、因「貼文還沒發布」失敗的（含其後連帶失敗的）、因「貼文已刪除」取消的
 function stuckOf(rec) {
   const i = rec.items.findIndex((x) => x.status === 'failed');
-  const notYet = i >= 0 && rec.items[i].notYet ? i : -1;
+  const notYet = i >= 0 && (rec.items[i].notYet || rec.items[i].missing) ? i : -1;
   return { notYet, gone: !!rec.gone && rec.items.some((x) => x.status === 'canceled') };
 }
 const revivable = (rec) => { const k = stuckOf(rec); return rec.items.some(open) || k.notYet >= 0 || k.gone; };
@@ -132,7 +141,7 @@ function revive(rec) {
   rec.items.forEach((x, j) => {
     if (!(open(x) || (k.notYet >= 0 && j >= k.notYet && x.status === 'failed') || (k.gone && x.status === 'canceled'))) return;
     x.status = x.unsure || x.status === 'posting' ? 'posting' : 'pending';
-    x.attempts = 0; delete x.error; delete x.ecode; delete x.eraw; delete x.logged; delete x.notYet;
+    x.attempts = 0; delete x.error; delete x.ecode; delete x.eraw; delete x.logged; delete x.notYet; delete x.nyWait; delete x.missing;
   });
   if (k.gone) { delete rec.canceled; delete rec.gone; }
   delete rec.purgeAt;
@@ -181,7 +190,7 @@ export class FbCommentTimer {
         if (x.status !== 'failed' && !open(x)) continue;
         // 上次沒收到臉書回應的先查再留；舊紀錄（沒有 v，分不出是哪種失敗）有試過的一律先查，避免重複
         x.status = x.unsure || x.status === 'posting' || (!rec.v && (x.attempts || 0) > 0) ? 'posting' : 'pending';
-        x.attempts = 0; delete x.error; delete x.ecode; delete x.eraw; delete x.logged;
+        x.attempts = 0; delete x.error; delete x.ecode; delete x.eraw; delete x.logged; delete x.notYet; delete x.nyWait; delete x.missing;
       }
       if (!rec.published) rec.retimes = 0;
       delete rec.purgeAt;
@@ -242,27 +251,74 @@ export class FbCommentTimer {
     } catch { /* 通知失敗不影響 */ }
   }
 
-  // 留言回「找不到物件」（還沒發布時）：這時才查貼文狀態
+  // 在粉專「已排程貼文清單」找這則（直接讀貼文常被擋 #10，清單讀得到）：回 { at } 找到、null 沒有；讀不到丟錯
+  async findScheduled(rec, token) {
+    let after;
+    for (let p = 0; p < SCHED_PAGES; p++) {
+      const d = await graph(this.env, 'GET', '/' + rec.pageId + '/scheduled_posts', { fields: 'id,scheduled_publish_time', limit: 50, after }, token);
+      const hit = (d.data || []).find((x) => String(x.id) === rec.postId);
+      if (hit) return { at: toSec(hit.scheduled_publish_time) };
+      after = d.paging && d.paging.next && d.paging.cursors && d.paging.cursors.after;
+      if (!after) break;
+    }
+    return null;
+  }
+
+  // 臉書上的排程時間變了（改晚／改早）：跟著新時間、次數歸零、不提醒；超過上限回 false
+  async followTime(rec, fbAt) {
+    if (!fbAt || fbAt === rec.at) return false;
+    rec.retimes = (rec.retimes || 0) + 1;
+    if (rec.retimes > MAX_RETIMES) return false;
+    rec.at = fbAt; revive(rec);
+    await this.state.storage.put('rec', rec);
+    await this.schedule(rec);
+    return true;
+  }
+
+  // 留言回「找不到物件」（還沒發布的排程貼文）：
+  //   ① 已排程清單找到 → 時間不同就跟著改；相同＝臉書延遲發布 → 等待（不算失敗）
+  //   ② 清單沒有 → 直接讀貼文：已發布 → 重留；已刪除 → 取消；還沒發布 → 同 ①；讀不到 → 一般重試（標「找不到貼文」）
+  //   ③ 清單讀不到 → 等待；等到上限才發系統通知（讀取被拒時）
   async notYet(rec, page, it, e) {
     it.status = 'pending'; delete it.unsure;
-    let post;
-    try {
-      post = await graph(this.env, 'GET', '/' + rec.postId, { fields: 'is_published,scheduled_publish_time' }, page.token);
-    } catch (e2) {
-      if (isGone(e2)) return this.gone(rec);
-      if (isReadDenied(e2)) await this.readDenied(rec, e2);
-      it.notYet = true;
-      return this.retry(rec, it, e, STEP.comment);
+    let found, listErr = null;
+    try { found = await this.findScheduled(rec, page.token); } catch (e2) { listErr = e2; }
+    if (!listErr) {
+      if (found) {
+        if (await this.followTime(rec, found.at)) return;
+        return this.waitPost(rec, it, null);
+      }
+      let post;
+      try {
+        post = await graph(this.env, 'GET', '/' + rec.postId, { fields: 'is_published,scheduled_publish_time' }, page.token);
+      } catch (e2) {
+        if (isGone(e2)) return this.gone(rec);
+        delete it.notYet; delete it.nyWait; it.missing = true;
+        return this.retry(rec, it, e, STEP.comment);
+      }
+      if (post.is_published) { rec.published = true; delete it.notYet; delete it.nyWait; delete it.missing; return this.retry(rec, it, e, STEP.comment); }
+      if (await this.followTime(rec, toSec(post.scheduled_publish_time))) return;
+      return this.waitPost(rec, it, null);
     }
-    if (post.is_published) { rec.published = true; delete it.notYet; return this.retry(rec, it, e, STEP.comment); }
-    const fbAt = toSec(post.scheduled_publish_time);
-    if (fbAt && fbAt !== rec.at) {
-      // 臉書上改了時間（改晚或改早）：跟著新時間、次數歸零、不提醒
-      rec.retimes = (rec.retimes || 0) + 1;
-      if (rec.retimes <= MAX_RETIMES) { rec.at = fbAt; revive(rec); await this.state.storage.put('rec', rec); return this.schedule(rec); }
+    if (isGone(listErr)) return this.gone(rec);
+    return this.waitPost(rec, it, isReadDenied(listErr) ? listErr : null);
+  }
+
+  // 等貼文發布：不加嘗試次數；前約 2 分鐘每 10 秒，之後每 60 秒並提醒；到上限標「貼文遲遲未發布」（列表校正可救回）
+  async waitPost(rec, it, denied) {
+    const s = this.state.storage;
+    it.notYet = true; delete it.missing;
+    it.nyWait = (it.nyWait || 0) + 1;
+    it.error = STEP.comment + '：' + NY_WAIT;
+    if (it.nyWait >= NY_MAX) {
+      it.status = 'failed'; it.error = STEP.comment + '：' + NY_LATE;
+      rec.items.slice(rec.items.indexOf(it) + 1).forEach((x) => { if (open(x)) { x.status = 'failed'; x.error = CASCADE; } });
+      if (denied) await this.readDenied(rec, denied);
+      await s.put('rec', rec);
+      return this.schedule(rec);
     }
-    it.notYet = true;
-    return this.retry(rec, it, e, STEP.comment);
+    await s.put('rec', rec);
+    return this.schedule(rec, Date.now() + (it.nyWait < NY_FAST ? NY_FAST_SEC : NY_SLOW_SEC) * 1000);
   }
 
   // 通知與錯誤日誌（notices.js）：提醒狀態有變才寫 D1；每則最後失敗只記一次錯誤日誌。寫失敗不影響留言
@@ -356,7 +412,7 @@ export class FbCommentTimer {
           const head = it.np === 'a' ? npHead(it.message) : '';
           const mine = (d.data || []).find((c) => c.from && String(c.from.id) === rec.pageId && (c.message === it.message || (head && c.message === head)) && !used.has(String(c.id)));
           if (mine) {
-            Object.assign(it, { status: 'done', commentId: String(mine.id) }); delete it.unsure; delete it.notYet;
+            Object.assign(it, { status: 'done', commentId: String(mine.id) }); delete it.unsure; delete it.notYet; delete it.nyWait; delete it.missing;
             rec.published = true;
             if (it.np && !it.preview) {
               if (head && head !== it.message && mine.message === head) Object.assign(it, await finishNoPreview(this.env, page.token, it.commentId, it.message, 'a'));
@@ -373,7 +429,8 @@ export class FbCommentTimer {
         if (it.np) { const x = await postFirstNoPreview(this.env, page.token, rec.postId, it.message, it.np); id = x.id; np = { preview: x.preview, ...(x.previewError ? { previewError: x.previewError } : {}) }; }
         else id = await postComment(this.env, page.token, rec.postId, it.message);
         Object.assign(it, { status: 'done', commentId: id }, np);
-        delete it.unsure; delete it.notYet;
+        delete it.unsure; delete it.notYet; delete it.nyWait; delete it.missing;
+        try { await recallSystem(this.env, 'rd:' + rec.pageId); } catch { /* 撤不了不影響 */ }
         rec.published = true;   // 留得上＝已發布
         await s.put('rec', rec);
         if (!it.np && seqOf(it, rec.items.indexOf(it)) === 1) await editAfterPost(this.env, page.token, id, it.message, rec.by);   // 第 1 則：開關打開時再編輯一次（試去連結預覽）
@@ -440,7 +497,7 @@ export class FbCommentTimer {
     const msg = ((step ? step + '：' : '') + String((e && e.message) || e)).slice(0, 200);
     if (!it) return;
     if (it.status === 'posting') it.unsure = true;   // 標失敗後也記得「可能已留」，按重新留言時先查再留
-    if (!isGone(e)) delete it.notYet;   // 改因別的錯誤失敗：不再算「貼文還沒發布」
+    if (!isGone(e)) { delete it.notYet; delete it.nyWait; }   // 改因別的錯誤失敗：不再算「貼文還沒發布」
     it.attempts = (it.attempts || 0) + 1;
     it.error = msg;
     if (e instanceof GraphError && Number.isInteger(e.code) && e.code > 0) it.ecode = e.code; else delete it.ecode;

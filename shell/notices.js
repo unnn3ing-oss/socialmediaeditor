@@ -88,7 +88,9 @@ export function createNotices({ api, openTool, toast = () => {}, onChange = () =
       const done = n.state === 'handled';
       const li = mk('li', 'acct-note' + (done ? ' is-handled' : ''));
       const top = mk('div', 'acct-note-top');
-      top.append(mk('b', null, `${n.pageName}｜第 ${n.seq} 則留言${n.failed ? '失敗' : '重試中'}`), mk('small', null, fmtNoteTime(n.at)));
+      // 貼文還沒發布（等發布中）不是留言失敗：標題寫「貼文尚未發布」（2026-12-01）
+      const wait = /^貼文(尚未|還沒|遲遲未)發布/.test(String(n.error || ''));
+      top.append(mk('b', null, wait ? `${n.pageName}｜${/^貼文遲遲未發布/.test(n.error) ? '貼文遲遲未發布' : '貼文尚未發布'}` : `${n.pageName}｜第 ${n.seq} 則留言${n.failed ? '失敗' : '重試中'}`), mk('small', null, fmtNoteTime(n.at)));
       li.append(top);
       if (n.title) { const tt = mk('div', 'acct-note-title', n.title); tt.title = n.title; li.append(tt); }
       if (n.error) { const er = mk('div', 'acct-note-err', n.error); er.title = n.error; li.append(er); }

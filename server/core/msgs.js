@@ -19,9 +19,15 @@ const SQLS = [
   'CREATE TABLE IF NOT EXISTS staff_msg_to (msg_id INTEGER NOT NULL, uid TEXT NOT NULL, read_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (msg_id, uid))',
   'CREATE INDEX IF NOT EXISTS staff_msg_to_uid ON staff_msg_to(uid)'
 ];
+const skeyReady = new WeakSet();
 async function ensureMsgs(env) {
   await ensureStaff(env);
   for (const s of SQLS) await ensureOnce(env.DB, s);
+  // skey（2026-12-01）：系統通知的代號（例 rd:<粉專>），問題解決時用它自動撤回；舊表自動補欄
+  if (env.DB && !skeyReady.has(env.DB)) {
+    try { await first(env, 'SELECT skey FROM staff_msgs LIMIT 1'); } catch { try { await run(env, "ALTER TABLE staff_msgs ADD COLUMN skey TEXT NOT NULL DEFAULT ''"); } catch { /* 另一個 isolate 剛補過 */ } }
+    skeyReady.add(env.DB);
+  }
 }
 
 async function readJson(request) {
@@ -73,10 +79,10 @@ async function send(request, env, who) {
   return ok(request, env, { id, count: r.uids.length });
 }
 
-// 最近 30 天已發送清單：每則含收件人（姓名、已讀時間）
+// 最近 30 天已發送清單：每則含收件人（姓名、已讀時間）；系統自動發的不列（2026-12-01，不用手動撤回）
 async function list(request, env) {
   const since = Date.now() - KEEP_DAYS * DAY;
-  const msgs = await all(env, 'SELECT id, at, from_uid, from_name, body, recall FROM staff_msgs WHERE at >= ? ORDER BY at DESC, id DESC LIMIT 200', since);
+  const msgs = await all(env, "SELECT id, at, from_uid, from_name, body, recall FROM staff_msgs WHERE at >= ? AND from_uid != 'SYSTEM' ORDER BY at DESC, id DESC LIMIT 200", since);
   if (!msgs.length) return ok(request, env, { items: [] });
   const rows = await all(env, 'SELECT t.msg_id, t.uid, t.read_at, s.name FROM staff_msg_to t LEFT JOIN staff s ON s.id = t.uid WHERE t.msg_id >= ? ORDER BY t.uid', msgs[msgs.length - 1].id);
   const by = new Map();
@@ -114,11 +120,21 @@ export async function systemMsg(env, body, key = '', dedupMs = DAY) {
   if (sys && !uids.includes(sys)) uids.push(sys);
   if (!uids.length) { await mark(); return 0; }
   const text = [...cleanBody(body)].slice(0, MAX_BODY).join('');
-  const ins = await run(env, 'INSERT INTO staff_msgs (at, from_uid, from_name, body) VALUES (?, ?, ?, ?)', Date.now(), 'SYSTEM', '系統', text);
+  const ins = await run(env, 'INSERT INTO staff_msgs (at, from_uid, from_name, body, skey) VALUES (?, ?, ?, ?, ?)', Date.now(), 'SYSTEM', '系統', text, String(key || ''));
   const id = Number(ins.meta && ins.meta.last_row_id);
   await env.DB.batch(uids.map((u) => env.DB.prepare('INSERT OR IGNORE INTO staff_msg_to (msg_id, uid, read_at) VALUES (?, ?, 0)').bind(id, u)));
   await mark();
   return uids.length;
+}
+
+// 問題解決（例：同粉專之後留言成功）：撤回這個代號的系統通知，並清掉去重，之後再發生還會通知。回撤回幾則
+export async function recallSystem(env, key) {
+  if (!env.DB || !key) return 0;
+  await ensureMsgs(env);
+  const r = await run(env, "UPDATE staff_msgs SET recall = 1 WHERE from_uid = 'SYSTEM' AND skey = ? AND recall = 0", String(key));
+  const n = Number((r.meta && r.meta.changes) || 0);
+  if (n && env.CACHE) { try { await env.CACHE.delete('sysmsg:' + key); } catch { /* 刪不了就等去重過期 */ } }
+  return n;
 }
 
 // 管理路由（adminExtras）；只有系統管理者（不用解鎖）

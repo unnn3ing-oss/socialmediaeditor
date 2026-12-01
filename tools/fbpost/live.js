@@ -2,7 +2,7 @@
 //   游標移上（或鍵盤聚焦）跳小視窗列出問題（粉專、第幾則、簡短概述、貼文摘要）；點按鈕才到「已發佈」列表
 //   資料：/staff/me/notices（只查 D1，不打臉書；權限組沒開「接收留言失敗通知」就隱藏）
 //   畫面開著時每 2 分鐘讀一次（分頁在背景不讀），新增發文打開／關閉時也讀一次
-import { $ } from './util.js';
+import { $, alertLine } from './util.js';
 
 const POLL_MS = 2 * 60 * 1000;
 
@@ -44,7 +44,7 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
     for (const x of items.slice(0, MAX_ROWS)) {
       const li = document.createElement('li');
       const b = document.createElement('b');
-      b.textContent = `${x.pageName}｜第 ${x.seq} 則留言${x.failed ? '失敗' : '重試中'}${x.error ? '：' + x.error : ''}`;
+      b.textContent = alertLine(x);
       li.append(b);
       if (x.title) { const s = document.createElement('span'); s.textContent = x.title; li.append(s); }
       ul.append(li);

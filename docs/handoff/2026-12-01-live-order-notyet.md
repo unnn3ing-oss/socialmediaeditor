@@ -17,15 +17,23 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `tools/fbpost/queue.js` | 成功超過 5 則自動移除最舊的 | ⬜ |
-| `tools/fbpost/bgq.js` | 排序、留言有問題區移到上方 | ⬜ |
-| `server/fb/timer.js` | `notYet` 改讀 scheduled_posts、等待不算失敗、alert 文字 | ⬜ |
-| `server/core/msgs.js` | 系統通知存 key、列表排除 SYSTEM、`recallSystem(key)` | ⬜ |
-| 前端提醒文字 | notYet 等待中顯示「貼文尚未發布…」 | ⬜ |
-| 測試 | timer、msgs 單元測試；bgq 排序 | ⬜ |
+| `tools/fbpost/queue.js` | 成功超過 5 則自動移除最舊的（`OK_KEEP`） | ✅ |
+| `tools/fbpost/bgq.js`、`index.html`、`fbpost.css` | 排序、留言有問題區移到上方 | ✅ |
+| `server/fb/timer.js` | `notYet`→`findScheduled`／`followTime`／`waitPost`（NY_FAST 12×10 秒、NY_MAX 30）、`missing`、留言成功 `recallSystem` | ✅ |
+| `server/core/msgs.js` | `skey` 欄、列表排除 SYSTEM、`recallSystem(key)` | ✅ |
+| 前端提醒文字 | `util.js` `postWait`／`alertLine`、`shell/notices.js` | ✅ |
+| 測試 | fb-timer、msgs、`test/fbpost-queue.test.js`、fbpost e2e「失敗排最上面」 | ✅ |
 
 ## 測試
 `npm test`；相關 e2e（fbpost、sidepanel、admin、company）。
 
 ## 注意
 不能直接推 main；後端需重新部署（正式＋測試）、外掛不升版號。
+
+## 第二段（使用者 2026-12-01 追加，等使用者看示意圖確認）
+- 送出後外掛側邊欄捲到最上方、聚焦文章網址
+- 送出鈕 3 秒緩衝：主色由左往右填滿，左側「停止」可取消（示意圖 scratchpad send-mock）
+- 即時狀態送出成功：綠底白字「✓ 送出成功」約 3 秒；有失敗時紅色優先（示意圖 live-mock）
+
+## 測試結果（第一段）
+npm test 869／870（既有 sidepanel opens site）；fbpost e2e 4 項既有失敗與 base 相同；admin 49 全過。

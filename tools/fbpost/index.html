@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="../../ui/fx.css">
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
-<link rel="stylesheet" href="fbpost.css?v=c2-space">
+<link rel="stylesheet" href="fbpost.css?v=live-order">
 <link rel="stylesheet" href="../../ui/compose/fx.css">
 <script>
   // 被外掛側邊欄（chrome-extension://）嵌入：先加 class，第一次畫面就是窄版按鈕，不閃爍
@@ -122,7 +122,7 @@
       <span class="grow"></span>
       <span class="live-wrap"><button type="button" class="live" id="liveState" hidden aria-describedby="liveTip"><i aria-hidden="true"></i><span id="liveText">即時狀態</span></button><div class="live-tip" id="liveTip" role="tooltip" hidden></div></span>
       <span class="bgq-wrap" id="bgqWrap" hidden><button type="button" class="bgq-pill" id="bgqBtn" aria-expanded="false" aria-controls="bgqPop"><i aria-hidden="true"></i><span id="bgqText"></span></button></span>
-      <div class="bgq-pop" id="bgqPop" role="dialog" aria-label="背景送出" hidden><ul class="bgq-list" id="bgqList"></ul><div class="bgq-live" id="bgqLive" hidden></div></div>
+      <div class="bgq-pop" id="bgqPop" role="dialog" aria-label="背景送出" hidden><div class="bgq-live" id="bgqLive" hidden></div><ul class="bgq-list" id="bgqList"></ul></div>
       <button type="button" class="xbtn" id="dlgClose" aria-label="關閉">×</button>
     </header>
     <div class="restore-bar" id="restoreBar" role="status" hidden><p id="restoreMsg"></p><p class="restore-late" id="restoreLate" hidden></p></div>

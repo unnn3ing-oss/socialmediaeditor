@@ -1,6 +1,6 @@
 // 背景送出清單（畫面）：網頁＝頁首右側膠囊「背景送出中 N 則 ▾」；外掛側邊欄＝併進「即時狀態」按鈕
 //   清單每列：送出中（進度）／等待中／完成（×）／失敗（重新編輯、再試一次、×）；側邊欄下方另列留言失敗
-import { $, fmt, copyText, COMMENT } from './util.js';
+import { $, fmt, copyText, COMMENT, alertLine } from './util.js';
 
 const WARN = { done: '警語已留言', armed: '警語排程後補留言', retry: '警語稍後重試', failed: '警語排定失敗' };
 import { busy, idle, shake } from '../../ui/fx.js';
@@ -110,7 +110,7 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     const ul = document.createElement('ul');
     for (const x of items.slice(0, 5)) {
       const li = document.createElement('li');
-      li.textContent = `${x.pageName}｜第 ${x.seq} 則留言${x.failed ? '失敗' : '重試中'}${x.error ? '：' + x.error : ''}`;
+      li.textContent = alertLine(x);
       ul.append(li);
     }
     const go = document.createElement('button'); go.type = 'button'; go.className = 'btn btn-secondary btn-sm'; go.textContent = '到已發佈查看';
@@ -133,8 +133,11 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     if (!jobs.length) { close(); }
     if (pop.hidden) return;
     list.textContent = '';
-    for (const j of [...jobs].reverse()) list.append(item(j));   // 最新的在上面
-    renderLive();
+    // 失敗在最上面，再來送出中／等待中，最後是完成；同類最新的在上面（2026-12-01）
+    const rank = (j) => (j.status === 'fail' ? 0 : j.status === 'ok' ? 2 : 1);
+    const order = jobs.map((j, i) => [j, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || b[1] - a[1]).map((x) => x[0]);
+    renderLive();   // 留言有問題（側邊欄）放在清單最上方
+    for (const j of order) list.append(item(j));
   }
   return { render, open, close, toggle };
 }

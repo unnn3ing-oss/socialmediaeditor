@@ -10,10 +10,15 @@ export const bounds = () => { const n = Date.now(); return { min: toLocalInput(n
 export const inRange = (at) => { const n = Math.floor(Date.now() / 1000); return Number.isFinite(at) && at >= n + MIN_S && at <= n + MAX_S; };
 
 export const COMMENT = { done: '已留言', armed: '排程後補留言', retry: '第 1 則稍後重試', pending: '等待補留言', posting: '等待補留言', none: '不留言', failed: '留言失敗', canceled: '已取消', retrying: '重新留言中' };
+// 貼文還沒發布（等發布中／遲遲未發布）：不是留言失敗，提醒文字不寫「第 N 則留言失敗」（2026-12-01）
+export const postWait = (error) => /^貼文(尚未|還沒|遲遲未)發布/.test(String(error || ''));
+// 即時狀態／清單的一行：「粉專｜第 N 則留言失敗：原因」或「粉專｜貼文尚未發布，發布後會補留言」
+export const alertLine = (x) => (postWait(x.error) ? `${x.pageName}｜${x.error}` : `${x.pageName}｜第 ${x.seq} 則留言${x.failed ? '失敗' : '重試中'}${x.error ? '：' + x.error : ''}`);
 export const commentState = (c) => {
   if (!c) return '';
   if (typeof c === 'string') return '留言：' + (COMMENT[c] || c);
   // 失敗提醒（後端 alert）：第 N 則失敗／重試中，附原因
+  if (c.alert && postWait(c.error)) return '留言：' + c.error;
   if (c.alert) return '留言：' + (c.failed ? '留言失敗' : '留言重試中') + '（第 ' + c.seq + ' 則' + (c.error ? '：' + c.error : '') + '）';
   const hid = c.preview === 'tried' ? '．第 1 則已試移除預覽' : c.preview === 'failed' ? '．第 1 則移除預覽失敗' : '';
   return '留言：' + (COMMENT[c.status] || c.status || '') + (c.error ? '（' + c.error + '）' : '') + hid;
