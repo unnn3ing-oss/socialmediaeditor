@@ -4,4 +4,4 @@
 - **來源**：舊「套版產生器」的 `resize.js`／`resize.css`，邏輯照原樣；選檔／拖曳／貼上改用 `tb.files.bind`，下載改用 `tb.download`。
 - **資料存哪**：只在記憶體；改「轉換方式」「輸出格式」不會清掉照片，只有「全部清除」或重新整理會清空。
 - **需要**：無（不需外掛、不需登入、沒有公司素材）。
-- **檔案**：`base.css`、`segmented.css`／`segmented.js`、`confirm.js` 是三個做圖工具（拼圖、尺寸、浮水印）各帶一份的共用底。
+- **檔案**：`ui/imgtool/` 的 `base.css`、`segmented.css`／`segmented.js`、`confirm.js` 是三個做圖工具（拼圖、尺寸、浮水印）共用的底，改了三個工具一起變。

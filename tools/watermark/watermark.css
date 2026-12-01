@@ -1,4 +1,4 @@
-/* 浮水印專用樣式（共用的上傳區、展示窗、縮圖樣式在 base.css） */
+/* 浮水印專用樣式（共用的上傳區、展示窗、縮圖樣式在 ui/imgtool/base.css） */
 /* ---- 浮水印 ---- */
 /* 位置：一個縮小的照片框，四個角各一顆按鈕（緊湊的 2×2，箭頭指向各自的角落） */
 .wm-corners { display: grid; grid-template-columns: repeat(2, 76px); grid-auto-rows: 52px; gap: 8px; width: max-content; padding: 8px; margin: 4px 0 8px; border-radius: var(--radius-card); border: 1px solid var(--border); background: var(--fill); }

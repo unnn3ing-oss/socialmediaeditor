@@ -11,7 +11,7 @@
 // =====================================================================================
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
-import { askConfirm, isImageFile } from './confirm.js';
+import { askConfirm, isImageFile } from '../../ui/imgtool/confirm.js';
 
 tb.init('collage');
 
