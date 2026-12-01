@@ -317,7 +317,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   assert.match(body, /name="image"; filename="fbpost\.png"/);
   const rows = await queueText(page);
   assert.match(rows, /新聞：發布成功；已留言/);
-  assert.match(rows, /娛樂：失敗（臉書拒絕）/);
+  assert.match(rows, /娛樂：貼文失敗（臉書拒絕）/);
   assert.equal(api.rundown.length, 0, 'RD 預設關');
   // 重新編輯：整則回到送出當下、新聞（已成功）鎖住、娛樂勾著、黃色提示一行、按鈕「再試一次」
   await page.click('#bgqBtn');
@@ -1455,7 +1455,7 @@ test('即時狀態（側邊欄）：留言失敗紅燈閃爍；點一下關新�
   await openPost(page);
   await page.waitForSelector('#liveState.is-bad');
   assert.notEqual(await page.$eval('#liveState', (e) => getComputedStyle(e).animationName), 'none');
-  assert.match(await page.getAttribute('#liveState', 'aria-label'), /留言有問題 1 則（娛樂）/);
+  assert.match(await page.getAttribute('#liveState', 'aria-label'), /留言失敗 1 則（娛樂）/);
   assert.equal(await page.isVisible('#liveTip'), false, '沒移上去不顯示小視窗');
   await page.hover('#liveState');
   await page.waitForSelector('#liveTip:not([hidden])');
@@ -1949,6 +1949,81 @@ test('背景送出清單：失敗排最上面，再來是完成；完成只留�
   const names = await page.$$eval('#bgqList .bgq-name', (els) => els.map((e) => e.textContent));
   assert.deepEqual(names, ['失敗那則', '成功6', '成功5', '成功4', '成功3', '成功2'], names.join('、'));
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-bgq-order.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('送出 3 秒緩衝：按鈕由左往右填滿、左側停止可取消（內容保留）；填滿才送出，捲回最上方聚焦網址；即時狀態綠底「送出成功」', async () => {
+  const { page, api, errors } = await newPage('admin', { width: 1280, height: 900 });
+  await page.addInitScript(() => { sessionStorage.setItem('test.sendDelay', '1'); window.__tbxSendDelay = 1500; });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await page.click('#modeSeg [data-mode=text]');
+  await setTitle(page, '緩衝測試');
+  await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
+  await page.click(chip(111) + ' .chip-l');
+  await page.click('#sendBtn');
+  await page.waitForSelector('#sendBtn.arming');
+  assert.equal(await page.isVisible('#sendStop'), true, '左側停止');
+  assert.match(await page.textContent('#sendBtn'), /秒後送出/);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-send-arming.png'), clip: { x: 600, y: 680, width: 540, height: 110 } });
+  await page.click('#sendStop');
+  await page.waitForSelector('#sendBtn:not(.arming)');
+  assert.equal(await page.isHidden('#sendStop'), true);
+  assert.equal(await page.inputValue('#link'), 'https://news.tvbs.com.tw/life/1', '停止後內容保留');
+  await page.waitForTimeout(1700);
+  assert.equal(api.posts.length, 0, '停止後沒有送出');
+  // 再按一次：填滿才送出
+  await page.click('#sendBtn');
+  await page.waitForTimeout(600);
+  assert.equal(api.posts.length, 0, '緩衝中還沒送');
+  await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.done === '1');
+  assert.equal(api.posts.length, 1);
+  assert.equal(await page.inputValue('#link'), '', '送出後清空');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'link', '游標停在文章網址');
+  await page.waitForSelector('#liveState.is-okflash');
+  assert.match(await page.textContent('#liveState'), /送出成功/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('即時狀態：失敗分「貼文失敗」「留言失敗」，貼文尚未發布不算失敗；清單標「貼文」「留言」', async () => {
+  const notes = { enabled: true, items: [{ kind: 'post', pageName: '新聞', seq: 1, failed: true, error: '權限不足' }, { kind: 'post', pageName: '國際', seq: 1, failed: false, error: '貼文尚未發布，發布後會補留言' }] };
+  const { page } = await newPage('admin', { width: 1280, height: 900 }, { notices: notes });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await page.waitForFunction(() => /留言失敗 1/.test(document.getElementById('liveText').textContent));
+  await page.click('#modeSeg [data-mode=text]');
+  await setTitle(page, '會失敗');
+  await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
+  await page.click(chip(222) + ' .chip-l');
+  await page.click('#sendBtn');
+  if (await page.waitForSelector('#cfDlg[open]', { timeout: 800 }).catch(() => null)) await page.click('#cfYes');
+  await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0' && document.getElementById('bgqBtn').dataset.done === '1');
+  assert.match(await page.textContent('#bgqText'), /貼文失敗 1 則/);
+  if (await page.isHidden('#bgqPop')) await page.click('#bgqBtn');
+  assert.match(await page.textContent('#bgqList .is-fail'), /貼文.*會失敗[\s\S]*娛樂：貼文失敗（臉書拒絕）/);
+  await page.close();
+});
+
+test('外掛側邊欄：3 秒緩衝與送出成功（截圖用＋送出後聚焦網址）', async () => {
+  const { page, errors } = await sidePage({ notices: { enabled: true, items: [] } });
+  await page.addInitScript(() => { sessionStorage.setItem('test.sendDelay', '1'); window.__tbxSendDelay = 3000; });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.evaluate(() => document.documentElement.classList.add('is-side'));
+  await openPost(page);
+  await page.click('#modeSeg [data-mode=text]');
+  await setTitle(page, '側邊欄緩衝');
+  await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
+  await page.click(chip(111) + ' .chip-l');
+  await page.click('#sendBtn');
+  await page.waitForTimeout(1500);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'side-arming.png') });
+  await page.waitForSelector('#liveState.is-okflash', { timeout: 8000 });
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'side-okflash.png') });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'link');
+  const top = await page.$eval('#link', (e) => e.getBoundingClientRect().top);
+  assert.ok(top >= 0 && top < 400, '網址欄在畫面上方 ' + top);
   assert.deepEqual(errors, []);
   await page.close();
 });

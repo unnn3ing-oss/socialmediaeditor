@@ -32,8 +32,54 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     clearTimeout(tipTimer); tipTimer = setTimeout(() => $('sendWrap').classList.remove('tip-on'), 3000);
   });
 
-  // ---- 送出：檢查 → 整則存進背景送出佇列 → 畫面清空，可以馬上寫下一則 ----
+  // ---- 3 秒緩衝（2026-12-01）：按鈕主色由左往右填滿，左側「停止」（或 Esc）可取消；填滿才送出 ----
+  //   測試可設 window.__tbxSendDelay（毫秒，0＝不等）
+  let arming = false;
+  function countdown(btn) {
+    const ms = Number.isFinite(globalThis.__tbxSendDelay) ? globalThis.__tbxSendDelay : 3000;
+    if (ms <= 0) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const stop = $('sendStop'), t0 = performance.now();
+      let raf = 0;
+      const label = (left) => { btn.textContent = `${Math.max(1, Math.ceil(left / 1000))} 秒後送出…`; };
+      const tick = (now) => {
+        const el = now - t0;
+        btn.style.setProperty('--p', Math.min(100, (el / ms) * 100) + '%');
+        label(ms - el);
+        if (el < ms) raf = requestAnimationFrame(tick);
+      };
+      const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(false); } };
+      const end = (go) => {
+        cancelAnimationFrame(raf); clearTimeout(tm);
+        document.removeEventListener('keydown', esc, true);
+        stop.hidden = true; stop.onclick = null;
+        btn.classList.remove('arming'); btn.style.removeProperty('--p');
+        arming = false;
+        resolve(go);
+      };
+      arming = true;
+      idle(btn, null);   // 收掉「準備中」轉圈
+      btn.classList.add('arming'); btn.setAttribute('aria-busy', 'true');   // aria-busy：手機兩步驟期間不能上一步／取消
+      btn.style.setProperty('--p', '0%'); label(ms);
+      stop.hidden = false; stop.onclick = () => end(false);
+      document.addEventListener('keydown', esc, true);
+      const tm = setTimeout(() => end(true), ms);
+      raf = requestAnimationFrame(tick);
+      stop.focus({ preventScroll: true });
+    });
+  }
+
+  // 送出後（外掛側邊欄、網頁）：捲回最上方，游標停在文章網址
+  function toTop() {
+    for (const el of document.querySelectorAll('.post-body, .compose > .left, .compose > .right, .veil')) el.scrollTop = 0;
+    const link = $('link');
+    link.focus({ preventScroll: true });
+    link.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ---- 送出：檢查 → 3 秒緩衝 → 整則存進背景送出佇列 → 畫面清空，可以馬上寫下一則 ----
   $('sendBtn').addEventListener('click', async () => {
+    if (arming) return;
     const err = $('sendErr'); err.textContent = ''; err.dataset.auto = '';
     const c = targets.collect();
     if (c.error) { err.textContent = c.error; return; }
@@ -56,6 +102,14 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
         const miss = c.targets.map((t) => targets.page(t.page)).filter((p) => p && p.noTextUtm).map((p) => p.short);
         if (miss.length && !(await confirmBox('沒有設定文字 UTM', `${miss.join('、')} 沒有設定純文字貼文的 UTM，第 1 則留言的文章連結不會加 UTM。仍要送出嗎？（可到管理頁「粉專設定」填寫）`))) return;
       }
+      if (!(await countdown(btn))) {   // 按了停止：內容都保留
+        idle(btn, null); updateButton();
+        err.textContent = '已停止送出'; err.dataset.auto = '1';
+        $('sendWrap').classList.add('tip-on'); clearTimeout(tipTimer); tipTimer = setTimeout(() => $('sendWrap').classList.remove('tip-on'), 3000);
+        btn.focus();
+        return;
+      }
+      busy(btn, '送出中');
       const link = $('link').value.trim();
       if (link !== sentLink) { sendId = newSendId(); sentLink = link; unknown.clear(); }   // 換了文章＝新的一則
       const unsure = c.targets.map((t) => t.page).filter((id) => unknown.has(id));
@@ -82,6 +136,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       const adding = restored ? queue.replace(restored.jobId, job) : queue.add(job);   // 先進清單（同步），存 IndexedDB 在背景；重新編輯的取代原本那則
       queued = true;
       clearAll();
+      toTop();
       await adding;
       ok(btn, '已加入背景送出', null, updateButton, { disabled: true });
     } catch (e) {

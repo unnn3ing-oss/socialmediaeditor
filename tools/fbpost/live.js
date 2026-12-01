@@ -2,7 +2,7 @@
 //   游標移上（或鍵盤聚焦）跳小視窗列出問題（粉專、第幾則、簡短概述、貼文摘要）；點按鈕才到「已發佈」列表
 //   資料：/staff/me/notices（只查 D1，不打臉書；權限組沒開「接收留言失敗通知」就隱藏）
 //   畫面開著時每 2 分鐘讀一次（分頁在背景不讀），新增發文打開／關閉時也讀一次
-import { $, alertLine } from './util.js';
+import { $, alertLine, postWait } from './util.js';
 
 const POLL_MS = 2 * 60 * 1000;
 
@@ -12,18 +12,30 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
   const el = $('liveState'), tip = $('liveTip'), wrap = el.parentElement;
   const MAX_ROWS = 5;
   let hover = false, enabledNow = false, q = { active: 0, fail: 0, ok: 0, total: 0 };
-  let items = [], last = 0, req = 0, pending = null;
+  let items = [], last = 0, req = 0, pending = null, okUntil = 0, okTimer = 0;
+  // 失敗分清楚（2026-12-01）：貼文失敗＝背景送出失敗；留言失敗＝留言通知（「貼文尚未發布」不算失敗，另計等待發布）
+  const cFail = () => items.filter((x) => !postWait(x.error));
+  const cWait = () => items.filter((x) => postWait(x.error));
   function paint(enabled = enabledNow) {
     enabledNow = enabled;
     el.hidden = !enabled && !q.total;
-    const bad = items.length > 0 || q.fail > 0;
+    const cf = cFail().length, cw = cWait().length;
+    const bad = cf > 0 || q.fail > 0;
+    const flash = !bad && !q.active && okUntil > Date.now();
     el.classList.toggle('is-bad', bad);
-    el.classList.toggle('is-sending', q.active > 0);
-    $('liveText').textContent = '即時狀態' + (q.active ? `・送出中 ${q.active}` : q.fail ? `・失敗 ${q.fail}` : '');
+    el.classList.toggle('is-wait', !bad && cw > 0);
+    el.classList.toggle('is-sending', q.active > 0 && !flash);
+    el.classList.toggle('is-okflash', flash);
+    const parts = [q.fail ? `貼文失敗 ${q.fail}` : '', cf ? `留言失敗 ${cf}` : ''].filter(Boolean);
+    $('liveText').textContent = flash ? '送出成功'
+      : q.active ? `即時狀態・送出中 ${q.active}`
+      : parts.length === 2 ? parts.join('・')
+      : parts.length ? '即時狀態・' + parts[0]
+      : cw ? `即時狀態・等待發布 ${cw}` : '即時狀態';
     const pages = [...new Set(items.map((x) => x.pageName))].join('、');
-    const text = bad ? `留言有問題 ${items.length} 則（${pages}）` : '留言都正常';
+    const text = cf ? `留言失敗 ${cf} 則（${pages}）` : cw ? `貼文尚未發布 ${cw} 則（${pages}）` : '留言都正常';
     el.removeAttribute('title');   // 改用小視窗，不用瀏覽器的提示
-    el.setAttribute('aria-label', '即時狀態：' + text + (bad ? '，按一下到「已發佈」查看' : ''));
+    el.setAttribute('aria-label', '即時狀態：' + (flash ? '送出成功，' : '') + (q.fail ? `貼文失敗 ${q.fail} 則，` : '') + text + (bad ? '，按一下到「已發佈」查看' : ''));
     fillTip(text, bad);
     showTip(hover);
   }
@@ -32,10 +44,10 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
     // 背景送出摘要在上面（點按鈕打開清單），留言失敗照樣列在下面
     if (q.total) {
       const h = document.createElement('p'); h.className = 'live-q';
-      h.textContent = ['背景送出', q.active ? `送出中 ${q.active} 則` : '', q.fail ? `失敗 ${q.fail} 則` : '', q.ok ? `完成 ${q.ok} 則` : ''].filter(Boolean).join('・');
+      h.textContent = ['背景送出', q.active ? `送出中 ${q.active} 則` : '', q.fail ? `貼文失敗 ${q.fail} 則` : '', q.ok ? `完成 ${q.ok} 則` : ''].filter(Boolean).join('・');
       tip.append(h);
     }
-    if (!bad || !items.length) {
+    if (!items.length) {
       tip.append(items.length ? '' : '留言都正常');
       if (q.total) { const p = document.createElement('p'); p.textContent = '按「即時狀態」打開清單'; tip.append(p); }
       return;
@@ -44,7 +56,9 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
     for (const x of items.slice(0, MAX_ROWS)) {
       const li = document.createElement('li');
       const b = document.createElement('b');
-      b.textContent = alertLine(x);
+      const tag = document.createElement('span'); tag.className = 'fail-tag is-comment'; tag.textContent = '留言';
+      b.append(tag, alertLine(x));
+      if (postWait(x.error)) li.className = 'is-wait';
       li.append(b);
       if (x.title) { const s = document.createElement('span'); s.textContent = x.title; li.append(s); }
       ul.append(li);
@@ -89,6 +103,8 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
   document.addEventListener('visibilitychange', tick);
   return { refresh, items: () => items,
     setQueue(c) { q = { active: c.active || 0, fail: c.fail || 0, ok: c.ok || 0, total: c.total || 0 }; paint(); },
+    // 送出成功：綠底「✓ 送出成功」約 3 秒（有失敗時紅色優先）
+    okFlash(ms = 3000) { okUntil = Date.now() + ms; clearTimeout(okTimer); okTimer = setTimeout(() => paint(), ms + 20); paint(); },
     hideTip: () => showTip(false),
     goList: () => { if (items.length && onClick) onClick(items); } };
 }

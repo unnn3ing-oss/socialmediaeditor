@@ -1,5 +1,5 @@
 # 即時狀態排序＋貼文還沒發布不報留言失敗＋系統通知分開
-- 狀態：進行中　- 分支：claude/adoring-hopper-hisg0c　- 最後更新：2026-12-01
+- 狀態：待使用者確認（未併入 main）　- 分支：claude/adoring-hopper-hisg0c　- 最後更新：2026-12-01
 - 使用者原始需求：「外掛插件中的即時狀態如果有錯誤則需要優先跳在最上方，下面才是接著曾發布成功的貼文，並且超過五則的自動消除，失敗則顯示。」「修正目前如果貼文未發布又跳貼文未留言的錯誤訊息問題」；系統通知（讀不到貼文狀態）不該出現在「發送通知」、要撤回才消；多半發生在改排程時間。
 
 ## 已定案的決定
@@ -39,11 +39,18 @@
 
 | 項目 | 狀態 |
 |---|---|
-| 3 秒緩衝＋停止 | ⬜ |
-| 送出後捲到頂、聚焦網址 | ⬜ |
-| 即時狀態送出成功綠色 | ⬜ |
-| 失敗分貼文／留言 | ⬜ |
-| 手機不縮放 | ⬜ |
+| 3 秒緩衝＋停止 | ✅ |
+| 送出後捲到頂、聚焦網址 | ✅ |
+| 即時狀態送出成功綠色 | ✅ |
+| 失敗分貼文／留言 | ✅ |
+| 手機不縮放 | ✅ |
 
 ## 測試結果（第一段）
 npm test 869／870（既有 sidepanel opens site）；fbpost e2e 4 項既有失敗與 base 相同；admin 49 全過。
+
+## 第二段做法（已完成）
+- `tools/fbpost/send.js`：`countdown()`（`window.__tbxSendDelay` 測試可設 0；Esc 也能停）、`toTop()`；`index.html` `#sendStop`；`fbpost.css` `.send.arming`／`.send-stop`／`.live.is-okflash`／`.fail-tag`（`?v=send-arm`）
+- `tools/fbpost/live.js`：`okFlash()`、貼文失敗／留言失敗／等待發布分開；`bgq.js`：data-done 改累計、新完成觸發 okFlash、標籤、`貼文失敗（原因）`
+- `ui/nozoom.js`：只在 iOS 給 viewport 加 maximum-scale=1（15 個頁面引用）
+- 測試輔助 `presetDuty` 預設 `__tbxSendDelay=0`（sessionStorage `test.sendDelay` 時不覆蓋）
+- 測試：npm test 869／870；fbpost＋compose＋sidepanel＋company e2e 只剩 4 項既有失敗

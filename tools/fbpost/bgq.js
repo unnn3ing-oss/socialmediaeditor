@@ -1,6 +1,6 @@
 // 背景送出清單（畫面）：網頁＝頁首右側膠囊「背景送出中 N 則 ▾」；外掛側邊欄＝併進「即時狀態」按鈕
 //   清單每列：送出中（進度）／等待中／完成（×）／失敗（重新編輯、再試一次、×）；側邊欄下方另列留言失敗
-import { $, fmt, copyText, COMMENT, alertLine } from './util.js';
+import { $, fmt, copyText, COMMENT, alertLine, postWait } from './util.js';
 
 const WARN = { done: '警語已留言', armed: '警語排程後補留言', retry: '警語稍後重試', failed: '警語排定失敗' };
 import { busy, idle, shake } from '../../ui/fx.js';
@@ -10,6 +10,10 @@ const side = () => document.documentElement.classList.contains('is-side');
 export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
   const pill = $('bgqBtn'), wrap = $('bgqWrap'), pop = $('bgqPop'), list = $('bgqList');
   let lastFail = 0;
+  // 結束過的（完成／失敗）：data-done 累計數（完成只留 5 則，不能用清單長度）；新完成的觸發「送出成功」
+  const seenDone = new Set(), seenOk = new Set();
+  let primed = false;
+  const tag = (kind) => { const t = document.createElement('span'); t.className = 'fail-tag ' + (kind === 'post' ? 'is-post' : 'is-comment'); t.textContent = kind === 'post' ? '貼文' : '留言'; return t; };
 
   // 清單跟著按的按鈕出現（網頁：列表頁「即時狀態」或視窗內膠囊；側邊欄：即時狀態）
   const open = (from) => {
@@ -47,7 +51,7 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
       return { ok: true, text: t };
     }
     if (r.unknown) return { ok: false, text: t + '待確認（' + (r.error || '結果不明') + '）：可能已經發出，請先到「已排程／已發佈」確認' };
-    return { ok: false, text: t + '失敗（' + (r.error === 'fb_bad_time' ? '排程時間必須在 10 分鐘到 30 天之間' : (r.error || '未知原因')) + '）' };
+    return { ok: false, text: t + '貼文失敗（' + (r.error === 'fb_bad_time' ? '排程時間必須在 10 分鐘到 30 天之間' : (r.error || '未知原因')) + '）' };
   }
 
   function item(j) {
@@ -55,7 +59,7 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     const row = document.createElement('div'); row.className = 'bgq-row';
     const ic = document.createElement('span'); ic.className = 'bgq-ic'; ic.setAttribute('aria-hidden', 'true');
     const name = document.createElement('span'); name.className = 'bgq-name'; name.textContent = j.label || '（沒有標題）';
-    row.append(ic, name);
+    if (j.status === 'fail') row.append(ic, tag('post'), name); else row.append(ic, name);
     if (j.status === 'ok' || (j.status === 'fail' && !j.editing)) {
       const x = document.createElement('button'); x.type = 'button'; x.className = 'bgq-x'; x.textContent = '×';
       x.setAttribute('aria-label', '從清單移除'); x.title = j.status === 'fail' ? '移除（不再重送）' : '移除';
@@ -106,11 +110,13 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     const items = side() && live ? live.items() : [];
     box.hidden = !items.length; box.textContent = '';
     if (!items.length) return;
-    const h = document.createElement('p'); h.className = 'bgq-h'; h.textContent = `留言有問題 ${items.length} 則`;
+    const cf = items.filter((x) => !postWait(x.error)).length, cw = items.length - cf;
+    const h = document.createElement('p'); h.className = 'bgq-h'; h.textContent = [cf ? `留言失敗 ${cf} 則` : '', cw ? `等待發布 ${cw} 則` : ''].filter(Boolean).join('・');
     const ul = document.createElement('ul');
     for (const x of items.slice(0, 5)) {
       const li = document.createElement('li');
-      li.textContent = alertLine(x);
+      if (postWait(x.error)) li.className = 'is-wait';
+      li.append(tag('comment'), alertLine(x));
       ul.append(li);
     }
     const go = document.createElement('button'); go.type = 'button'; go.className = 'btn btn-secondary btn-sm'; go.textContent = '到已發佈查看';
@@ -125,9 +131,18 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     pill.classList.toggle('is-run', c.active > 0);
     pill.classList.toggle('is-bad', !c.active && c.fail > 0);
     pill.classList.toggle('is-ok', !c.active && !c.fail && c.ok > 0);
-    $('bgqText').textContent = c.active ? `背景送出中 ${c.active} 則 ▾` : c.fail ? `送出失敗 ${c.fail} 則 ▾` : `已送出 ${c.ok} 則 ▾`;
-    pill.dataset.done = String(c.ok + c.fail); pill.dataset.active = String(c.active);   // 給測試與除錯看
+    // 新完成的（這次頁面開著時送完的）：即時狀態跳「送出成功」
+    let newOk = false;
+    for (const j of jobs) {
+      if (j.status === 'ok' || j.status === 'fail') seenDone.add(j.id + ':' + (j.doneAt || 0));
+      if (j.status === 'ok' && !seenOk.has(j.id)) { seenOk.add(j.id); if (primed) newOk = true; }
+    }
+    primed = true;
+    $('bgqText').textContent = c.active ? `背景送出中 ${c.active} 則 ▾` : c.fail ? `貼文失敗 ${c.fail} 則 ▾` : `已送出 ${c.ok} 則 ▾`;
+    pill.dataset.done = String(seenDone.size); pill.dataset.active = String(c.active);   // 給測試與除錯看（累計，不會因只留 5 則變少）
     if (live) live.setQueue({ active: c.active, fail: c.fail, ok: c.ok, total: jobs.length });
+    if (newOk && live && live.okFlash) live.okFlash();
+    if (newOk && !side()) { pill.classList.add('is-okflash'); clearTimeout(render.okT); render.okT = setTimeout(() => pill.classList.remove('is-okflash'), 3000); }
     if (c.fail > lastFail) shake(side() ? $('liveState') : pill);
     lastFail = c.fail;
     if (!jobs.length) { close(); }

@@ -829,3 +829,25 @@ html:not(.is-side) .fp-head .conn-tip { left: auto; right: 0; }
 .fp-head .bgq-pop { top: calc(100% + 6px); right: 0; }
 .live-tip .live-q { margin: 0 0 var(--space-tight); color: var(--text); font-weight: 600; font-size: 13px; }
 .live-tip .live-q:last-child { margin: 0; }
+
+/* 送出 3 秒緩衝（2026-12-01）：主色由左往右填滿（--p），左側白底紅字「停止」 */
+.send.arming { background: linear-gradient(to right, var(--accent) var(--p, 0%), #9db8f5 var(--p, 0%)); cursor: default; padding-left: 76px; opacity: 1; }
+.send-stop { position: absolute; left: 4px; top: 4px; bottom: 4px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; min-height: 0; padding: 0 var(--space-snug); border: 0; border-radius: 9px; background: #fff; color: #d92d20; font: 700 13px var(--font); box-shadow: 0 1px 2px rgba(16, 24, 40, .15); cursor: pointer; }
+.send-stop[hidden] { display: none; }
+.send-stop i { width: 9px; height: 9px; border-radius: 2px; background: #d92d20; }
+.send-stop:focus-visible { outline: 2px solid #d92d20; outline-offset: 1px; }
+
+/* 即時狀態：送出成功綠底白字＋打勾（約 3 秒）；失敗優先 */
+.live.is-okflash:not(.is-bad) { border-color: #17b26a; background: #17b26a; color: #fff; font-weight: 700; }
+.live.is-okflash:not(.is-bad) i { display: none; }
+.live .live-ok { display: none; width: 14px; height: 14px; }
+.live.is-okflash:not(.is-bad) .live-ok { display: inline-block; }
+.live.is-wait:not(.is-bad) { border-color: #fedf89; color: #b54708; }
+.live.is-wait:not(.is-bad) i { background: #f79009; box-shadow: 0 0 0 3px #fef0c7; }
+.bgq-pill.is-okflash { border-color: #17b26a; background: #17b26a; color: #fff; }
+
+/* 清單標籤：紅底「貼文」＝貼文失敗；黃底「留言」＝留言問題 */
+.fail-tag { display: inline-block; flex: 0 0 auto; margin-right: 6px; padding: 1px 6px; border-radius: 6px; font: 700 11px/1.5 var(--font); vertical-align: 1px; }
+.fail-tag.is-post { background: #d92d20; color: #fff; }
+.fail-tag.is-comment { background: #fef0c7; color: #93370d; }
+.bgq-live li.is-wait, .live-tip li.is-wait { color: #b54708; }

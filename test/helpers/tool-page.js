@@ -48,6 +48,8 @@ async function openTool(browser, srvUrl, id, { company = false, admin = false, s
 // 排程發布：先替這個班段選好值班粉專（不然一開頁就跳出必選視窗）；ids＝預設勾選的粉專（空＝不預勾）
 // 班段規則同 tools/fbpost/duty.js 的 shiftOf
 async function presetDuty(page, ids = []) {
+  // 排程發布送出鈕的 3 秒緩衝：測試預設不等（要測緩衝的測試在 sessionStorage 放 test.sendDelay）
+  await page.addInitScript(() => { try { if (!sessionStorage.getItem('test.sendDelay')) window.__tbxSendDelay = 0; } catch {} });
   await page.addInitScript((list) => {
     const d = new Date(), m = d.getHours() * 60 + d.getMinutes(), p = (n) => String(n).padStart(2, '0');
     const key = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${m < 870 ? 'am' : 'pm'}`;
