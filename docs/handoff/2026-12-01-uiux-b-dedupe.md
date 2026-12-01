@@ -11,15 +11,16 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `ui/imgtool/{base.css,segmented.css,segmented.js,confirm.js}` | 從 collage 搬來（git mv），刪 resize／watermark 同名檔 | ⬜ |
-| `tools/{collage,resize,watermark}/index.html` | 改 `../../ui/imgtool/…` | ⬜ |
-| `tools/{collage,resize,watermark}/tool.js` | import 改 `../../ui/imgtool/confirm.js` | ⬜ |
+| `ui/imgtool/{base.css,segmented.css,segmented.js,confirm.js}` | 從 collage 搬來（git mv），刪 resize／watermark 同名檔 | ✅ |
+| `tools/{collage,resize,watermark}/index.html` | 改 `../../ui/imgtool/…` | ✅ |
+| `tools/{collage,resize,watermark}/tool.js` | import 改 `../../ui/imgtool/confirm.js` | ✅ |
 | `CLAUDE.md` | 待辦「之後整理」打勾、目前進度 | ⬜（推 main 時） |
 
 ## 下一步
-- [ ] 搬檔、改路徑
-- [ ] 前後截圖像素比對、build --check、npm test、三支 e2e
-- [ ] 獨立審查
+- [x] 搬檔、改路徑（`6cc398b`）
+- [x] 前後截圖 12 張逐位元相同；build --check、npm test 864／865（既有 sidepanel opens site）、collage／resize／watermark／round-close e2e 19、shell／tokens／admin e2e 68 通過
+- [x] 獨立審查通過（0 問題）
+- [ ] 使用者說「推」→ 併 main，同 commit 更新 CLAUDE.md 目前進度與待辦「之後整理」打勾
 
 ## 測試
 `node build.js --check`、`npm test`、`npx playwright test test/e2e/{collage,resize,watermark}.e2e.js`（依 package.json e2e 設定）。
