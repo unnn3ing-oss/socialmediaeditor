@@ -19,7 +19,7 @@ function build() {
   dlg.querySelector('#tbxCfNo').addEventListener('click', () => close(false));
   dlg.querySelector('#tbxCfYes').addEventListener('click', () => close(true));
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(false); });
-  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(false); });
+  dlg.addEventListener('click', (e) => { if (e.target !== dlg) return; const r = dlg.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close(false); });
 }
 function close(v) {
   if (dlg.open) dlg.close();

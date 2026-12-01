@@ -12,18 +12,20 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `ui/tokens.css` | 加 `--space-*`（4/8/16/24/32/48）、`--fs-*` 字級；`.btn` 改 `padding-inline`；按鈕變體 `.btn-lead`／`.btn-trail`／`.btn-icon`；修開頭註解 | ⬜ |
-| `ui/confirm.js`＋`ui/confirm.css` | 共用確認框（`<dialog>`，`askConfirm({title,message,okText,cancelText,danger})`→Promise） | ⬜ |
-| `admin/admin.js`、`admin/index.html` | 7 個 `window.confirm` 與 2 個卡片內確認區（素材刪除、移除員工）改用共用確認框 | ⬜ |
-| `tools/design/design-ui.js` | 匯入覆蓋的 `window.confirm` 改共用確認框 | ⬜ |
-| `tools/fbvideo/app.js`、`index.html` | 列表進度條與底部總進度補 `role="progressbar"`＋`aria-valuenow/min/max`＋名稱 | ⬜ |
-| `test/e2e/admin.e2e.js` | 原生 dialog 測試改點共用確認框 | ⬜ |
-| D：`docs/design/review-2026-12-01.md` | Playwright 實際渲染量測（巢狀圓角、群組內外間距、8px 網格、按鈕高度），REVIEW-01 表 | ⬜ |
+| `ui/tokens.css` | 加 `--space-*`（4/8/16/24/32/48）、`--fs-*` 字級；`.btn` 改 `padding-inline`；按鈕變體 `.btn-lead`／`.btn-trail`／`.btn-icon`；修開頭註解 | ✅ |
+| `ui/confirm.js`＋`ui/confirm.css` | 共用確認框（`<dialog>`，`askConfirm({title,message,okText,cancelText,danger})`→Promise） | ✅ |
+| `admin/admin.js`、`admin/index.html` | 7 個 `window.confirm` 與 2 個卡片內確認區（素材刪除、移除員工）改用共用確認框 | ✅ |
+| `tools/design/design-ui.js` | 匯入覆蓋的 `window.confirm` 改共用確認框 | ✅ |
+| `tools/fbvideo/app.js`、`index.html` | 列表進度條與底部總進度補 `role="progressbar"`＋`aria-valuenow/min/max`＋名稱 | ✅ |
+| `test/e2e/admin.e2e.js` | 原生 dialog 測試改點共用確認框 | ✅ |
+| D：`docs/design/review-2026-12-01.md` | Playwright 實際渲染量測（巢狀圓角、群組內外間距、8px 網格、按鈕高度），REVIEW-01 表 | ✅ |
 
 ## 下一步
-- [ ] 依上表逐項做
-- [ ] npm test、admin／design／fbvideo e2e、build --check
-- [ ] 獨立審查
+- [x] 依上表逐項做
+- [x] npm test 864／865（既有 sidepanel opens site）、admin＋design＋fbvideo＋tokens e2e 78 通過、fbpost＋collage 70／74（4 項與 main 相同的既有失敗）、build --check
+- [x] 獨立審查通過（修 confirm.js 點對話框內距誤關）
+- [ ] 使用者看截圖／驗收表後說「推」才併 main，並更新 CLAUDE.md 目前進度
+- [ ] 之後：C 批依 `docs/design/review-2026-12-01.md` 最後一節的優先順序
 
 ## 測試
 `npm test`；`npx playwright test` 不用，e2e 走 `npm run e2e -- <檔案>`；`node build.js --check`。
