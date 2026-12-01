@@ -1,5 +1,5 @@
 # 排程發布：側邊欄刪除鈕換行＋影片被標成相片
-- 狀態：進行中　- 分支：claude/keen-hawking-rniwb8　- 最後更新：2026-12-01
+- 狀態：已完成（已併入 main）　- 分支：claude/keen-hawking-rniwb8　- 最後更新：2026-12-01
 - 使用者原始需求：「先前規範修正後，會導致外掛插件的刪除按鈕跑到下一行，請修正」「22:30的第二則明明是影片卻被標成相片」
 
 ## 已定案的決定
@@ -19,7 +19,7 @@
 
 ## 下一步
 - [x] 後端 kind＋退回、前端 metaText、測試（npm test 870／871 既有 sidepanel、fbpost e2e 100／104 既有 4 項）
-- [ ] 使用者確認後「推」併入 main（同 commit 更新 CLAUDE.md 目前進度）→ 部署後端（正式＋測試）→ 看 22:30 那則是否顯示「影片」
+- [x] 使用者確認後「推」併入 main（同 commit 更新 CLAUDE.md 目前進度）→ 部署後端（正式＋測試）→ 看 22:30 那則是否顯示「影片」
 
 ## 測試
 `npm test`、`node --test test/e2e/fbpost.e2e.js`（main 既有 4 項失敗）。
