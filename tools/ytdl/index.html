@@ -16,6 +16,8 @@
   // 嵌在外掛側邊欄（?embed=side）：先加 class，第一次畫面就是窄版，不閃爍
   if (new URLSearchParams(location.search).get("embed") === "side") document.documentElement.classList.add("is-side");
 </script>
+<link rel="stylesheet" href="../../ui/segslide.css">
+<script src="../../ui/segslide.js" defer></script>
 </head>
 <body>
 <!-- 版面照原版「影片批量下載器」：網頁＝左側欄（設定狀態、下載設定、環境檢查、版本與更新）＋右主區（增加、下載清單）；

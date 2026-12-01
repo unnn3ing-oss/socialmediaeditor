@@ -1,0 +1,28 @@
+/* 分段切換鈕的白色滑塊（搭配 ui/segslide.js）。
+   滑塊只用 transform 位移；will-change 只在移動時掛；沒有 JS 或「減少動態效果」時退回原本直接換底色。 */
+.seg-slide-rel { position: relative; }
+.seg-slide { -webkit-user-select: none; user-select: none; }
+
+.seg-slide > .seg-slide-thumb {
+  position: absolute; left: 0; top: 0; z-index: 0;
+  width: 0; height: 0; box-sizing: border-box;
+  background: #fff; pointer-events: none; opacity: 0;
+  transform: translate3d(0, 0, 0);
+  transition: transform .25s cubic-bezier(.2, .8, .2, 1), width .25s cubic-bezier(.2, .8, .2, 1), height .25s cubic-bezier(.2, .8, .2, 1);
+}
+.seg-slide-ready > .seg-slide-thumb { opacity: 1; }
+.seg-slide-thumb.is-moving { will-change: transform; }
+.seg-slide-thumb.seg-slide-notrans { transition: none !important; }
+
+/* 滑塊接手畫「目前選到的」底色，按鈕自己的底色拿掉；文字在滑塊上層 */
+.seg-slide-ready > button, .seg-slide-ready > label { position: relative; z-index: 1; }
+.seg-slide-ready > button { transition: color .2s ease; }
+.seg-slide-ready > button.is-on, .seg-slide-ready > button.active,
+.seg-slide-ready > button[aria-pressed="true"], .seg-slide-ready > button[aria-selected="true"],
+.seg-slide-ready > label input:checked + span {
+  background: transparent !important; box-shadow: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seg-slide > .seg-slide-thumb, .seg-slide-ready > button { transition: none !important; }
+}
