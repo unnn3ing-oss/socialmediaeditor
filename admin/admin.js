@@ -3,6 +3,7 @@
 //   可見卡片依 GET /admin/me 的 cards（卡片由權限組決定，見 server/core/adminperm.js）；敏感卡片要輸入管理員密碼解鎖。
 import { API_BASE, API_ENV } from '../shell/config.js';
 import { companyKey } from '../sdk/api.js';
+import { askConfirm } from '../ui/confirm.js';
 import { fbPostUrl } from '../shell/notices.js';
 
 // 不讓別的網站把後台嵌進框架（GitHub Pages 不能設 x-frame-options）
@@ -15,7 +16,6 @@ if (window.top !== window.self) {
 (function () {
   if (API_ENV === 'dev') document.getElementById('envTag').hidden = false;
   var token = '';
-  var pending = '';
   var me = null;          // GET /admin/me：{ role, roleName, unlocked, cards, name, id? }
   var frontToken = '';    // 首頁登入的憑證（有的話）
   function can(k) { return !!me && me.cards.indexOf(k) >= 0; }
@@ -134,7 +134,10 @@ if (window.top !== window.self) {
         rep.onclick = function () { $('key').value = a.key; $('tier').value = a.tier; $('file').focus(); say($('upMsg'), '請選擇要替換的檔案，再按「上傳」。'); $('upCard').scrollIntoView({ block: 'start' }); };
         var del = document.createElement('button'); del.type = 'button'; del.className = 'danger'; del.textContent = '刪除';
         del.style.marginLeft = '8px';
-        del.onclick = function () { pending = a.key; $('cfText').textContent = '「' + a.key + '」會從後端移除，用到它的工具會找不到這個素材。這個動作無法復原。'; $('confirm').hidden = false; $('cfYes').focus(); };
+        del.onclick = function () {
+          askConfirm({ title: '確定要刪除素材嗎？', message: '「' + a.key + '」會從後端移除，用到它的工具會找不到這個素材。這個動作無法復原。', okText: '刪除這個素材', danger: true })
+            .then(function (yes) { if (yes) delAsset(a.key, del); });
+        };
         ac.appendChild(rep); ac.appendChild(del); tr.appendChild(ac);
         tb.appendChild(tr);
       });
@@ -180,18 +183,15 @@ if (window.top !== window.self) {
       .then(function () { fxEnd($('upBtn'), $('upMsg'), '已上傳'); });
   };
 
-  $('cfNo').onclick = function () { pending = ''; $('confirm').hidden = true; };
-  $('cfYes').onclick = function () {
-    var key = pending; if (!key) return;
-    fxStart($('cfYes'), '刪除中');
+  function delAsset(key, btn) {
+    fxStart(btn, '刪除中');
     api('/admin/assets/' + encodeURIComponent(key), { method: 'DELETE' }).then(function (res) {
-      $('confirm').hidden = true; pending = '';
       if (res.ok) { say($('listMsg'), '已刪除「' + key + '」。', 'good'); load(); }
       else if (res.code === 'unauthorized') expired();
       else say($('listMsg'), res.error || '刪除失敗。', 'err');
     }).catch(function () { say($('listMsg'), '連不上後端，請稍後再試。', 'err'); })
-      .then(function () { fxDone($('cfYes'), $('listMsg').classList.contains('good') ? true : $('listMsg').classList.contains('err') ? false : null, '已刪除'); });
-  };
+      .then(function () { fxDone(btn, $('listMsg').classList.contains('good') ? true : $('listMsg').classList.contains('err') ? false : null, '已刪除'); });
+  }
 
   // ---- 分頁（操作紀錄、錯誤紀錄共用）：每頁筆數記在瀏覽器；後端多要 1 筆判斷有沒有下一頁 ----
   var PG_KEY = 'tbx.admin.pageSize';
@@ -521,8 +521,8 @@ if (window.top !== window.self) {
         if (n === null) return;
         tpCall('POST', '/admin/fb/profiles/' + x.id, { name: n }, '已改名。');
       }));
-      if (!x.active) row.appendChild(tpBtn('刪除', function () {
-        if (!window.confirm('刪除「' + x.name + '」？這一組存的權杖與 App 密鑰會一起刪除，無法復原。')) return;
+      if (!x.active) row.appendChild(tpBtn('刪除', async function () {
+        if (!(await askConfirm({ title: '刪除組別「' + x.name + '」？', message: '這一組存的權杖與 App 密鑰會一起刪除，無法復原。', okText: '刪除組別', danger: true }))) return;
         tpCall('DELETE', '/admin/fb/profiles/' + x.id, null, '已刪除。');
       }));
       li.appendChild(row); ul.appendChild(li);
@@ -592,8 +592,8 @@ if (window.top !== window.self) {
     }).catch(function (e) { say($('appMsg'), '沒有存：' + (e && e.message || '失敗'), 'err'); })
       .then(function () { fxEnd($('appSave'), $('appMsg'), '已驗證'); });
   };
-  $('appClear').onclick = function () {
-    if (!window.confirm('清除管理頁存的 App 密鑰？清除後貼權杖前要先按 Extend。')) return;
+  $('appClear').onclick = async function () {
+    if (!(await askConfirm({ title: '清除 App 密鑰？', message: '清除管理頁存的 App 密鑰後，貼權杖前要先按 Extend。', okText: '清除', danger: true }))) return;
     fxStart($('appClear'), '清除中');
     api('/admin/fb/app' + tpQ(), { method: 'DELETE' }).then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
@@ -761,10 +761,10 @@ if (window.top !== window.self) {
     }).catch(function (e) { cb.checked = !cb.checked; say($('gdPgMsg'), '失敗：' + (e && e.message || ''), 'err'); })
       .then(function () { cb.disabled = false; });
   }
-  $('gdSave').onclick = function () {
+  $('gdSave').onclick = async function () {
     var mode = $('gdMode').value, prof = $('gdProfile').value, saved = $('gdProfile').dataset.saved;
-    if (saved && prof !== saved && !confirm('換守門用組別後，所有粉專開關會清空，要重新打開。確定要換嗎？')) return;
-    if (mode === 'hide' && !$('gdR1').checked && !$('gdR2').checked && !confirm('兩條規則都沒勾自動隱藏，等於只觀察。仍要儲存嗎？')) return;
+    if (saved && prof !== saved && !(await askConfirm({ title: '確定要換組別嗎？', message: '換守門用組別後，所有粉專開關會清空，要重新打開。', okText: '換組別' }))) return;
+    if (mode === 'hide' && !$('gdR1').checked && !$('gdR2').checked && !(await askConfirm({ title: '仍要儲存嗎？', message: '兩條規則都沒勾自動隱藏，等於只觀察。', okText: '儲存' }))) return;
     var body = { mode: mode, profile: prof, rules: { names: gdLines('gdNames'), leads: gdLines('gdLeads'), allow: gdLines('gdAllow'), auto: { r1: $('gdR1').checked, r2: $('gdR2').checked } } };
     fxStart($('gdSave'), '儲存中'); say($('gdMsg'), '儲存中');
     api('/admin/fb/guard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
@@ -805,8 +805,8 @@ if (window.top !== window.self) {
     mb.onclick = function () { ex.hidden = !ex.hidden; mb.setAttribute('aria-expanded', ex.hidden ? 'false' : 'true'); tr.classList.toggle('open', !ex.hidden); };
     var hidden = it.action === 'hidden' || it.action === 'manual';
     var b = document.createElement('button'); b.type = 'button'; b.textContent = hidden ? '取消隱藏' : '隱藏';
-    b.onclick = function () {
-      if (hidden && !confirm('取消隱藏後，這則留言之後再被編輯也不會自動隱藏。確定嗎？')) return;
+    b.onclick = async function () {
+      if (hidden && !(await askConfirm({ title: '確定要取消隱藏嗎？', message: '取消隱藏後，這則留言之後再被編輯也不會自動隱藏。', okText: '取消隱藏' }))) return;
       fxStart(b, hidden ? '取消隱藏中' : '隱藏中'); say($('gdLogMsg'), hidden ? '取消隱藏中' : '隱藏中');
       api('/admin/fb/guard/log/' + it.cid + '/' + (hidden ? 'unhide' : 'hide'), { method: 'POST' }).then(function (res) {
         if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
@@ -850,8 +850,8 @@ if (window.top !== window.self) {
     }).catch(function (e) { say($('fbTokMsg'), '沒有換：' + (e && e.message || '失敗'), 'err'); })
       .then(function () { fxEnd($('fbTokSave'), $('fbTokMsg'), '已驗證'); });
   };
-  $('fbTokClear').onclick = function () {
-    if (!window.confirm('刪除管理頁存的權杖，改回使用 Secret FB_USER_TOKEN？')) return;
+  $('fbTokClear').onclick = async function () {
+    if (!(await askConfirm({ title: '改回 Secret？', message: '刪除管理頁存的權杖，改回使用 Secret FB_USER_TOKEN。', okText: '刪除並改回', danger: true }))) return;
     fxStart($('fbTokClear'), '處理中');
     api('/admin/fb/token' + tpQ(), { method: 'DELETE' }).then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
@@ -1109,8 +1109,8 @@ if (window.top !== window.self) {
       rb.onchange = function () { bgPost('/admin/fb/backgrounds/' + x.id, { rnd: rb.checked }).then(function (res) { if (res.ok) bgSet(res.data); else { rb.checked = !rb.checked; if (res.code === 'unauthorized') expired(); else say($('bgMsg'), res.error || '儲存失敗。', 'err'); } }); };
       td4b.appendChild(rb);
       var td5 = document.createElement('td'), del = document.createElement('button'); del.type = 'button'; del.className = 'danger'; del.textContent = '刪除'; del.setAttribute('aria-label', '刪除 ' + x.name);
-      del.onclick = function () {
-        if (!window.confirm('刪除「' + x.name + '」？排程發布就不能再選這個背景' + (x.img ? '，下載的圖片也會刪除' : '') + '。')) return;
+      del.onclick = async function () {
+        if (!(await askConfirm({ title: '刪除背景「' + x.name + '」？', message: '排程發布就不能再選這個背景' + (x.img ? '，下載的圖片也會刪除' : '') + '。', okText: '刪除', danger: true }))) return;
         bgPost('/admin/fb/backgrounds/' + x.id, undefined, 'DELETE').then(function (res) { if (res.ok) { bgSet(res.data); say($('bgMsg'), '已刪除', 'good'); } else if (res.code === 'unauthorized') expired(); else say($('bgMsg'), res.error || '刪除失敗。', 'err'); });
       };
       td5.appendChild(del);
@@ -1231,9 +1231,9 @@ if (window.top !== window.self) {
   };
 
   function signOut() {
-    token = ''; pending = ''; me = null; frontToken = '';
-    $('app').hidden = true; $('logout').hidden = true; $('whoTag').hidden = true; $('confirm').hidden = true; $('sfConfirm').hidden = true; $('login').hidden = false;
-    resetLoaded(); sfPending = null; pgItems = []; psItems = []; bgList = []; bgPend = null;
+    token = ''; me = null; frontToken = '';
+    $('app').hidden = true; $('logout').hidden = true; $('whoTag').hidden = true; $('login').hidden = false;
+    resetLoaded(); pgItems = []; psItems = []; bgList = []; bgPend = null;
     try { $('pw').focus(); } catch (e) {}
   }
   // 登出：首頁憑證進來的＝回首頁；解鎖過的＝鎖回去；管理密碼登入的＝登出
@@ -1278,7 +1278,7 @@ if (window.top !== window.self) {
   }
 
     // ---- 授權名單／權限組／操作紀錄（後端 /admin/staff、/admin/staff-groups、/admin/audit）----
-  var sfState = null, sfPending = null, staffLoaded = false;
+  var sfState = null, staffLoaded = false;
   var SF_ACT = { reset: '重置密碼', add: '新增人員', staff_rename: '修改姓名', publish: '立即發布', schedule: '排程', reschedule: '改時間', delete: '刪除', video_publish: '影片立即發布', video_schedule: '影片排程', video_draft: '影片存草稿', guard_mode: '留言管理模式', guard_hide: '隱藏留言', guard_unhide: '取消隱藏留言', comment_retry: '重新留言', msg_send: '發送通知', msg_recall: '撤回通知', post_gone: '貼文已刪除（系統偵測）' };
   function sfEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function sfCall(path, method, body, msgEl, done) {
@@ -1368,10 +1368,17 @@ if (window.top !== window.self) {
       var tgl = sfEl('button', '', s.enabled ? '停用' : '啟用'); tgl.type = 'button';
       tgl.onclick = function () { fxStart(tgl, s.enabled ? '停用中' : '啟用中'); sfCall('/admin/staff/' + encodeURIComponent(s.id), 'POST', { enabled: !s.enabled }, $('sfMsg'), s.enabled ? '已停用「' + s.name + '」。' : '已啟用「' + s.name + '」。').then(function (ok) { fxDone(tgl, ok, s.enabled ? '已停用' : '已啟用'); }); };
       var del = sfEl('button', 'danger', '移除'); del.type = 'button';
-      del.onclick = function () { sfPending = s.id; $('sfCfText').textContent = s.name + '（' + s.id + '）會從名單移除，對方下一次操作就會被擋。'; $('sfConfirm').hidden = false; $('sfCfYes').focus(); };
+      del.onclick = function () {
+        askConfirm({ title: '確定要移除嗎？', message: s.name + '（' + s.id + '）會從名單移除，對方下一次操作就會被擋。', okText: '移除', danger: true })
+          .then(function (yes) {
+            if (!yes) return;
+            fxStart(del, '移除中');
+            sfCall('/admin/staff/' + encodeURIComponent(s.id), 'DELETE', null, $('sfMsg'), '已移除。').then(function () { fxDone(del, null); });
+          });
+      };
       var rst = sfEl('button', '', '重置密碼'); rst.type = 'button';
-      rst.onclick = function () {
-        if (!window.confirm('重置「' + s.name + '」的密碼？\n對方所有裝置會登出，要用新的設定碼重新設密碼。')) return;
+      rst.onclick = async function () {
+        if (!(await askConfirm({ title: '重置「' + s.name + '」的密碼？', message: '對方所有裝置會登出，要用新的設定碼重新設密碼。', okText: '重置密碼', danger: true }))) return;
         fxStart(rst, '重置中');
         sfCall('/admin/staff/' + encodeURIComponent(s.id) + '/reset', 'POST', null, $('sfMsg'), '已重置「' + s.name + '」的密碼。').then(function (ok) { fxDone(rst, ok, '已重置'); });
       };
@@ -1415,8 +1422,8 @@ if (window.top !== window.self) {
     var del = sfEl('button', 'danger', '刪除'); del.type = 'button';
     if (!g.id) del.onclick = function () { row.remove(); };
     else if (g.used > 0) { del.disabled = true; del.title = '還有 ' + g.used + ' 人使用'; }
-    else del.onclick = function () {
-      if (!window.confirm('刪除權限組「' + g.name + '」？')) return;
+    else del.onclick = async function () {
+      if (!(await askConfirm({ title: '刪除權限組「' + g.name + '」？', message: '這個動作無法復原。', okText: '刪除', danger: true }))) return;
       sfCall('/admin/staff-groups/' + encodeURIComponent(g.id), 'DELETE', null, $('sgMsg'), '已刪除「' + g.name + '」。');
     };
     act.appendChild(save); act.appendChild(del);
@@ -1453,7 +1460,6 @@ if (window.top !== window.self) {
   function msApplyMode() {
     var m = $('msMode').value;
     $('msOneBox').hidden = m !== 'one'; $('msManyBox').hidden = m !== 'many'; $('msGroupBox').hidden = m !== 'group';
-    $('msConfirm').hidden = true;
   }
   // 目前選的收件人 → { body, n }（n＝預計收到的人數）
   function msPayload() {
@@ -1465,25 +1471,21 @@ if (window.top !== window.self) {
     return { body: b, n: n };
   }
   $('msMode').onchange = msApplyMode;
-  $('msBody').oninput = function () { $('msCount').textContent = $('msBody').value.length + '／200 字'; $('msConfirm').hidden = true; };
-  $('msSend').onclick = function () {
+  $('msBody').oninput = function () { $('msCount').textContent = $('msBody').value.length + '／200 字'; };
+  $('msSend').onclick = async function () {
+    if (msBusy) return;
     var p = msPayload();
     if (!p.body.body) return say($('msMsg'), '請輸入通知內容。', 'err');
     if (!p.n) return say($('msMsg'), '沒有可收件的人，請選擇收件人。', 'err');
     say($('msMsg'), '');
-    $('msCfText').textContent = '要發送給 ' + p.n + ' 人嗎？';
-    $('msConfirm').hidden = false;
-  };
-  $('msCfNo').onclick = function () { $('msConfirm').hidden = true; };
-  $('msCfYes').onclick = function () {
-    if (msBusy) return;
-    var p = msPayload(); msBusy = true; fxStart($('msCfYes'), '發送中');
+    if (!(await askConfirm({ title: '要發送給 ' + p.n + ' 人嗎？', okText: '確定發送', cancelText: '取消' }))) return;
+    p = msPayload(); msBusy = true; fxStart($('msSend'), '發送中');
     api('/admin/msgs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p.body) }).then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); say($('msMsg'), res.error || '發送失敗。', 'err'); return; }
       $('msBody').value = ''; $('msCount').textContent = '0／200 字';
       say($('msMsg'), '已發送給 ' + res.data.count + ' 人。', 'good'); return msLoad();
     }).catch(function (e) { say($('msMsg'), '發送失敗：' + (e && e.message || ''), 'err'); })
-      .then(function () { msBusy = false; fxDone($('msCfYes'), null); $('msConfirm').hidden = true; });
+      .then(function () { msBusy = false; fxDone($('msSend'), null); });
   };
   function msLoad() {
     return api('/admin/msgs').then(function (res) {
@@ -1549,14 +1551,6 @@ if (window.top !== window.self) {
     sfCall('/admin/staff', 'POST', body, $('sfMsg'), '已新增「' + body.name + '」。').then(function (ok) {
       if (ok) { $('sfId').value = ''; $('sfName').value = ''; $('sfContact').value = ''; $('sfId').focus(); }
       fxDone($('sfAdd'), ok, '已新增');
-    });
-  };
-  $('sfCfNo').onclick = function () { sfPending = null; $('sfConfirm').hidden = true; };
-  $('sfCfYes').onclick = function () {
-    var id = sfPending; if (!id) return;
-    fxStart($('sfCfYes'), '移除中');
-    sfCall('/admin/staff/' + encodeURIComponent(id), 'DELETE', null, $('sfMsg'), '已移除。').then(function () {
-      $('sfConfirm').hidden = true; sfPending = null; fxDone($('sfCfYes'), null);
     });
   };
   // 操作紀錄：類別（工具／後台）依動作判斷；發文類型從 detail 的 kind= 讀（舊紀錄沒有）

@@ -1,6 +1,7 @@
 
 :root {
-  /* 藍白 C（2026-11-18 UI 規範 §3）：白／淺灰／#155EEF、8px 控制項、10px 卡片、細線少陰影。只做淺色。 */
+  /* 藍白 C：白／淺灰／#155EEF、圓角 控制項 12／卡片 18／選單 14／對話框 20、細線少陰影。只做淺色。
+     間距與字級 Token 依 docs/design/UI_UX_DESIGN_RULES.md（SPACE-01、RESP-01）；新寫的樣式一律用 Token。 */
   color-scheme: light;
   --surface: #ffffff;
   --stage: #f5f7fa;
@@ -26,6 +27,22 @@
   --ok-bg: #ecfdf3; --ok-line: #abefc6; --ok-text: #067647;
   --warn-bg: #fffaeb; --warn-line: #fedf89; --warn-text: #93370d;
   --bad-bg: #fef3f2; --bad-line: #fecdca; --bad-text: #b42318;
+  /* 間距（SPACE-01）：群組內用 tight、一般 default、區塊之間 section */
+  --space-micro: 4px;
+  --space-tight: 8px;
+  --space-default: 16px;
+  --space-comfortable: 24px;
+  --space-section: 32px;
+  --space-large-section: 48px;
+  /* 字級 */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 15px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 22px;
+  --danger: #d92d20; --danger-strong: #b42318;
   --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
@@ -38,14 +55,22 @@ body { font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(-
 /* 按鈕 */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 44px; min-width: 44px; padding: 0 16px;
+  height: 44px; min-width: 44px; padding-block: 0; padding-inline: var(--space-default);
   font: 500 15px/1 var(--font); border-radius: var(--radius-control); border: 1px solid var(--line-strong);
   cursor: pointer; text-decoration: none;
   transition: background-color .1s ease, color .1s ease, border-color .1s ease;
 }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: var(--shadow-btn); }
 .btn-secondary { background: var(--surface); border-color: var(--line-strong); color: var(--btn-text); }
-.btn-sm { height: 36px; padding: 0 14px; font-size: 14px; }
+.btn-sm { height: 36px; padding-inline: 14px; font-size: 14px; }
+/* 按鈕變體（BUTTON-02／03）：圖示那一側內距較小，文字側維持；方向用 logical properties */
+.btn-lead { padding-inline-start: 12px; }
+.btn-trail { padding-inline-end: 12px; }
+.btn-sm.btn-lead { padding-inline-start: 10px; }
+.btn-sm.btn-trail { padding-inline-end: 10px; }
+.btn-icon { padding-inline: 0; width: 44px; }
+.btn-sm.btn-icon { width: 36px; }
+.btn > svg, .btn > .btn-ico { flex: none; inline-size: 1.15em; block-size: 1.15em; }
 .btn-primary:hover { background: var(--accent-strong); }
 .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
 .btn-primary:active { background: var(--accent-strong); }

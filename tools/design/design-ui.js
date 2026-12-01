@@ -996,7 +996,7 @@
     if (e.key === 'Escape' && drag) { e.preventDefault(); cancelDrag(); return; }
     if (e.key === 'Escape' && !$('dzKeys').hidden && !typing() && $('dzExportDlg').hidden) { e.preventDefault(); setKeys(false); return; }
     if (typing()) return;
-    if (document.querySelector('.modal-overlay.open, #confirmOverlay.open') || !$('dzExportDlg').hidden) return;
+    if (document.querySelector('.modal-overlay.open, #confirmOverlay.open, #tbxConfirm[open]') || !$('dzExportDlg').hidden) return;
     const mod = e.ctrlKey || e.metaKey, k = (e.key || '').toLowerCase();
     if (e.key === ' ' && overStage) { e.preventDefault(); if (!spaceDown) { spaceDown = true; stageEl().classList.add('dz-panning'); } return; }
     if (drag) return;
@@ -2194,7 +2194,7 @@
     const r = await X().parseProject(file, { migrate: core().migrate });
     if (!r.ok) { say(r.reason, 'err'); return; }
     const hasContent = state.doc.pages.some(p => p.objects.length);
-    if (hasContent && !window.confirm('匯入會取代目前的設計（可以復原），要繼續嗎？')) { say(''); return; }
+    if (hasContent && !(await window.tbxConfirm({ title: '匯入專案？', message: '匯入會取代目前的設計（可以復原）。', okText: '匯入' }))) { say(''); return; }
     const nd = r.doc;
     const map = remapAssets(nd);
     // 目前的資產也留著（資產只增不減），之後新增的資產 id 才不會和復原回來的舊物件撞到

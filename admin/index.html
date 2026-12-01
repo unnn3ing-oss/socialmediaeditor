@@ -236,11 +236,6 @@
           <button class="primary" id="msSend" type="button">發送</button>
           <span class="ms-count" id="msCount">0／200 字</span>
         </div>
-        <div id="msConfirm" class="ms-confirm" role="alertdialog" aria-label="確認發送" hidden>
-          <span id="msCfText"></span>
-          <button class="primary" id="msCfYes" type="button">確定發送</button>
-          <button id="msCfNo" type="button">取消</button>
-        </div>
         <p class="msg" id="msMsg" role="status"></p>
         <h3 class="ms-h">已發送（最近 30 天）</h3>
         <p class="ol-empty" id="msEmpty">還沒有發送過通知。</p>
@@ -265,14 +260,6 @@
         </div>
         <p id="sfEmpty" hidden>名單還是空的。</p>
         <p class="msg" id="sfMsg" role="status"></p>
-        <section class="confirm" id="sfConfirm" hidden role="alertdialog" aria-labelledby="sfCfTitle">
-          <h2 id="sfCfTitle">確定要移除嗎？</h2>
-          <p id="sfCfText"></p>
-          <div class="row">
-            <button class="danger solid" id="sfCfYes" type="button">移除</button>
-            <button id="sfCfNo" type="button">先不要</button>
-          </div>
-        </section>
         <dialog class="sf-code" id="sfCode" aria-labelledby="sfCodeTitle">
           <h2 id="sfCodeTitle"></h2>
           <p>請私下把設定碼給本人，24 小時內有效。</p>
@@ -348,14 +335,6 @@
         </div>
         <p id="empty" hidden>還沒有任何素材。</p>
         <p class="msg" id="listMsg" role="status"></p>
-        <section class="confirm" id="confirm" hidden role="alertdialog" aria-labelledby="cfTitle">
-          <h2 id="cfTitle">確定要刪除嗎？</h2>
-          <p id="cfText"></p>
-          <div class="row">
-            <button class="danger solid" id="cfYes" type="button">刪除這個素材</button>
-            <button id="cfNo" type="button">先不要</button>
-          </div>
-        </section>
       </section>
     </div>
 

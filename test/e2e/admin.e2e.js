@@ -303,7 +303,7 @@ test('頁面不用 emoji 或箭頭', async () => {
   const { page } = await open({ width: 1280, height: 800 });
   const html = await page.content();
   assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2190}-\u{21FF}]/u);
-  assert.match(html, /<meta name="robots" content="noindex">/);
+  assert.match(html, /<meta name="robots" content="noindex[^"]*">/);
 });
 
 test('臉書發文：狀態、到期日與缺少權限；粉專表依順序顯示', async () => {
@@ -525,8 +525,8 @@ test('App 密鑰：未設定提示、驗證並儲存（送 ID 與 Secret、成�
   await page.waitForFunction(() => /已設定；App ID 1234567890/.test(document.getElementById('appState').textContent));
   assert.ok(!(await page.textContent('#fbCard, body')).includes('abcdef0123456789abcdef0123456789'), '畫面不顯示 Secret');
   if (SHOT) await page.locator('#appState').locator('xpath=ancestor::section[1]').screenshot({ path: path.join(SHOT, 'admin-fb-app.png') });
-  page.once('dialog', (d) => d.accept());
   await page.click('#appClear');
+  await page.click('#tbxCfYes');
   await page.waitForFunction(() => /已清除/.test(document.getElementById('appMsg').textContent));
   assert.ok(calls.some((c) => c.key === 'DELETE /admin/fb/app' && c.auth === 'Bearer T'));
   assert.ok(!calls.some((c) => typeof c === 'string'), '沒有頁面錯誤');
@@ -547,9 +547,9 @@ test('臉書連線：貼上權杖→驗證並儲存（body 帶權杖、成功後
   assert.match(await page.textContent('#fbTokMsg'), /並換好 6 個粉專權杖（永不過期）；App：NEW-APP/);
   assert.equal(await page.inputValue('#fbTok'), '', '成功後清空');
   assert.equal(await page.getAttribute('#fbTok', 'type'), 'password');
-  page.once('dialog', (d) => d.accept());
   await page.evaluate(() => { document.getElementById('fbTokClear').hidden = false; });
   await page.click('#fbTokClear');
+  await page.click('#tbxCfYes');
   await page.waitForFunction(() => /已改回 Secret/.test(document.getElementById('fbTokMsg').textContent));
   assert.ok(calls.some((c) => c.key === 'DELETE /admin/fb/token' && c.auth === 'Bearer T'));
   assert.ok(!calls.some((c) => typeof c === 'string'), '沒有頁面錯誤');
@@ -643,15 +643,16 @@ test('授權名單：切進分類才讀、顯示預設 3 組；新增、改權�
 
   // 移除：先確認
   await page.click('#sfRows tr:nth-child(1) button:text("移除")');
-  assert.equal(await page.isVisible('#sfConfirm'), true);
-  assert.equal(await page.textContent('#sfCfText'), '王小明（A001）會從名單移除，對方下一次操作就會被擋。');
-  await page.click('#sfCfNo');
+  assert.equal(await page.isVisible('#tbxConfirm'), true);
+  assert.equal(await page.textContent('#tbxCfMsg'), '王小明（A001）會從名單移除，對方下一次操作就會被擋。');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tbxCfNo', '危險操作預設焦點在「先不要」');
+  await page.click('#tbxCfNo');
   assert.equal(SF.bodies.length, 0);
   await page.click('#sfRows tr:nth-child(1) button:text("移除")');
-  await page.click('#sfCfYes');
+  await page.click('#tbxCfYes');
   await page.waitForFunction(() => document.querySelectorAll('#sfRows tr').length === 3);
   assert.deepEqual(SF.bodies.pop(), { key: 'DELETE /admin/staff/A001', body: null });
-  assert.equal(await page.isVisible('#sfConfirm'), false);
+  assert.equal(await page.isVisible('#tbxConfirm'), false);
 });
 
 test('授權名單密碼：密碼欄狀態；新增與重置後顯示設定碼（可複製、關掉清空）；系統管理者列不能停用或移除', async () => {
@@ -683,11 +684,12 @@ test('授權名單密碼：密碼欄狀態；新增與重置後顯示設定碼�
   await page.waitForFunction(() => document.getElementById('sfCodeVal').textContent === '');
   assert.match(await page.textContent('#sfRows tr:nth-child(5)'), /等待設定/);
   // 重置密碼（要確認）
-  page.once('dialog', (d) => d.dismiss());
   await page.click('#sfRows tr:nth-child(1) button:text("重置密碼")');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#tbxConfirm'), false, 'Esc 取消');
   assert.ok(!SF.bodies.some((b) => /reset/.test(b.key)), '取消就不送');
-  page.once('dialog', (d) => d.accept());
   await page.click('#sfRows tr:nth-child(1) button:text("重置密碼")');
+  await page.click('#tbxCfYes');
   await page.waitForSelector('#sfCode[open]');
   assert.equal(await page.textContent('#sfCodeVal'), '135790');
   assert.deepEqual(SF.bodies.pop(), { key: 'POST /admin/staff/A001/reset', body: null });
@@ -1216,11 +1218,11 @@ test('發送通知（系統管理者）：選收件方式、確認人數、送�
   assert.equal(await page.textContent('#msCount'), '6／200 字');
   if (process.env.SHOT_DIR) await page.locator('#msCard').screenshot({ path: process.env.SHOT_DIR + '/msgs-admin.png' });
   await page.click('#msSend');
-  assert.equal(await page.textContent('#msCfText'), '要發送給 2 人嗎？');
-  await page.click('#msCfNo');
+  assert.equal(await page.textContent('#tbxCfTitle'), '要發送給 2 人嗎？');
+  await page.click('#tbxCfNo');
   assert.equal(MS.bodies.length, 0, '取消不送出');
   await page.click('#msSend');
-  await page.click('#msCfYes');
+  await page.click('#tbxCfYes');
   await page.waitForSelector('#msList .ms-item');
   assert.deepEqual(MS.bodies.pop(), { key: 'POST /admin/msgs', body: { mode: 'many', body: '下午三點開會', uids: ['A001', 'A002'] } });
   assert.equal(await page.inputValue('#msBody'), '');
@@ -1229,15 +1231,15 @@ test('發送通知（系統管理者）：選收件方式、確認人數、送�
   await page.selectOption('#msGroup', 'editor');
   await page.fill('#msBody', '編輯組請注意');
   await page.click('#msSend');
-  assert.equal(await page.textContent('#msCfText'), '要發送給 1 人嗎？');
-  await page.click('#msCfYes');
+  assert.equal(await page.textContent('#tbxCfTitle'), '要發送給 1 人嗎？');
+  await page.click('#tbxCfYes');
   await page.waitForFunction(() => document.querySelectorAll('#msList .ms-item').length === 2);
   assert.deepEqual(MS.bodies.pop(), { key: 'POST /admin/msgs', body: { mode: 'group', body: '編輯組請注意', group: 'editor' } });
   await page.selectOption('#msMode', 'all');
   await page.fill('#msBody', '全體');
   await page.click('#msSend');
-  assert.equal(await page.textContent('#msCfText'), '要發送給 2 人嗎？', '全部＝啟用中員工');
-  await page.click('#msCfNo');
+  assert.equal(await page.textContent('#tbxCfTitle'), '要發送給 2 人嗎？', '全部＝啟用中員工');
+  await page.click('#tbxCfNo');
   // 清單：展開已讀、撤回
   const item = page.locator('#msList .ms-item').nth(1);
   assert.match(await item.textContent(), /下午三點開會/);

@@ -286,6 +286,8 @@ function renderFoot() {
   else if (list.length) msg = ok === list.length ? `上傳完成 ${ok}／${list.length} 支` : `已上傳 ${ok}／${list.length} 支`;
   if (bad) msg += `・${bad} 支失敗或停止（看左側列表）`;
   fill.style.width = (list.length ? pct : 0) + '%';
+  const track = $('stTrack');
+  if (track) { track.setAttribute('aria-valuenow', String(list.length ? pct : 0)); track.setAttribute('aria-valuetext', msg || '沒有上傳中的影片'); }
   text.textContent = msg; text.title = msg;
   text.classList.toggle('bad', !!bad);
 }
@@ -321,7 +323,7 @@ function renderQueue() {
     if (v.upload === 'error' && v.err) errs.unshift(v.err);
     if (errs.length) { const er = document.createElement('span'); er.className = 'vq-err'; er.textContent = errs[0] + (errs.length > 1 ? `（另 ${errs.length - 1} 項）` : ''); er.title = errs.join('\n'); tx.append(er); }
     const pct = uploadPct(v);
-    if (pct !== null) { const bar = document.createElement('span'); bar.className = 'vq-bar'; const f = document.createElement('i'); f.style.width = pct + '%'; bar.append(f); tx.append(bar); }
+    if (pct !== null) { const bar = document.createElement('span'); bar.className = 'vq-bar'; bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', `${v.name} 上傳進度`); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100'); bar.setAttribute('aria-valuenow', String(pct)); const f = document.createElement('i'); f.style.width = pct + '%'; bar.append(f); tx.append(bar); }
     pick.append(th, tx);
     pick.addEventListener('click', () => select(v));
     const side = document.createElement('span'); side.className = 'vq-side';
