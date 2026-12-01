@@ -1777,7 +1777,6 @@ function syncPageNav() {
   const prev = document.getElementById('pgPrev'), next = document.getElementById('pgNext');
   if (prev) prev.hidden = activePageIndex <= 0;
   if (next) next.hidden = activePageIndex >= PAGE_COUNT - 1;
-  document.querySelectorAll('#pgDots i').forEach((d, i) => d.classList.toggle('on', i === activePageIndex));
 }
 pageTabs.forEach(btn => btn.addEventListener('click', () => goPage(Number(btn.dataset.page))));
 document.getElementById('pgPrev').addEventListener('click', () => goPage(activePageIndex - 1));
@@ -3019,6 +3018,10 @@ function syncDockContext() {
   $('dockSep').hidden = checking;
   $('stickerPalette').classList.toggle('need-cell', !cellSelected);
   $('edgeSwitch').hidden = !editing;
+  // 手機版「貼圖」鈕：畫面檢查步驟沒有貼圖；四格模式彈出內容含底色
+  $('stkBtn').hidden = checking;
+  $('stkBtn').textContent = mode === 'grid4' ? '貼圖・顏色 ▴' : '貼圖 ▴';
+  if (checking) setStickerPop(false);
   $('resetAllBtn').hidden = checking;
   const blank = editing && !pages.some(pageIsEdited);
   const next = $('nextStepBtn');
@@ -3028,6 +3031,32 @@ function syncDockContext() {
   $('downloadJpgBtn').hidden = !(checking && pageIsEdited(activePage()));
 }
 const NEXT_BLANK_TIP = '請先貼上快速填入或放入照片';
+
+// 手機版（≤900px）：「檢查照片邊緣」搬到頁籤右邊；貼圖（四格含底色）收進「貼圖」鈕，按了才從 dock 上方彈出。
+const MOBILE_MQ = window.matchMedia('(max-width: 900px)');
+function placeEdgeSwitch() {
+  const sw = document.getElementById('edgeSwitch');
+  if (MOBILE_MQ.matches) document.getElementById('pgRow').append(sw);
+  else document.getElementById('dockPop').after(sw);
+  if (!MOBILE_MQ.matches) setStickerPop(false);
+}
+function setStickerPop(open) {
+  document.getElementById('dock').classList.toggle('stk-open', open);
+  document.getElementById('stkBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+document.getElementById('stkBtn').addEventListener('click', () => setStickerPop(!document.getElementById('dock').classList.contains('stk-open')));
+document.addEventListener('pointerdown', e => {
+  if (!document.getElementById('dock').classList.contains('stk-open')) return;
+  if (e.target.closest('#dockPop, #stkBtn')) return;
+  // 點預覽選格子不收（要先選格子再加貼圖）
+  if (e.target === canvas) return;
+  setStickerPop(false);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('dock').classList.contains('stk-open')) { setStickerPop(false); document.getElementById('stkBtn').focus(); }
+});
+MOBILE_MQ.addEventListener('change', placeEdgeSwitch);
+placeEdgeSwitch();
 // 步驟 2 is closed while both pages are blank (the 下一步 button and the stepper's ②).
 function canLeaveStep1() {
   if (pages.some(pageIsEdited)) return true;

@@ -31,7 +31,7 @@
   </nav>
   <p class="sub" id="modeSub" hidden></p>
   <div class="tb-right">
-    <button type="button" class="ghost" id="helpDetailBtn">使用說明</button>
+    <button type="button" class="ghost" id="helpDetailBtn" aria-label="使用說明" title="使用說明"><span class="hb-text">使用說明</span></button>
   </div>
 </header>
 
@@ -73,15 +73,18 @@
         <button type="button" class="pg-nav next" id="pgNext" aria-label="下一頁" title="下一頁"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
       </div>
     </div>
-    <div class="pg-dots" id="pgDots" aria-hidden="true"><i class="on"></i><i></i></div>
-    <div class="page-tabs">
-      <button type="button" class="page-tab active" data-page="0">第 1 頁</button>
-      <button type="button" class="page-tab" data-page="1">第 2 頁</button>
+    <div class="pg-row" id="pgRow">
+      <div class="page-tabs">
+        <button type="button" class="page-tab active" data-page="0">第 1 頁</button>
+        <button type="button" class="page-tab" data-page="1">第 2 頁</button>
+      </div>
     </div>
   </div>
 </main>
 
 <div class="dock" id="dock">
+  <!-- 電腦版 display:contents（照舊排在 dock 裡）；手機版按「貼圖」才從 dock 上方彈出 -->
+  <div class="dock-pop" id="dockPop">
   <div class="dock-stickers" id="dockStickers" title="先在預覽圖點選要編輯的格子，再點貼圖加入；可在預覽圖上拖曳移動、滑鼠滾輪縮放，點貼圖右上角「×」移除。">
     <span class="dock-label" id="stickerLabel">表情貼圖</span>
     <div class="sticker-palette" id="stickerPalette" aria-busy="true"><span class="sticker-sk sk" aria-hidden="true"></span><span class="sticker-sk sk" aria-hidden="true"></span><span class="sticker-sk sk" aria-hidden="true"></span><span class="sticker-sk sk" aria-hidden="true"></span><span class="sticker-sk sk" aria-hidden="true"></span><span class="sticker-sk sk" aria-hidden="true"></span><span class="sticker-sk sk" aria-hidden="true"></span></div>
@@ -91,12 +94,14 @@
     <label>底色 <input type="color" id="g4Bg" value="#ffffff"></label>
     <label>說明字色 <input type="color" id="g4Cap" value="#ffffff"></label>
   </div>
+  </div>
   <label class="dock-switch" id="edgeSwitch" title="開啟後，預覽圖會用紅框框出照片「看得到」的範圍，編輯時當參考用；露白檢查與提示在步驟 2 才進行" hidden>
     <input type="checkbox" id="edgeCheckToggle">
     <span class="sw-track"><span class="sw-knob"></span></span>
     <span class="sw-label">檢查照片邊緣</span>
   </label>
   <div id="downloadRow">
+    <button type="button" id="stkBtn" aria-expanded="false" aria-controls="dockPop">貼圖 ▴</button>
     <button type="button" id="backStepBtn" hidden>← 返回編輯</button>
     <span class="dock-chip" id="dockChip" hidden></span>
     <button type="button" class="ghost" id="resetAllBtn">清除這張</button>

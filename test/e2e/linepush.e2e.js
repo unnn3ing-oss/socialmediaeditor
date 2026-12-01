@@ -401,14 +401,13 @@ test('換頁：頁籤在預覽下方；方向鈕在預覽外、不被左側面�
   }
 });
 
-test('換頁（手機）：沒有方向鈕；空白處左右滑換頁、圓點跟著；按在照片上拖曳不換頁', async () => {
+test('換頁（手機）：沒有方向鈕；空白處左右滑換頁；按在照片上拖曳不換頁', async () => {
   const t = await open({ touch: true, viewport: { width: 390, height: 844 } });
   const f = t.frame;
   assert.equal(await f.isVisible('#pgNext'), false);
-  assert.equal(await f.isVisible('#pgDots'), true);
   await swipeCanvas(f, 0.5, 0.5, -120);
   assert.equal(await activePg(f), 1, '往左滑到第 2 頁');
-  assert.equal(await f.evaluate(() => document.querySelectorAll('#pgDots i')[1].classList.contains('on')), true);
+  assert.equal(await f.evaluate(() => document.querySelector('.page-tab[data-page="1"]').classList.contains('active')), true);
   await swipeCanvas(f, 0.5, 0.5, 30);
   assert.equal(await activePg(f), 1, '滑太短不換頁');
   await swipeCanvas(f, 0.5, 0.5, 40, 120);
@@ -422,4 +421,57 @@ test('換頁（手機）：沒有方向鈕；空白處左右滑換頁、圓點�
   assert.equal(await activePg(f), 0, '拖照片不換頁');
   assert.deepEqual(t.errors, []);
   await t.page.close();
+});
+
+test('手機版不擁擠：標題列一列、預覽在最上且點格子後仍在畫面內、底部一列、貼圖按了才彈出', async () => {
+  const t = await open({ touch: true, viewport: { width: 390, height: 664 } });
+  const f = t.frame;
+  const rect = (sel) => f.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { t: r.top, b: r.bottom, h: r.height }; }, sel);
+  // 點第 1 格
+  await f.evaluate(() => {
+    const cv = document.getElementById('canvas'), r = cv.getBoundingClientRect();
+    const o = { bubbles: true, clientX: r.left + r.width * 0.15, clientY: r.top + r.height * 0.25 };
+    cv.dispatchEvent(new MouseEvent('mousedown', o)); window.dispatchEvent(new MouseEvent('mouseup', o));
+  });
+  await f.evaluate(() => window.scrollTo(0, 0));
+  assert.ok((await rect('.topbar')).h <= 80, '標題列一列');
+  const cv = await rect('#canvas'), dock = await rect('#dock'), stack = await rect('#floatStack');
+  assert.ok(cv.b <= dock.t, '點格子後預覽整張在畫面內、不被底部工具列蓋住');
+  assert.ok(stack.t >= cv.b, '編輯欄位在預覽下方');
+  assert.ok(dock.h <= 80, '底部工具列一列');
+  assert.equal(await f.isVisible('#stickerPalette'), false, '貼圖平常收起');
+  assert.equal(await f.evaluate(() => !!document.querySelector('#pgRow #edgeSwitch')), true, '檢查照片邊緣在頁籤右邊');
+  // 按「貼圖」彈出、加一張貼圖、Esc 收起
+  await f.click('#stkBtn');
+  assert.equal(await f.getAttribute('#stkBtn', 'aria-expanded'), 'true');
+  await f.waitForSelector('#stickerPalette .sticker-btn', { state: 'visible' });
+  assert.ok((await rect('#dockPop')).b <= dock.t, '貼圖列在底部工具列上方');
+  await f.locator('#stickerPalette .sticker-btn').first().click();
+  await f.waitForSelector('#nextStepBtn:not(.is-disabled)');   // 加了貼圖＝這頁有內容
+  await f.press('body', 'Escape');
+  assert.equal(await f.isVisible('#stickerPalette'), false, 'Esc 收起');
+  // 點外面也收起
+  await f.click('#stkBtn');
+  await f.click('.pg-row .page-tab[data-page="0"]');
+  assert.equal(await f.isVisible('#stickerPalette'), false, '點外面收起');
+  // 畫面檢查步驟沒有貼圖鈕
+  await f.click('#nextStepBtn');
+  assert.equal(await f.isVisible('#stkBtn'), false);
+  assert.deepEqual(t.errors, []);
+  await t.page.close();
+});
+
+test('手機版：四格模式「貼圖・顏色」彈出含底色；電腦版貼圖照舊在底部、沒有貼圖鈕', async () => {
+  const t = await open({ touch: true, viewport: { width: 390, height: 664 } });
+  const f = t.frame;
+  await clickTab(f, '四格');
+  assert.equal((await f.textContent('#stkBtn')).trim(), '貼圖・顏色 ▴');
+  await f.click('#stkBtn');
+  assert.equal(await f.isVisible('#g4Bg'), true);
+  await t.page.close();
+  const d = await open();
+  assert.equal(await d.frame.isVisible('#stkBtn'), false);
+  assert.equal(await d.frame.isVisible('#stickerPalette'), true);
+  assert.equal(await d.frame.evaluate(() => !!document.querySelector('#dock #edgeSwitch')), true);
+  await d.page.close();
 });
