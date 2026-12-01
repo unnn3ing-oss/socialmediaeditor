@@ -179,7 +179,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     const okResults = (job.results || []).filter((r) => r.ok);
     try { await composer.load(job.state.composer); }
     catch (e) { clearAll(); $('sendErr').textContent = '重新編輯失敗：' + errText(e); return; }
-    await queue.edit(job.id, true);
+    if (!(await queue.edit(job.id, true))) { clearAll(); return; }   // 載入途中那則已被再試一次／移除：不要編輯，免得同一則重複送
     comments.load(job.state.comments);
     rd.load(job.state.rd);
     $('noPreview').checked = !!job.state.noPreview; $('npNote').hidden = !$('noPreview').checked;
