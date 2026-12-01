@@ -1,5 +1,5 @@
 // 背景送出清單（畫面）：網頁＝頁首右側膠囊「背景送出中 N 則 ▾」；外掛側邊欄＝併進「即時狀態」按鈕
-//   清單每列：送出中（進度）／等待中／完成（×）／失敗（帶回修改、重送失敗的、×）；側邊欄下方另列留言失敗
+//   清單每列：送出中（進度）／等待中／完成（×）／失敗（重新編輯、再試一次、×）；側邊欄下方另列留言失敗
 import { $, fmt, copyText, COMMENT } from './util.js';
 
 const WARN = { done: '警語已留言', armed: '警語排程後補留言', retry: '警語稍後重試', failed: '警語排定失敗' };
@@ -11,10 +11,15 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
   const pill = $('bgqBtn'), wrap = $('bgqWrap'), pop = $('bgqPop'), list = $('bgqList');
   let lastFail = 0;
 
-  const open = () => { if (!queue.list().length) return; pop.hidden = false; pill.setAttribute('aria-expanded', 'true'); render(); };
-  const close = (focus) => { if (pop.hidden) return; pop.hidden = true; pill.setAttribute('aria-expanded', 'false'); if (focus) (side() ? $('liveState') : pill).focus(); };
-  const toggle = () => (pop.hidden ? open() : close());
-  pill.addEventListener('click', toggle);
+  // 清單跟著按的按鈕出現（網頁：列表頁「即時狀態」或視窗內膠囊；側邊欄：即時狀態）
+  const open = (from) => {
+    if (!queue.list().length) return;
+    const host = (from && from.closest('header')) || pill.closest('header');
+    if (pop.parentElement !== host) host.append(pop);
+    pop.hidden = false; if (live) live.hideTip(); pill.setAttribute('aria-expanded', 'true'); render(); };
+  const close = (focus) => { if (pop.hidden) return; const fromLive = !pill.closest('header').contains(pop); pop.hidden = true; pill.setAttribute('aria-expanded', 'false'); if (focus) (fromLive ? $('liveState') : pill).focus(); };
+  const toggle = (from) => (pop.hidden ? open(from) : close());
+  pill.addEventListener('click', () => toggle(pill));
   document.addEventListener('pointerdown', (e) => {
     if (pop.hidden || pop.contains(e.target) || wrap.contains(e.target) || $('liveState').contains(e.target)) return;
     close();
@@ -51,7 +56,7 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     const ic = document.createElement('span'); ic.className = 'bgq-ic'; ic.setAttribute('aria-hidden', 'true');
     const name = document.createElement('span'); name.className = 'bgq-name'; name.textContent = j.label || '（沒有標題）';
     row.append(ic, name);
-    if (j.status === 'ok' || j.status === 'fail') {
+    if (j.status === 'ok' || (j.status === 'fail' && !j.editing)) {
       const x = document.createElement('button'); x.type = 'button'; x.className = 'bgq-x'; x.textContent = '×';
       x.setAttribute('aria-label', '從清單移除'); x.title = j.status === 'fail' ? '移除（不再重送）' : '移除';
       x.onclick = async () => { await queue.remove(j.id); if (!queue.list().length) close(); };
@@ -59,7 +64,8 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     }
     li.append(row);
     const sub = document.createElement('div'); sub.className = 'bgq-sub';
-    if (j.status === 'wait') sub.textContent = '等待中・' + j.pages.join('、');
+    if (j.editing) sub.textContent = '編輯中（在新增發文視窗，送出成功才會從清單清掉）';
+    else if (j.status === 'wait') sub.textContent = '等待中・' + j.pages.join('、');
     else if (j.status === 'run') sub.textContent = (j.progress || '送出中') + '・' + j.pages.join('、');
     else {
       const rs = (j.results || []).map(pageLine);
@@ -77,16 +83,16 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
       b.onclick = async () => { b.textContent = (await copyText(j.rdFailed.text)) ? '已複製' : '複製失敗'; };
       rd.append(t, b); li.append(rd);
     }
-    if (j.status === 'fail') {
+    if (j.status === 'fail' && !j.editing) {
       const acts = document.createElement('div'); acts.className = 'bgq-acts';
-      const back = document.createElement('button'); back.type = 'button'; back.className = 'btn btn-secondary btn-sm'; back.textContent = '帶回修改';
+      const back = document.createElement('button'); back.type = 'button'; back.className = 'btn btn-secondary btn-sm'; back.textContent = '重新編輯';
       back.onclick = async () => { close(); await onRestore(j); };
-      const re = document.createElement('button'); re.type = 'button'; re.className = 'btn btn-primary btn-sm'; re.textContent = '重送失敗的';
+      const re = document.createElement('button'); re.type = 'button'; re.className = 'btn btn-primary btn-sm'; re.textContent = '再試一次';
       const note = document.createElement('p'); note.className = 'bgq-note'; note.hidden = true;
       re.onclick = async () => {
         busy(re, '重送');
         const msg = await onRetry(j);
-        idle(re, '重送失敗的');
+        idle(re, '再試一次');
         if (msg) { note.textContent = msg; note.hidden = false; shake(re); }
       };
       acts.append(back, re); li.append(acts, note);
@@ -121,7 +127,7 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     pill.classList.toggle('is-ok', !c.active && !c.fail && c.ok > 0);
     $('bgqText').textContent = c.active ? `背景送出中 ${c.active} 則 ▾` : c.fail ? `送出失敗 ${c.fail} 則 ▾` : `已送出 ${c.ok} 則 ▾`;
     pill.dataset.done = String(c.ok + c.fail); pill.dataset.active = String(c.active);   // 給測試與除錯看
-    if (live) live.setQueue({ active: c.active, fail: c.fail, total: jobs.length });
+    if (live) live.setQueue({ active: c.active, fail: c.fail, ok: c.ok, total: jobs.length });
     if (c.fail > lastFail) shake(side() ? $('liveState') : pill);
     lastFail = c.fail;
     if (!jobs.length) { close(); }

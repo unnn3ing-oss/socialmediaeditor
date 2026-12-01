@@ -11,7 +11,7 @@ export function createTargets({ timePop, onChange, defaults = () => [] }) {
   let pages = [];
   const sel = new Map();   // pageId -> { on, sched, at(ms) }
   const nodes = new Map(); // pageId -> { chip, left, right }
-  const locked = new Set(); // 帶回修改：已成功的粉專（灰掉、不能勾、送出時跳過）
+  const locked = new Set(); // 重新編輯：已成功的粉專（灰掉、不能勾、送出時跳過）
   const late = (s) => s.on && s.sched && !check(s.at).ok;
 
   function paint(id) {
@@ -74,7 +74,7 @@ export function createTargets({ timePop, onChange, defaults = () => [] }) {
     reset() { locked.clear(); const d = defaults(); for (const [id, s] of sel) { s.on = d.includes(id); s.sched = false; s.at = defaultAt(); } for (const id of nodes.keys()) paint(id); onChange(); },
     // 幫直出：全部不勾（不套值班預設）
     none() { locked.clear(); for (const s of sel.values()) { s.on = false; s.sched = false; s.at = defaultAt(); } for (const id of nodes.keys()) paint(id); onChange(); },
-    // 背景送出／帶回修改：各粉專勾選與時間
+    // 背景送出／重新編輯：各粉專勾選與時間
     state: () => [...sel].map(([id, s]) => ({ id, on: s.on && !locked.has(id), sched: s.sched, at: s.at })),
     // okIds：已成功的粉專（鎖住）；其他照當時的勾選與時間
     load(list, okIds = []) {

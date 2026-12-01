@@ -319,7 +319,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   assert.match(rows, /新聞：發布成功；已留言/);
   assert.match(rows, /娛樂：失敗（臉書拒絕）/);
   assert.equal(api.rundown.length, 0, 'RD 預設關');
-  // 帶回修改：整則回到送出當下、新聞（已成功）鎖住、娛樂勾著、黃色提示一行、按鈕「重送失敗的」
+  // 重新編輯：整則回到送出當下、新聞（已成功）鎖住、娛樂勾著、黃色提示一行、按鈕「再試一次」
   await page.click('#bgqBtn');
   await page.click('#bgqList .bgq-acts .btn-secondary');
   await page.waitForSelector('#restoreBar:not([hidden])');
@@ -330,8 +330,10 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   assert.match(await page.getAttribute(chip(111), 'class'), /\bdone\b/);
   assert.equal(await page.isDisabled(chip(111) + ' .chip-l'), true);
   assert.match(await page.getAttribute(chip(222), 'class'), /\bon\b/);
-  assert.match(await page.textContent('#sendBtn'), /重送失敗的（1 個粉專）/);
-  assert.equal(await page.isHidden('#bgqWrap'), true, '帶回後清單空了，膠囊收起');
+  assert.match(await page.textContent('#sendBtn'), /再試一次（1 個粉專）/);
+  // 清單那則保留（編輯中），送出成功才清掉
+  assert.match(await queueText(page), /編輯中/);
+  assert.equal(await page.locator('#bgqList .bgq-acts').count(), 0, '編輯中不能再試一次或重新編輯');
 
   // 關閉後內容保留
   await page.keyboard.press('Escape');
@@ -982,7 +984,7 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
   const sid = field(api.posts[0], 'sendId');
   assert.match(sid, /^[A-Za-z0-9-]{8,64}$/);
   assert.equal(field(api.posts[0], 'retry'), null);
-  // 帶回修改：沿用 sendId；再送先問，返回＝不送
+  // 重新編輯：沿用 sendId；再送先問，返回＝不送
   await page.click('#bgqBtn');
   await page.click('#bgqList .bgq-acts .btn-secondary');
   await page.waitForSelector('#restoreBar:not([hidden])');
@@ -994,15 +996,17 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
   await page.waitForTimeout(200);
   assert.equal(api.posts.length, 1);
   // 確定＝同 sendId＋retry，只送失敗的國際
-  const before = Number(await page.getAttribute('#bgqBtn', 'data-done') || 0);
   await page.click('#sendBtn');
   await page.waitForSelector('#cfDlg[open]');
   await page.click('#cfYes');
-  await page.waitForFunction((n) => { const b = document.getElementById('bgqBtn'); return Number(b.dataset.done) > n && b.dataset.active === '0'; }, before);
+  for (let i = 0; i < 100 && api.posts.length < 2; i++) await page.waitForTimeout(50);
+  await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0');
+  assert.equal(await page.locator('#bgqList li, #bgqBtn').count() >= 1, true);
+  assert.equal((await queueText(page)).match(/國際：待確認/g).length, 1, '重新編輯後送出取代原本那則，不會多一筆');
   assert.equal(field(api.posts[1], 'sendId'), sid);
   assert.equal(field(api.posts[1], 'retry'), '["333"]');
   assert.deepEqual(JSON.parse(field(api.posts[1], 'targets')).map((t) => t.page), ['333']);
-  // 還是待確認：清單「重送失敗的」也先問，確定才送（同 sendId）
+  // 還是待確認：清單「再試一次」也先問，確定才送（同 sendId）
   await page.click('#bgqBtn');
   await page.click('#bgqList .bgq-acts .btn-primary');
   await page.waitForSelector('#cfDlg[open]');
@@ -1415,7 +1419,7 @@ const FAIL_NOTE = { enabled: true, items: [{ postId: '222_5', page: '222', pageN
 const sidePage = async (opts) => {
   return newPage('admin', { width: 360, height: 760 }, opts);
 };
-test('即時狀態（側邊欄）：沒問題綠燈；權限組沒開通知就不顯示；網頁版不顯示', async () => {
+test('即時狀態（側邊欄）：沒問題綠燈；權限組沒開通知就不顯示；網頁版在列表頁頂端', async () => {
   const a = await sidePage({ notices: { enabled: true, items: [] } });
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await a.page.evaluate(() => document.documentElement.classList.add('is-side'));
@@ -1435,8 +1439,12 @@ test('即時狀態（側邊欄）：沒問題綠燈；權限組沒開通知就�
   const c = await newPage('admin', undefined, { notices: { enabled: true, items: [] } });
   await c.page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(c.page);
-  await c.page.waitForTimeout(300);
-  assert.equal(await c.page.isVisible('#liveState'), false);
+  await c.page.click('#dlgClose');
+  // 網頁版：列表頁頂端右側「● 已連線」→「即時狀態」→「＋ 新增發文」
+  await c.page.waitForSelector('#liveState:not([hidden])');
+  const order = await c.page.$eval('.fp-head', (h) => [...h.children].filter((e) => e.offsetParent).map((e) => e.id || e.className));
+  const iConn = order.indexOf('conn-wrap'), iLive = order.indexOf('live-wrap'), iNew = order.indexOf('newBtn');
+  assert.ok(order.indexOf('grow') < iConn && iConn < iLive && iLive < iNew, order.join(','));
   await c.page.close();
 });
 

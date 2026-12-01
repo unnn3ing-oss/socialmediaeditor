@@ -1,5 +1,5 @@
 // 送出：檢查 → 整則（含照片）放進背景送出佇列（queue.js）→ 畫面清空；佇列一次送一則：組 FormData → /fb/post → 排入 RD
-// 結果看背景送出清單（bgq.js）；失敗可「帶回修改」（整則回到送出當下、已成功的粉專鎖住、沿用 sendId）或「重送失敗的」
+// 結果看背景送出清單（bgq.js）；失敗可「重新編輯」（整則回到送出當下、已成功的粉專鎖住、沿用 sendId）或「再試一次」
 import { $, errText, confirmBox } from './util.js';
 
 import { BG_MAX } from './compose.js';
@@ -17,7 +17,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
   function updateButton() {
     const n = targets.count(), noPhoto = composer.needsPhoto();
     const b = $('sendBtn');
-    if (b.getAttribute('aria-busy') !== 'true' && !b.classList.contains('fx-bad') && !b.classList.contains('fx-ok')) idle(b, `${restored ? '重送失敗的' : stepMode() ? '送出貼文' : '全部送出'}（${n} 個粉專）`, { disabled: n === 0 || noPhoto });
+    if (b.getAttribute('aria-busy') !== 'true' && !b.classList.contains('fx-bad') && !b.classList.contains('fx-ok')) idle(b, `${restored ? '再試一次' : stepMode() ? '送出貼文' : '全部送出'}（${n} 個粉專）`, { disabled: n === 0 || noPhoto });
     if (restored) paintRestore();
     // 自動提示（沒勾粉專、照片套圖沒照片）：使用者送出時的錯誤訊息不蓋掉
     const auto = !n ? '請先勾選要發的粉專' : noPhoto ? '照片套圖需要照片，請貼上或選一張照片，或改用純文字' : '';
@@ -76,10 +76,10 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
         },
         okBefore: restored ? restored.okResults : [],
         hist: composer.snapshot(),   // 再發一次用
-        // 帶回修改用：送出當下的整個編輯狀態
+        // 重新編輯用：送出當下的整個編輯狀態
         state: { composer: composer.state(), comments: comments.state(), targets: targets.state(), rd: rd.state(), noPreview: $('noPreview').checked }
       };
-      const adding = queue.add(job);   // 先進清單（同步），存 IndexedDB 在背景
+      const adding = restored ? queue.replace(restored.jobId, job) : queue.add(job);   // 先進清單（同步），存 IndexedDB 在背景；重新編輯的取代原本那則
       queued = true;
       clearAll();
       await adding;
@@ -141,20 +141,26 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     const rdOut = await rd.write({ results, pageOf: targets.page, link: p.link, title: p.title, sentAt, mode: p.mode, on: p.rd && p.rd.on, slug: p.rd ? p.rd.slug : '' });
     const all = [...(job.okBefore || []).filter((o) => !results.some((r) => r.page === o.page)), ...results];
     const okAll = all.length > 0 && tgAll.every((t) => all.some((r) => r.page === t.page && r.ok)) && all.every((r) => r.ok);
-    return { status: okAll ? 'ok' : 'fail', results: all, rdLines: [...(job.rdLines || []), ...rdOut.lines], rdFailed: rdOut.failed, rdMissing: rdOut.missing, error: '' };
+    return { status: okAll ? 'ok' : 'fail', results: all, rdLines: [...(job.rdLines || []), ...rdOut.lines], rdFailed: mergeRd(job.rdFailed, rdOut.failed), rdMissing: rdOut.missing, error: '' };
   }
   queue.setRunner(runJob);
+  // RD 沒寫進去：保留前一次的（重送後複製鈕不消失），同一篇文章合併粉專
+  function mergeRd(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    return { ...b, where: [...new Set([...(a.where || []), ...(b.where || [])])] };
+  }
 
   // 失敗的粉專（沒有結果＝整個請求失敗，全部算失敗）
   const failedTargets = (j) => j.payload.targets.filter((t) => !(j.results || []).some((r) => r.page === t.page && r.ok));
   const bare = (s) => String(s).replace(/粉專?$/, '');
 
-  // ---- 清單「重送失敗的」：排程時間已過要帶回修改；待確認的先問 ----
+  // ---- 清單「再試一次」：排程時間已過要重新編輯；待確認的先問 ----
   async function retryJob(j) {
     const tg = failedTargets(j);
     if (!tg.length) return '';
     const late = tg.filter((t) => t.at && !check(t.at * 1000).ok);
-    if (late.length) return `${late.map((t) => targets.shortOf(t.page)).join('、')}的排程時間已過或太近，請按「帶回修改」改時間`;
+    if (late.length) return `${late.map((t) => targets.shortOf(t.page)).join('、')}的排程時間已過或太近，請按「重新編輯」改時間`;
     const uns = (j.results || []).filter((r) => r.unknown && tg.some((t) => t.page === r.page)).map((r) => r.page);
     if (uns.length && !(await confirmBox('上次送出結果不明', `${uns.map((id) => targets.shortOf(id)).join('、')} 上次送出時沒有收到臉書的結果，可能已經發出。請先到「已排程／已發佈」確認；確定沒有發出才按「確定」重送。`))) return '';
     await queue.retry(j.id, { payload: { ...j.payload, targets: tg, retry: uns }, okBefore: (j.results || []).filter((r) => r.ok),
@@ -162,16 +168,18 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     return '';
   }
 
-  // ---- 帶回修改：整則回到送出當下（可再改），已成功的粉專鎖住，沿用同一個 sendId ----
+  // ---- 重新編輯：整則回到送出當下（可再改），已成功的粉專鎖住，沿用同一個 sendId；清單那則保留到送出成功 ----
   let restored = null;
   async function restoreJob(j) {
     if (!j.state) return;
-    if (composer.hasContent() && !(await confirmBox('帶回這則失敗的發文？', '新增發文裡正在編輯的內容會被取代。', { yes: '帶回並取代', no: '返回' }))) return;
-    const job = await queue.remove(j.id);
-    if (!job) return;
+    if (composer.hasContent() && !(await confirmBox('重新編輯這則失敗的發文？', '新增發文裡正在編輯的內容會被取代。', { yes: '重新編輯並取代', no: '返回' }))) return;
+    const job = queue.get(j.id);
+    if (!job || job.status !== 'fail') return;
     clearAll();
     const okResults = (job.results || []).filter((r) => r.ok);
-    await composer.load(job.state.composer);
+    try { await composer.load(job.state.composer); }
+    catch (e) { clearAll(); $('sendErr').textContent = '重新編輯失敗：' + errText(e); return; }
+    await queue.edit(job.id, true);
     comments.load(job.state.comments);
     rd.load(job.state.rd);
     $('noPreview').checked = !!job.state.noPreview; $('npNote').hidden = !$('noPreview').checked;
@@ -181,8 +189,8 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     const failNames = failedTargets(job).map((t) => targets.shortOf(t.page));
     const firstBad = (job.results || []).find((r) => !r.ok);
     const reason = job.error || (firstBad ? (firstBad.unknown ? '結果不明' : firstBad.error === 'fb_bad_time' ? '排程時間不合法' : firstBad.error || '未知原因') : '未知原因');
-    restored = { okResults, okNames: okResults.map((r) => targets.shortOf(r.page)), failNames, reason };
-    idle($('sendBtn'), null);   // 剛送出時的打勾還在：直接收掉，按鈕改「重送失敗的」
+    restored = { jobId: job.id, okResults, okNames: okResults.map((r) => targets.shortOf(r.page)), failNames, reason };
+    idle($('sendBtn'), null);   // 剛送出時的打勾還在：直接收掉，按鈕改「再試一次」
     paintRestore(); updateButton();
     if (onRestored) onRestored();
   }
@@ -204,6 +212,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
   setInterval(() => { if (restored) { targets.repaint(); paintRestore(); } }, 30 * 1000);
 
   function clearAll() {
+    if (restored) queue.edit(restored.jobId, false);   // 不編輯了：清單那則回到失敗（可再重新編輯或再試一次）
     sendId = newSendId(); sentLink = null; unknown.clear(); restored = null; paintRestore();
     composer.reset(); targets.reset(); rd.reset(); comments.reset();
     $('noPreview').checked = false; $('npNote').hidden = true;

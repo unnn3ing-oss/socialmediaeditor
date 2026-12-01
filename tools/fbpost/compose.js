@@ -839,7 +839,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       draw();
       say('pullHint', '已帶回上次送出的網址、標題' + (blobs.length ? (n === blobs.length ? '、照片' : '（照片讀取失敗）') : '') + '；貼文內容請重新填寫');
     },
-    // 背景送出／帶回修改：整個編輯狀態（照片原檔＋位置縮放、貼圖馬賽克、標題、內文…），可存 IndexedDB
+    // 背景送出／重新編輯：整個編輯狀態（照片原檔＋位置縮放、貼圖馬賽克、標題、內文…），可存 IndexedDB
     state: () => ({
       link: $('link').value, title: $('title').value, msg: $('msg').value, lead: $('lead').value,
       mode: st.mode, frame: st.frame, color: st.color, bg: st.bg,

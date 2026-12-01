@@ -104,7 +104,21 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   })().catch((e) => { loading = null; throw e; }));
   // 留言失敗：回到列表就切到「已發佈」並讀出錯誤（最新一則失敗的粉專）；外掛側邊欄另有即時狀態燈
   const goFailed = (items) => { if (!items.length || !$('tab-pub')) return; showTab('pub'); manage.showPub(items[0].page); };
-  const live = createLive({ tb, onClick: () => dialog.close(), onQueueClick: () => bgq.toggle() });
+  // 即時狀態放哪：外掛側邊欄＝新增發文標題列；網頁＝列表頁頂端「● 已連線」右邊（已連線也移到右側）
+  function placeLive() {
+    const lw = $('liveState').parentElement, cw = $('connPill').parentElement;
+    if (document.documentElement.classList.contains('is-side')) {
+      const host = $('bgqWrap'); if (lw.nextElementSibling !== host) host.before(lw);
+      const h1 = document.querySelector('.fp-head h1'); if (h1.nextElementSibling !== cw) h1.after(cw);
+    } else {
+      const nb = $('newBtn');
+      if (cw.nextElementSibling !== lw) nb.before(cw, lw);
+      if (lw.nextElementSibling !== nb) nb.before(lw);
+    }
+  }
+  placeLive();
+  const live = createLive({ tb, onClick: (items) => { if (dialog.isOpen && dialog.isOpen()) dialog.close(); else goFailed(items); },
+    onQueueClick: () => bgq.toggle($('liveState')) });
   // 背景送出佇列：開頁面先讀回上次沒送完的；送出中／等待中關分頁要提醒
   const queue = createQueue({ onChange: () => {
     bgq.render();
@@ -120,7 +134,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
       try { await ensureCompose(); queue.resume(); } catch (e) { await queue.hold('載入新增發文失敗：' + errText(e)); }
     } else await queue.hold('尚未送出（重新開啟時選擇先不要）');
   });
-  const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { if (steps) steps.reset(); live.refresh(); },
+  const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { placeLive(); if (steps) steps.reset(); live.refresh(); },
     onClose: () => { live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
   // 再發一次：開新增發文、清空後帶回網址／照片／標題（粉專照值班粉專預勾）；正在編輯的內容先問
   async function resend(rec) {

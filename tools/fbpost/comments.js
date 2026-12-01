@@ -181,7 +181,7 @@ export function createComments({ tb }) {
       }
       return { comments, warn: warn.value() };
     },
-    // 背景送出／帶回修改：第 2、3 則（內容、延遲）＋警語
+    // 背景送出／重新編輯：第 2、3 則（內容、延遲）＋警語
     state() {
       return { extras: [...box.children].map((el) => ({ message: el.querySelector('textarea').value, delay: el.querySelector('.delay').value })), warn: warn.value() };
     },

@@ -1,5 +1,5 @@
 // 背景送出佇列：按送出 → 整則（送出內容＋編輯狀態，含照片原檔）存 IndexedDB → 畫面清空 → 背景一次送一則
-//   狀態：wait 等待 → run 送出中 → ok 完成（照片立刻刪、只留在畫面清單，可按 × 移除）／fail 失敗（保留 1 天，可帶回修改或重送失敗的）
+//   狀態：wait 等待 → run 送出中 → ok 完成（照片立刻刪、只留在畫面清單，可按 × 移除）／fail 失敗（保留 1 天，可重新編輯或再試一次）
 //   重新開啟頁面：還沒送完的（wait、run）由呼叫端問要不要繼續；IndexedDB 讀寫失敗（無痕等）只存在記憶體，不影響送出
 const DB = 'tbx-fbpost-queue', STORE = 'jobs';
 export const FAIL_KEEP_MS = 24 * 3600 * 1000;
@@ -72,6 +72,7 @@ export function createQueue({ idb = globalThis.indexedDB, onChange = () => {}, n
       for (const j of all.sort((a, b) => a.at - b.at)) {
         if (j.status === 'fail' && now() - (j.doneAt || j.at) > FAIL_KEEP_MS) { await del(j.id); continue; }
         if (j.status === 'run') j.status = 'wait';
+        j.editing = false;   // 上次關頁時正在重新編輯：回到一般失敗
         if (j.status === 'ok') { await del(j.id); continue; }
         if (!jobs.some((x) => x.id === j.id)) jobs.push(j);
       }
@@ -84,19 +85,34 @@ export function createQueue({ idb = globalThis.indexedDB, onChange = () => {}, n
       await put(job);
       pump();
     },
-    // 重新開啟時選「先不送」：還沒送的改成失敗，留在清單（可帶回修改或重送）
+    // 重新開啟時選「先不送」：還沒送的改成失敗，留在清單（可重新編輯或重送）
     async hold(reason) {
       for (const j of jobs) if (j.status === 'wait') { j.status = 'fail'; j.error = reason; j.doneAt = now(); await put(j); }
       changed();
     },
     resume: () => pump(),
-    // 重送失敗的：patch 由呼叫端給（要重送的粉專、待確認的粉專）
+    // 再試一次：patch 由呼叫端給（要重送的粉專、待確認的粉專）
     async retry(id, patch) {
       const j = jobs.find((x) => x.id === id); if (!j || j.status !== 'fail') return;
       Object.assign(j, patch, { status: 'wait', error: '' });
       changed(); await put(j); pump();
     },
-    // 移除（完成、或失敗不要了）／帶回修改（從清單拿走）
+    // 重新編輯：那則留在清單（標「編輯中」），送出成功才清掉
+    async edit(id, on) {
+      const j = jobs.find((x) => x.id === id); if (!j || j.status !== 'fail') return null;
+      j.editing = !!on; changed(); await put(j);
+      return j;
+    },
+    // 重新編輯後送出：新內容取代原本那則（同一個 id、同位置），找不到就當新的一則
+    async replace(id, job) {
+      const i = jobs.findIndex((x) => x.id === id && x.status === 'fail');
+      if (i < 0) return this.add(job);
+      job.id = id; job.status = 'wait'; job.at = job.at || now();
+      jobs[i] = job; changed();
+      await put(job);
+      pump();
+    },
+    // 移除（完成、或失敗不要了）／重新編輯（從清單拿走）
     async remove(id) {
       const i = jobs.findIndex((x) => x.id === id);
       if (i < 0 || jobs[i].status === 'run' || jobs[i].status === 'wait') return null;
