@@ -30,6 +30,7 @@
   /* 間距（SPACE-01）：群組內用 tight、一般 default、區塊之間 section */
   --space-micro: 4px;
   --space-tight: 8px;
+  --space-snug: 12px; /* 例外（AI-01，C2 定案）：卡片／列表內距，8 太擠、16 太鬆 */
   --space-default: 16px;
   --space-comfortable: 24px;
   --space-section: 32px;

@@ -12,17 +12,17 @@
 <link rel="stylesheet" href="../../ui/fx.css">
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
-<link rel="stylesheet" href="fbpost.css?v=side-composer-5">
+<link rel="stylesheet" href="fbpost.css?v=c2-space">
 <link rel="stylesheet" href="../../ui/compose/fx.css">
 <script>
   // 被外掛側邊欄（chrome-extension://）嵌入：先加 class，第一次畫面就是窄版按鈕，不閃爍
   (function () { var a = location.ancestorOrigins; if (a) for (var i = 0; i < a.length; i++) if (String(a[i]).indexOf('chrome-extension://') === 0) { document.documentElement.classList.add('is-side'); break; } })();
 </script>
 <style>
-  main.off { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; box-sizing: border-box; }
-  .off-box { max-width: 420px; width: 100%; text-align: center; padding: 32px 24px; border: 1px solid var(--line, #e3e7ee); border-radius: 10px; background: var(--surface, #fff); }
-  .off-box h1 { margin: 0 0 12px; font-size: 16px; }
-  .off-box p { margin: 6px 0; color: var(--muted, #5b6472); line-height: 1.6; }
+  main.off { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: var(--space-comfortable) var(--space-default); box-sizing: border-box; }
+  .off-box { max-width: 420px; width: 100%; text-align: center; padding: var(--space-section) var(--space-comfortable); border: 1px solid var(--line, #e3e7ee); border-radius: 10px; background: var(--surface, #fff); }
+  .off-box h1 { margin: 0 0 var(--space-snug); font-size: 16px; }
+  .off-box p { margin: var(--space-tight) 0; color: var(--muted, #5b6472); line-height: 1.6; }
   .off-box .off-reason { color: var(--danger, #b42318); font-weight: 600; }
 </style>
 <link rel="stylesheet" href="../../ui/segslide.css">
@@ -54,7 +54,7 @@
   <section class="off-box" id="selfPend" role="status" aria-labelledby="selfPendTitle" hidden>
     <h1 id="selfPendTitle">尚未開通排程發布</h1>
     <p>帳號尚未指派權限組，請聯絡管理者。</p>
-    <button type="button" class="btn btn-primary" id="selfPendBtn" style="margin-top:10px">重新檢查</button>
+    <button type="button" class="btn btn-primary" id="selfPendBtn" style="margin-top:var(--space-tight)">重新檢查</button>
   </section>
 </main>
 
