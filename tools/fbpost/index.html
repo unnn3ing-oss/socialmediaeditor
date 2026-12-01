@@ -118,9 +118,12 @@
       </div>
       <span class="pill warn test-pill">測試模式</span>
       <span class="grow"></span>
-      <span class="live-wrap"><button type="button" class="live" id="liveState" hidden aria-describedby="liveTip"><i aria-hidden="true"></i>即時狀態</button><div class="live-tip" id="liveTip" role="tooltip" hidden></div></span>
+      <span class="live-wrap"><button type="button" class="live" id="liveState" hidden aria-describedby="liveTip"><i aria-hidden="true"></i><span id="liveText">即時狀態</span></button><div class="live-tip" id="liveTip" role="tooltip" hidden></div></span>
+      <span class="bgq-wrap" id="bgqWrap" hidden><button type="button" class="bgq-pill" id="bgqBtn" aria-expanded="false" aria-controls="bgqPop"><i aria-hidden="true"></i><span id="bgqText"></span></button></span>
+      <div class="bgq-pop" id="bgqPop" role="dialog" aria-label="背景送出" hidden><ul class="bgq-list" id="bgqList"></ul><div class="bgq-live" id="bgqLive" hidden></div></div>
       <button type="button" class="xbtn" id="dlgClose" aria-label="關閉">×</button>
     </header>
+    <div class="restore-bar" id="restoreBar" role="status" hidden><p id="restoreMsg"></p><p class="restore-late" id="restoreLate" hidden></p></div>
     <div class="post-body">
       <div class="compose">
         <div class="left">
@@ -165,6 +168,7 @@
           </div>
           <div id="noImg" hidden>
             <div class="bg-prev" id="bgPrev" hidden><p id="bgText" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="在預覽上編輯貼文內容" data-ph="貼文內容會顯示在這裡" spellcheck="false"></p><div class="over-marks" id="bgOver" aria-hidden="true"></div></div>
+            <p class="hint side-rule" id="bgRule" role="status" hidden></p>
             <p class="noimg" id="noImgTxt">純文字：這則貼文不附圖，只發貼文內容。</p>
             <div class="bg-box" id="bgBox" hidden>
               <div class="sw-head"><strong>文字背景</strong><span id="bgName">無</span></div>
@@ -246,21 +250,6 @@
   <div class="tp-quick"><button type="button" data-q="30">+30 分</button><button type="button" data-q="60">+1 小時</button><button type="button" data-q="tomorrow">明天</button></div>
 </div>
 
-
-<!-- 送出完成：全部粉專成功才跳 -->
-<dialog class="dlg done-dlg" id="doneDlg" aria-labelledby="doneTitle">
-  <h2 id="doneTitle">送出完成</h2>
-  <ul class="results" id="doneList"></ul>
-  <div class="rd-warn" id="doneRd" hidden>
-    <p id="doneRdMsg"></p>
-    <button type="button" class="btn btn-secondary rd-copy" id="doneRdCopy" title="點一下複製"><span id="doneRdText"></span><span class="copy-ic" aria-hidden="true">⧉</span></button>
-    <p class="rd-where" id="doneRdWhere"></p>
-  </div>
-  <div class="actions">
-    <button type="button" class="btn btn-secondary" id="doneBack">返回列表</button>
-    <button type="button" class="btn btn-primary" id="doneAgain">再發一則</button>
-  </div>
-</dialog>
 
 <!-- 值班粉專：每個班段第一次開啟要先選（至少 1 個） -->
 <dialog class="dlg duty-dlg" id="dutyDlg" aria-labelledby="dutyTitle">

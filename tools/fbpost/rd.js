@@ -15,12 +15,13 @@ export function createRd({ tb }) {
 
   // results：/fb/post 的結果；pageOf(id) -> { rd, short }
   // 回傳 { lines：要顯示的文字（空＝沒開或沒有要寫的）, missing：組不出 RD 格式的原因, failed：{ text, where[] } 寫入失敗要手動貼的 }
-  async function write({ results, pageOf, link, title, sentAt, mode }) {   // mode：text＝純文字（寫「文字」）
+  // on／slug：背景送出時用送出當下的值（沒給就讀畫面）
+  async function write({ results, pageOf, link, title, sentAt, mode, on = sw.checked, slug: slugIn = $('rdSlug').value }) {   // mode：text＝純文字（寫「文字」）
     const out = (lines, extra) => ({ lines, missing: null, failed: null, ...extra });
-    if (!sw.checked) return out([]);
+    if (!on) return out([]);
     const id = articleId(link);
     if (!id) { const m = 'RD：沒有文章 ID（網址最後要是新聞編號），未寫入'; return out([m], { missing: m }); }
-    const slug = slugOf($('rdSlug').value, title);
+    const slug = slugOf(slugIn, title);
     if (!slug) { const m = 'RD：沒有 SLUG（請填 SLUG 或標題），未寫入'; return out([m], { missing: m }); }
     const entries = [];
     for (const r of results) {
@@ -53,5 +54,7 @@ export function createRd({ tb }) {
     const cell = String(x.cell || '').replace(/^.*!/, '');
     return `RD ${label} ${x.time || ''} → ${cell}${x.status === 'insert' ? '（插入）' : ''}${x.addedRow ? '（新增一列）' : ''}`;
   }
-  return { write, reset() { $('rdSlug').value = ''; } };
+  return { write, reset() { $('rdSlug').value = ''; },
+    state: () => ({ on: sw.checked, slug: $('rdSlug').value }),
+    load(s) { if (!s) return; sw.checked = !!s.on; $('rdSlug').value = s.slug || ''; sync(); } };
 }

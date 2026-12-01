@@ -6,21 +6,26 @@ import { $ } from './util.js';
 
 const POLL_MS = 2 * 60 * 1000;
 
-export function createLive({ tb, onClick } = {}) {
+// 背景送出（外掛側邊欄）：setQueue({ active, fail }) 讓按鈕顯示「即時狀態・送出中 N」（轉圈）／「即時狀態・失敗 N」（紅）；
+//   清單裡有背景送出的發文時，點按鈕改呼叫 onQueueClick（打開清單），不直接到已發佈
+export function createLive({ tb, onClick, onQueueClick } = {}) {
   const el = $('liveState'), tip = $('liveTip'), wrap = el.parentElement;
   const MAX_ROWS = 5;
-  let hover = false;
+  let hover = false, enabledNow = false, q = { active: 0, fail: 0, total: 0 };
   let items = [], last = 0, req = 0, pending = null;
-  function paint(enabled) {
-    el.hidden = !enabled;
-    const bad = items.length > 0;
+  function paint(enabled = enabledNow) {
+    enabledNow = enabled;
+    el.hidden = !enabled && !q.total;
+    const bad = items.length > 0 || q.fail > 0;
     el.classList.toggle('is-bad', bad);
+    el.classList.toggle('is-sending', q.active > 0);
+    $('liveText').textContent = '即時狀態' + (q.active ? `・送出中 ${q.active}` : q.fail ? `・失敗 ${q.fail}` : '');
     const pages = [...new Set(items.map((x) => x.pageName))].join('、');
     const text = bad ? `留言有問題 ${items.length} 則（${pages}）` : '留言都正常';
     el.removeAttribute('title');   // 改用小視窗，不用瀏覽器的提示
     el.setAttribute('aria-label', '即時狀態：' + text + (bad ? '，按一下到「已發佈」查看' : ''));
     fillTip(text, bad);
-    tip.hidden = !(hover && enabled);
+    tip.hidden = !(hover && !el.hidden) || !!q.total;   // 有背景送出時改用清單，不跳小視窗
   }
   function fillTip(text, bad) {
     tip.textContent = '';
@@ -39,7 +44,7 @@ export function createLive({ tb, onClick } = {}) {
     p.textContent = (items.length > MAX_ROWS ? `還有 ${items.length - MAX_ROWS} 則・` : '') + '按「即時狀態」到已發佈列表';
     tip.append(p);
   }
-  const showTip = (on) => { hover = on; tip.hidden = !(on && !el.hidden); };
+  const showTip = (on) => { hover = on; tip.hidden = !(on && !el.hidden) || !!q.total; };
   wrap.addEventListener('mouseenter', () => showTip(true));
   wrap.addEventListener('mouseleave', () => showTip(el.matches(':focus-visible')));
   el.addEventListener('focus', () => showTip(true));
@@ -61,12 +66,18 @@ export function createLive({ tb, onClick } = {}) {
     })().finally(() => { pending = null; });
     return pending;
   }
-  el.addEventListener('click', () => { showTip(false); if (items.length && onClick) onClick(items); });
+  el.addEventListener('click', () => {
+    showTip(false);
+    if (q.total && onQueueClick) { onQueueClick(); return; }
+    if (items.length && onClick) onClick(items);
+  });
   // 定時讀只在外掛側邊欄（燈只在側邊欄顯示，CSS）；網頁版只在新增發文打開／關閉時讀（回列表切到已發佈）
   const side = () => document.documentElement.classList.contains('is-side');
   const tick = () => { if (side() && document.visibilityState === 'visible' && Date.now() - last >= POLL_MS) refresh(); };
   if (side()) refresh();
   setInterval(tick, 30 * 1000);
   document.addEventListener('visibilitychange', tick);
-  return { refresh, items: () => items };
+  return { refresh, items: () => items,
+    setQueue(c) { q = { active: c.active || 0, fail: c.fail || 0, total: c.total || 0 }; paint(); },
+    goList: () => { if (items.length && onClick) onClick(items); } };
 }

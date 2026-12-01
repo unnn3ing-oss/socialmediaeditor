@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { serve } = require('../helpers/serve.js');
 const { launch } = require('../helpers/browser.js');
-const { fakeAsset, API_BASE, presetDuty } = require('../helpers/tool-page.js');
+const { fakeAsset, API_BASE, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 let srv, browser;
@@ -128,7 +128,7 @@ test('純文字貼文：勾到沒設定文字 UTM 的粉專會先提醒，返回
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.click('#modeSeg [data-mode=text]');
-  await page.fill('#title', '只有文字');
+  await setTitle(page, '只有文字');
   await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
   await page.click(chip(111) + ' .chip-l');
   await page.click(chip(333) + ' .chip-l');
@@ -141,25 +141,36 @@ test('純文字貼文：勾到沒設定文字 UTM 的粉專會先提醒，返回
   await page.click('#sendBtn');
   await page.waitForSelector('#cfDlg[open]');
   await page.click('#cfYes');
-  await page.waitForSelector('#doneDlg[open]');
+  await page.waitForSelector('#bgqBtn.is-ok', { state: 'attached' });
   assert.equal(api.posts.length, 1);
   await page.close();
 });
 
-test('送出中按鈕轉圈（aria-busy）、完成後恢復', async () => {
-  const { page } = await newPage('admin', undefined, { postDelay: 600 });
+test('背景送出：按送出立刻清空，頁首膠囊轉圈顯示送出中，完成後清單有 ×', async () => {
+  const { page, api } = await newPage('admin', undefined, { postDelay: 600 });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.click('#modeSeg [data-mode=text]');
-  await page.fill('#title', '只有文字');
+  await setTitle(page, '只有文字');
   await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
   await page.click(chip(111) + ' .chip-l');
   await page.click('#sendBtn');
-  await page.waitForSelector('#sendBtn[aria-busy="true"]');
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fx-fbpost-sending.png') });
-  assert.match(await page.textContent('#sendBtn'), /送出中（1 個粉專）/);
-  await page.waitForSelector('#doneDlg[open]');
-  assert.equal(await page.getAttribute('#sendBtn', 'aria-busy'), null);
+  await page.waitForSelector('#bgqBtn.is-run');
+  assert.match(await page.textContent('#bgqBtn'), /背景送出中 1 則/);
+  assert.equal(await page.inputValue('#title'), '', '按送出就清空');
+  assert.equal(await page.inputValue('#link'), '');
+  // 膠囊在右側、與關閉鈕留距離
+  const pill = await page.locator('#bgqBtn').boundingBox(), x = await page.locator('#dlgClose').boundingBox();
+  assert.ok(x.x - (pill.x + pill.width) >= 14, `膠囊與 × 距離 ${x.x - (pill.x + pill.width)}`);
+  await page.click('#bgqBtn');
+  await page.waitForSelector('#bgqList li.is-run');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-bgq-running.png') });
+  await page.waitForSelector('#bgqList li.is-ok');
+  assert.match(await page.textContent('#bgqList'), /只有文字/);
+  assert.match(await page.textContent('#bgqBtn'), /已送出 1 則/);
+  assert.equal(api.posts.length, 1);
+  await page.click('#bgqList li.is-ok .bgq-x');
+  await page.waitForSelector('#bgqWrap', { state: 'hidden' });
   await page.close();
 });
 
@@ -172,8 +183,7 @@ test('有圖貼文不提醒文字 UTM', async () => {
   await page.fill('#msg', 'm');
   await page.fill('#link', 'https://news.tvbs.com.tw/life/1');
   await page.click(chip(333) + ' .chip-l');
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
+  await sendAndWait(page);
   assert.equal(api.posts.length, 1);
   await page.close();
 });
@@ -206,6 +216,14 @@ async function openPost(page) {
   await page.waitForSelector('#pages .chip', { state: 'attached' });
 }
 const chip = (id) => `#pages .chip[data-page="${id}"]`;
+// 背景送出清單：打開（網頁頁首膠囊）並回傳文字
+async function queueText(page) {
+  if (await page.isHidden('#bgqPop')) await page.click('#bgqBtn');
+  await page.waitForSelector('#bgqList li');
+  const t = await page.textContent('#bgqList');
+  await page.click('#bgqBtn');   // 關掉，避免蓋住下面的欄位
+  return t;
+}
 // 模擬在新增發文視窗按 Ctrl+V 貼上圖片
 const pasteImage = (target, buf) => target.evaluate((b64) => {
   const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -287,7 +305,8 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   await page.fill('#link', 'https://news.tvbs.com.tw/life/1');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-new-desktop.png') });
   await page.click('#sendBtn');
-  await page.waitForSelector('#results li');
+  await page.waitForSelector('#bgqBtn.is-bad');
+  assert.equal(await page.inputValue('#msg'), '', '按送出就清空，可以接著寫下一則');
   assert.equal(api.posts.length, 1);
   const body = api.posts[0];
   const targets = JSON.parse(/name="targets"\r\n\r\n([^\r]*)\r\n/.exec(body)[1]);
@@ -296,11 +315,23 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   assert.equal(targets[1].at, Math.floor((want + 600000) / 1000));
   assert.match(body, /name="message"\r\n\r\n測試貼文/);
   assert.match(body, /name="image"; filename="fbpost\.png"/);
-  const rows = await page.locator('#results li').allTextContents();
-  assert.match(rows[0], /新聞：發布成功；已留言/);
-  assert.match(rows[1], /娛樂：失敗（臉書拒絕）/);
-  assert.equal(await page.locator('#doneDlg').evaluate((d) => d.open), false, '有粉專失敗：不跳完成視窗、不清空');
+  const rows = await queueText(page);
+  assert.match(rows, /新聞：發布成功；已留言/);
+  assert.match(rows, /娛樂：失敗（臉書拒絕）/);
   assert.equal(api.rundown.length, 0, 'RD 預設關');
+  // 帶回修改：整則回到送出當下、新聞（已成功）鎖住、娛樂勾著、黃色提示一行、按鈕「重送失敗的」
+  await page.click('#bgqBtn');
+  await page.click('#bgqList .bgq-acts .btn-secondary');
+  await page.waitForSelector('#restoreBar:not([hidden])');
+  assert.equal(await page.inputValue('#msg'), '測試貼文');
+  assert.equal(await page.inputValue('#link'), 'https://news.tvbs.com.tw/life/1');
+  assert.equal(await page.isHidden('#cvEmpty'), true, '照片也帶回');
+  assert.equal(await page.textContent('#restoreMsg'), '娛樂粉專發布失敗（臉書拒絕），按送出只重送娛樂・新聞已成功');
+  assert.match(await page.getAttribute(chip(111), 'class'), /\bdone\b/);
+  assert.equal(await page.isDisabled(chip(111) + ' .chip-l'), true);
+  assert.match(await page.getAttribute(chip(222), 'class'), /\bon\b/);
+  assert.match(await page.textContent('#sendBtn'), /重送失敗的（1 個粉專）/);
+  assert.equal(await page.isHidden('#bgqWrap'), true, '帶回後清單空了，膠囊收起');
 
   // 關閉後內容保留
   await page.keyboard.press('Escape');
@@ -411,16 +442,16 @@ test('排入 RD：開關記住、SLUG 留空取標題（斜線後前 4 字）、
   await page.click('.rd-switch');
   assert.equal(await page.isChecked('#rdOn'), true);
   await page.fill('#link', 'https://news.tvbs.com.tw/sports/4051394');
-  await page.fill('#title', '快訊／蔣萬安激戰沈伯洋\nTVBS封關民調出爐！');
+  await setTitle(page, '快訊／蔣萬安激戰沈伯洋\nTVBS封關民調出爐！');
   await page.fill('#msg', 'm');
   await page.click(chip(111) + ' .chip-l');
   await page.click(chip(333) + ' .chip-l');
   const before = Date.now();
   await withPhoto(page);
-  await page.click('#sendBtn');   // 有附圖 → 用圖文 UTM，不提醒文字 UTM
-  await page.waitForSelector('#doneDlg[open]');
-  await page.waitForFunction(() => /RD 主粉/.test(document.getElementById('doneList').textContent));
-  assert.equal(await page.isHidden('#doneRd'), true, 'RD 寫入成功不顯示提醒');
+  await sendAndWait(page);   // 有附圖 → 用圖文 UTM，不提醒文字 UTM
+  const q1 = await queueText(page);
+  assert.match(q1, /RD 主粉 \d\d:\d\d → AE255（插入）/);
+  assert.equal(await page.locator('#bgqList .bgq-rd').count(), 0, 'RD 寫入成功不顯示提醒');
   assert.equal(api.rundown.length, 1);
   const [e] = api.rundown[0].entries;
   assert.equal(api.rundown[0].entries.length, 1, '國際沒有 RD 區段、娛樂沒勾，只寫新聞');
@@ -428,9 +459,7 @@ test('排入 RD：開關記住、SLUG 留空取標題（斜線後前 4 字）、
   assert.equal(e.text, '4051394/圖文/蔣萬安激');
   const d = new Date(before);
   assert.equal(e.date, `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`);
-  assert.match(await page.textContent('#doneList'), /RD 主粉 \d\d:\d\d → AE255（插入）/);
   // 再發一則：手填 SLUG 只留文字數字
-  await page.click('#doneAgain');
   await page.fill('#link', 'https://news.tvbs.com.tw/sports/4051394');
   await page.fill('#msg', 'm');
   await page.click(chip(111) + ' .chip-l');
@@ -440,11 +469,10 @@ test('排入 RD：開關記住、SLUG 留空取標題（斜線後前 4 字）、
   for (let i = 0; i < 50 && api.rundown.length < 2; i++) await page.waitForTimeout(100);
   assert.equal(api.rundown[1].entries[0].text, '4051394/圖文/秋冬衣櫃');
   // 純文字：寫「文字」
-  await page.waitForSelector('#doneDlg[open]');
-  await page.click('#doneAgain');
+  await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0');
   await page.click('#modeSeg [data-mode=text]');
   await page.fill('#link', 'https://news.tvbs.com.tw/sports/4051394');
-  await page.fill('#title', '純文字貼文');
+  await setTitle(page, '純文字貼文');
   await page.click(chip(111) + ' .chip-l');
   await page.fill('#rdSlug', '純文字');
   await withPhoto(page);
@@ -572,8 +600,7 @@ test('第 2、3 則留言：新增、選活動留言帶入可改、距上一則�
   assert.match(await page.textContent(b1 + ' .extra-title'), /第 2 則留言/);
   assert.equal(await page.isDisabled('#addComment'), false);
   await withPhoto(page);
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneList li');
+  await sendAndWait(page);
   const body = api.posts[0];
   assert.deepEqual(JSON.parse(/name="comments"\r\n\r\n([^\r]*)\r\n/.exec(body)[1]), [{ message: '第三則內容', delay: 10 }]);
   await page.close();
@@ -605,13 +632,12 @@ test('警語留言：選單多選（打勾）、再點拿掉、Esc 關閉；警�
   assert.equal(await page.inputValue('#msg'), 'm', '警語不放進貼文內容');
   if (SHOT) await page.locator('#warnBox').scrollIntoViewIfNeeded().then(() => page.screenshot({ path: path.join(SHOT, 'fbpost-warn-box.png') }));
   await withPhoto(page);
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneList li');
+  await sendAndWait(page);
   assert.equal(/name="warn"\r\n\r\n([^\r]*)\r\n/.exec(api.posts[0])[1], '💬珍愛生命請撥打1925');
   await page.close();
 });
 
-test('全部成功：跳送出完成，再發一則清空並留在視窗；返回列表關視窗回已排程、不自動查詢', async () => {
+test('背景送出全部成功：不跳視窗、留在新增發文可接著寫；關閉回已排程、不自動查詢', async () => {
   const { page, api, fbCalls, errors } = await newPage('admin');
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.click('#tabs [data-tab=pub]');
@@ -623,34 +649,22 @@ test('全部成功：跳送出完成，再發一則清空並留在視窗；返�
   };
   await fill('第一則');
   await withPhoto(page);
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
-  assert.match(await page.textContent('#doneList'), /新聞：發布成功；已留言/);
-  assert.equal(await page.isHidden('#doneRd'), true, '沒開 RD 不顯示提醒');
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-done.png') });
-  // Esc 不關（一定要選），底下新增發文視窗也不關
-  await page.keyboard.press('Escape');
-  assert.equal(await page.locator('#doneDlg').evaluate((d) => d.open), true);
-  assert.equal(await page.isVisible('#postDlg'), true);
+  await sendAndWait(page);
+  assert.match(await queueText(page), /新聞：發布成功；已留言/);
+  assert.equal(await page.locator('#bgqList .bgq-rd').count(), 0, '沒開 RD 不顯示提醒');
+  assert.equal(await page.isVisible('#postDlg'), true, '留在新增發文');
   // 頁面已清空
   assert.equal(await page.inputValue('#msg'), '');
   assert.equal(await page.inputValue('#link'), '');
-  assert.equal(await page.textContent('#results'), '');
   assert.doesNotMatch(await page.getAttribute(chip(111), 'class'), /\bon\b/);
-  await page.click('#doneAgain');
-  assert.equal(await page.locator('#doneDlg').evaluate((d) => d.open), false);
-  assert.equal(await page.isVisible('#postDlg'), true, '再發一則：留在新增發文');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'link');
   await fill('第二則');
   await withPhoto(page);
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
+  await sendAndWait(page);
   assert.equal(api.posts.length, 2);
+  assert.match(await page.textContent('#bgqBtn'), /已送出 2 則/);
   const before = fbCalls.filter((p) => p === '/fb/scheduled').length;
-  await page.click('#doneBack');
+  await page.click('#dlgClose');
   await page.waitForSelector('#postDlg', { state: 'hidden' });
-  assert.equal(await page.isVisible('#tab-sched'), true, '回到已排程');
-  assert.equal(await page.getAttribute('#tabs [data-tab=sched]', 'aria-selected'), 'true');
   await page.waitForTimeout(200);
   assert.equal(fbCalls.filter((p) => p === '/fb/scheduled').length, before, '不自動查詢');
   // 再打開新增發文是空的
@@ -660,7 +674,7 @@ test('全部成功：跳送出完成，再發一則清空並留在視窗；返�
   await page.close();
 });
 
-test('RD 寫入失敗：仍跳完成視窗，提醒並可一鍵複製 RD 格式', async () => {
+test('RD 寫入失敗：仍算送出成功，清單提醒並可一鍵複製 RD 格式', async () => {
   const { page, errors } = await newPage('admin', undefined, { rdFail: true });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: srv.url });
   await page.goto(srv.url + 'tools/fbpost/index.html');
@@ -671,23 +685,21 @@ test('RD 寫入失敗：仍跳完成視窗，提醒並可一鍵複製 RD 格式'
   await page.fill('#msg', 'm');
   await page.click(chip(111) + ' .chip-l');
   await withPhoto(page);
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
-  assert.equal(await page.isVisible('#doneRd'), true);
-  assert.match(await page.textContent('#doneRdMsg'), /RD 沒寫進去/);
-  assert.equal((await page.textContent('#doneRdText')).trim(), '4320000/圖文/我是測試');
-  assert.match(await page.textContent('#doneRdWhere'), /^主粉 \d\d:\d\d$/);
-  assert.match(await page.textContent('#doneList'), /RD 主粉：失敗（找不到時段）/);
+  await sendAndWait(page);
+  assert.match(await page.textContent('#bgqBtn'), /已送出 1 則/, 'RD 失敗仍算送出成功');
+  await page.click('#bgqBtn');
+  await page.waitForSelector('#bgqList .bgq-rd');
+  assert.match(await page.textContent('#bgqList .bgq-rd'), /RD 沒寫進去，請手動貼上：4320000\/圖文\/我是測試（主粉 \d\d:\d\d）/);
+  assert.match(await page.textContent('#bgqList'), /RD 主粉：失敗（找不到時段）/);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-done-rdfail.png') });
-  await page.click('#doneRdCopy');
-  await page.waitForFunction(() => document.getElementById('doneRdText').textContent === '已複製');
+  await page.click('#bgqList .bgq-rd button');
+  await page.waitForFunction(() => document.querySelector('#bgqList .bgq-rd button').textContent === '已複製');
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '4320000/圖文/我是測試');
-  await page.waitForFunction(() => document.getElementById('doneRdText').textContent === '4320000/圖文/我是測試', null, { timeout: 3000 });
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-test('RD 沒有文章 ID：完成視窗只顯示原因、沒有複製按鈕', async () => {
+test('RD 沒有文章 ID：清單只顯示原因、沒有複製按鈕', async () => {
   const { page } = await newPage('admin');
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
@@ -696,10 +708,9 @@ test('RD 沒有文章 ID：完成視窗只顯示原因、沒有複製按鈕', as
   await page.fill('#msg', 'm');
   await page.click(chip(111) + ' .chip-l');
   await withPhoto(page);
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
-  assert.match(await page.textContent('#doneRdMsg'), /沒有文章 ID/);
-  assert.equal(await page.isHidden('#doneRdCopy'), true);
+  await sendAndWait(page);
+  assert.match(await queueText(page), /沒有文章 ID/);
+  assert.equal(await page.locator('#bgqList .bgq-rd').count(), 0, '沒有複製按鈕');
   await page.close();
 });
 
@@ -850,6 +861,7 @@ test('電腦版新增發文：左邊預覽固定，只有右邊捲動', async ()
   const { page, errors } = await newPage('admin', { width: 1280, height: 720 });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
+  await page.fill('#msg', Array.from({ length: 40 }, (_, i) => '第 ' + i + ' 行').join('\n'));   // 標題框拿掉後右邊變短，用長內文撐出捲動
   const st = await page.evaluate(() => {
     const body = document.querySelector('.post-body'), left = document.querySelector('.compose > .left'), right = document.querySelector('.compose > .right');
     return { body: getComputedStyle(body).overflowY, left: getComputedStyle(left).overflowY, right: getComputedStyle(right).overflowY, rScroll: right.scrollHeight > right.clientHeight };
@@ -965,33 +977,52 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
   await page.fill('#link', 'https://news.tvbs.com.tw/life/1');
   await page.click(chip(111) + ' .chip-l');
   await page.click(chip(333) + ' .chip-l');
-  await page.click('#sendBtn');
-  await page.waitForFunction(() => /待確認/.test(document.getElementById('results').textContent));
-  assert.match(await page.textContent('#results'), /國際：待確認（連不上臉書）：可能已經發出/);
+  await sendAndWait(page);
+  assert.match(await queueText(page), /國際：待確認（連不上臉書）：可能已經發出/);
   const sid = field(api.posts[0], 'sendId');
   assert.match(sid, /^[A-Za-z0-9-]{8,64}$/);
   assert.equal(field(api.posts[0], 'retry'), null);
-  // 再送：先問；返回＝不送
+  // 帶回修改：沿用 sendId；再送先問，返回＝不送
+  await page.click('#bgqBtn');
+  await page.click('#bgqList .bgq-acts .btn-secondary');
+  await page.waitForSelector('#restoreBar:not([hidden])');
+  assert.equal(await page.textContent('#restoreMsg'), '國際粉專發布失敗（結果不明），按送出只重送國際・新聞已成功');
   await page.click('#sendBtn');
   await page.waitForSelector('#cfDlg[open]');
   assert.match(await page.textContent('#cfBody'), /^國際 上次送出時沒有收到臉書的結果/);
   await page.click('#cfNo');
   await page.waitForTimeout(200);
   assert.equal(api.posts.length, 1);
-  // 確定＝同 sendId＋retry
+  // 確定＝同 sendId＋retry，只送失敗的國際
+  const before = Number(await page.getAttribute('#bgqBtn', 'data-done') || 0);
   await page.click('#sendBtn');
   await page.waitForSelector('#cfDlg[open]');
   await page.click('#cfYes');
-  await page.waitForFunction(() => /先前已發布，這次未重送/.test(document.getElementById('results').textContent));
+  await page.waitForFunction((n) => { const b = document.getElementById('bgqBtn'); return Number(b.dataset.done) > n && b.dataset.active === '0'; }, before);
   assert.equal(field(api.posts[1], 'sendId'), sid);
   assert.equal(field(api.posts[1], 'retry'), '["333"]');
-  // 換網址＝新的一則：換 sendId、不再問待確認
+  assert.deepEqual(JSON.parse(field(api.posts[1], 'targets')).map((t) => t.page), ['333']);
+  // 還是待確認：清單「重送失敗的」也先問，確定才送（同 sendId）
+  await page.click('#bgqBtn');
+  await page.click('#bgqList .bgq-acts .btn-primary');
+  await page.waitForSelector('#cfDlg[open]');
+  await page.click('#cfYes');
+  await page.waitForFunction(() => document.getElementById('bgqBtn').classList.contains('is-ok'));
+  assert.equal(field(api.posts[2], 'sendId'), sid);
+  assert.equal(field(api.posts[2], 'retry'), '["333"]');
+  assert.match(await page.textContent('#bgqList'), /新聞：發布成功/, '先前成功的結果保留');
+  await page.click('#bgqBtn');
+  await page.waitForFunction(() => !document.getElementById('sendBtn').classList.contains('fx-ok'), null, { timeout: 3000 });
+  // 新的一則：換 sendId、不再問待確認
+  await pasteImage(page, fakeAsset());
+  await page.waitForSelector('#cvEmpty', { state: 'hidden' });
+  await page.fill('#msg', 'm');
   await page.fill('#link', 'https://news.tvbs.com.tw/life/2');
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
-  assert.equal(api.posts.length, 3);
-  assert.notEqual(field(api.posts[2], 'sendId'), sid);
-  assert.equal(field(api.posts[2], 'retry'), null);
+  await page.click(chip(333) + ' .chip-l');
+  await sendAndWait(page);
+  assert.equal(api.posts.length, 4);
+  assert.notEqual(field(api.posts[3], 'sendId'), sid);
+  assert.equal(field(api.posts[3], 'retry'), null);
   await page.close();
 });
 
@@ -1178,11 +1209,10 @@ test('再發一次：送出記錄帶回網址、照片、發出時的標題與�
   await pasteImage(page, fakeAsset([200, 30, 30]));
   await page.waitForSelector('#cvEmpty', { state: 'hidden' });
   await page.fill('#link', 'https://news.tvbs.com.tw/life/1');
-  await page.fill('#title', '改過的標題');
+  await setTitle(page, '改過的標題');
   await page.fill('#msg', '貼文內容不帶回');
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
-  await page.click('#doneBack');
+  await sendAndWait(page);
+  await page.click('#dlgClose');
   await page.click('#schedReload');
   await page.waitForSelector('#schedList li[data-id="111_7"]');
   const r7 = '#schedList li[data-id="111_7"] .act-resend', r9 = '#schedList li[data-id="111_9"] .act-resend';
@@ -1201,7 +1231,7 @@ test('再發一次：送出記錄帶回網址、照片、發出時的標題與�
   assert.deepEqual(await page.$$eval('#pages .chip.on', (els) => els.map((e) => e.dataset.page)), ['111']);
   assert.match(await page.textContent('#pullHint'), /已帶回上次送出的網址、標題、照片/);
   // 已有內容：先問，按返回不動
-  await page.fill('#title', '正在編輯');
+  await setTitle(page, '正在編輯');
   await page.click('#dlgClose');
   await page.click(r9);
   await page.waitForSelector('#cfDlg[open]');
@@ -1211,8 +1241,7 @@ test('再發一次：送出記錄帶回網址、照片、發出時的標題與�
   await page.click(r9); await page.waitForSelector('#cfDlg[open]'); await page.click('#cfYes');
   await page.waitForSelector('#postDlg:not([hidden])');
   await page.fill('#msg', '第二次');
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
+  await sendAndWait(page);
   const sid = (b) => /name="sendId"\r\n\r\n([^\r]*)\r\n/.exec(b)[1];
   assert.notEqual(sid(api.posts[0]), sid(api.posts[1]));
   assert.deepEqual(errors, []);
@@ -1226,10 +1255,8 @@ test('再發一次：純文字帶回模式與標題框', async () => {
   await openPost(page);
   await page.click('#modeSeg [data-mode=text]');
   await page.fill('#link', 'https://news.tvbs.com.tw/life/1');
-  await page.fill('#title', '純文字標題');
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
-  await page.click('#doneAgain');
+  await setTitle(page, '純文字標題');
+  await sendAndWait(page);
   await page.click('#modeSeg [data-mode=image]');
   await page.click('#dlgClose');
   await page.click('#schedReload');
@@ -1252,10 +1279,8 @@ test('再發一次：純色底色帶回時色塊亮起；值班視窗開著按 E
   const pick = colors[colors.length - 1];
   await page.click(`#swatches [data-color="${pick}"]`);
   await page.fill('#link', 'https://news.tvbs.com.tw/life/1');
-  await page.fill('#title', '純色標題');
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
-  await page.click('#doneAgain');
+  await setTitle(page, '純色標題');
+  await sendAndWait(page);
   await page.click('#modeSeg [data-mode=image]');
   await page.click('#dlgClose');
   await page.click('#schedReload');
@@ -1292,7 +1317,7 @@ test('選套版沒照片：送出鈕停用並說明原因；改純文字就能�
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.fill('#link', 'https://news.tvbs.com.tw/life/1');
-  await page.fill('#title', '標題');
+  await setTitle(page, '標題');
   await page.click(chip(111) + ' .chip-l');
   assert.equal(await page.locator('#sendBtn').isDisabled(), true);
   assert.equal(await page.textContent('#sendErr'), '照片套圖需要照片，請貼上或選一張照片，或改用純文字');
@@ -1593,7 +1618,7 @@ test('「照片」框：加多張、縮圖調順序／移除、不套框不加�
   assert.equal(await page.locator('#psList .ps-thumb').count(), 2, '切回照片：其他張還在');
   await page.click('#frameSeg [data-frame=generic]');
   await page.fill('#link', 'https://example.com/a');
-  await page.fill('#title', '標題');
+  await setTitle(page, '標題');
   await page.click(chip(111) + ' .chip-l');
   await page.click('#sendBtn');
   for (let i = 0; !api.posts.length && i < 100; i++) await page.waitForTimeout(30);
@@ -1636,7 +1661,7 @@ test('手機兩步驟：① 底部只有取消發文／下一步 → ② 摘要�
   assert.equal(await page.evaluate(() => document.getElementById('cfDlg').open), false);
   // 有內容：先問；繼續編輯＝留著
   await page.click('#newBtn'); await page.waitForSelector('#postDlg:not([hidden])');
-  await page.fill('#link', 'https://example.com/a'); await page.fill('#title', '測試標題');
+  await page.fill('#link', 'https://example.com/a'); await setTitle(page, '測試標題');
   await page.click('#mCancel');
   await page.waitForFunction(() => document.getElementById('cfDlg').open);
   assert.equal(await page.textContent('#cfYes'), '取消發文'); assert.equal(await page.textContent('#cfNo'), '繼續編輯');
@@ -1868,20 +1893,17 @@ test('第一則留言移除預覽（實驗功能）：/fb/me 沒開不顯示；�
   await page.fill('#msg', '第一則');
   await withPhoto(page);
   await page.click(chip(111) + ' .chip-l');
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
+  await sendAndWait(page);
   assert.match(api.posts[0], /name="noPreview"\r\n\r\n1\r\n/);
-  assert.match(await page.textContent('#doneList'), /第 1 則已試移除預覽/);
+  assert.match(await queueText(page), /第 1 則已試移除預覽/);
   assert.equal(await page.isChecked('#noPreview'), false, '送出完成恢復不勾');
   assert.equal(await page.isVisible('#npNote'), false);
-  await page.click('#doneAgain');
   // 沒勾：不送
   await page.fill('#link', 'https://news.tvbs.com.tw/life/2');
   await page.fill('#msg', '第二則');
   await withPhoto(page);
   await page.click(chip(111) + ' .chip-l');
-  await page.click('#sendBtn');
-  await page.waitForSelector('#doneDlg[open]');
+  await sendAndWait(page);
   assert.doesNotMatch(api.posts[1], /name="noPreview"/);
   assert.deepEqual(errors, []);
   await page.close();

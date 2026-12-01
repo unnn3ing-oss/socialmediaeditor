@@ -1,0 +1,134 @@
+// 背景送出清單（畫面）：網頁＝頁首右側膠囊「背景送出中 N 則 ▾」；外掛側邊欄＝併進「即時狀態」按鈕
+//   清單每列：送出中（進度）／等待中／完成（×）／失敗（帶回修改、重送失敗的、×）；側邊欄下方另列留言失敗
+import { $, fmt, copyText, COMMENT } from './util.js';
+
+const WARN = { done: '警語已留言', armed: '警語排程後補留言', retry: '警語稍後重試', failed: '警語排定失敗' };
+import { busy, idle, shake } from '../../ui/fx.js';
+
+const side = () => document.documentElement.classList.contains('is-side');
+
+export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
+  const pill = $('bgqBtn'), wrap = $('bgqWrap'), pop = $('bgqPop'), list = $('bgqList');
+  let lastFail = 0;
+
+  const open = () => { if (!queue.list().length) return; pop.hidden = false; pill.setAttribute('aria-expanded', 'true'); render(); };
+  const close = (focus) => { if (pop.hidden) return; pop.hidden = true; pill.setAttribute('aria-expanded', 'false'); if (focus) (side() ? $('liveState') : pill).focus(); };
+  const toggle = () => (pop.hidden ? open() : close());
+  pill.addEventListener('click', toggle);
+  document.addEventListener('pointerdown', (e) => {
+    if (pop.hidden || pop.contains(e.target) || wrap.contains(e.target) || $('liveState').contains(e.target)) return;
+    close();
+  });
+  pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } });
+  pill.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { e.stopPropagation(); close(true); } });
+
+  // 每粉專的結果一行（與原本送出結果相同的寫法）
+  function pageLine(r) {
+    let t = shortOf(r.page) + '：';
+    if (r.ok && r.dup) {
+      t += (r.scheduled ? '先前已排程' : '先前已發布') + '，這次未重送';
+      if (r.scheduled && r.at) t += '（' + fmt(r.at * 1000) + '）';
+      return { ok: true, text: t };
+    }
+    if (r.ok) {
+      t += r.scheduled ? '排程成功' : '發布成功';
+      if (r.scheduled && r.at) t += '（' + fmt(r.at * 1000) + '）';
+      t += '；' + (COMMENT[r.comment] || '') + ((r.comment === 'failed' || r.comment === 'retry') && r.commentError ? '（' + r.commentError + '）' : '');
+      if (r.preview === 'tried') t += '；第 1 則已試移除預覽（請到粉專確認）';
+      else if (r.preview === 'failed') t += '；第 1 則移除預覽失敗' + (r.previewError ? '（' + r.previewError + '）' : '');
+      if (r.warn) t += '；' + (WARN[r.warn] || '') + ((r.warn === 'failed' || r.warn === 'retry') && r.warnError ? '（' + r.warnError + '）' : '');
+      if (r.extra) t += `；另排 ${r.extra} 則留言`;
+      if (r.extraError) t += `；第 2、3 則留言排定失敗（${r.extraError}）`;
+      return { ok: true, text: t };
+    }
+    if (r.unknown) return { ok: false, text: t + '待確認（' + (r.error || '結果不明') + '）：可能已經發出，請先到「已排程／已發佈」確認' };
+    return { ok: false, text: t + '失敗（' + (r.error === 'fb_bad_time' ? '排程時間必須在 10 分鐘到 30 天之間' : (r.error || '未知原因')) + '）' };
+  }
+
+  function item(j) {
+    const li = document.createElement('li'); li.className = 'bgq-item is-' + j.status; li.dataset.id = j.id;
+    const row = document.createElement('div'); row.className = 'bgq-row';
+    const ic = document.createElement('span'); ic.className = 'bgq-ic'; ic.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span'); name.className = 'bgq-name'; name.textContent = j.label || '（沒有標題）';
+    row.append(ic, name);
+    if (j.status === 'ok' || j.status === 'fail') {
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'bgq-x'; x.textContent = '×';
+      x.setAttribute('aria-label', '從清單移除'); x.title = j.status === 'fail' ? '移除（不再重送）' : '移除';
+      x.onclick = async () => { await queue.remove(j.id); if (!queue.list().length) close(); };
+      row.append(x);
+    }
+    li.append(row);
+    const sub = document.createElement('div'); sub.className = 'bgq-sub';
+    if (j.status === 'wait') sub.textContent = '等待中・' + j.pages.join('、');
+    else if (j.status === 'run') sub.textContent = (j.progress || '送出中') + '・' + j.pages.join('、');
+    else {
+      const rs = (j.results || []).map(pageLine);
+      if (j.status === 'fail' && j.error) rs.unshift({ ok: false, text: j.error });
+      for (const x of rs) { const s = document.createElement('span'); s.className = x.ok ? 'ok' : 'bad'; s.textContent = x.text; sub.append(s); }
+      for (const line of j.rdLines || []) { const s = document.createElement('span'); s.className = /失敗|未寫入/.test(line) ? 'bad' : 'rd'; s.textContent = line; sub.append(s); }
+      if (j.status === 'ok' && !rs.length) sub.textContent = '完成';
+    }
+    li.append(sub);
+    // RD 沒寫進去：一鍵複製
+    if (j.rdFailed && j.rdFailed.text) {
+      const rd = document.createElement('div'); rd.className = 'bgq-rd';
+      const t = document.createElement('span'); t.textContent = 'RD 沒寫進去，請手動貼上：' + j.rdFailed.text + (j.rdFailed.where && j.rdFailed.where.length ? `（${j.rdFailed.where.join('、')}）` : '');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary btn-sm'; b.textContent = '複製';
+      b.onclick = async () => { b.textContent = (await copyText(j.rdFailed.text)) ? '已複製' : '複製失敗'; };
+      rd.append(t, b); li.append(rd);
+    }
+    if (j.status === 'fail') {
+      const acts = document.createElement('div'); acts.className = 'bgq-acts';
+      const back = document.createElement('button'); back.type = 'button'; back.className = 'btn btn-secondary btn-sm'; back.textContent = '帶回修改';
+      back.onclick = async () => { close(); await onRestore(j); };
+      const re = document.createElement('button'); re.type = 'button'; re.className = 'btn btn-primary btn-sm'; re.textContent = '重送失敗的';
+      const note = document.createElement('p'); note.className = 'bgq-note'; note.hidden = true;
+      re.onclick = async () => {
+        busy(re, '重送');
+        const msg = await onRetry(j);
+        idle(re, '重送失敗的');
+        if (msg) { note.textContent = msg; note.hidden = false; shake(re); }
+      };
+      acts.append(back, re); li.append(acts, note);
+    }
+    return li;
+  }
+
+  // 側邊欄：下方列出留言失敗（原本即時狀態小視窗的內容）
+  function renderLive() {
+    const box = $('bgqLive');
+    const items = side() && live ? live.items() : [];
+    box.hidden = !items.length; box.textContent = '';
+    if (!items.length) return;
+    const h = document.createElement('p'); h.className = 'bgq-h'; h.textContent = `留言有問題 ${items.length} 則`;
+    const ul = document.createElement('ul');
+    for (const x of items.slice(0, 5)) {
+      const li = document.createElement('li');
+      li.textContent = `${x.pageName}｜第 ${x.seq} 則留言${x.failed ? '失敗' : '重試中'}${x.error ? '：' + x.error : ''}`;
+      ul.append(li);
+    }
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'btn btn-secondary btn-sm'; go.textContent = '到已發佈查看';
+    go.onclick = () => { close(); live.goList(); };
+    box.append(h, ul, go);
+  }
+
+  function render() {
+    const jobs = queue.list(), c = queue.counts();
+    // 膠囊（網頁）
+    wrap.hidden = side() || !jobs.length;
+    pill.classList.toggle('is-run', c.active > 0);
+    pill.classList.toggle('is-bad', !c.active && c.fail > 0);
+    pill.classList.toggle('is-ok', !c.active && !c.fail && c.ok > 0);
+    $('bgqText').textContent = c.active ? `背景送出中 ${c.active} 則 ▾` : c.fail ? `送出失敗 ${c.fail} 則 ▾` : `已送出 ${c.ok} 則 ▾`;
+    pill.dataset.done = String(c.ok + c.fail); pill.dataset.active = String(c.active);   // 給測試與除錯看
+    if (live) live.setQueue({ active: c.active, fail: c.fail, total: jobs.length });
+    if (c.fail > lastFail) shake(side() ? $('liveState') : pill);
+    lastFail = c.fail;
+    if (!jobs.length) { close(); }
+    if (pop.hidden) return;
+    list.textContent = '';
+    for (const j of [...jobs].reverse()) list.append(item(j));   // 最新的在上面
+    renderLive();
+  }
+  return { render, open, close, toggle };
+}

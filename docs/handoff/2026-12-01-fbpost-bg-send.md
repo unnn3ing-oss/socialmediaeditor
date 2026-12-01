@@ -1,5 +1,5 @@
 # 排程發布：拿掉標題框＋背景送出＋全站切換鈕滑塊
-- 狀態：進行中　- 分支：claude/nice-dirac-i293mm　- 最後更新：2026-12-01
+- 狀態：進行中（第 1～3 段程式寫好，正在修測試）　- 分支：claude/nice-dirac-i293mm　- 最後更新：2026-12-01
 - 使用者原始需求：「按下送出時可以背景送出，讓編輯的內容暫存在電腦，然後讓畫面清空可以快速切換連發下一個。」「圖片套圖、純文字圖、純文字，下方的『標題』輸入框可以不用，但只保留字數計算那行提醒小字。」「按鈕切換也要有滑順動畫。」
 
 ## 已定案的決定
@@ -18,10 +18,14 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `tools/fbpost/compose.js`、`index.html`、`fbpost.css` | 標題框隱藏、字數提醒行、純文字預覽編輯（含無背景白卡） | ⬜ |
-| `tools/fbpost/queue.js`（新） | 佇列＋IndexedDB 快照、依序送出、狀態、帶回 | ⬜ |
-| `tools/fbpost/send.js` | 送出改丟佇列、清空；重送用原 sendId | ⬜ |
-| `tools/fbpost/live.js` | 側邊欄即時狀態併入佇列 | ⬜ |
+| `tools/fbpost/compose.js`、`index.html`、`fbpost.css` | 標題框隱藏（只有照片框保留）、字數提醒行（套版 `#sideRule`、純文字 `#bgRule`）、純文字預覽編輯（無背景＝`.bg-prev.plain` 白卡）；`state()`／`load()`／`hasContent()` | ✅ 寫好，測試中 |
+| `tools/fbpost/queue.js`（新） | 佇列＋IndexedDB（`tbx-fbpost-queue`／`jobs`）、依序送出、完成刪除、失敗留 1 天、`init`／`hold`／`retry`／`remove` | ✅ 寫好，測試中 |
+| `tools/fbpost/bgq.js`（新） | 清單畫面：網頁膠囊 `#bgqBtn`＋`#bgqPop`；側邊欄併進即時狀態（`live.setQueue`）；`data-done`／`data-active` 給測試 | ✅ 寫好，測試中 |
+| `tools/fbpost/send.js` | 送出改丟佇列、清空；`runJob`；`retryJob`；`restoreJob`（黃色提示 `#restoreBar`、鎖住已成功粉專、沿用 sendId）；拿掉 doneDlg | ✅ 寫好，測試中 |
+| `targets.js`／`comments.js`／`rd.js` | `state()`／`load()`；targets 鎖住已成功（`.chip.done`）、排程已過紅框（`.chip.late`）、`lateList()` | ✅ |
+| `app.js` | 建立佇列、開頁讀回未送完的並問要不要繼續、`tb.busy` 關分頁提醒 | ✅ |
+| 測試 | `test/helpers/tool-page.js` 加 `setTitle`、`sendAndWait`；fbpost／compose e2e 改用背景送出清單 | 進行中 |
+| `tools/fbpost/live.js` | 側邊欄即時狀態併入佇列（`#liveText`、`.is-sending`、`onQueueClick`、`goList`） | ✅ |
 | `ui/segslide.*`（子代理） | 全站切換鈕滑塊 | ⬜ |
 
 ## 下一步
@@ -37,3 +41,6 @@
 ## 注意事項／不能做的事
 - 不改後端、不升外掛版號；未說「推」不併 main。
 - 預覽截圖腳本在 scratchpad（web.js／side.js＋steps*.js），不進 repo。
+
+## 已知取捨
+- 帶回修改後該則從佇列移除（存在編輯畫面）；沒送出就重新整理頁面會遺失。

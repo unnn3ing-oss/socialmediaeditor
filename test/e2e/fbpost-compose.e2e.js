@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { serve } = require('../helpers/serve.js');
 const { launch } = require('../helpers/browser.js');
-const { fakeAsset, API_BASE, openTool, presetDuty } = require('../helpers/tool-page.js');
+const { fakeAsset, API_BASE, openTool, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SHOT = process.env.SHOT_DIR;
@@ -91,8 +91,7 @@ test('貼網址帶入：sports 切娛樂框、標題自動換行、主圖、貼�
 
   await frame.fill('#lead', '完整報導看這裡');
   await frame.click('#pages .chip[data-page="111"] .chip-l');
-  await frame.click('#sendBtn');
-  await frame.waitForSelector('#doneList li');
+  await sendAndWait(frame);
   const body = posts[0].toString('latin1');
   assert.match(body, /name="image"; filename="fbpost\.png"\r\nContent-Type: image\/png/);
   assert.match(Buffer.from(body, 'latin1').toString('utf8'), /name="commentLead"\r\n\r\n完整報導看這裡/);
@@ -104,7 +103,7 @@ test('貼網址帶入：sports 切娛樂框、標題自動換行、主圖、貼�
 
 test('已有內容時帶入先確認，按返回不覆蓋', async () => {
   const { page, frame } = await openFb();
-  await frame.fill('#title', '我自己打的標題');
+  await setTitle(frame, '我自己打的標題');
   await frame.fill('#link', 'https://news.tvbs.com.tw/politics/1');
   await frame.press('#link', 'Enter');
   await frame.waitForSelector('#cfDlg[open]');
@@ -131,12 +130,12 @@ test('同樣的輸入與字級，排程發布與共用畫圖核心畫出來的�
   // 作圖框：帶入（新聞框）
   await frame.fill('#link', 'https://news.tvbs.com.tw/politics/4046330');
   await frame.waitForFunction(() => /已帶入/.test(document.getElementById('pullHint').textContent));
-  await frame.fill('#title', '藍營大老拋\n兩岸統一「10年計畫」\n關中、丁守中急切割');
+  await setTitle(frame, '藍營大老拋\n兩岸統一「10年計畫」\n關中、丁守中急切割');
   await frame.evaluate(async () => { await (await import('../../ui/compose/render.js')).loadTitleGlyphs(document.getElementById('title').value); await new Promise((r) => setTimeout(r, 100)); });
   const fbImage = await stableHash(frame, '#cv');
   // 純文字底圖（預設紅）
   await frame.click('#modeSeg [data-mode=color]');
-  await frame.fill('#title', '快訊／\n蔣萬安激戰沈伯洋\nTVBS封關民調出爐！');
+  await setTitle(frame, '快訊／\n蔣萬安激戰沈伯洋\nTVBS封關民調出爐！');
   await frame.evaluate(async () => { await (await import('../../ui/compose/render.js')).loadTitleGlyphs(document.getElementById('title').value); await new Promise((r) => setTimeout(r, 100)); });
   const fbColor = await stableHash(frame, '#cv');
   await page.close();
@@ -161,7 +160,7 @@ test('同樣的輸入與字級，排程發布與共用畫圖核心畫出來的�
 test('貼圖與馬賽克：加到預覽，畫布跟著改變', async () => {
   const { page, frame } = await openFb();
   await frame.click('#modeSeg [data-mode=color]');
-  await frame.fill('#title', '貼圖測試');
+  await setTitle(frame, '貼圖測試');
   const before = await canvasHash(frame, '#cv');
   assert.equal(await frame.isVisible('#fxBar'), false, '貼圖列預設收起');
   await frame.click('#fxBtn');
@@ -176,7 +175,7 @@ test('貼圖與馬賽克：加到預覽，畫布跟著改變', async () => {
 
 test('純文字：不附圖送出；標題字數超過 15 字紅字提醒但仍可送', async () => {
   const { page, frame, posts } = await openFb();
-  await frame.fill('#title', '一二三四五六七八九十一二三四五六\n第二行');
+  await setTitle(frame, '一二三四五六七八九十一二三四五六\n第二行');
   assert.match(await frame.textContent('#titleCount'), /第 1 行 16 字，超過 15 字（仍可送出）/);
   assert.match(await frame.getAttribute('#titleCount', 'class'), /\bbad\b/);
   await frame.fill('#msg', '這段不會送出');
@@ -192,7 +191,7 @@ test('純文字：不附圖送出；標題字數超過 15 字紅字提醒但仍�
   assert.equal(await frame.textContent('#titleCount'), '20 字');
   assert.equal(await frame.getAttribute('#title', 'wrap'), 'soft');
   assert.equal(await frame.isHidden('#titleLines'), true);
-  await frame.fill('#title', '只有文字\n第二行');
+  await setTitle(frame, '只有文字\n第二行');
   assert.equal(await frame.textContent('#titleCount'), '8 字');
   // 切回選套版：貼文內容還在、標題每行字數回來
   await frame.click('#modeSeg [data-mode=image]');
@@ -202,8 +201,7 @@ test('純文字：不附圖送出；標題字數超過 15 字紅字提醒但仍�
   await frame.click('#modeSeg [data-mode=text]');
   await frame.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });   // 網址必填（不觸發帶入）
   await frame.click('#pages .chip[data-page="111"] .chip-l');
-  await frame.click('#sendBtn');
-  await frame.waitForSelector('#doneList li');
+  await sendAndWait(frame);
   const body = posts[0].toString('utf8');
   assert.doesNotMatch(body, /name="image"/, '純文字不附圖');
   assert.match(body, /name="message"\r\n\r\n只有文字\r?\n第二行\r\n/);
@@ -220,10 +218,16 @@ test('純文字文字背景：預設隨機純色／漸層、選「無」不顯�
   assert.equal(await frame.isVisible('#bgPrev'), true, '預設隨機一個背景');
   assert.notEqual(await frame.textContent('#bgName'), '無');
   await frame.click('#bgSws .sw.bg-none');
-  assert.equal(await frame.isHidden('#bgPrev'), true, '「無」不顯示背景預覽');
-  assert.equal(await frame.isHidden('#titleLines'), true, '「無」不顯示每行字數');
+  assert.match(await frame.getAttribute('#bgPrev', 'class'), /\bplain\b/, '「無」：預覽變白底卡片（可直接打字）');
+  assert.equal(await frame.isHidden('#titleRow'), true, '純文字不顯示標題框');
+  assert.equal(await frame.isVisible('#bgRule'), true, '只留一行字數提醒');
   assert.equal(await frame.getAttribute('#title', 'wrap'), 'soft');
-  await frame.fill('#title', '今天你投票了嗎？');
+  // 在白卡上直接打字＝同步到貼文內容
+  await frame.click('#bgText');
+  await frame.keyboard.type('白卡打字');
+  assert.equal(await frame.inputValue('#title'), '白卡打字');
+  assert.match(await frame.textContent('#bgRule'), /4 字/);
+  await setTitle(frame, '今天你投票了嗎？');
   await frame.click('#bgSws .sw[data-bg="106018623298955"]');
   assert.equal(await frame.isVisible('#bgPrev'), true);
   assert.equal(await frame.textContent('#bgText'), '今天你投票了嗎？');
@@ -234,18 +238,16 @@ test('純文字文字背景：預設隨機純色／漸層、選「無」不顯�
   await frame.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
   await frame.click('#pages .chip[data-page="111"] .chip-l');
   // 超過 130 字：字數變紅、擋送出
-  await frame.fill('#title', '字'.repeat(131));
+  await setTitle(frame, '字'.repeat(131));
   assert.match(await frame.getAttribute('#titleCount', 'class'), /\bbad\b/);
   await frame.click('#sendBtn');
   await frame.waitForFunction(() => /最多 130 字（目前 131 字）/.test(document.getElementById('sendErr').textContent));
   assert.equal(posts.length, 0);
-  await frame.fill('#title', '短句');
-  await frame.click('#sendBtn');
-  await frame.waitForSelector('#doneList li');
+  await setTitle(frame, '短句');
+  await sendAndWait(frame);
   const body = posts[0].toString('utf8');
   assert.match(body, /name="bg"\r\n\r\n106018623298955/);
   assert.doesNotMatch(body, /name="image"/);
-  await frame.click('#doneAgain');
   assert.ok(['純紫', '紅→藍漸層'].includes(await frame.textContent('#bgName')), '送出完成清空後重新隨機（沒回 rnd＝只挑純色／漸層）');
   // 切到選套版：不帶 bg、字數不顯示 130
   await frame.click('#bgSws .sw[data-bg="249307305544279"]');
@@ -274,12 +276,12 @@ test('純文字背景預覽：可直接編輯並同步標題框；字級自適�
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
   // 標題框改 → 預覽同步（預覽沒在編輯時）
-  await frame.fill('#title', '短');
+  await setTitle(frame, '短');
   const big = await frame.evaluate(() => parseFloat(document.getElementById('bgText').style.fontSize));
   assert.equal(big, 30, '字少用最大字級');
   assert.equal(await frame.textContent('#bgText'), '短');
   // 超過 11 字：提醒、變紅，字級縮小但不超出預覽框
-  await frame.fill('#title', '一二三四五六七八九十一二\n短\n' + '多\n'.repeat(8) + '尾');
+  await setTitle(frame, '一二三四五六七八九十一二\n短\n' + '多\n'.repeat(8) + '尾');
   assert.match(await frame.textContent('#titleCount'), /^字數超過可能換行顯示・\d+／130 字$/);
   assert.match(await frame.getAttribute('#titleCount', 'class'), /\bbad\b/);
   assert.match(await frame.getAttribute('#titleLines div:first-child', 'class'), /\bbad\b/);
@@ -291,8 +293,7 @@ test('純文字背景預覽：可直接編輯並同步標題框；字級自適�
   // 不擋送出
   await frame.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
   await frame.click('#pages .chip[data-page="111"] .chip-l');
-  await frame.click('#sendBtn');
-  await frame.waitForSelector('#doneList li');
+  await sendAndWait(frame);
   assert.equal(posts.length, 1);
   await page.close();
 });
@@ -310,7 +311,7 @@ test('純文字圖樣背景：直接排在最前面（無｜圖樣｜純色｜�
   await frame.waitForFunction(() => /blob:/.test(document.querySelector('#bgSws .sw[data-bg="303063890126415"]').style.backgroundImage));
   assert.deepEqual(BG_IMG_HITS.map((h) => h.p), ['/fb/bg/303063890126415']);
   assert.match(BG_IMG_HITS[0].auth, /^Bearer /);
-  await frame.fill('#title', '\n圖樣背景測試');
+  await setTitle(frame, '\n圖樣背景測試');
   await frame.click('#bgSws .sw[data-bg="303063890126415"]');
   assert.equal(await frame.textContent('#bgName'), '黃橘粉圖樣');
   assert.match(await frame.evaluate(() => document.getElementById('bgPrev').style.backgroundImage), /blob:/);
@@ -320,8 +321,7 @@ test('純文字圖樣背景：直接排在最前面（無｜圖樣｜純色｜�
   assert.equal(BG_IMG_HITS.length, 1);
   await frame.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
   await frame.click('#pages .chip[data-page="111"] .chip-l');
-  await frame.click('#sendBtn');
-  await frame.waitForSelector('#doneList li');
+  await sendAndWait(frame);
   assert.match(posts[0].toString('utf8'), /name="bg"\r\n\r\n303063890126415/);
   assert.match(posts[0].toString('utf8'), /name="kind"\r\n\r\ntext/, '操作紀錄用的發文類型');
   await page.close();
@@ -452,7 +452,7 @@ test('選套版標題照舊版排法：最後一行中心在 y 931、行距 93�
   assert.match(await frame.textContent('#fontWarn'), /公司標題字型沒載入.*字型檔無法載入/);
   // 單色一字「一」：橫畫中心就是該行中心，好量
   const rows = async (title) => {
-    await frame.fill('#title', title);
+    await setTitle(frame, title);
     await frame.evaluate(async () => { await (await import('../../ui/compose/render.js')).loadTitleGlyphs(document.getElementById('title').value); await new Promise((r) => setTimeout(r, 100)); });
     return frame.evaluate(() => {
       const d = document.getElementById('cv').getContext('2d').getImageData(500, 600, 80, 480).data;
@@ -506,7 +506,7 @@ for (const mode of ['image', 'color']) {
     }, PHOTO.toString('base64'));
     await frame.waitForSelector('#cvEmpty', { state: 'hidden' });
     if (mode === 'color') { await frame.click('#modeSeg [data-mode=color]'); await frame.click('#swatches .sw'); }
-    await frame.fill('#title', '第一行標題\n第二行比較長的標題');
+    await setTitle(frame, '第一行標題\n第二行比較長的標題');
     await page.waitForTimeout(400);
     const cv = frame.locator('#cv');
     const before = (await cv.screenshot()).toString('base64');
@@ -556,15 +556,14 @@ test('貼文內容：有填小編文就照原樣送出；字數不算開頭空�
   await frame.evaluate(() => { const t = document.getElementById('msg'); t.setSelectionRange(0, 0); });
   await frame.type('#msg', '小編文');
   await frame.click('#pages .chip[data-page="111"] .chip-l');
-  await frame.click('#sendBtn');
-  await frame.waitForSelector('#doneList li');
+  await sendAndWait(frame);
   assert.match(posts[0].toString('utf8'), /name="message"\r\n\r\n小編文\r?\n【/);
   await page.close();
 });
 
 test('標題右側每行字數和輸入框的行對齊；電腦版聚焦外框不被裁切', async () => {
   const { page, frame } = await openFb();
-  await frame.fill('#title', '第一行\n第二行標題\n第三行\n第四行');
+  await setTitle(frame, '第一行\n第二行標題\n第三行\n第四行');
   const r = await frame.evaluate(() => {
     const ta = document.getElementById('title'), cs = getComputedStyle(ta);
     const lh = parseFloat(cs.lineHeight), top = ta.getBoundingClientRect().top + parseFloat(cs.paddingTop) + parseFloat(cs.borderTopWidth);
@@ -599,10 +598,10 @@ test('改標題同步貼文內容的【標題】：預覽上改、標題欄改�
   assert.equal(msg.split('\n')[0], '小編文', '小編文不動');
   assert.equal(msg.split('\n')[1], '【預覽上改的 新款 iPhone 17 標題】', '換行處一律空一格');
   assert.match(msg, /（圖／TVBS）/, '圖說不動');
-  await frame.fill('#title', '標題欄改的');
+  await setTitle(frame, '標題欄改的');
   assert.equal((await frame.inputValue('#msg')).split('\n')[1], '【標題欄改的】');
   await frame.fill('#msg', '只剩小編文');
-  await frame.fill('#title', '再改一次');
+  await setTitle(frame, '再改一次');
   assert.equal(await frame.inputValue('#msg'), '只剩小編文', '沒有【】行不補回');
   assert.deepEqual(errors, []);
   await page.close();
@@ -620,7 +619,7 @@ test('標題、貼文內容預設 4 行，多打幾行自動長高、不出現�
   assert.ok(m1.sh <= m1.ch + 1, '沒有框內捲軸');
   await frame.fill('#msg', '');
   assert.equal((await box('#msg')).h, m0.h, '清掉回到 4 行');
-  await frame.fill('#title', '一\n二\n三\n四\n五\n六');
+  await setTitle(frame, '一\n二\n三\n四\n五\n六');
   assert.ok((await box('#title')).h > t0.h, '標題長高');
   assert.deepEqual(errors, []);
   await page.close();
@@ -661,7 +660,7 @@ test('沒照片的預覽：底圖＋兩行提示；點一下聚焦、連點兩�
 
 test('沒照片時也能在預覽上點標題直接改（不開選檔）', async () => {
   const { page, frame, errors } = await openFb();
-  await frame.fill('#title', '還沒有照片的標題');
+  await setTitle(frame, '還沒有照片的標題');
   let chooser = false;
   page.on('filechooser', () => { chooser = true; });
   // 點標題那一帶（套版標題最後一行中心 y=931）；frame 在 iframe 裡，換成頁面座標
@@ -684,7 +683,7 @@ test('外掛側邊欄（is-side）預覽上改標題：編輯框不被側邊欄�
   await frame.evaluate(() => document.documentElement.classList.add('is-side'));
   await frame.evaluate((b64) => { const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([u8], 'x.png', { type: 'image/png' })); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true })); }, PHOTO.toString('base64'));
   await frame.waitForFunction(() => document.getElementById('cvEmpty').hidden);
-  await frame.fill('#title', '蔣萬安靠老師加分？\n老同學翻往事全說了\n嘆「對手像恐怖情人」');
+  await setTitle(frame, '蔣萬安靠老師加分？\n老同學翻往事全說了\n嘆「對手像恐怖情人」');
   await frame.dblclick('#cv');
   await frame.waitForSelector('#cvWrap .cv-title:not([hidden])');
   const b = await frame.$eval('#cvWrap .cv-title', (e) => { const cs = getComputedStyle(e); return { h: e.clientHeight, sh: e.scrollHeight, pt: cs.paddingTop, pb: cs.paddingBottom }; });
@@ -848,8 +847,7 @@ test('外掛編輯器：一次貼兩張切純照片，保留貼文格式和浮�
     await frame.click('#sideRawMode');
     await frame.check('#sideWatermark');
     await frame.click('#pages .chip[data-page="111"] .chip-l');
-    await frame.click('#sendBtn');
-    await frame.waitForSelector('#doneDlg[open]');
+    await sendAndWait(frame);
     assert.equal(posts.length, 1);
     assert.match(posts[0].toString(), /filename="photo1.jpg"/);
     assert.match(posts[0].toString(), /filename="photo2.jpg"/);
@@ -924,11 +922,11 @@ test('外掛側邊欄：單次拖入張數決定模式、連點兩下選照片�
     await frame.click('#modeSeg [data-mode=text]');
     await frame.waitForSelector('#bgSws .sw.is-on:not([data-bg=""])', { state: 'attached' });
     assert.match(await frame.textContent('#titleName'), /^貼文內容$/);
-    await frame.fill('#title', '一二三四五六七八九十一二\n短');
+    await setTitle(frame, '一二三四五六七八九十一二\n短');
     await frame.waitForFunction(() => document.querySelectorAll('#bgOver .over-mark').length === 1);
     assert.equal(await frame.getAttribute('#bgOver .over-mark', 'title'), '12／11 字');
     assert.equal(await frame.isVisible('#titleLines'), false);
-    await frame.fill('#title', '一二三四五六七八九十一');
+    await setTitle(frame, '一二三四五六七八九十一');
     await frame.waitForFunction(() => document.querySelectorAll('#bgOver .over-mark').length === 0);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

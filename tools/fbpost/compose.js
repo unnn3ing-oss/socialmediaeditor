@@ -132,7 +132,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   // 字級自適應：不自動換行，最長那行與總行數都塞得進預覽框的最大字級
   function fitBg() {
     const box = $('bgPrev'), p = $('bgText');
-    if (box.hidden || !box.offsetParent) return;
+    if (box.hidden || !box.offsetParent || box.classList.contains('plain')) return;   // 「無」白卡：固定字級、自動換行
     const cs = getComputedStyle(box);
     const w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const h = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
@@ -142,16 +142,15 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   }
   function bgShow() {
     const b = bgs.find((x) => x.id === st.bg);
-    $('bgPrev').hidden = !b; $('noImgTxt').hidden = !!b;
+    const prev = $('bgPrev'), ed = $('bgText');
+    prev.hidden = false; $('noImgTxt').hidden = true;
     $('bgName').textContent = b ? b.name : '無';
-    if (b) {
-      $('bgPrev').style.background = b.css;
-      if (bgImgUrl[b.id]) $('bgPrev').style.background = `${b.css} url("${bgImgUrl[b.id]}") center / cover no-repeat`;
-      $('bgPrev').style.color = b.text || '#fff';
-      const ed = $('bgText'), v = $('title').value + ($('title').value.endsWith('\n') ? '\n' : '');   // 預覽上編輯中不覆蓋（游標會跑掉）
-      if (document.activeElement !== ed && ed.textContent !== v) ed.textContent = v;
-      fitBg();
-    }
+    prev.classList.toggle('plain', !b);   // 「無」：白底卡片，照一般貼文自動換行
+    prev.style.background = b ? (bgImgUrl[b.id] ? `${b.css} url("${bgImgUrl[b.id]}") center / cover no-repeat` : b.css) : '';
+    prev.style.color = b ? (b.text || '#fff') : '';
+    const v = $('title').value + ($('title').value.endsWith('\n') ? '\n' : '');   // 預覽上編輯中不覆蓋（游標會跑掉）
+    if (document.activeElement !== ed && ed.textContent !== v) ed.textContent = v;
+    if (b) fitBg(); else ed.style.fontSize = '';
     placeBgOver();
     for (const el of $('bgBox').querySelectorAll('.sw')) { const on = el.dataset.bg === st.bg; el.classList.toggle('is-on', on); el.setAttribute('aria-pressed', String(on)); }
     if (bgRow) bgRow.reveal($('bgSws').querySelector('.sw.is-on'));   // 選到的捲到看得見
@@ -232,6 +231,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     }
     el.textContent = warn ? `${warn}・${n}／${BG_MAX} 字` : bg ? `${n}／${BG_MAX} 字（文字背景）` : `${n} 字`;
     el.classList.toggle('bad', (!!bg && n > BG_MAX) || !!warn);
+    if (st.mode === 'text') { $('bgRule').textContent = `貼文內容　${el.textContent}`; $('bgRule').classList.toggle('bad', el.classList.contains('bad')); }
     bgShow();
     if ($('msg').offsetParent) grow($('msg'));
   };
@@ -283,14 +283,16 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       $('sideRawMode').classList.toggle('is-on', raw);
       if (raw) $('modeSeg').querySelector('[data-mode=image]').setAttribute('aria-pressed', 'false');
       $('modeSeg').querySelector('[data-mode=image]').classList.toggle('is-on', st.mode === 'image' && !raw);
-      $('titleLabel').hidden = $('titleRow').hidden = st.mode !== 'text';   // 照片套版／純文字圖：在預覽上直接改標題
-      $('sideRule').hidden = st.mode === 'text' || raw;
       $('imgArea').classList.toggle('side-raw', raw);
       $('sideAddPhoto').hidden = !raw;
       $('photoFile').multiple = raw;
       $('msg').placeholder = raw ? '小編文（第一行）\n【標題】\n#hashtag' : '小編文（第一行）\n【標題】\n（圖說）\n#hashtag';
     }
     $('msg').hidden = text; $('msgLbl').hidden = text;
+    // 照片套版／純文字圖：在預覽上點標題直接改；純文字：在預覽上直接打字。只有照片（原樣送出）要標題框
+    $('titleLabel').hidden = $('titleRow').hidden = !isRaw();
+    $('sideRule').hidden = text || isRaw();
+    $('bgRule').hidden = !text;
     $('titleName').textContent = text ? (side ? '貼文內容' : '標題（貼文內容）') : '標題';
     if (!text) { $('titleLines').hidden = isRaw(); $('title').setAttribute('wrap', 'off'); }   // 純文字的換行與每行字數由 msgCount 依有無背景設定
     if (isRaw()) $('titleName').textContent = '標題（不畫在圖上）';
@@ -398,7 +400,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     const c = titleCheck($('title').value);
     $('titleCount').textContent = c.text;
     $('titleCount').classList.toggle('bad', !c.ok);
-    if (side) { $('sideRule').textContent = c.text; $('sideRule').classList.toggle('bad', !c.ok); }
+    $('sideRule').textContent = c.text; $('sideRule').classList.toggle('bad', !c.ok);
     const box = $('titleLines'); box.textContent = '';   // 每行右側字數（和圖上的行一致）
     c.widths.forEach((w) => { const d = document.createElement('div'); d.textContent = `${w}/${LINE_MAX}`; d.classList.toggle('bad', w > LINE_MAX); box.append(d); });
     alignTitleLines();
@@ -409,7 +411,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   function overMark(w, max) { const m = document.createElement('span'); m.className = 'over-mark'; m.textContent = '過多'; m.title = `${w}／${max} 字`; return m; }
   function placeOver() {
     const box = $('overMarks'); box.textContent = '';
-    if (!side || st.mode === 'text' || isRaw()) return;
+    if (st.mode === 'text' || isRaw()) return;
     const k = canvas.clientWidth / SIZE; if (!k) return;
     const L = renderer.titleLayout($('title').value, px(), st.mode === 'color' ? 'center' : 'bottom');
     L.lines.forEach((line, i) => {
@@ -421,11 +423,11 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       box.append(m);
     });
   }
-  if (side) { const ro = new ResizeObserver(() => { placeOver(); placeBgOver(); }); ro.observe(canvas); ro.observe($('bgPrev')); }
+  { const ro = new ResizeObserver(() => { placeOver(); placeBgOver(); }); ro.observe(canvas); ro.observe($('bgPrev')); }
   // 純文字＋文字背景：每行 11 字，超過的那一行在預覽上方疊浮框
   function placeBgOver() {
     const box = $('bgOver'); if (!box) return; box.textContent = '';
-    if (!side || !bgOn() || $('bgPrev').hidden) return;
+    if (!bgOn() || $('bgPrev').hidden) return;
     const p = $('bgText'), base = $('bgPrev').getBoundingClientRect();
     const nodes = []; const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); while (walk.nextNode()) nodes.push(walk.currentNode);
     const at = (off) => { for (const n of nodes) { if (off <= n.length) return [n, off]; off -= n.length; } const n = nodes.at(-1); return [n, n ? n.length : 0]; };
@@ -837,6 +839,37 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       draw();
       say('pullHint', '已帶回上次送出的網址、標題' + (blobs.length ? (n === blobs.length ? '、照片' : '（照片讀取失敗）') : '') + '；貼文內容請重新填寫');
     },
+    // 背景送出／帶回修改：整個編輯狀態（照片原檔＋位置縮放、貼圖馬賽克、標題、內文…），可存 IndexedDB
+    state: () => ({
+      link: $('link').value, title: $('title').value, msg: $('msg').value, lead: $('lead').value,
+      mode: st.mode, frame: st.frame, color: st.color, bg: st.bg,
+      photos: st.photos.map((p) => ({ blob: p.blob, imported: !!p.imported, manual: !!p.manual })), cur: st.cur,
+      view: { ...st.view }, fx: st.fx.map((it) => ({ ...it })), gray: !!st.fx.gray,
+      watermark: side ? $('sideWatermark').checked : undefined
+    }),
+    async load(s) {
+      this.reset();
+      if (['image', 'color', 'text'].includes(s.mode)) { st.mode = s.mode; setMode(s.mode); }
+      if (s.frame) { st.frame = s.frame; setFrame(s.frame); }
+      if (typeof s.color === 'string') { st.color = s.color; setColor(s.color); }
+      st.bg = typeof s.bg === 'string' ? s.bg : '';
+      $('link').value = s.link || ''; lastPulled = $('link').value.trim(); if (side) updateLinkPreview();
+      $('title').value = s.title || ''; $('msg').value = s.msg || ''; $('lead').value = s.lead || '';
+      if (side && typeof s.watermark === 'boolean') { $('sideWatermark').checked = s.watermark; $('sideWatermark').onchange(); }
+      showMode();
+      const list = Array.isArray(s.photos) ? s.photos.filter((p) => p && p.blob instanceof Blob) : [];
+      const n = list.length ? await setPhotos(list.map((p) => p.blob)) : 0;
+      list.forEach((p, i) => { if (st.photos[i]) { st.photos[i].imported = p.imported; st.photos[i].manual = p.manual; } });
+      manualPhotos = st.photos.filter((p) => p.manual).length;
+      if (s.view && st.photo) { st.view = { ...st.view, ...s.view }; clampView(st.photo, st.view); }
+      st.cur = Math.min(s.cur || 0, Math.max(st.photos.length - 1, 0));
+      st.fx.length = 0;
+      for (const it of Array.isArray(s.fx) ? s.fx : []) st.fx.push({ ...it });
+      st.fx.gray = !!s.gray;
+      renderStrip(); editor.sync(); msgCount(); titleChanged(); showMode(); draw();
+      return n === list.length;
+    },
+    hasContent: () => !!($('link').value.trim() || $('title').value.trim() || $('msg').value.trim() || st.photos.length || st.fx.length),
     mode: () => st.mode,
     needsPhoto: () => usesPhoto() && !st.photo,   // 照片套圖沒有照片：不能送出
     text: postText,   // 送出用的貼文內容

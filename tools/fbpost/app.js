@@ -13,6 +13,8 @@ import { createDialog } from './dialog.js';
 import { createDuty } from './duty.js';
 import { createHistory } from './history.js';
 import { createLive } from './live.js';
+import { createQueue } from './queue.js';
+import { createBgqUI } from './bgq.js';
 
 tb.init('fbpost');
 
@@ -95,14 +97,29 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
       const short = selected && targets.shortOf(selected.dataset.page);
       $('leadBubbleHead').textContent = short ? (short.endsWith('粉專') ? short : short + '粉專') : '第一則留言';
     }, defaults: () => duty.ids() });
-    sender = createSender({ tb, composer, targets, rd: createRd({ tb }), comments: createComments({ tb }), history,
-      onBack: () => { dialog.close(); showTab('sched'); } });   // 返回列表：不自動查詢
+    sender = createSender({ tb, composer, targets, rd: createRd({ tb }), comments: createComments({ tb }), history, queue,
+      onRestored: () => { if (!dialog.isOpen || !dialog.isOpen()) dialog.open(); } });
     steps = createSteps({ composer, sender, dialog });   // 手機：① 編輯 → ② 選粉專＋RD
     targets.setPages(currentPages);
   })().catch((e) => { loading = null; throw e; }));
   // 留言失敗：回到列表就切到「已發佈」並讀出錯誤（最新一則失敗的粉專）；外掛側邊欄另有即時狀態燈
   const goFailed = (items) => { if (!items.length || !$('tab-pub')) return; showTab('pub'); manage.showPub(items[0].page); };
-  const live = createLive({ tb, onClick: () => dialog.close() });
+  const live = createLive({ tb, onClick: () => dialog.close(), onQueueClick: () => bgq.toggle() });
+  // 背景送出佇列：開頁面先讀回上次沒送完的；送出中／等待中關分頁要提醒
+  const queue = createQueue({ onChange: () => {
+    bgq.render();
+    const c = queue.counts();
+    if (tb.busy) tb.busy(c.active ? `還有 ${c.active} 則發文在背景送出，關掉會中斷` : null);
+  } });
+  const bgq = createBgqUI({ queue, shortOf: (id) => (targets ? targets.shortOf(id) : ((currentPages.find((p) => p.id === id) || {}).short || id)), live,
+    onRestore: async (j) => { await ensureCompose(); await sender.restoreJob(j); },
+    onRetry: async (j) => { await ensureCompose(); return sender.retryJob(j); } });
+  queue.init().then(async (n) => {
+    if (!n) return;
+    if (await confirmBox('上次還有發文沒送出', `有 ${n} 則發文在上次關閉前還沒送完，要繼續在背景送出嗎？（已經送出的粉專不會重複發）`, { yes: '繼續送出', no: '先不要' })) {
+      try { await ensureCompose(); queue.resume(); } catch (e) { await queue.hold('載入新增發文失敗：' + errText(e)); }
+    } else await queue.hold('尚未送出（重新開啟時選擇先不要）');
+  });
   const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { if (steps) steps.reset(); live.refresh(); },
     onClose: () => { live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
   // 再發一次：開新增發文、清空後帶回網址／照片／標題（粉專照值班粉專預勾）；正在編輯的內容先問

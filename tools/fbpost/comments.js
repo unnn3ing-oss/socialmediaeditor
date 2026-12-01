@@ -181,6 +181,24 @@ export function createComments({ tb }) {
       }
       return { comments, warn: warn.value() };
     },
+    // 背景送出／帶回修改：第 2、3 則（內容、延遲）＋警語
+    state() {
+      return { extras: [...box.children].map((el) => ({ message: el.querySelector('textarea').value, delay: el.querySelector('.delay').value })), warn: warn.value() };
+    },
+    load(s) {
+      this.reset();
+      if (!s) return;
+      for (const x of (s.extras || []).slice(0, MAX_EXTRAS)) {
+        add();
+        const el = box.lastElementChild; if (!el) break;
+        const ta = el.querySelector('textarea'), d = el.querySelector('.delay');
+        ta.value = x.message || ''; d.value = String(x.delay ?? '5');
+        d.dispatchEvent(new Event('input')); d.dispatchEvent(new Event('change'));
+        if (side) fit(ta);
+      }
+      if (s.warn) warn.set(s.warn);
+      syncLook();
+    },
     reset() { box.textContent = ''; renumber(); warn.reset(); if (side) $('warnText').style.height = ''; }
   };
 }

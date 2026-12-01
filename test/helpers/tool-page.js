@@ -55,4 +55,16 @@ async function presetDuty(page, ids = []) {
   }, ids);
 }
 
-module.exports = { openTool, fakeAsset, API_BASE, presetDuty };
+// 排程發布：照片套版／純文字圖／純文字的標題框隱藏（在預覽上改），測試直接設值並觸發 input
+function setTitle(target, value) {
+  return target.locator('#title').evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, value);
+}
+
+// 排程發布：按送出並等這一則在背景送完（成功或失敗都算；清單計數 data-done 增加且沒有送出中的）
+async function sendAndWait(target, btn = '#sendBtn') {
+  const before = Number(await target.locator('#bgqBtn').getAttribute('data-done') || 0);
+  await target.click(btn);
+  await target.waitForFunction((n) => { const b = document.getElementById('bgqBtn'); return Number(b.dataset.done || 0) > n && b.dataset.active === '0'; }, before);
+}
+
+module.exports = { openTool, fakeAsset, API_BASE, presetDuty, setTitle, sendAndWait };

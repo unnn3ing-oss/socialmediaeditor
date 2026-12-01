@@ -87,7 +87,7 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
   $('dlgClose').addEventListener('click', close);
   // Esc：排程時間小視窗或確認對話開著時由它們自己處理
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.key !== 'Escape' || veil.hidden || !$('timePop').hidden || !$('tpMenu').hidden || $('cfDlg').open || $('doneDlg').open || $('dutyDlg').open) return;
+    if (e.defaultPrevented || e.key !== 'Escape' || veil.hidden || !$('timePop').hidden || !$('tpMenu').hidden || !$('bgqPop').hidden || $('cfDlg').open || $('dutyDlg').open) return;
     close();
   });
   return { open, close, isOpen: () => !veil.hidden };
