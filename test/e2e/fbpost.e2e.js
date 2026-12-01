@@ -1252,6 +1252,22 @@ test('再發一次：送出記錄帶回網址、照片、發出時的標題與�
   await page.close();
 });
 
+test('列表類型：後端 kind＝video 顯示影片（有縮圖也不算相片）；沒有 kind 照舊看縮圖', async () => {
+  const soon = Math.floor(Date.now() / 1000) + 7200, pic = 'data:image/png;base64,' + fakeAsset().toString('base64');
+  const { page, errors } = await newPage('admin', { width: 1280, height: 900 }, { duty: ['111'], sched: [
+    { id: '111_1', message: '影片', at: soon, picture: pic, kind: 'video', comment: 'none' },
+    { id: '111_2', message: '相片', at: soon + 60, picture: pic, kind: 'photo', comment: 'none' },
+    { id: '111_3', message: '文字', at: soon + 120, picture: null, kind: 'text', comment: 'none' },
+    { id: '111_4', message: '舊後端', at: soon + 180, picture: pic, comment: 'none' }
+  ] });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.waitForFunction(() => document.querySelectorAll('#schedList li .kind').length === 4);
+  const k = await page.$$eval('#schedList li .kind', (els) => els.map((e) => e.textContent.split('．')[0]));
+  assert.deepEqual(k, ['影片', '相片', '文字', '相片']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('再發一次：純文字帶回模式與標題框', async () => {
   const soon = Math.floor(Date.now() / 1000) + 7200;
   const { page } = await newPage('admin', { width: 1280, height: 900 }, { duty: ['111'], sched: [{ id: '111_9', message: 'x', at: soon, picture: null, comment: 'none' }] });

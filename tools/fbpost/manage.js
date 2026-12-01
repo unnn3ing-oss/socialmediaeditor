@@ -40,7 +40,9 @@ document.addEventListener('pointerdown', (e) => { for (const x of document.query
 document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; for (const x of document.querySelectorAll('.pv.armed')) { disarm(x); x.querySelector('.pv-arm').focus(); } });
 
 function metaText(it, pageName) {
-  return [it.picture ? '相片' : '文字', pageName].filter(Boolean).join('．');
+  // kind＝後端依臉書 attachments 判斷（影片也有縮圖）；舊後端沒有 kind → 照舊看縮圖
+  const type = it.kind === 'video' ? '影片' : it.kind === 'photo' ? '相片' : it.kind === 'text' ? '文字' : (it.picture ? '相片' : '文字');
+  return [type, pageName].filter(Boolean).join('．');
 }
 // 留言狀態：失敗累計 ≥2 次或已失敗（後端回 alert）＝紅字
 function commentSpan(c) {

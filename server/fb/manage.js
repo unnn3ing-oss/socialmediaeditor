@@ -29,22 +29,38 @@ async function commentState(env, id, sync = null) {
 
 const nextOf = (d) => (d.paging && d.paging.next && d.paging.cursors ? d.paging.cursors.after || null : null);
 
+// 類型（2026-12-01）：影片也有縮圖，只看 full_picture 會把影片標成相片 → 多讀 attachments 的 media_type。
+// 臉書不接受這個欄位（錯誤碼 100）就用原本的欄位再讀一次，類型退回看縮圖。
+const KIND_FIELD = 'attachments{media_type,type}';
+async function readList(env, path, fields, after, token) {
+  const q = { limit: 50, after: after || undefined };
+  try { return await graph(env, 'GET', path, { ...q, fields: fields + ',' + KIND_FIELD }, token); }
+  catch (e) { if (!e || e.code !== 100) throw e; return graph(env, 'GET', path, { ...q, fields }, token); }
+}
+export function kindOf(p) {
+  const a = p && p.attachments && Array.isArray(p.attachments.data) ? p.attachments.data[0] : null;
+  const t = a ? String(a.media_type || a.type || '').toLowerCase() : '';
+  if (t.includes('video')) return 'video';
+  if (t.includes('photo') || t.includes('album')) return 'photo';
+  return p && p.full_picture ? 'photo' : 'text';
+}
+
 // after：翻頁游標；回 { items, next }（路由依 v=2 決定要不要包起來，舊前端收陣列）
 export async function listScheduled(env, page, token, after) {
-  const d = await graph(env, 'GET', '/' + page + '/scheduled_posts', { fields: 'id,message,scheduled_publish_time,full_picture,created_time', limit: 50, after: after || undefined }, token);
+  const d = await readList(env, '/' + page + '/scheduled_posts', 'id,message,scheduled_publish_time,full_picture,created_time', after, token);
   const out = [];
   for (const p of d.data || []) {
     const at = toSec(p.scheduled_publish_time);
-    out.push({ id: String(p.id), message: p.message || '', at, picture: p.full_picture || null, comment: await commentState(env, String(p.id), at ? { at } : null) });
+    out.push({ id: String(p.id), message: p.message || '', at, picture: p.full_picture || null, kind: kindOf(p), comment: await commentState(env, String(p.id), at ? { at } : null) });
   }
   return { items: out, next: nextOf(d) };
 }
 
 export async function listPublished(env, page, token, after) {
-  const d = await graph(env, 'GET', '/' + page + '/published_posts', { fields: 'id,message,created_time,full_picture,permalink_url', limit: 50, after: after || undefined }, token);
+  const d = await readList(env, '/' + page + '/published_posts', 'id,message,created_time,full_picture,permalink_url', after, token);
   const items = [];
   for (const p of d.data || []) {
-    items.push({ id: String(p.id), message: p.message || '', time: p.created_time || null, picture: p.full_picture || null, url: p.permalink_url || null, comment: await commentState(env, String(p.id), { published: true }) });
+    items.push({ id: String(p.id), message: p.message || '', time: p.created_time || null, picture: p.full_picture || null, kind: kindOf(p), url: p.permalink_url || null, comment: await commentState(env, String(p.id), { published: true }) });
   }
   return { items, next: nextOf(d) };
 }

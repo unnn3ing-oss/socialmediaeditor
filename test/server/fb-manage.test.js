@@ -36,12 +36,32 @@ test('已排程列表：欄位對應、縮圖、留言狀態', async (t) => {
   const r = await call('/fb/scheduled?page=111');
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.data, [
-    { id: '111_1', message: '貼文', at, picture: 'https://cdn/x.jpg', comment: 'pending' },
-    { id: '111_2', message: '', at, picture: null, comment: 'none' }
+    { id: '111_1', message: '貼文', at, picture: 'https://cdn/x.jpg', kind: 'photo', comment: 'pending' },
+    { id: '111_2', message: '', at, picture: null, kind: 'text', comment: 'none' }
   ]);
   const q = f.calls.find((c) => c.path === '/111/scheduled_posts').query;
   assert.match(q.fields, /full_picture/);
   assert.equal(q.access_token, 'PT111');
+});
+
+test('列表類型：attachments 的 media_type 判斷影片／相片，影片有縮圖也不算相片；臉書不收欄位（100）退回原欄位', async (t) => {
+  const at = nowSec() + 3600;
+  const { f, call } = await setup(t, {
+    'GET /111/scheduled_posts': () => ({ data: [
+      { id: 'v', scheduled_publish_time: at, full_picture: 'https://cdn/v.jpg', attachments: { data: [{ media_type: 'video', type: 'video_inline' }] } },
+      { id: 'a', scheduled_publish_time: at, full_picture: 'https://cdn/a.jpg', attachments: { data: [{ media_type: 'album' }] } },
+      { id: 'p', scheduled_publish_time: at, full_picture: 'https://cdn/p.jpg' },
+      { id: 't', scheduled_publish_time: at }
+    ] }),
+    'GET /111/published_posts': (c) => (/attachments/.test(c.query.fields) ? new Response(JSON.stringify({ error: { code: 100, message: 'bad field' } }), { status: 400 }) : { data: [{ id: 'x', full_picture: 'https://cdn/x.jpg' }] })
+  });
+  const r = await call('/fb/scheduled?page=111');
+  assert.deepEqual(r.body.data.map((x) => x.kind), ['video', 'photo', 'photo', 'text']);
+  assert.match(f.calls.find((c) => c.path === '/111/scheduled_posts').query.fields, /attachments\{media_type/);
+  const p = await call('/fb/published?page=111');
+  assert.equal(p.status, 200);
+  assert.equal(p.body.data.items ? p.body.data.items[0].kind : p.body.data[0].kind, 'photo', '退回原欄位：有縮圖＝相片');
+  assert.equal(f.calls.filter((c) => c.path === '/111/published_posts').length, 2);
 });
 
 test('已排程列表：v=2 回 {items,next}、帶 after、limit 50；舊前端不帶 v 仍回陣列', async (t) => {
@@ -70,7 +90,7 @@ test('已發佈列表：分頁游標', async (t) => {
     'GET /111/published_posts': (c) => ({ data: [{ id: '111_3', message: 'm', created_time: '2026-11-16T01:00:00+0000', full_picture: 'p', permalink_url: 'https://fb/1' }], paging: { cursors: { after: 'CUR' }, next: 'https://next' } })
   });
   const r = await call('/fb/published?page=111&after=ABC');
-  assert.deepEqual(r.body.data, { items: [{ id: '111_3', message: 'm', time: '2026-11-16T01:00:00+0000', picture: 'p', url: 'https://fb/1', comment: 'none' }], next: 'CUR' });
+  assert.deepEqual(r.body.data, { items: [{ id: '111_3', message: 'm', time: '2026-11-16T01:00:00+0000', picture: 'p', kind: 'photo', url: 'https://fb/1', comment: 'none' }], next: 'CUR' });
   assert.equal(f.calls.find((c) => c.path === '/111/published_posts').query.after, 'ABC');
 });
 
