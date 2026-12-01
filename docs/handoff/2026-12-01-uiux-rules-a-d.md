@@ -1,5 +1,5 @@
 # UI/UX 規範：A（Token／共用元件）＋ D（渲染量測）
-- 狀態：進行中　- 分支：claude/practical-cerf-bc5ram　- 最後更新：2026-12-01
+- 狀態：已完成（已併入 main）　- 分支：claude/practical-cerf-bc5ram　- 最後更新：2026-12-01
 - 使用者原始需求：「以這份規格（`docs/design/UI_UX_DESIGN_RULES.md`）檢查目前整體網頁有哪些不符合」→ 列出後選「開始，先做 A＋D」。
 
 ## 已定案的決定
@@ -24,7 +24,7 @@
 - [x] 依上表逐項做
 - [x] npm test 864／865（既有 sidepanel opens site）、admin＋design＋fbvideo＋tokens e2e 78 通過、fbpost＋collage 70／74（4 項與 main 相同的既有失敗）、build --check
 - [x] 獨立審查通過（修 confirm.js 點對話框內距誤關）
-- [ ] 使用者看截圖／驗收表後說「推」才併 main，並更新 CLAUDE.md 目前進度
+- [x] 使用者說「推」，已併 main 並更新 CLAUDE.md 目前進度
 - [ ] 之後：C 批依 `docs/design/review-2026-12-01.md` 最後一節的優先順序
 
 ## 測試
