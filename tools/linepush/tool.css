@@ -192,7 +192,31 @@ button.primary {
   }
 button.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
 button:disabled { opacity: .5; cursor: not-allowed; }
-.canvas-wrap { display: flex; justify-content: center; width: 100%; }
+.canvas-wrap { display: flex; justify-content: center; width: 100%; box-sizing: border-box; }
+.cv-box { position: relative; width: 100%; line-height: 0; }
+.cv-box canvas { display: block; }
+/* 換頁方向鈕：預覽外側、垂直置中（電腦版）；手機改左右滑動＋圓點 */
+.pg-nav {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: #fff; border: 1px solid #cfd6e0; color: #344054;
+    box-shadow: 0 2px 8px rgba(16, 24, 40, .14); cursor: pointer;
+    transition: color .15s ease, border-color .15s ease;
+  }
+.pg-nav.prev { left: -64px; }
+.pg-nav.next { right: -64px; }
+.pg-nav:hover, .pg-nav:focus-visible { color: var(--accent); border-color: var(--accent); }
+.pg-nav:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pg-nav[hidden] { display: none; }
+.pg-dots { display: none; }
+@media (min-width: 901px) { .canvas-wrap { padding: 0 76px; } }
+@media (max-width: 900px) {
+  .pg-nav { display: none; }
+  .pg-dots { display: flex; gap: 8px; justify-content: center; }
+  .pg-dots i { width: 8px; height: 8px; border-radius: 4px; background: #c3ccd8; transition: width .2s ease, background .2s ease; }
+  .pg-dots i.on { width: 20px; background: var(--accent); }
+}
 .mode-tab { white-space: nowrap; background: transparent; border: none; border-radius: 13px; padding: 0 18px; color: #475467; font-size: 13px; font-weight: 500; }
 .mode-tab:hover { color: var(--text); }
 .mode-tab.active,
@@ -591,6 +615,7 @@ canvas {
 .is-loading #quickfillText { color: transparent; pointer-events: none; }
 .is-loading #quickfillText::placeholder { color: transparent; }
 .is-loading .page-tabs,
+.is-loading .pg-nav,
 .is-loading #downloadRow,
 .is-loading #quickfillBtn { pointer-events: none; opacity: .5; }
 @media (min-width: 901px) and (max-height: 820px) { .sticker-sk { width: 40px; height: 40px; } }

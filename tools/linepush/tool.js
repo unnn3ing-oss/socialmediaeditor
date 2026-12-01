@@ -1556,6 +1556,8 @@ function pointerDown(evt) {
 function pointerMove(evt) {
   const pos = getCanvasPos(evt);
   if (lockProbe) {
+    // 觸控橫向滑動＝換頁（swipeEnd 處理），不跳「返回上一步更改」；直向拖曳照樣提醒
+    if (swipe && Math.abs(pos.x - lockProbe.startX) >= Math.abs(pos.y - lockProbe.startY)) return;
     if (Math.hypot(pos.x - lockProbe.startX, pos.y - lockProbe.startY) > 6) { lockProbe = null; showLockReminder(); }
     return;
   }
@@ -1630,8 +1632,29 @@ canvas.addEventListener('dblclick', evt => {
   setActiveCard(idx);
   cardEls[idx].box.querySelector('.dropzone').click();
 });
+// 觸控左右滑換頁：按在照片、貼圖、新聞標籤上是拖曳（pointerDown 已設 drag 等），不換頁；
+// 其他位置水平滑超過 SWIPE_MIN 且主要是橫向才換頁。要在 pointerDown 之後登記，才看得到拖曳狀態。
+const SWIPE_MIN = 60;
+let swipe = null;
+function swipeStart(evt) {
+  swipe = null;
+  if (evt.touches.length !== 1 || drag || stickerDrag || tagDrag) return;
+  const t = evt.touches[0];
+  swipe = { x: t.clientX, y: t.clientY };
+}
+function swipeEnd(evt) {
+  const s = swipe; swipe = null;
+  if (!s || drag || stickerDrag || tagDrag) return;
+  const t = evt.changedTouches[0];
+  const dx = t.clientX - s.x, dy = t.clientY - s.y;
+  if (Math.abs(dx) < SWIPE_MIN || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  goPage(activePageIndex + (dx < 0 ? 1 : -1));
+}
 canvas.addEventListener('touchstart', pointerDown, { passive: false });
+canvas.addEventListener('touchstart', swipeStart, { passive: true });
 window.addEventListener('touchmove', pointerMove, { passive: false });
+window.addEventListener('touchend', swipeEnd);
+window.addEventListener('touchcancel', () => { swipe = null; });
 window.addEventListener('touchend', pointerUp);
 
 canvas.addEventListener('wheel', evt => {
@@ -1735,21 +1758,30 @@ function syncTopUIFromState() {
 }
 
 const pageTabs = Array.from(document.querySelectorAll('.page-tab'));
-pageTabs.forEach(btn => {
-  btn.addEventListener('click', () => {
-    const idx = Number(btn.dataset.page);
-    if (idx === activePageIndex) return;
-    activePageIndex = idx;
-    pageTabs.forEach(b => b.classList.toggle('active', Number(b.dataset.page) === idx));
-    updateSegKnobs();
-    syncTopUIFromState();
-    syncAllCellUI();
-    cellSelected = false;
-    headerSelected = false;
-    if (typeof hideGapTip === 'function') hideGapTip(true);
-    setActiveCard(0, false);
-  });
-});
+// 換頁：頁籤、預覽兩側方向鈕、手機左右滑動都走這裡。
+function goPage(idx) {
+  if (idx < 0 || idx >= PAGE_COUNT || idx === activePageIndex) return;
+  activePageIndex = idx;
+  pageTabs.forEach(b => b.classList.toggle('active', Number(b.dataset.page) === idx));
+  updateSegKnobs();
+  syncPageNav();
+  syncTopUIFromState();
+  syncAllCellUI();
+  cellSelected = false;
+  headerSelected = false;
+  if (typeof hideGapTip === 'function') hideGapTip(true);
+  setActiveCard(0, false);
+}
+// 第 1 頁只出現 ›、最後一頁只出現 ‹；手機圓點跟著目前頁。
+function syncPageNav() {
+  const prev = document.getElementById('pgPrev'), next = document.getElementById('pgNext');
+  if (prev) prev.hidden = activePageIndex <= 0;
+  if (next) next.hidden = activePageIndex >= PAGE_COUNT - 1;
+  document.querySelectorAll('#pgDots i').forEach((d, i) => d.classList.toggle('on', i === activePageIndex));
+}
+pageTabs.forEach(btn => btn.addEventListener('click', () => goPage(Number(btn.dataset.page))));
+document.getElementById('pgPrev').addEventListener('click', () => goPage(activePageIndex - 1));
+document.getElementById('pgNext').addEventListener('click', () => goPage(activePageIndex + 1));
 
 
 // Status messages (quick-fill results, copy / download feedback, errors) pop up
@@ -2625,11 +2657,12 @@ function applyModeChrome() {
   canvas.width = l.W;
   canvas.height = l.H;
   canvas.style.aspectRatio = `${l.W} / ${l.H}`;
-  canvas.style.maxWidth = `${l.previewMaxWidth}px`;
+  setPreviewMax(l.previewMaxWidth);
   modeSubEl.textContent = l.sub;
   modeTabs.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   pageTabs.forEach(b => b.classList.toggle('active', Number(b.dataset.page) === activePageIndex));
   updateSegKnobs();
+  syncPageNav();
   fitPreviewSize();
   syncChrome();
 }
@@ -2639,17 +2672,26 @@ function applyModeChrome() {
 // shorter window, a wrapped dock or the compact short-window dock all keep the same breathing room
 // above and below. Never above the mode's normal preview width, never narrower than the minimum below.
 const PREVIEW_DOCK_GAP = 16;
+// 預覽最大寬度：canvas 與外框（放方向鈕的 .cv-box）一起設
+function setPreviewMax(w) {
+  canvas.style.maxWidth = `${w}px`;
+  const box = document.getElementById('cvBox');
+  if (box) box.style.maxWidth = `${w}px`;
+}
 function fitPreviewSize() {
   const l = L();
-  if (window.innerWidth <= 900) { canvas.style.maxWidth = `${l.previewMaxWidth}px`; document.getElementById('stage').style.paddingBottom = ''; return; }
+  if (window.innerWidth <= 900) { setPreviewMax(l.previewMaxWidth); document.getElementById('stage').style.paddingBottom = ''; return; }
   const dock = document.getElementById('dock');
   const top = canvas.getBoundingClientRect().top + window.scrollY;   // does not depend on the canvas's own size
-  const availH = dock.getBoundingClientRect().top - PREVIEW_DOCK_GAP - top;
+  // 頁籤在預覽下方：扣掉頁籤高度與間距
+  const tabs = document.querySelector('.center-col .page-tabs');
+  const below = tabs && !tabs.hidden ? tabs.getBoundingClientRect().height + 10 : 0;
+  const availH = dock.getBoundingClientRect().top - PREVIEW_DOCK_GAP - below - top;
   // Tall boards may go narrower than 320px so the whole thing still fits.
   const minW = Math.max(120, Math.min(320, 320 * l.W / l.H));
   const fit = Math.floor(availH * l.W / l.H);
   const w = clamp(fit, minW, l.previewMaxWidth);
-  canvas.style.maxWidth = `${w}px`;
+  setPreviewMax(w);
   // It fits above the dock, so the page itself needs no extra scroll room; only when the window is so
   // short that the minimum width wins does the page get room to scroll the preview clear of the dock.
   document.getElementById('stage').style.paddingBottom = fit < minW ? `${Math.ceil(dock.getBoundingClientRect().height) + 36}px` : '12px';
@@ -2886,6 +2928,7 @@ function renderCheckPanel() {
 // The left panels sit right beside the preview image (a small gap away, not at the
 // window edge) and start level with the top of it.
 const PANEL_W = 300, PANEL_GAP = 18, STACK_PAD_X = 18;   // content width, gap to the preview, stack's side padding
+const NAV_SPACE = 76;   // 預覽兩側方向鈕佔的寬度（= .canvas-wrap 電腦版左右內距）
 function alignFloatStack() {
   const stack = document.getElementById('floatStack');
   const stage = document.getElementById('stage');
@@ -2894,12 +2937,12 @@ function alignFloatStack() {
   // Keep the preview centred on the window; only when there isn't room for the panel
   // on its left does it shift right, by just enough.
   const W = window.innerWidth, cw = canvas.getBoundingClientRect().width;
-  const need = PANEL_W + PANEL_GAP + STACK_PAD_X + 12;   // canvas left edge must be at least this far from the window edge
+  const need = PANEL_W + PANEL_GAP + STACK_PAD_X + 12 + NAV_SPACE;   // canvas left edge must be at least this far from the window edge
   stage.style.paddingLeft = `${Math.max(20, Math.round(2 * need - W + 20 + cw))}px`;
   const sr = stage.getBoundingClientRect();
   const cr = canvas.getBoundingClientRect();
   const top = Math.max(0, Math.round(cr.top - sr.top) - 8);   // 8 = the stack's own top padding
-  const left = Math.max(2, Math.round(cr.left - sr.left - PANEL_GAP - PANEL_W - STACK_PAD_X));
+  const left = Math.max(2, Math.round(cr.left - sr.left - NAV_SPACE - PANEL_GAP - PANEL_W - STACK_PAD_X));
   stack.style.top = `${top}px`;
   stack.style.left = `${left}px`;
   stack.style.maxHeight = `${Math.max(200, window.innerHeight - sr.top - top - 104)}px`;
@@ -3020,6 +3063,7 @@ function syncChrome() {
 
   document.querySelectorAll('.page-tab').forEach(b => b.classList.toggle('active', Number(b.dataset.page) === activePageIndex));
   updateSegKnobs();
+  syncPageNav();
 
   $('dock').classList.toggle('checking', checking);
   $('nextStepBtn').hidden = !editing;

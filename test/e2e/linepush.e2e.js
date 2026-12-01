@@ -357,3 +357,69 @@ test('複製推播連結：按住時按鈕不跑位（按下縮小不能蓋掉�
   assert.equal(await t.frame.textContent('#cellCopyBtn'), '已複製 ✓');
   await t.page.close();
 });
+
+// 換頁：頁籤在預覽下方、電腦版預覽外側方向鈕、手機左右滑動
+const activePg = (frame) => frame.evaluate(() => Number(document.querySelector('.page-tab.active').dataset.page));
+async function swipeCanvas(frame, fx, fy, dx, dy = 0) {
+  await frame.evaluate(({ fx, fy, dx, dy }) => {
+    const cv = document.getElementById('canvas'), r = cv.getBoundingClientRect();
+    const x = r.left + r.width * fx, y = r.top + r.height * fy;
+    const mk = (cx, cy) => new Touch({ identifier: 1, target: cv, clientX: cx, clientY: cy });
+    const fire = (type, t, list) => cv.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: list, targetTouches: list, changedTouches: [t] }));
+    const a = mk(x, y), m = mk(x + dx / 2, y + dy / 2), b = mk(x + dx, y + dy);
+    fire('touchstart', a, [a]); fire('touchmove', m, [m]); fire('touchmove', b, [b]); fire('touchend', b, []);
+  }, { fx, fy, dx, dy });
+}
+
+test('換頁：頁籤在預覽下方；方向鈕在預覽外、不被左側面板蓋住，第 1 頁只有 ›、第 2 頁只有 ‹', async () => {
+  for (const viewport of [{ width: 1280, height: 860 }, { width: 1024, height: 768 }]) {
+    const t = await open({ viewport });
+    const f = t.frame;
+    const box = (sel) => f.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }, sel);
+    const cv = await box('#canvas'), tabs = await box('.page-tabs');
+    assert.ok(tabs.t >= cv.b, `頁籤要在預覽下方（${viewport.width}）`);
+    assert.equal(await f.isVisible('#pgNext'), true);
+    assert.equal(await f.isVisible('#pgPrev'), false);
+    const next = await box('#pgNext');
+    assert.ok(next.l >= cv.r && next.r <= viewport.width, `› 在預覽右外側且在視窗內（${viewport.width}）`);
+    await f.click('#pgNext');
+    assert.equal(await activePg(f), 1);
+    assert.equal(await f.isVisible('#pgNext'), false);
+    const prev = await box('#pgPrev'), panel = await box('#quickfillBox');
+    assert.ok(prev.r <= cv.l, '‹ 在預覽左外側');
+    assert.ok(prev.l >= panel.r, `‹ 不被快速填入面板蓋住（${viewport.width}）`);
+    // 確認點得到（不是被面板擋住）
+    await f.click('#pgPrev');
+    assert.equal(await activePg(f), 0);
+    // 畫面檢查步驟也能換頁
+    await putPhoto(f, 0);
+    await f.click('#nextStepBtn');
+    await f.click('#pgNext');
+    assert.equal(await activePg(f), 1);
+    assert.deepEqual(t.errors, []);
+    await t.page.close();
+  }
+});
+
+test('換頁（手機）：沒有方向鈕；空白處左右滑換頁、圓點跟著；按在照片上拖曳不換頁', async () => {
+  const t = await open({ touch: true, viewport: { width: 390, height: 844 } });
+  const f = t.frame;
+  assert.equal(await f.isVisible('#pgNext'), false);
+  assert.equal(await f.isVisible('#pgDots'), true);
+  await swipeCanvas(f, 0.5, 0.5, -120);
+  assert.equal(await activePg(f), 1, '往左滑到第 2 頁');
+  assert.equal(await f.evaluate(() => document.querySelectorAll('#pgDots i')[1].classList.contains('on')), true);
+  await swipeCanvas(f, 0.5, 0.5, 30);
+  assert.equal(await activePg(f), 1, '滑太短不換頁');
+  await swipeCanvas(f, 0.5, 0.5, 40, 120);
+  assert.equal(await activePg(f), 1, '主要是直向不換頁');
+  await swipeCanvas(f, 0.5, 0.5, 120);
+  assert.equal(await activePg(f), 0, '往右滑回第 1 頁');
+  // 第 1 格放照片，按在照片上往左拖＝移動照片，不換頁
+  await putPhoto(f, 0);
+  await f.waitForSelector('#nextStepBtn:not(.is-disabled)');   // 照片載入完成
+  await swipeCanvas(f, 0.15, 0.25, -120);
+  assert.equal(await activePg(f), 0, '拖照片不換頁');
+  assert.deepEqual(t.errors, []);
+  await t.page.close();
+});
