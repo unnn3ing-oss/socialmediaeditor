@@ -11,13 +11,13 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `shell/main.js`、`sdk/toolbox.js` | 外殼有存憑證、確認中時 SDK 視同公司模式（憑證無效後端拒絕→退回通用版） | ⬜ |
-| `shell/main.js` `start()` | 有存憑證時不等 `/site/vis` 1.5 秒，直接開網址上的工具 | ⬜ |
-| `server/core/staff.js` | `ensureStaff` 同執行個體並發只跑一次（共用 promise）；`touchSeen` 同一人並發只寫一次 | ⬜ |
-| `tools/fbpost/compose.js` | 切到「純文字圖」拿掉帶入的圖說行，切回照片套圖補回（網頁＋側邊欄） | ⬜ |
+| `shell/main.js`、`sdk/toolbox.js` | 外殼有存憑證、確認中時 SDK 視同公司模式（憑證無效後端拒絕→退回通用版） | ✅ |
+| `shell/main.js` `start()` | 有存憑證時不等 `/site/vis` 1.5 秒，直接開網址上的工具 | ✅ |
+| `server/core/staff.js` | `ensureStaff` 同執行個體並發只跑一次（共用 promise）；`touchSeen` 同一人並發只寫一次 | ✅ |
+| `tools/fbpost/compose.js` | 切到「純文字圖」拿掉帶入的圖說行，切回照片套圖補回（網頁＋側邊欄） | ✅ |
 
 ## 下一步
-- [ ] 以上四項＋測試（e2e：`/auth/status` 慢時 LINE 推播仍公司模板；純文字圖圖說；單元：ensureStaff 並發一次）
+- [x] 以上四項＋測試（e2e：`/auth/status` 慢時 LINE 推播仍公司模板；純文字圖圖說；單元：ensureStaff 並發一次）
 - [ ] npm test、相關 e2e、獨立審查、截圖給使用者
 
 ## 注意事項

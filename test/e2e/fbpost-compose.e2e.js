@@ -927,3 +927,30 @@ test('外掛側邊欄：單次拖入張數決定模式、連點兩下選照片�
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+test('圖說：切到純文字圖拿掉（圖／…）、切回照片套圖補回；在純文字圖帶入就不放；網頁與側邊欄都一樣', async () => {
+  for (const side of [false, true]) {
+    const { page, frame, errors } = await openFb({ side });
+    await frame.fill('#link', 'https://news.tvbs.com.tw/world/4053093');
+    await frame.waitForFunction(() => /已帶入/.test(document.getElementById('pullHint').textContent));
+    assert.match(await frame.inputValue('#msg'), /（圖／TVBS）/, '照片套圖有圖說');
+    await frame.click('#modeSeg [data-mode=color]');
+    let msg = await frame.inputValue('#msg');
+    assert.doesNotMatch(msg, /（圖／TVBS）/, '純文字圖拿掉圖說');
+    assert.match(msg, /【.+】\n#/, '【標題】下一行直接接 hashtag');
+    await frame.click('#modeSeg [data-mode=image]');
+    assert.match(await frame.inputValue('#msg'), /】\n（圖／TVBS）\n#/, '切回照片套圖補回原位');
+    assert.deepEqual(errors, [], side ? '側邊欄' : '網頁');
+    await page.close();
+    // 停在純文字圖時帶入：不放圖說，切回照片套圖才出現
+    const t2 = await openFb({ side });
+    await t2.frame.click('#modeSeg [data-mode=color]');
+    await t2.frame.fill('#link', 'https://news.tvbs.com.tw/world/4053094');
+    await t2.frame.waitForFunction(() => /已帶入/.test(document.getElementById('pullHint').textContent));
+    assert.doesNotMatch(await t2.frame.inputValue('#msg'), /（圖／TVBS）/, '純文字圖帶入不放圖說');
+    await t2.frame.click('#modeSeg [data-mode=image]');
+    assert.match(await t2.frame.inputValue('#msg'), /】\n（圖／TVBS）\n#/, '切回照片套圖補回');
+    assert.deepEqual(t2.errors, []);
+    await t2.page.close();
+  }
+});

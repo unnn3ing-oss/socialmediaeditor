@@ -272,6 +272,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
 
   // ---- 模式、框、底色 ----
   function showMode() {
+    updateCaption();   // 模式／框變了：圖說跟著拿掉或補回
     $('imgArea').hidden = st.mode === 'text';
     $('noImg').hidden = st.mode !== 'text';
     $('frameRow').hidden = st.mode !== 'image' || (side && isRaw());
@@ -306,20 +307,24 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     draw(); syncFx(); msgCount();
   }
   const defaultFrame = () => assets.company ? frameForUrl($('link').value.trim()) : 'generic';
-  function updateCaption(raw) {
-    if (!side || !importedCaption) return;
+  // 帶入的圖說行（【標題】下一行，例：（圖／OOO攝））：純文字圖不放（沒有照片）、側邊欄照片框也不放；切回照片套圖補回
+  const hideCaption = () => st.mode === 'color' || (side && isRaw());
+  function updateCaption() {
+    if (!importedCaption) return;
+    const hide = hideCaption();
     const msg = $('msg'), lines = msg.value.split('\n');
     const headline = lines.findIndex((line, i) => i > 0 && /^【.*】$/.test(line.trim()));
     if (headline < 0) return;
     const index = headline + 1;
-    if (raw && lines[index] === importedCaption) {
+    if (hide && !captionRemoved && lines[index] === importedCaption) {
       lines.splice(index, 1);
       captionRemoved = true;
-    } else if (!raw && captionRemoved && (!lines[index] || lines[index].startsWith('#'))) {
+    } else if (!hide && captionRemoved && (!lines[index] || lines[index].startsWith('#'))) {
       lines.splice(index, 0, importedCaption);
       captionRemoved = false;
     } else return;
     msg.value = lines.join('\n');
+    msgCount();
   }
   const setMode = segmented($('modeSeg'), 'mode', (v) => {
     if (titleEd) titleEd.end();
@@ -331,10 +336,10 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     const wasRaw = isRaw();
     if (titleEd) titleEd.end();
     st.frame = v;
-    if (wasRaw !== isRaw()) { updateCaption(isRaw()); showMode(); } else draw();
+    if (wasRaw !== isRaw()) showMode(); else draw();
     if (!isRaw() && st.photos.length > 1) say('pullHint', `套版只會用第 1 張（其他 ${st.photos.length - 1} 張先保留，切回「純照片」還在）`);
   };
-  if (side) $('msg').addEventListener('input', () => {
+  $('msg').addEventListener('input', () => {   // 使用者自己改掉圖說：之後切換不再補回
     if (captionRemoved || !importedCaption) return;
     const lines = $('msg').value.split('\n');
     const headline = lines.findIndex((line, i) => i > 0 && /^【.*】$/.test(line.trim()));
@@ -633,8 +638,8 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       const done = [];
       if (assets.company && st.frame !== 'photo') { st.frame = frameForUrl(url); setFrame(st.frame); done.push(st.frame === 'entertainment' ? '娛樂粉框' : '新聞藍框'); }
       if (article.title) { $('title').value = autoLines(article.title).join('\n'); titleChanged(); done.push('標題'); }
-      importedCaption = usesPhoto() ? mainCaption(article) : '';
-      captionRemoved = side && isRaw();
+      importedCaption = st.mode === 'text' ? '' : mainCaption(article);
+      captionRemoved = hideCaption();
       $('msg').value = '\n' + formatCopy({ title: article.title, caption: captionRemoved ? '' : importedCaption, tags: article.tags });
       if (st.mode !== 'text' && article.title) $('msg').value = syncTitleLine($('msg').value, $('title').value);   // 【標題】照預覽的分行補空格
       msgCount();

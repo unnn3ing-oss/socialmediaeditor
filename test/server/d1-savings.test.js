@@ -78,3 +78,16 @@ test('留言管理：新留言預篩沒中不讀紀錄表；存設定立即生�
   await g.guardEvent(env, ev('edited'));
   assert.equal(c.count(/fb_guard_log/), 0, '關閉後不處理');
 });
+
+test('ensureStaff／touchSeen：同時進來的請求共用同一次建表與同一次最後使用時間寫入', async () => {
+  const { ensureStaff, touchSeen } = await import('../../server/core/staff.js');
+  const env = mkEnv(); const c = countSql(env);
+  await Promise.all(Array.from({ length: 10 }, () => ensureStaff(env)));
+  assert.equal(c.count(/CREATE TABLE IF NOT EXISTS staff \(/), 1, '並發只建一次表');
+  await ensureStaff(env);
+  assert.equal(c.count(/CREATE TABLE IF NOT EXISTS staff \(/), 1, '建好後不再跑');
+  env.DB.raw.prepare("INSERT INTO staff (id, name, grp, created, updated) VALUES ('S9', '甲', 1, 0, 0)").run();
+  c.reset();
+  await Promise.all(Array.from({ length: 10 }, () => touchSeen(env, { id: 'S9', lastSeen: 0 })));
+  assert.equal(c.count(/UPDATE staff SET last_seen/), 1, '並發只寫一次');
+});

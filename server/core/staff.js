@@ -74,9 +74,19 @@ const cleanPerms = (v) => (Array.isArray(v) ? PERMS.filter((p) => v.includes(p))
 const parsePerms = (s) => { try { return cleanPerms(JSON.parse(s)) || []; } catch { return []; } };
 
 // 每個 D1 綁定只建一次表；staff_groups 空的就放預設 3 組
+//   同一個執行個體剛啟動時常同時進來好幾個請求（例：LINE 推播一次拿 10 個素材）：共用同一個進行中的檢查，不各跑一次
 const ready = new WeakSet();
-export async function ensureStaff(env) {
-  if (!env.DB || ready.has(env.DB)) return;
+const inflight = new WeakMap();
+export function ensureStaff(env) {
+  if (!env.DB || ready.has(env.DB)) return Promise.resolve();
+  let p = inflight.get(env.DB);
+  if (!p) {
+    p = setupStaff(env).finally(() => inflight.delete(env.DB));
+    inflight.set(env.DB, p);
+  }
+  return p;
+}
+async function setupStaff(env) {
   await env.DB.batch([
     env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, perms TEXT NOT NULL, ord INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS staff (id TEXT PRIMARY KEY, name TEXT NOT NULL, grp INTEGER NOT NULL, contact TEXT NOT NULL DEFAULT \'\', level TEXT NOT NULL DEFAULT \'user\', enabled INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, updated INTEGER NOT NULL, last_login INTEGER, ' + PW_COLS.map((c) => c.join(' ')).join(', ') + ')'),
@@ -172,9 +182,17 @@ async function ensureSys(env) {
 // 名單內且啟用 → { id, name, group, groupName, perms, level（sys／staff）, pwVer }；系統管理者的 perms 一律全部；否則 null（讀不到資料庫也是 null＝擋下）
 // 記最後使用時間：上次記的早於 SEEN_EVERY 才寫（同一人最多每 5 分鐘寫一次 D1）
 export const SEEN_EVERY = 5 * 60 * 1000;
+// 同一人同時好幾個請求（各自從資料庫讀到舊的 last_seen）：寫入進行中就共用，不重複寫
+const seenWriting = new Map();
 export async function touchSeen(env, staff, nowMs = Date.now()) {
   if (!staff || !env.DB || nowMs - (staff.lastSeen || 0) < SEEN_EVERY) return;
-  try { await run(env, 'UPDATE staff SET last_seen = ? WHERE id = ?', nowMs, staff.id); staff.lastSeen = nowMs; } catch { /* 記不了不影響使用 */ }
+  const busy = seenWriting.get(staff.id);
+  if (busy) { await busy; return; }
+  const p = run(env, 'UPDATE staff SET last_seen = ? WHERE id = ?', nowMs, staff.id)
+    .then(() => { staff.lastSeen = nowMs; }, () => { /* 記不了不影響使用 */ })
+    .finally(() => seenWriting.delete(staff.id));
+  seenWriting.set(staff.id, p);
+  await p;
 }
 export async function findStaff(env, id) {
   const uid = normId(id);

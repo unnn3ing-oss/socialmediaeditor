@@ -17,8 +17,9 @@ async function getSpec(key) {
   }
   return (await toolSpec)[key] || null;
 }
+// 已登入，或外殼還在確認存著的憑證（pending）：拿公司素材（憑證無效時後端拒絕，assets.js 自動退回通用版）
 function isCompany() {
-  try { return Boolean(window.parent !== window && window.parent.tbxShell?.company().unlocked); } catch { return false; }
+  try { const c = window.parent !== window && window.parent.tbxShell?.company(); return Boolean(c && (c.unlocked || c.pending)); } catch { return false; }
 }
 // 網站用管理密碼登入（公司憑證帶 adm:1）：素材公司版與通用版都列出來
 function isAdmin() {

@@ -7,6 +7,7 @@ import { initStatus } from './status.js';
 import { initCompany } from './company.js';
 import { initApiEnv } from './apienv.js';
 import { API_BASE } from './config.js';
+import { readCompany } from '../sdk/api.js';
 
 const $ = (id) => document.getElementById(id);
 const showcaseEl = $('showcase');
@@ -44,6 +45,7 @@ const byId = (id) => catalog.find((t) => t.id === id) || null;
 //   有存憑證、還在確認登入狀態時先照已登入顯示，避免登入者看到工具閃一下才出現
 let guestHide = new Set();
 let authPending = true;
+const hasCred = () => { try { return Boolean(readCompany(window.localStorage)); } catch { return false; } };
 const guestHidden = (id) => guestHide.has(id) && !companyState.unlocked && !authPending;
 const shownTools = () => catalog.filter((t) => (t.tier === 'public' || companyState.unlocked) && !guestHidden(t.id));
 // 直接開被隱藏的工具網址（沒登入）：照開該工具頁面，並跳出登入框
@@ -136,7 +138,8 @@ window.tbxShell = {
     for (const fn of statusSubs) fn(id, value);
   },
   onStatus(fn) { statusSubs.add(fn); return () => statusSubs.delete(fn); },
-  company: () => ({ ...companyState }),
+  // pending：有存憑證、還在確認登入（或連不上後端）。工具載入公司素材時視同已登入，直接帶憑證去拿（無效時後端拒絕、退回通用版）
+  company: () => ({ ...companyState, pending: !companyState.unlocked && authPending && hasCred() }),
   onCompany(fn) { companySubs.add(fn); return () => companySubs.delete(fn); },
   focusTool: (id) => { if (byId(id)) set(L.open(state, id)); },
   openInstall: () => openInstall(),
@@ -166,7 +169,8 @@ async function start() {
   } catch {
     catalog = [];
   }
-  await Promise.race([vis, new Promise((r) => setTimeout(r, 1500))]);
+  // 有存憑證（登入者）：隱藏清單對他們沒影響，不等，直接開網址上的工具
+  if (!hasCred()) await Promise.race([vis, new Promise((r) => setTimeout(r, 1500))]);
   loaded = true;
   renderCatalog();
   applyHash();
