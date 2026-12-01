@@ -1,5 +1,5 @@
 # LINE 推播換頁按鈕移到下方＋左右方向鈕＋手機滑動
-- 狀態：進行中　- 分支：claude/sharp-goldberg-p3oq9w　- 最後更新：2026-12-01
+- 狀態：已完成　- 分支：claude/sharp-goldberg-p3oq9w　- 最後更新：2026-12-01
 - 使用者原始需求：「LINE推播裡的 換頁按鈕 移到下方去好了 整體左右也給漂浮的方向按鈕可以上下頁切換」「在預覽外，手機版可以提供左右滑動」「藍色按鈕有點太過突兀，按鈕下的頁面文字也不需要」
 
 ## 已定案的決定
@@ -21,7 +21,7 @@
 
 ## 下一步
 - [x] 實作、linepush e2e 15 項（連跑 3 次）、npm test 871／872（既有 sidepanel opens site）、build --check、獨立審查（通過；修了 touchcancel、畫面檢查步驟直向拖曳仍提醒）
-- [ ] 使用者確認截圖 → 說「推」才併入 main（同 commit 更新 CLAUDE.md 目前進度）
+- [x] 使用者說「推」，已併入 main（同 commit 更新 CLAUDE.md 目前進度）
 
 ## 測試
 `npx playwright test test/e2e/linepush.e2e.js --trace off`（沿用專案 e2e 指令）、`npm test`、`node build.js --check`。
