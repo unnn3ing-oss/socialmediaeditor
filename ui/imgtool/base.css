@@ -55,7 +55,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 button:focus-visible, input:focus-visible, .dropzone:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .dropzone {
-  border-radius: var(--radius-card); border: 2px dashed var(--line-strong); background: var(--fill);
+  border-radius: var(--radius-control); border: 2px dashed var(--line-strong); background: var(--fill);
   padding: 20px 12px; text-align: center; color: var(--muted); font-size: 13px; cursor: pointer; transition: border-color .15s, color .15s;
 }
 .dropzone.drag, .dropzone.is-over { border-color: var(--accent); color: var(--accent); }

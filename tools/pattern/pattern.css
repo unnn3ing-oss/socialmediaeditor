@@ -421,7 +421,7 @@ canvas.pannable.panning { cursor: grabbing; }
   .color-swatch { width: 40px; height: 40px; }
   .color-swatch::after { inset: -4px; }
   .m-pager:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); }
-  .m-pager button { width: 44px; height: 44px; min-height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  .m-pager button { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; }
   .m-pager button svg { width: 14px; height: 14px; stroke: var(--text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
   .m-pager button:disabled { opacity: .35; }
   .m-pager span { font-size: 15px; font-weight: 600; }
