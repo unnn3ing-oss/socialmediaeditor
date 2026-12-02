@@ -378,10 +378,13 @@ body.no-scroll { overflow: hidden; }
 .is-side .new-btn, .is-side #pagesRefresh { height: 32px; min-height: 32px; padding: 0 var(--space-snug); font-size: 13px; }
 .is-side .fp-head { gap: var(--space-tight); }
 .is-side .fp-head .pill { font-size: 12px; padding: 2px var(--space-snug); }
+/* 標題列：排程發布｜值班｜已連線｜即時狀態，360px 擠在一列（字多時換行） */
+.is-side .fp-head { flex-wrap: wrap; column-gap: 6px; row-gap: var(--space-tight); }
 .is-side .fp-head :is(.conn-pill, .duty-btn) {
-  height: 32px; min-height: 32px; padding: 0 var(--space-snug);
+  height: 28px; min-height: 28px; padding: 0 8px;
   border-radius: var(--radius-control); font-size: 13px; font-weight: 600; line-height: 1.5;
 }
+.is-side .fp-head .live { height: 28px; padding: 0 8px; }
 .is-side .tabs button, .is-side .seg.tabs button { height: 32px; min-height: 32px; padding: 0 var(--space-snug); font-size: 13px; }
 .is-side .bar select { height: 32px; min-height: 32px; padding: 0 var(--space-tight); font-size: 13px; }
 .is-side .bar .btn, .is-side .bar .btn-sm, .is-side #pubMore { height: 32px; min-height: 32px; padding: 0 var(--space-snug); font-size: 13px; }

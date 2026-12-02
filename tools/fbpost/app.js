@@ -118,12 +118,15 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   })().catch((e) => { loading = null; throw e; }));
   // 留言失敗：回到列表就切到「已發佈」並讀出錯誤（最新一則失敗的粉專）；外掛側邊欄另有即時狀態燈
   const goFailed = (items) => { if (!items.length || !$('tab-pub')) return; showTab('pub'); manage.showPub(items[0].page); };
-  // 即時狀態放哪：外掛側邊欄＝新增發文標題列；網頁＝列表頁頂端「● 已連線」右邊（已連線也移到右側）
+  // 即時狀態放哪：外掛側邊欄＝列表頁「已連線」右邊（新增發文打開時搬到新增發文標題列）；網頁＝列表頁頂端「● 已連線」右邊（已連線也移到右側）
   function placeLive() {
     const lw = $('liveState').parentElement, cw = $('connPill').parentElement;
     if (document.documentElement.classList.contains('is-side')) {
-      const host = $('bgqWrap'); if (lw.nextElementSibling !== host) host.before(lw);
-      const h1 = document.querySelector('.fp-head h1'); if (h1.nextElementSibling !== cw) h1.after(cw);
+      // 標題列：排程發布｜值班｜已連線｜即時狀態；新增發文打開時即時狀態搬到新增發文標題列
+      const duty = $('dutyBtn'); if (duty.nextElementSibling !== cw) duty.after(cw);
+      let open = false; try { open = dialog.isOpen(); } catch { /* 第一次擺放時 dialog 還沒建立＝關著 */ }
+      if (open) { const host = $('bgqWrap'); if (lw.nextElementSibling !== host) host.before(lw); }
+      else if (cw.nextElementSibling !== lw) cw.after(lw);
     } else {
       const nb = $('newBtn');
       if (cw.nextElementSibling !== lw) nb.before(cw, lw);
@@ -148,8 +151,8 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
       try { await ensureCompose(); queue.resume(); } catch (e) { await queue.hold('載入新增發文失敗：' + errText(e)); }
     } else await queue.hold('尚未送出（重新開啟時選擇先不要）');
   });
-  const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { placeLive(); if (steps) steps.reset(); live.refresh(); },
-    onClose: () => { live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
+  const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { bgq.close(); placeLive(); if (steps) steps.reset(); live.refresh(); },
+    onClose: () => { placeLive(); live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
   // 再發一次：開新增發文、清空後帶回網址／照片／標題（粉專照值班粉專預勾）；正在編輯的內容先問
   async function resend(rec) {
     try { await ensureCompose(); } catch (e) { $('pagesState').textContent = '載入新增發文失敗：' + errText(e); return; }

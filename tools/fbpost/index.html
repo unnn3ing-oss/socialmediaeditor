@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="../../ui/fx.css">
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
-<link rel="stylesheet" href="fbpost.css?v=send-arm">
+<link rel="stylesheet" href="fbpost.css?v=head-order">
 <link rel="stylesheet" href="../../ui/compose/fx.css">
 <script>
   // 被外掛側邊欄（chrome-extension://）嵌入：先加 class，第一次畫面就是窄版按鈕，不閃爍
@@ -72,9 +72,8 @@
 <main class="fp" id="fbpostApp" hidden>
   <header class="fp-head">
     <h1>排程發布</h1>
-    <span class="conn-wrap"><button type="button" class="pill conn-pill ok" id="connPill" aria-describedby="connTip" aria-expanded="false"><span id="connLbl">已連線</span></button><span class="conn-tip" id="connTip" role="tooltip" hidden><span id="pagesState">已連線 0 個粉專</span><span class="who" id="whoAmI" hidden></span></span></span>
-    <span class="pill warn test-pill">測試模式（僅管理員）</span>
     <button type="button" class="btn btn-secondary btn-sm duty-btn" id="dutyBtn">值班粉專</button>
+    <span class="conn-wrap"><button type="button" class="pill conn-pill ok" id="connPill" aria-describedby="connTip" aria-expanded="false"><span id="connLbl">已連線</span></button><span class="conn-tip" id="connTip" role="tooltip" hidden><span id="pagesState">已連線 0 個粉專</span><span class="who" id="whoAmI" hidden></span><span class="tip-test test-pill">測試模式（僅管理員可用）</span></span></span>
     <span class="grow"></span>
     <button type="button" class="btn btn-primary btn-lead new-btn" id="newBtn">＋ 新增發文</button>
   </header>
@@ -129,7 +128,6 @@
         <button type="button" data-mode="text">純文字</button>
         <button type="button" id="sideRawMode" aria-pressed="false" hidden>純照片</button>
       </div>
-      <span class="pill warn test-pill">測試模式</span>
       <span class="grow"></span>
       <span class="live-wrap"><button type="button" class="live" id="liveState" hidden aria-describedby="liveTip"><i aria-hidden="true"></i><svg class="live-ok" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg><span id="liveText">即時狀態</span></button><div class="live-tip" id="liveTip" role="tooltip" hidden></div></span>
       <span class="bgq-wrap" id="bgqWrap" hidden><button type="button" class="bgq-pill" id="bgqBtn" aria-expanded="false" aria-controls="bgqPop"><i aria-hidden="true"></i><span id="bgqText"></span></button></span>

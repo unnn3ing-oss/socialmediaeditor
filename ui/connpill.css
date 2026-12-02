@@ -9,3 +9,5 @@
 .conn-tip[hidden] { display: none; }
 .conn-tip .who { display: block; color: var(--muted, #475467); font-size: 12px; }
 .conn-tip .who[hidden] { display: none; }
+.conn-tip .tip-test { display: block; color: #b54708; font-size: 12px; font-weight: 600; }
+.conn-tip .tip-test[hidden] { display: none; }

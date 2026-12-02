@@ -119,7 +119,11 @@ test('已開放給公司帳號：公司帳號可以用，不顯示「測試模�
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await a.page.waitForSelector('#fbpostApp:not([hidden])');
   await a.page.waitForTimeout(200);
-  assert.equal(await a.page.isVisible('.fp-head .test-pill'), true);
+  // 測試模式併入「已連線」小視窗（不另外放一顆膠囊）
+  assert.equal(await a.page.locator('.fp-head > .test-pill, .fp-head > .pill.warn').count(), 0, '標題列沒有獨立的測試模式膠囊');
+  assert.equal(await a.page.locator('#connTip .test-pill').evaluate((e) => e.hidden), false);
+  await a.page.hover('#connPill');
+  await a.page.waitForSelector('#connTip .test-pill:visible');
   await a.page.close();
 });
 
@@ -239,7 +243,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#fbpostApp:not([hidden])');
   assert.equal(await page.locator('#fbpostOff').isVisible(), false);
-  assert.match(await page.textContent('.fp-head .pill.warn'), /測試模式（僅管理員）/);
+  assert.match(await page.textContent('#connTip'), /測試模式（僅管理員可用）/);
   assert.deepEqual(await page.locator('#tabs [data-tab]').allTextContents(), ['已排程', '已發佈']);
   assert.equal(await page.isVisible('#tab-sched'), true, '預設是已排程');
   assert.equal(await page.isHidden('#postDlg'), true);
@@ -2059,4 +2063,30 @@ test('外掛側邊欄：3 秒緩衝與送出成功（截圖用＋送出後聚焦
   assert.ok(top >= 0 && top < 400, '網址欄在畫面上方 ' + top);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('外掛側邊欄標題列：排程發布｜值班｜已連線｜即時狀態；新增發文打開時即時狀態搬進新增發文標題列、關掉搬回；沒有獨立測試模式膠囊', async () => {
+  const t = await newPage('admin', { width: 360, height: 760 }, { duty: ['111'] });   // 值班有選＝「值班：新聞」（比「值班粉專」長）
+  await t.page.route('**/tools/fbpost/index.html', async (r) => {
+    const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace('<html lang="zh-Hant-TW">', '<html lang="zh-Hant-TW" class="is-side">') });
+  });
+  await t.page.goto(srv.url + 'tools/fbpost/index.html');
+  await t.page.waitForSelector('#fbpostApp:not([hidden])');
+  assert.match(await t.page.textContent('#dutyBtn'), /值班：新聞/);
+  const order = () => t.page.$eval('.fp-head', (h) => [...h.children].map((c) => c.id || c.querySelector('[id]')?.id || c.tagName.toLowerCase()).filter((x) => x !== 'span'));
+  const ord = await order();
+  assert.deepEqual(ord.slice(0, 4), ['h1', 'dutyBtn', 'connPill', 'liveState'], ord.join(','));
+  assert.equal(await t.page.locator('.fp-head > .pill.warn').count(), 0, '沒有獨立測試模式膠囊');
+  // 四顆在 360px 同一列（即時狀態顯示時）
+  await t.page.evaluate(() => { document.getElementById('liveState').hidden = false; });
+  const tops = await t.page.$$eval('.fp-head h1, #dutyBtn, #connPill, #liveState', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
+  assert.ok(Math.max(...tops) - Math.min(...tops) <= 3, '同一列：' + tops);
+  await t.page.click('#newBtn');
+  await t.page.waitForSelector('#postDlg:not([hidden])');
+  assert.equal(await t.page.$eval('#liveState', (e) => !!e.closest('#postDlg')), true, '打開新增發文：搬進新增發文標題列');
+  await t.page.click('#dlgClose');
+  await t.page.waitForSelector('#postDlg', { state: 'hidden' });
+  assert.equal(await t.page.$eval('#liveState', (e) => e.parentElement.previousElementSibling?.contains(document.getElementById('connPill'))), true, '關掉：回到已連線右邊');
+  assert.deepEqual(t.errors, []);
+  await t.page.close();
 });
