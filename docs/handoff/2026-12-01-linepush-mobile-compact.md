@@ -1,5 +1,5 @@
 # LINE 推播手機版不擁擠
-- 狀態：進行中　- 分支：claude/sharp-goldberg-p3oq9w　- 最後更新：2026-12-01
+- 狀態：已完成　- 分支：claude/sharp-goldberg-p3oq9w　- 最後更新：2026-12-01
 - 使用者原始需求：「目前使用手機版的 line 推播會過於擁擠」（iPhone 截圖：點格子後預覽被擠出畫面）
 
 ## 已定案的決定（只改 ≤900px，電腦版不動）
@@ -22,7 +22,7 @@
 
 ## 下一步
 - [x] 實作、linepush＋round-close e2e 21、admin-stickers／company-pending／resize 11、npm test 871／872（既有 sidepanel opens site）、build --check、電腦版截圖不變、獨立審查通過
-- [ ] 使用者手機實測 → 說「推」才併入 main（同 commit 更新 CLAUDE.md 目前進度）
+- [x] 使用者說「推」，已併入 main（同 commit 更新 CLAUDE.md 目前進度）
 
 ## 已知
 - 新聞模式兩個面板都收起時（快速填入＋頂部標籤兩鈕都出現），標題列會換成兩列（少見，未處理）
