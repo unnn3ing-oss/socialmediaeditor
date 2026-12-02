@@ -79,7 +79,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
 }
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-for (const mode of ['company', 'denied']) {
+for (const mode of ['company']) {
   test(`關閉時，公司帳號（${mode}）只顯示功能停用`, async () => {
     const { page, errors, fbCalls } = await newPage(mode, { width: 390, height: 700 });
     await page.goto(srv.url + 'tools/fbpost/index.html');
@@ -188,13 +188,15 @@ test('有圖貼文不提醒文字 UTM', async () => {
   await page.close();
 });
 
-test('網站首頁不用登入就看得到排程發布卡片，點進去顯示功能停用', async () => {
+test('網站首頁不用登入就看得到排程發布卡片，點進去顯示需要登入（不是功能停用）', async () => {
   const { page, errors, fbCalls } = await newPage('denied', { width: 1280, height: 800 });
   await page.goto(srv.url + 'index.html');
   const card = page.locator('#showcase .card[data-tool=fbpost]');
   await card.waitFor();
   await card.click();
-  await page.frameLocator('.pane[data-tool=fbpost] iframe').locator('#fbpostOff', { hasText: '功能停用' }).waitFor();
+  const tool = page.frameLocator('.pane[data-tool=fbpost] iframe');
+  await tool.locator('#needLogin', { hasText: '排程發布 需要登入' }).waitFor();
+  assert.equal(await tool.locator('#fbpostOff').isVisible(), false, '不顯示功能停用');
   assert.deepEqual(fbCalls, []);
   assert.deepEqual(errors, []);
   await page.close();

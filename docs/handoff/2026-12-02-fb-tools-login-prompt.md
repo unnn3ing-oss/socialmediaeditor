@@ -1,5 +1,5 @@
 # 臉書三工具沒登入不再顯示「功能停用」
-- 狀態：進行中　- 分支：claude/sharp-goldberg-p3oq9w　- 最後更新：2026-12-02
+- 狀態：已完成　- 分支：claude/sharp-goldberg-p3oq9w　- 最後更新：2026-12-02
 - 使用者原始需求：「網站只是沒登入，但外掛插件卻寫功能停用，會讓人誤解是真的被停用」
 
 ## 已定案的決定
@@ -13,11 +13,11 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `tools/fbpost/`、`tools/fbvideo/`、`tools/fbreports/` 的 `index.html`、`app.js` | `#needLogin`、`#netFail` 卡片＋啟動判斷 | ⬜ |
-| e2e | 三工具沒登入／連不上 | ⬜ |
+| `tools/fbpost/`、`tools/fbvideo/`、`tools/fbreports/` 的 `index.html`、`app.js` | `#needLogin`、`#netFail` 卡片＋啟動判斷 | ✅ |
+| e2e | 三工具沒登入／連不上 | ✅ |
 
 ## 下一步
-- [ ] 實作 → 相關 e2e → 截圖給使用者
+- [x] 實作、e2e、審查、截圖；使用者說「推」已併入 main
 
 ## 注意事項
 純網站，外掛側邊欄嵌同一頁一起修好；不需部署後端、外掛不升版號。

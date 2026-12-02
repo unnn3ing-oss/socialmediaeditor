@@ -37,6 +37,16 @@
     <p>帳號尚未指派權限組，請聯絡管理者。</p>
     <button type="button" class="btn btn-primary" id="selfPendBtn" style="margin-top:10px">重新檢查</button>
   </section>
+  <section class="off-box" id="needLogin" role="status" aria-labelledby="needLoginTitle" hidden>
+    <h1 id="needLoginTitle">數據報表 需要登入</h1>
+    <p>用員工編號登入後就能使用。</p>
+    <button type="button" class="btn btn-primary" id="needLoginBtn" style="margin-top:8px">登入</button>
+  </section>
+  <section class="off-box" id="netFail" role="status" aria-labelledby="netFailTitle" hidden>
+    <h1 id="netFailTitle">連不上伺服器</h1>
+    <p>請稍後再試。</p>
+    <button type="button" class="btn btn-primary" id="netFailBtn" style="margin-top:8px">重新檢查</button>
+  </section>
 </main>
 
 <main class="rp" id="app" hidden>

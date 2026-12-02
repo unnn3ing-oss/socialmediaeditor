@@ -41,11 +41,25 @@ $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-t
 // ===== 啟動：權限同排程發布 =====
 // 骨架收掉：ok＝能用（顯示內容），否則顯示停用卡片
 initConnPill({ pill: $('connPill'), tip: $('connTip'), label: $('connLbl'), state: $('pagesState') });
+// 停用頁只顯示其中一張卡片
+const netDown = (e) => !e || !e.code || /^http_5/.test(e.code) || e.code === 'bad_response' || e.code === 'misconfigured';
+const offOnly = (id) => { for (const b of document.querySelectorAll('#offMain .off-box')) b.hidden = b.id !== id; };
+// 沒登入時：外殼（網站或外掛側邊欄）登入成功就重新整理工具，直接進可用畫面
+function reloadOnLogin() {
+  // 15 秒內只重新整理一次：外殼說已登入、工具自己查卻仍未登入時不會一直重整
+  const again = () => { try { const k = 'tbx.loginReload', t = Number(sessionStorage.getItem(k)) || 0; if (Date.now() - t < 15000) return false; sessionStorage.setItem(k, String(Date.now())); } catch { /* 讀不到照樣重整 */ } return true; };
+  try { window.parent.tbxShell?.onCompany((c) => { if (c && c.unlocked && again()) location.reload(); }); } catch { /* 單獨開啟時沒有外殼 */ }
+}
 const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden = false; };
 (async () => {
   let st;
-  try { st = await tb.api.call('/auth/status'); } catch { booted(false); return; }
-  if (!st || !st.company) { booted(false); return; }
+  // 連不上後端、沒登入：各自顯示專屬卡片，不顯示「功能停用」（免得以為被關閉）
+  //   沒登入或憑證失效時後端回 401（unauthorized）會丟例外，要和連不上（沒有錯誤碼、5xx、回應格式不對）分開
+  try { st = await tb.api.call('/auth/status'); } catch (e) {
+    if (netDown(e)) { offOnly('netFail'); $('netFailBtn').onclick = () => location.reload(); booted(false); return; }
+    st = null;
+  }
+  if (!st || !st.company) { offOnly('needLogin'); $('needLoginBtn').onclick = () => tb.company.login(); reloadOnLogin(); booted(false); return; }
   let pages;
   try { pages = await tb.api.call('/fb/pages'); } catch (e) {
     // 自行註冊、還沒指派權限組：專屬頁面「尚未開通」（不顯示功能停用）
