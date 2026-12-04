@@ -385,6 +385,8 @@ body.no-scroll { overflow: hidden; }
   border-radius: var(--radius-control); font-size: 13px; font-weight: 600; line-height: 1.5;
 }
 .is-side .fp-head .live { height: 28px; padding: 0 8px; }
+/* 側邊欄不顯示「排程發布」標題（使用者要求，留給螢幕報讀），值班／已連線／即時狀態才放得下一列 */
+.is-side .fp-head h1 { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .is-side .tabs button, .is-side .seg.tabs button { height: 32px; min-height: 32px; padding: 0 var(--space-snug); font-size: 13px; }
 .is-side .bar select { height: 32px; min-height: 32px; padding: 0 var(--space-tight); font-size: 13px; }
 .is-side .bar .btn, .is-side .bar .btn-sm, .is-side #pubMore { height: 32px; min-height: 32px; padding: 0 var(--space-snug); font-size: 13px; }

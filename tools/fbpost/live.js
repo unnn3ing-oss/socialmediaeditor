@@ -27,11 +27,13 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
     el.classList.toggle('is-sending', q.active > 0 && !flash);
     el.classList.toggle('is-okflash', flash);
     const parts = [q.fail ? `貼文失敗 ${q.fail}` : '', cf ? `留言失敗 ${cf}` : ''].filter(Boolean);
+    // 外掛側邊欄寬度有限：有狀態時拿掉「即時狀態・」，膠囊才放得進標題列同一列
+    const pre = document.documentElement.classList.contains('is-side') ? '' : '即時狀態・';
     $('liveText').textContent = flash ? '送出成功'
-      : q.active ? `即時狀態・送出中 ${q.active}`
+      : q.active ? `${pre}送出中 ${q.active}`
       : parts.length === 2 ? parts.join('・')
-      : parts.length ? '即時狀態・' + parts[0]
-      : cw ? `即時狀態・等待發布 ${cw}` : '即時狀態';
+      : parts.length ? pre + parts[0]
+      : cw ? `${pre}等待發布 ${cw}` : '即時狀態';
     const pages = [...new Set(items.map((x) => x.pageName))].join('、');
     const text = cf ? `留言失敗 ${cf} 則（${pages}）` : cw ? `貼文尚未發布 ${cw} 則（${pages}）` : '留言都正常';
     el.removeAttribute('title');   // 改用小視窗，不用瀏覽器的提示
@@ -69,7 +71,15 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
     tip.append(p);
   }
   const popOpen = () => { const p = document.getElementById('bgqPop'); return !!p && !p.hidden; };
-  function showTip(on) { hover = on; tip.hidden = !(on && !el.hidden) || popOpen(); }   // 清單開著時不疊小視窗
+  // 小視窗打開後量位置：左右超出畫面就往內推（離邊 8px），膠囊被擠到哪都不會被切掉
+  function fitTip() {
+    tip.style.translate = '';
+    if (tip.hidden) return;
+    const r = tip.getBoundingClientRect(), vw = document.documentElement.clientWidth, M = 8;
+    const dx = r.left < M ? M - r.left : r.right > vw - M ? Math.max(M - r.left, vw - M - r.right) : 0;
+    if (dx) tip.style.translate = `${Math.round(dx)}px 0`;
+  }
+  function showTip(on) { hover = on; tip.hidden = !(on && !el.hidden) || popOpen(); fitTip(); }   // 清單開著時不疊小視窗
   wrap.addEventListener('mouseenter', () => showTip(true));
   wrap.addEventListener('mouseleave', () => showTip(el.matches(':focus-visible')));
   el.addEventListener('focus', () => showTip(true));

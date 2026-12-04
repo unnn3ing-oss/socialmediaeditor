@@ -2065,6 +2065,26 @@ test('外掛側邊欄：3 秒緩衝與送出成功（截圖用＋送出後聚焦
   await page.close();
 });
 
+for (const width of [320, 360, 400]) test(`外掛側邊欄 ${width}px：不顯示「排程發布」標題、留言失敗時即時狀態仍在同一列且文字精簡、小視窗不超出畫面`, async () => {
+  const t = await newPage('admin', { width, height: 760 }, { duty: ['111'], notices: FAIL_NOTE });
+  await t.page.route('**/tools/fbpost/index.html', async (r) => {
+    const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace('<html lang="zh-Hant-TW">', '<html lang="zh-Hant-TW" class="is-side">') });
+  });
+  await t.page.goto(srv.url + 'tools/fbpost/index.html');
+  await t.page.waitForSelector('#liveState.is-bad:not([hidden])');
+  assert.equal(await t.page.$eval('.fp-head h1', (e) => e.getBoundingClientRect().width <= 1), true, '標題視覺隱藏');
+  assert.equal((await t.page.textContent('#liveText')).trim(), '留言失敗 1');
+  const tops = await t.page.$$eval('#dutyBtn, #connPill, #liveState', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
+  assert.ok(Math.max(...tops) - Math.min(...tops) <= 3, '同一列：' + tops);
+  await t.page.hover('#liveState');
+  await t.page.waitForSelector('#liveTip:not([hidden])');
+  if (process.env.SHOT_DIR) await t.page.screenshot({ path: path.join(process.env.SHOT_DIR, `side-live-${width}.png`), clip: { x: 0, y: 0, width, height: 260 } });
+  const r = await t.page.$eval('#liveTip', (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, vw: document.documentElement.clientWidth }; });
+  assert.ok(r.l >= 7.5 && r.r <= r.vw - 7.5, '小視窗在畫面內：' + JSON.stringify(r));
+  assert.deepEqual(t.errors, []);
+  await t.page.close();
+});
+
 test('外掛側邊欄標題列：排程發布｜值班｜已連線｜即時狀態；新增發文打開時即時狀態搬進新增發文標題列、關掉搬回；沒有獨立測試模式膠囊', async () => {
   const t = await newPage('admin', { width: 360, height: 760 }, { duty: ['111'] });   // 值班有選＝「值班：新聞」（比「值班粉專」長）
   await t.page.route('**/tools/fbpost/index.html', async (r) => {
@@ -2079,7 +2099,7 @@ test('外掛側邊欄標題列：排程發布｜值班｜已連線｜即時狀�
   assert.equal(await t.page.locator('.fp-head > .pill.warn').count(), 0, '沒有獨立測試模式膠囊');
   // 四顆在 360px 同一列（即時狀態顯示時）
   await t.page.evaluate(() => { document.getElementById('liveState').hidden = false; });
-  const tops = await t.page.$$eval('.fp-head h1, #dutyBtn, #connPill, #liveState', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
+  const tops = await t.page.$$eval('#dutyBtn, #connPill, #liveState', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
   assert.ok(Math.max(...tops) - Math.min(...tops) <= 3, '同一列：' + tops);
   await t.page.click('#newBtn');
   await t.page.waitForSelector('#postDlg:not([hidden])');

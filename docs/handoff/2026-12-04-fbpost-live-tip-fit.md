@@ -12,9 +12,23 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `tools/fbpost/live.js` | 側邊欄短文字；`showTip` 打開後夾在畫面內 | ⬜ |
-| `tools/fbpost/fbpost.css` | `.is-side .fp-head h1` 視覺隱藏 | ⬜ |
-| `test/e2e/fbpost.e2e.js` | 側邊欄標題列測試加：留言失敗時同一列、小視窗在畫面內 | ⬜ |
+| `tools/fbpost/live.js` | 側邊欄短文字；`showTip` 打開後夾在畫面內 | ✅ |
+| `tools/fbpost/fbpost.css` | `.is-side .fp-head h1` 視覺隱藏 | ✅ |
+| `test/e2e/fbpost.e2e.js` | 側邊欄標題列測試加：留言失敗時同一列、小視窗在畫面內 | ✅ |
+
+## 第二段：已排程「改時間」拆成日期＋時間（使用者 2026-12-04 說開始）
+| 項目 | 決定 |
+|---|---|
+| 欄位 | `type=date`（今天～30 天）＋時間文字框（同新增發文 `#tpTime`：4 碼自動補冒號 `typing`、↑↓ 10 分 `step`、blur 還原、Enter 送出） |
+| 檢查 | 共用 `time.js` `toMs`／`check` |
+| 快捷鈕 | 不加（方案 A） |
+
+| 檔案 | 內容 | 狀態 |
+|---|---|---|
+| `tools/fbpost/manage.js` | 改時間 `build()` | 🚧 |
+| `tools/fbpost/fbpost.css` | 兩格寬度、窄版按鈕換列 | ⬜ |
+| `test/e2e/fbpost.e2e.js` | 改寫改時間測試＋新增 4 碼／↑↓／格式錯 | ⬜ |
 
 ## 下一步
-- [ ] 實作 → fbpost＋sidepanel e2e、npm test → 截圖給使用者
+- [x] 第一段（即時狀態）完成，e2e 3 項新測試過；既有 4 項 fbpost 失敗、npm test 871／872 同 main
+- [ ] 第二段實作 → 測試 → 截圖給使用者
