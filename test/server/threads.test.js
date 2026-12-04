@@ -273,3 +273,31 @@ test('權限卡片：thconn 敏感、thacct 可勾給權限組', async () => {
   assert.equal(cardFor('/admin/threads/settings'), 'thacct');
   assert.ok(SENSITIVE.includes('thconn') && GRANTABLE.includes('thacct'));
 });
+
+// Threads 解除安裝／刪除回呼：signed_request 驗簽
+test('解除安裝／刪除回呼：簽章對才刪帳號；刪除回 url＋confirmation_code；簽章錯 400 不刪', async () => {
+  const { handleThreadsCallback, listAccounts } = await load();
+  const env = mkEnv();
+  const T2 = T;
+  await env.DB.prepare('SELECT 1').first().catch(() => {});
+  // 存 App 密鑰
+  const { adminThreads } = T2;
+  const sec = 'abcdef0123456789abcdef0123456789';
+  await adminThreads(new Request('https://api.test/admin/threads/app', { method: 'POST', body: JSON.stringify({ appId: '1234567', secret: sec }) }), env, '/admin/threads/app', {});
+  await addAccount(env, '555');
+  const b64 = (u8) => Buffer.from(u8).toString('base64url');
+  const payload = b64(Buffer.from(JSON.stringify({ algorithm: 'HMAC-SHA256', user_id: '555' })));
+  const sig = require('node:crypto').createHmac('sha256', sec).update(payload).digest('base64url');
+  const post = (path, sr) => handleThreadsCallback(new Request('https://api.test' + path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'signed_request=' + sr }), env, path);
+  const bad = await post('/threads/delete', sig.slice(0, -2) + 'AA' + '.' + payload);
+  assert.equal(bad.status, 400);
+  assert.equal((await listAccounts(env)).length, 1, '簽章錯不刪');
+  const res = await post('/threads/delete', sig + '.' + payload);
+  const d = await res.json();
+  assert.match(d.confirmation_code, /^[0-9a-f]{16}$/);
+  assert.match(d.url, /data-deletion/);
+  assert.equal((await listAccounts(env)).length, 0);
+  await addAccount(env, '555');
+  assert.equal((await post('/threads/uninstall', sig + '.' + payload)).status, 200);
+  assert.equal((await listAccounts(env)).length, 0);
+});

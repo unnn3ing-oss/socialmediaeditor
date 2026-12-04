@@ -710,6 +710,7 @@ if (window.top !== window.self) {
   };
   // ---- Threads 連線（/admin/threads/conn｜app｜auth｜accounts/:id）----
   function tcShow(d) {
+    $('tcUninst').textContent = d.uninstall || ''; $('tcDel').textContent = d.delete || '';
     $('tcUrl').textContent = d.callback; $('tcAppId').textContent = d.appId ? d.appId + (d.hasSecret ? '（密鑰已存）' : '') : '還沒設定';
     if (d.appId && !$('tcId').value) $('tcId').value = d.appId;
     $('tcAuth').disabled = !d.hasSecret;
