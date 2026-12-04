@@ -7,6 +7,7 @@ export const CARDS = [
   { key: 'profiles', name: '權杖組別', sensitive: true },
   { key: 'fbconn', name: '臉書連線（含 App 密鑰、重新讀取粉專）', sensitive: true },
   { key: 'webhook', name: 'Webhook', sensitive: true },
+  { key: 'thconn', name: 'Threads 連線（App 密鑰、連結帳號）', sensitive: true },
   { key: 'guard', name: '留言管理' },
   { key: 'fbstate', name: '臉書粉專連線狀態' },
   { key: 'usage', name: '速率限制' },
@@ -14,6 +15,7 @@ export const CARDS = [
   { key: 'presets', name: '活動留言' },
   { key: 'video', name: '影片設定' },
   { key: 'bg', name: '文字背景' },
+  { key: 'thacct', name: 'Threads 帳號' },
   { key: 'staff', name: '授權名單' },
   { key: 'groups', name: '權限組', sensitive: true },
   { key: 'dashcfg', name: '儀表板顯示項目', sensitive: true },
@@ -48,7 +50,7 @@ export const GRANTABLE = CARDS.filter((c) => !c.locked && !c.sensitive).map((c) 
 export const LEVEL_NAMES = { sys: '系統管理者' };
 // 舊版層級預設（只供升級搬移：讀不到 admin_levels 時用）
 export const DEFAULT_LEVELS = {
-  mgr: ['guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'staff', 'audit', 'rundown', 'assets', 'logs'],
+  mgr: ['guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'thacct', 'staff', 'audit', 'rundown', 'assets', 'logs'],
   user: []
 };
 

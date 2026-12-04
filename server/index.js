@@ -17,7 +17,7 @@ import { handleSiteVis, adminSiteVis } from './core/sitevis.js';
 import { adminSelfReg } from './core/selfreg.js';
 import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
-import { adminThreads, threadsCron } from './fb/threads.js';
+import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 
 adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads);
 
@@ -31,6 +31,7 @@ const modules = [
   (req, env, ctx, path) => handleLogs(req, env, path),
   (req, env, ctx, path) => handleFetch(req, env, path),
   (req, env, ctx, path) => handleFbHook(req, env, path, ctx),
+  (req, env, ctx, path) => handleThreadsCallback(req, env, path),
   (req, env, ctx, path) => handleFb(req, env, ctx, path),
   (req, env, ctx, path) => handleAdmin(req, env, path)
 ];

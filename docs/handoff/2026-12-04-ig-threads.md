@@ -14,7 +14,8 @@
 | Threads 超過 500 字 | 擋送出並提示，不截斷 | 我的判斷（已告知使用者） |
 | Threads 圖片 | 公開網址：R2 暫存 `tmp/pub/<32hex>.<ext>`，公開 `GET /pub/<名>`，發完刪、每日 cron 清 >2 天 | 官方：image_url 必須公開 |
 | IG 影片上傳 | resumable upload（rupload.facebook.com），不經 R2；排程＝先上傳完、到點 `media_publish`，container 24 小時過期 → IG 排程上限 23 小時 | 我的判斷（已告知使用者） |
-| IG 留言／封面 | 第一版不做（需 `instagram_manage_comments`／公開封面網址） | 我的判斷 |
+| IG 留言 | 第一版不做（需 `instagram_manage_comments`） | 我的判斷 |
+| IG 封面 | **第一版要做**，沿用影片發布現有封面（選一格／上傳圖片 → `/fb/video/cover`），IG 用 pubimg 公開網址帶 `cover_url`；失敗不影響發布 | 使用者（2026-12-04） |
 | 列表 | 已排程／已發佈只列 FB；IG／Threads 結果顯示在送出結果與操作紀錄 | 我的判斷 |
 
 ## 做法（改哪裡）
