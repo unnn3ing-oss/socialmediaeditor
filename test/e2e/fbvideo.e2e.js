@@ -21,7 +21,8 @@ const file = (name, src = 'wide') => ({ name, mimeType: 'video/mp4', buffer: fs.
 
 async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, opts = {}) {
   const page = await browser.newPage({ viewport });
-  const errors = [], api = { start: [], chunk: [], publish: [], stop: [], drop: [], rundown: [], cover: [] };
+  const errors = [], api = { start: [], chunk: [], publish: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [] };
+  const igJobs = new Map();   // Instagram 替身：ref:page -> 工作
   const ups = new Map();
   let hold = null;   // 設成 Promise 時，分段請求等它（測試上傳中）
   let stopHold = null;   // 設成 Promise 時，停止請求等它（測試停止途中分段剛好傳完）
@@ -82,6 +83,22 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/video/status') { const id = url.searchParams.get('u'); for (const j of Object.values(ups.get(id).pages)) if (j.state === 'processing') j.state = 'published'; return json(view(id)); }
     if (p === '/fb/video/jobs' && opts.jobs) return json(opts.jobs);
     if (p === '/fb/video/jobs') return json([...ups.keys()].flatMap((id) => view(id).jobs.filter((j) => j.sent)));
+    if (p === '/fb/ig/accounts') return opts.ig ? json(opts.ig) : json([]);
+    if (p === '/fb/ig/start') {
+      const b = JSON.parse(req.postData()); api.igStart.push(b);
+      const j = { uploadId: b.ref, page: 'ig:' + b.page, igPage: b.page, kind: 'ig', name: b.name, size: b.size, state: 'uploading', next: 0, at: b.at ?? null, error: '', permalink: '', cover: 'done', created: Date.now(), sent: true };
+      igJobs.set(b.ref + ':' + b.page, j);
+      return json({ jobs: [{ ...j, uploaded: 0 }], next: { start: 0, end: Math.min(CH, b.size) } });
+    }
+    if (p === '/fb/ig/chunk') {
+      const id = url.searchParams.get('u'), pg = url.searchParams.get('p'), s = Number(url.searchParams.get('start')), len = req.postDataBuffer().length;
+      api.igChunk.push([id, pg, s, len]);
+      const j = igJobs.get(id + ':' + pg); j.next = s + len;
+      if (j.next >= j.size) j.state = j.at ? 'scheduled' : 'processing';
+      return json({ jobs: [{ ...j, uploaded: j.state === 'uploading' ? j.next : j.size }], next: j.state === 'uploading' ? { start: j.next, end: Math.min(j.next + CH, j.size) } : null });
+    }
+    if (p === '/fb/ig/status') { const id = url.searchParams.get('ids'); return json({ jobs: [...igJobs.values()].filter((j) => j.uploadId === id).map((j) => { if (j.state === 'processing') { j.state = 'published'; j.permalink = 'https://www.instagram.com/reel/abc/'; } return { ...j, uploaded: j.size }; }), next: null }); }
+    if (p === '/fb/ig/jobs') return json([...igJobs.values()].map((j) => ({ ...j, uploaded: j.size })));
     if (p === '/rundown') { const b = JSON.parse(req.postData()); api.rundown.push(b); return json({ results: b.entries.map((e) => ({ ok: true, page: e.page, time: e.time })) }); }
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
   });
@@ -613,6 +630,91 @@ test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點�
     ['https://www.facebook.com/9002', '_blank', false],
     ['https://www.facebook.com/9004', '_blank', true]
   ]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// ===== Instagram =====
+const IGA = [{ page: '111', igId: '9001', username: 'tvbs_news' }, { page: '222', igId: '', username: '', error: '缺少 Instagram 權限' }];
+test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有）；發布方式只有立即／排程；IG 要搭配臉書粉專', async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_IG_測試.mp4', 'tall'));
+  await page.waitForSelector(ED);
+  await page.waitForSelector(ED + ' .pg input[data-page="ig:111"]', { state: 'attached' });
+  assert.equal(await page.locator(ED + ' .pg input[data-page="ig:222"]').count(), 0);
+  assert.equal(await page.locator(ED + ' .pg input[data-page]').count(), 3, '新聞、娛樂、新聞 IG');
+  assert.equal((await page.textContent(ED + ' .pg.pg-ig .pg-nm')).trim(), '新聞 IG');
+  await pickPage(page, 'ig:111');
+  const opts = await page.$$eval(`${ED} .pg.pg-ig .pg-mode option`, (o) => o.map((x) => [x.value, x.disabled || x.hidden]));
+  assert.deepEqual(opts.filter(([, off]) => !off).map(([v]) => v), ['now', 'sched']);
+  assert.ok(opts.filter(([, off]) => off).length === 3, '草稿、多文、放待排 2359 停用');
+  if (SHOT) { await page.click(ED + ' .pg-dd summary').catch(() => {}); await page.locator('#app').screenshot({ path: SHOT + '/ig-pages.png' }); }
+  await page.fill(ED + ' .msg', '小編文\n【IG 測試】');
+  await page.click('#sendBtn');
+  await until(async () => (await page.textContent('#toast')).includes('Instagram'));
+  assert.equal(api.publish.length, 0, '只選 IG 不送');
+  assert.match(await page.textContent('#toast'), /Instagram 要搭配至少一個臉書粉專/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、結果與開啟 IG 貼文；送出紀錄有 IG 列；全套用跳過 IG 不支援的方式', async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_IG_測試.mp4', 'tall'));
+  await page.waitForSelector(ED);
+  await pickPage(page, '111');
+  await pickPage(page, 'ig:111');
+  await page.fill(ED + ' .msg', '小編文\n【IG 測試】\n#tag');
+  await until(() => api.start.length >= 1);
+  assert.deepEqual(api.start[0].pages, ['111'], 'ig: 不進臉書上傳');
+  await until(async () => (await page.evaluate(() => document.querySelector('.ed:not([hidden]) .up-list')?.textContent || '')).includes('上傳完成') || api.chunk.length >= 3);
+  await page.click('#sendBtn');
+  await until(() => api.igStart.length === 1 && api.igChunk.length >= 3, 8000);
+  assert.deepEqual(api.publish[0].pages.map((x) => x.page), ['111']);
+  assert.equal(api.igStart[0].page, '111');
+  assert.match(api.igStart[0].caption, /【IG 測試】/);
+  assert.equal(api.igStart[0].at, null);
+  assert.deepEqual(api.igChunk.map((c) => c[2]), api.igChunk.map((c, i) => i * 400), '依序分段（每段 400 bytes）');
+  await until(async () => (await page.textContent(ED + ' .up-list')).includes('已發布') && (await page.locator(ED + ' .up-list a.log-open').count()) === 1, 15000);
+  const txt = await page.textContent(ED + ' .up-list');
+  assert.match(txt, /新聞 IG：已發布（封面已套用）/);
+  assert.equal(await page.getAttribute(ED + ' .up-list a.log-open', 'href'), 'https://www.instagram.com/reel/abc/');
+  if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-sent.png' });
+  await page.click('[data-tab="log"]'); await page.click('#logReload');
+  await page.waitForSelector('#logList .log-card');
+  await page.click('#logList .log-head');
+  const rows = await page.$$eval('#logList .log-card tbody tr', (t) => t.map((r) => [...r.cells].map((c) => c.textContent)));
+  assert.ok(rows.some((r) => r[0] === '新聞 IG' && /已發布/.test(r[1])), JSON.stringify(rows));
+  assert.equal(await page.locator('#logList a.log-open[href^="https://www.instagram.com/"]').count(), 1);
+  if (SHOT) await page.locator('#tab-log').screenshot({ path: SHOT + '/ig-log.png' });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Instagram：全套用只帶立即／排程（草稿跳過）；排程超過 23 小時擋', async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', [file('a.mp4', 'tall'), file('b.mp4', 'wide')]);
+  await page.waitForSelector(ED);
+  await pickPage(page, '111');
+  await pickPage(page, 'ig:111');
+  await page.selectOption(ED + ' .pg:not(.pg-ig) .pg-mode >> nth=0', 'draft');
+  await page.click(ED + ' .apply-all');
+  await page.click('.vq-item >> nth=1');
+  const on = await page.$$eval(`${ED} .pg input[data-page]`, (c) => c.filter((x) => x.checked).map((x) => x.dataset.page));
+  assert.deepEqual(on, ['111', 'ig:111'], '兩個都帶到第 2 支；IG 為立即');
+  assert.equal(await page.locator(`${ED} .pg-ig .pg-mode`).inputValue(), 'now');
+  // 排程超過 23 小時
+  await page.selectOption(`${ED} .pg-ig .pg-mode`, 'sched');
+  const far = new Date(Date.now() + 30 * 3600 * 1000); const pad = (n) => String(n).padStart(2, '0');
+  await page.fill(`${ED} .pg-ig .pg-dt`, `${far.getFullYear()}-${pad(far.getMonth() + 1)}-${pad(far.getDate())}T${pad(far.getHours())}:${pad(far.getMinutes())}`);
+  await page.fill(ED + ' .msg', '內文\n【標題】');
+  await page.click('#sendBtn');
+  await until(async () => (await page.textContent('#toast')).includes('23 小時'));
+  assert.equal(api.publish.length, 0);
+  assert.equal(api.igStart.length, 0);
   assert.deepEqual(errors, []);
   await page.close();
 });

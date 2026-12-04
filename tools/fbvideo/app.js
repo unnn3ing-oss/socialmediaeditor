@@ -11,6 +11,7 @@ import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
 import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt } from './util.js';
 import * as fx from '../../ui/fx.js';
+import { isIg, loadIgPages, runIg, pollIg, igBusy } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
 
 tb.init('fbvideo');
@@ -20,12 +21,13 @@ const MAX_SIZE = 10 * 1024 * 1024 * 1024;
 const BUSY_MSG = '影片上傳中，離開會中斷上傳。';
 const S = {
   pages: [], settings: { prefixes: [], suffixes: [], reelsTag: '#焦點新聞影音都在TVBS', tags: [] }, presets: [],
-  videos: [], cur: null, canPost: true
+  videos: [], cur: null, canPost: true, igPages: []
 };
-const pageName = (id) => (S.pages.find((p) => p.id === id) || {}).short || id;
-const wantPages = (v) => (v.checked ? v.ed.selected() : []);
+const pageName = (id) => (S.pages.concat(S.igPages).find((p) => p.id === id) || {}).short || id;
+// 臉書粉專（IG 的「ig:」項目另外走 IG 流程，不進臉書上傳）
+const wantPages = (v) => (v.checked ? v.ed.selected().filter((p) => !isIg(p)) : []);
 const isUploading = (v) => v.jobs.some((j) => j.state === 'uploading') && v.upload !== 'stopped' && v.upload !== 'error';
-const anyUploading = () => S.videos.some(isUploading);
+const anyUploading = () => S.videos.some((v) => isUploading(v) || igBusy(v));
 
 // ===== 分頁 =====
 function showTab(name) {
@@ -87,6 +89,12 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   S.pages = [...pages].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   $('pagesState').textContent = `已連線 ${S.pages.length} 個粉專`;
   S.videos.forEach((v) => v.ed.renderPages());
+  // Instagram：有連結 IG 的粉專多一列「〇〇 IG」（讀不到＝沒有選項，不影響臉書）
+  loadIgPages(tb, S.pages).then(({ list, problems }) => {
+    S.igPages = list;
+    if (list.length) S.videos.forEach((v) => v.ed.renderPages());
+    if (problems.length) $('pagesState').title = 'Instagram 無法使用：' + problems.join('；');
+  });
   tb.api.call('/fb/access').then((a) => { if (a && a.mode === 'company') for (const el of document.querySelectorAll('.test-pill')) el.hidden = true; }).catch(() => {});
   tb.api.call('/fb/me').then((me) => {
     if (!me) return;
@@ -166,7 +174,7 @@ const edCtx = {
   loadWarnings: () => tb.api.call('/fb/warnings'),
   settings: () => S.settings,
   presets: () => S.presets,
-  pages: () => S.pages,
+  pages: () => S.pages.concat(S.igPages),
   pageName,
   toast,
   // 多文目標：只列網站顯示的粉專（free＝還能選的）；回陣列，取消回 null
@@ -223,7 +231,8 @@ const edCtx = {
     v.ed.kindInfo(); renderQueue();
     return true;
   },
-  canUncheck(v) {
+  canUncheck(v, page) {
+    if (isIg(page)) return true;
     if (isUploading(v)) { toast('影片上傳中，等上傳完成才能取消粉專（或先按「停止上傳」）'); return false; }
     return true;
   },
@@ -367,7 +376,7 @@ function queueState(v) {
   if (v.sent) return [...new Set(v.jobs.filter((j) => j.sent).map((j) => STATE_TEXT[j.state] || j.state))].join('／') || '已送出';
   if (isUploading(v)) return `上傳中 ${uploadPct(v)}%`;
   if (v.jobs.some((j) => j.state === 'uploaded')) return '已上傳';
-  return v.ed.selected().length ? '' : '未選粉專';
+  return wantPages(v).length ? '' : '未選粉專';
 }
 async function removeVideo(v) {
   if (isUploading(v)) { if (v.li) fx.shake(v.li); toast('影片上傳中，等上傳完成才能移除（或先按「停止上傳」）'); return; }
@@ -532,7 +541,9 @@ $('sendBtn').addEventListener('click', async () => {
     const p = v.ed.pagesForSend();
     if (p.error) { select(v); v.ed.el.querySelector('.pg-dd').open = true; toast(label + '：' + p.error); return; }
     if (v.upload === 'stopped' || v.upload === 'error') { select(v); toast(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
-    forms.push({ v, body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: p.pages } });
+    const fbPages = p.pages.filter((x) => !isIg(x.page));
+    if (!fbPages.length) { select(v); toast(label + '：Instagram 要搭配至少一個臉書粉專一起送出'); return; }
+    forms.push({ v, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });
   }
   sending = true;
   const btn = $('sendBtn');
@@ -541,7 +552,7 @@ $('sendBtn').addEventListener('click', async () => {
   let okN = 0, waitN = 0;
   try {
     await sync();   // 確保每支都開好工作階段
-    for (const [i, { v, body }] of forms.entries()) {
+    for (const [i, { v, body, ig }] of forms.entries()) {
       fx.busy(btn, forms.length > 1 ? `送出中（第 ${i + 1}／${forms.length} 支）` : '送出中');
       const name = v.ed.titleText() || v.name;
       if (!v.jobs.length) { fails.push(`「${name}」還沒開始上傳`); continue; }
@@ -549,10 +560,11 @@ $('sendBtn').addEventListener('click', async () => {
       await sendCover(v);
       try {
         const r = await tb.api.call('/fb/video/publish', { method: 'POST', body });
-        v.sent = true; v.sentAt = Date.now(); v.sentBody = body;
+        v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId;
         v.ed.lock();
         apply(v, r);
         okN++;
+        if (ig.length) startIg(v, ig, body.description);
         if (isUploading(v)) waitN++;
       } catch (e) { fails.push(`「${name}」${errText(e)}`); }
     }
@@ -573,6 +585,18 @@ $('sendBtn').addEventListener('click', async () => {
   toast(parts.join('。') || '沒有送出任何影片', null, fails.length ? 12000 : 6000);
 });
 
+// Instagram：臉書送出成功後在背景傳（一次一支影片）；進度、結果顯示在編輯區上傳狀態與送出紀錄
+let igChain = Promise.resolve();
+function startIg(v, items, caption) {
+  igChain = igChain.then(async () => {
+    const draw = () => { v.ed.renderUpload(); renderQueue(); updateBusy(); };
+    await runIg(tb, v, items, { caption, onChange: draw });
+    draw();
+    const bad = (v.ig || []).filter((j) => ['failed', 'unknown'].includes(j.state));
+    toast(bad.length ? `Instagram 沒有發出：${bad.map((j) => pageName(j.page) + '（' + j.error + '）').join('；')}` : 'Instagram 已送出：' + (v.ed.titleText() || v.name), null, bad.length ? 12000 : 5000);
+    await pollIg(tb, v, draw);
+  }).catch(() => {});
+}
 const crossOpen = (j) => (j.cross || []).some((c) => c.status === 'pending' || c.status === 'posting');
 // 送出後追蹤：處理中的每 6 秒問一次，最多 15 分鐘（多文等臉書處理影片，最多再等到 45 分鐘）
 let polling = false;
@@ -693,7 +717,7 @@ function logCard(list) {
     const d = document.createElement('td'); if (link) d.append(link);
     tr.append(a, b, c, d); tbody.append(tr);
   };
-  for (const j of list) {
+  for (const j of list.filter((x) => x.kind !== 'ig')) {
     row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : ''), pubTime(j),
       LINK_STATES.includes(j.state) ? openLink(j.videoId, j.state === 'published' ? '' : '草稿、排程或處理中的影片只有粉專管理員看得到') : null);
     for (const c of j.cross || []) {
@@ -701,6 +725,10 @@ function logCard(list) {
         (CROSS_TEXT[c.status] || c.status) + (c.error ? '（' + c.error + '）' : ''), c.status === 'done' ? '同原粉專' : '—',
         c.status === 'done' ? openLink(c.videoId, '') : null);
     }
+  }
+  for (const j of list.filter((x) => x.kind === 'ig')) {
+    row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : '') + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用）' : ''), pubTime(j),
+      j.state === 'published' && j.permalink ? igLink(j.permalink) : null);
   }
   tb.append(thead, tbody); body.append(tb);
   const set = (on) => { head.setAttribute('aria-expanded', String(on)); body.hidden = !on; li.classList.toggle('open', on); };
@@ -710,6 +738,10 @@ function logCard(list) {
   return li;
 }
 // 有貼文的狀態才給「開啟貼文」連結（另開分頁）；ID 格式不對不顯示
+function igLink(href) {
+  const a = document.createElement('a'); a.className = 'log-open'; a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '開啟 IG 貼文 ↗';
+  return a;
+}
 const LINK_STATES = ['published', 'scheduled', 'processing', 'draft'];
 function openLink(id, tip) {
   const href = fbPostUrl(id);
@@ -732,6 +764,8 @@ async function loadLog() {
     const jobs = await tb.api.call('/fb/video/jobs');
     const groups = new Map();
     for (const j of jobs) { if (!groups.has(j.uploadId)) groups.set(j.uploadId, []); groups.get(j.uploadId).push(j); }
+    // Instagram 工作（同一支影片的 uploadId）接在各粉專後面一起列；讀不到不影響臉書紀錄
+    try { for (const j of await tb.api.call('/fb/ig/jobs')) { const g = groups.get(j.uploadId); if (g) g.push(j); } } catch { /* 沒有 IG 或舊後端 */ }
     const ul = $('logList'); ul.textContent = '';
     for (const list of groups.values()) ul.append(logCard(list));
     $('logHint').textContent = groups.size ? `最近 7 天 ${groups.size} 支影片` : '最近 7 天沒有送出的影片';

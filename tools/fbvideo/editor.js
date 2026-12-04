@@ -3,6 +3,7 @@
 import * as fx from '../../ui/fx.js';
 import { createWarnPicker } from '../../ui/warnings.js';
 import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, stripLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
+import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg } from './ig.js';
 import { segmented, sizeText, fmt, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
 
 const MAX_COMMENTS = 3;
@@ -112,6 +113,7 @@ export function createEditor(v, ctx) {
       const lab = document.createElement('label'); lab.className = 'pg-nm';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.page = p.id;
       lab.append(cb, document.createTextNode(p.short));
+      if (p.ig) li.classList.add('pg-ig');
       const mode = document.createElement('select'); mode.className = 'pg-mode'; mode.hidden = true; mode.setAttribute('aria-label', p.short + ' 發布方式');
       for (const [val, txt] of MODES) { const o = document.createElement('option'); o.value = val; o.textContent = txt; mode.append(o); }
       const dt = document.createElement('input'); dt.type = 'datetime-local'; dt.className = 'pg-dt'; dt.hidden = true; dt.setAttribute('aria-label', p.short + ' 排程時間');
@@ -149,17 +151,29 @@ export function createEditor(v, ctx) {
       dt.addEventListener('input', summary);
       li.append(lab, mode, dt, xbtn);
       pgList.append(li);
-      rows.set(p.id, { li, cb, mode, dt, xbtn, cross: [], prev: 'now' });
+      rows.set(p.id, { li, cb, mode, dt, xbtn, cross: [], prev: 'now', ig: !!p.ig });
+      if (p.ig) for (const val of ['draft', 'cross', 'q2359']) { const o = mode.querySelector(`option[value="${val}"]`); o.disabled = true; o.hidden = true; }   // IG 只有立即／排程
     }
     syncKind();
+    syncIg();
     summary();
+  }
+  // Instagram：影片長度（3 秒～15 分鐘）或大小（300MB）不符就停用該列並說明
+  function syncIg() {
+    const why = igWhy(v);
+    for (const [, r] of rows) {
+      if (!r.ig) continue;
+      r.cb.disabled = !!why;
+      r.li.title = why;
+      if (why && r.cb.checked) { r.cb.checked = false; sync1([...rows.keys()].find((k) => rows.get(k) === r), true); }
+    }
   }
   const name = (id) => (ctx.pages().find((p) => p.id === id) || {}).short || id;
   // 可以當多文目標的粉專：沒勾上傳、也沒被這支影片其他粉專拿去多文
   function crossFree(src) {
     const used = new Set();
     for (const [id, r] of rows) { if (id !== src && r.cb.checked && r.mode.value === 'cross') r.cross.forEach((x) => used.add(x)); }
-    return ctx.pages().map((p) => p.id).filter((id) => id !== src && !(rows.get(id) && rows.get(id).cb.checked) && !used.has(id));
+    return ctx.pages().map((p) => p.id).filter((id) => !isIg(id) && id !== src && !(rows.get(id) && rows.get(id).cb.checked) && !used.has(id));
   }
   // 粉專改成上傳：從所有多文目標拿掉
   function dropTarget(id) {
@@ -201,6 +215,7 @@ export function createEditor(v, ctx) {
   function syncKind() {
     const reel = v.kind === 'reel';
     for (const [id, r] of rows) {
+      if (r.ig) continue;
       const o = r.mode.querySelector('option[value="cross"]');
       o.disabled = reel; o.hidden = reel;
       if (reel && r.mode.value === 'cross') { r.mode.value = 'now'; r.prev = 'now'; r.cross = []; sync1(id, true); }
@@ -212,6 +227,7 @@ export function createEditor(v, ctx) {
   function syncQ() {
     const reel = v.kind === 'reel', late = q2359At(Date.now(), MIN_S) === null;
     for (const [, r] of rows) {
+      if (r.ig) continue;
       const o = r.mode.querySelector('option[value="q2359"]');
       o.hidden = !reel; o.disabled = !reel || late;
       o.textContent = reel && late ? Q_TEXT + '（已過 23:49）' : Q_TEXT;
@@ -288,6 +304,7 @@ export function createEditor(v, ctx) {
     try { await ctx.restart(v); } finally { if (v.upload === 'error') fx.fail(upRestart, '重新上傳'); else fx.idle(upRestart, '重新上傳'); }
   });
   function renderUpload() {
+    const igJobs = (v.ig || []).filter((j) => j.state !== 'canceled');
     const jobs = v.jobs.filter((j) => j.state !== 'canceled');
     const up = jobs.filter((j) => j.state === 'uploading');
     const done = jobs.length ? Math.min(...jobs.map((j) => (j.state === 'uploading' ? j.uploaded : j.size))) : 0;
@@ -309,7 +326,20 @@ export function createEditor(v, ctx) {
         + (j.cross || []).map((c) => `．${ctx.pageName(c.page)} ${CROSS_TEXT[c.status] || c.status}${c.error ? '：' + c.error : ''}`).join('');
       upList.append(li);
     }
-    upBox.hidden = !text && !jobs.length;
+    for (const j of igJobs) {
+      const li = document.createElement('li');
+      li.className = ['failed', 'unknown'].includes(j.state) ? 'bad' : '';
+      li.textContent = ctx.pageName(j.page) + '：' + jobText(j)
+        + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用' + (j.coverError ? '：' + j.coverError : '') + '）' : '');
+      if (j.state === 'published' && j.permalink) {
+        const a = document.createElement('a'); a.href = j.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '開啟 IG 貼文 ↗'; a.className = 'log-open';
+        li.append(' ', a);
+      }
+      upList.append(li);
+    }
+    if (igJobs.some((j) => ['failed', 'unknown'].includes(j.state))) upMsg.classList.add('bad');
+    if (!text && igJobs.length) { upMsg.textContent = igJobs.some((j) => j.state === 'uploading') ? 'Instagram 上傳中' : 'Instagram 已送出'; }
+    upBox.hidden = !upMsg.textContent && !jobs.length && !igJobs.length;
     upRestart.hidden = !(v.upload === 'stopped' || v.upload === 'error');
     ctx.footChanged();
   }
@@ -341,7 +371,7 @@ export function createEditor(v, ctx) {
 
   return {
     el,
-    kindInfo() { kindInfo(); syncKind(); summary(); }, renderTags, renderUpload, renderPages, renderCover,
+    kindInfo() { kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover,
     setMeta() { renderCover(); },
     refreshPresets() { cmList.querySelectorAll('select.preset').forEach(presetOptions); },
     titleText: () => title.value.trim(),
@@ -354,7 +384,8 @@ export function createEditor(v, ctx) {
       if (list.length) markPicked();
       const own = new Set(list.map((y) => y.page));
       for (const [id, r] of rows) {
-        const x = list.find((y) => y.page === id);
+        let x = list.find((y) => y.page === id);
+        if (x && r.ig && (!['now', 'sched'].includes(x.mode) || igWhy(v))) x = undefined;   // 發布方式全套用：IG 不支援的方式（草稿、多文、放待排）就跳過
         r.cb.checked = !!x;
         if (x) {
           r.cross = x.mode === 'cross' ? x.cross.filter((c) => !own.has(c) && rows.has(c)) : [];
@@ -372,6 +403,15 @@ export function createEditor(v, ctx) {
       const now = Math.floor(Date.now() / 1000);
       for (const [page, r] of rows) {
         if (!r.cb.checked) continue;
+        if (r.ig) {
+          if (r.mode.value !== 'sched') { out.push({ page, at: null }); continue; }
+          const ms = Date.parse(r.dt.value);
+          if (!Number.isFinite(ms)) return { error: `${ctx.pageName(page)} 請選排程時間` };
+          const at = Math.floor(ms / 1000);
+          if (at < now + IG_MIN_LEAD || at > now + IG_MAX_LEAD) return { error: `${ctx.pageName(page)}：${igRangeText}` };
+          out.push({ page, at });
+          continue;
+        }
         if (r.mode.value === 'draft') { out.push({ page, at: null, draft: true }); continue; }
         if (r.mode.value === 'cross') {
           if (v.kind === 'reel') return { error: 'Reels 不能多文發佈' };

@@ -25,11 +25,11 @@
 | `server/fb/timer.js` | fetch 開頭 `job-*` 交給 jobs、alarm 開頭有 `job` 就交給 jobs | ✅ |
 | `server/core/pubimg.js` | R2 暫存公開圖片＋`/pub/<名>`＋清理（掛在 `server/index.js`） | ✅ |
 | `server/fb/threads*.js`、`tools/fbpost/*`、`admin/*`、隱私權政策 | Threads 全部（`threads.js`、管理頁兩張卡片 thconn／thacct、fbpost 膠囊 `th:<id>`、`send.js` `sendThreads`） | ✅ 子代理 T，待審查 |
-| `server/fb/ig.js`、`tools/fbvideo/*` | IG 影片全部 | 🚧 子代理 I（sonnet） |
+| `server/fb/ig.js`、`tools/fbvideo/*` | IG 影片全部（`ig.js` 路由 /fb/ig/*、D1 `fb_ig_jobs`、job kind ig；前端 `tools/fbvideo/ig.js`；FB 送出成功後才分段傳 IG，caption＋cover_url 建立 container 時帶） | ✅ 子代理 I，待審查 |
 
 ## 下一步
 - [x] 主對話：jobs 掛點＋pubimg＋路由空殼＋TOOL_ACTIONS 預留，commit
-- [ ] 子代理 T（Threads）、子代理 I（IG）平行（進行中，不 commit，由主對話 commit）
+- [x] 子代理 T（Threads）、子代理 I（IG）平行
 - [ ] 獨立審查 → 全部 e2e → 截圖給使用者
 
 ## 測試
