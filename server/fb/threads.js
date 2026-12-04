@@ -142,7 +142,37 @@ const page = (title, msg, ok2) => new Response(
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // 公開路由 GET /threads/callback（Threads 授權完導回來；state 簽章驗過才換權杖）
+// Meta 的 signed_request：「<簽章>.<內容>」皆 base64url；簽章＝HMAC-SHA256（Threads App 密鑰）對「內容」字串。驗過回 payload，否則 null
+const b64u = (s) => { const t = String(s).replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(t + '='.repeat((4 - (t.length % 4)) % 4)); return Uint8Array.from(bin, (c) => c.charCodeAt(0)); };
+export async function parseSignedRequest(env, sr) {
+  const m = /^([A-Za-z0-9_-]{20,100})\.([A-Za-z0-9_-]{2,4000})$/.exec(String(sr || ''));
+  if (!m) return null;
+  const app = await readApp(env);
+  if (!app) return null;
+  try {
+    const key = await crypto.subtle.importKey('raw', enc8.encode(app.secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    if (!(await crypto.subtle.verify('HMAC', key, b64u(m[1]), enc8.encode(m[2])))) return null;
+    const o = JSON.parse(new TextDecoder().decode(b64u(m[2])));
+    return o && /^\d{1,30}$/.test(String(o.user_id || '')) ? { userId: String(o.user_id) } : null;
+  } catch { return null; }
+}
+// 解除安裝／刪除回呼（Meta 後台填這兩個網址）：驗簽通過才刪除該 user_id 的權杖與帳號設定
+export const THREADS_DELETE_PAGE = 'https://unnn3ing-oss.github.io/socialmediaeditor/data-deletion/';
+async function threadsRemoval(request, env, path) {
+  if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
+  let sr = '';
+  try { sr = String((await request.formData()).get('signed_request') || ''); } catch { /* 空 */ }
+  const p = await parseSignedRequest(env, sr);
+  if (!p) return Response.json({ error: 'bad_signature' }, { status: 400, headers: { 'cache-control': 'no-store' } });
+  await ensureAcc(env);
+  await env.DB.prepare('DELETE FROM threads_accounts WHERE id = ?').bind(p.userId).run();
+  if (path === '/threads/uninstall') return Response.json({ ok: true }, { headers: { 'cache-control': 'no-store' } });
+  const code = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return Response.json({ url: THREADS_DELETE_PAGE + '?code=' + code, confirmation_code: code }, { headers: { 'cache-control': 'no-store' } });
+}
+
 export async function handleThreadsCallback(request, env, path) {
+  if (path === '/threads/uninstall' || path === '/threads/delete') return threadsRemoval(request, env, path);
   if (path !== '/threads/callback') return null;
   if (request.method !== 'GET') return new Response('method not allowed', { status: 405 });
   const q = new URL(request.url).searchParams;
@@ -197,7 +227,7 @@ export async function adminThreads(request, env, path, who) {
   const m = request.method;
   if (path === '/admin/threads/conn' && m === 'GET') {
     const app = await readApp(env);
-    return ok(request, env, { appId: app ? app.appId : '', hasSecret: !!app, callback: callbackUrl(request), scope: TH_SCOPE, accounts: await listAccounts(env) });
+    return ok(request, env, { appId: app ? app.appId : '', hasSecret: !!app, callback: callbackUrl(request), uninstall: new URL(request.url).origin + '/threads/uninstall', delete: new URL(request.url).origin + '/threads/delete', scope: TH_SCOPE, accounts: await listAccounts(env) });
   }
   if (path === '/admin/threads/app' && m === 'POST') {
     const b = await readJson(request);

@@ -178,11 +178,6 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     // Threads 帳號（id 以 th: 開頭）走 /fb/threads/post，其餘是臉書粉專
     const isTh = (t) => String(t.page).startsWith('th:');
     const fbAll = tgAll.filter((t) => !isTh(t)), thAll = tgAll.filter(isTh);
-    const thResults = [];
-    for (let i = 0; i < thAll.length; i++) {
-      progress(`送出到 Threads（第 ${i + 1}／${thAll.length} 個）`);
-      thResults.push(await sendThreads(thAll[i], job, progress));
-    }
     let results = [];
     if (!fbAll.length) { /* 只發 Threads */ }
     else if (p.images.length > 1 && fbAll.length > 1) {
@@ -201,6 +196,12 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     } else {
       progress(`送出中（${fbAll.length} 個粉專）`);
       results = (await tb.api.call('/fb/post', { method: 'POST', body: mkForm(fbAll) })).results || [];
+    }
+    // Threads 放在臉書之後：立即發布要等 Threads 結果（最多 3 分鐘），不能拖慢臉書發文
+    const thResults = [];
+    for (let i = 0; i < thAll.length; i++) {
+      progress(`送出到 Threads（第 ${i + 1}／${thAll.length} 個）`);
+      thResults.push(await sendThreads(thAll[i], job, progress));
     }
     results = [...results, ...thResults];
     if (history && job.hist) history.save(job.hist, results.filter((r) => r.ok && r.postId).map((r) => String(r.postId)));
