@@ -20,15 +20,15 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `server/fb/jobs.js` | 共用排程工作：`registerJob(kind,handler)`、`armJob`、`cancelJob`、`jobStatus`；DO 內 `jobFetch`／`jobAlarm` | ⬜ 主對話 |
-| `server/fb/timer.js` | fetch 開頭 `job-*` 交給 jobs、alarm 開頭有 `job` 就交給 jobs | ⬜ 主對話 |
-| `server/core/pubimg.js` | R2 暫存公開圖片＋`/pub/<名>`＋清理 | ⬜ 主對話 |
-| `server/fb/threads*.js`、`tools/fbpost/*`、`admin/*`、隱私權政策 | Threads 全部 | ⬜ 子代理 T |
-| `server/fb/ig.js`、`tools/fbvideo/*` | IG 影片全部 | ⬜ 子代理 I |
+| `server/fb/jobs.js` | 共用排程工作：`registerJob(kind,handler)`、`armJob`、`cancelJob`、`jobStatus`；DO 內 `jobFetch`／`jobAlarm`（測試 `test/server/fb-jobs.test.js`） | ✅ |
+| `server/fb/timer.js` | fetch 開頭 `job-*` 交給 jobs、alarm 開頭有 `job` 就交給 jobs | ✅ |
+| `server/core/pubimg.js` | R2 暫存公開圖片＋`/pub/<名>`＋清理（掛在 `server/index.js`） | ✅ |
+| `server/fb/threads*.js`、`tools/fbpost/*`、`admin/*`、隱私權政策 | Threads 全部 | 🚧 子代理 T（sonnet） |
+| `server/fb/ig.js`、`tools/fbvideo/*` | IG 影片全部 | 🚧 子代理 I（sonnet） |
 
 ## 下一步
-- [ ] 主對話：jobs 掛點＋pubimg＋路由空殼，commit
-- [ ] 子代理 T（Threads）、子代理 I（IG）平行
+- [x] 主對話：jobs 掛點＋pubimg＋路由空殼＋TOOL_ACTIONS 預留，commit
+- [ ] 子代理 T（Threads）、子代理 I（IG）平行（進行中，不 commit，由主對話 commit）
 - [ ] 獨立審查 → 全部 e2e → 截圖給使用者
 
 ## 測試
