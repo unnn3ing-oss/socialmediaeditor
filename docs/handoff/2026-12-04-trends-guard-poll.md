@@ -19,15 +19,24 @@
 | 設計文件 | 已寫、兩輪獨立審查併入 | ✅ |
 | 實作計畫 `docs/superpowers/plans/2026-12-04-trends-guard-poll.md` | 9 個 task＋檢查點 | ✅ |
 | 版面 | 電腦 B1 表格＋縮圖、手機 A 卡片（spec §5.2） | ✅ 定案 |
-| 關卡 F 量測、關卡 G GA4 連線 | 先做 | ⬜ |
+| Task 1 純函式 `server/fb/trendcalc.js` | | ✅ |
+| Task 2 巡檢引擎 `server/fb/sweep.js`、cron | | ✅ |
+| Task 6 趨勢設定卡片、儀表板 sweep、perms_v4 | | ✅ |
+| Task 3 GA4 連線 `server/core/ga4.js`＋進階設定卡片 | | ✅ |
+| 檢查點審查（10 項全修） | | ✅ |
+| 檢查點：使用者部署量測（關卡 F、G） | | 🚧 等使用者 |
 | `server/fb/sweep.js`、`server/fb/trends.js`、`server/core/ga4.js`、`tools/fbreports/`、`server/fb/guard.js`、`admin/` | 見計畫 | ⬜ |
 
 ## 下一步
 - [x] 寫實作計畫
-- [ ] 使用者確認計畫與執行方式後，照計畫順序 Task 1 → 2 → 6 → 3 → 檢查點
-- [ ] 關卡 F：瀏覽數延遲量測
-- [ ] 關卡 G：GA4 連線卡片＋OAuth，使用者實測連結
-- [ ] 其餘依計畫
+- [x] Task 1 → 2 → 6 → 3（ledger：`.superpowers/sdd/2026-12-04-trends-guard-poll/progress.md`，git 忽略；以 git log 為準）
+- [ ] **檢查點（等使用者）**：
+  1. 本機 `server/wrangler.toml` 正式與 `[env.dev]` 的 `crons` 都改成 `["17 19 * * *", "*/4 * * * *"]`（免費版每帳號最多 5 個 cron，正式＋測試共 4 個）
+  2. 先部署測試：`npx wrangler deploy --env dev` → 管理頁（切到測試後端）「發文設定 → 趨勢設定」打開採樣 → 等 10 分鐘看「上次巡檢」有數字、Cloudflare 紀錄沒有 exceeded CPU
+  3. 部署正式：`npx wrangler deploy`（趨勢設定預設關，部署本身不會打臉書）→ 打開採樣 → 2 小時後看「瀏覽數入帳延遲」回報
+  4. GA4：Google Cloud 建專案 → 開 Google Analytics Data API → OAuth 同意畫面（優先「內部」）→ 建「網頁應用程式」OAuth 用戶端，重新導向 URI 填管理頁「進階設定 → GA4 連線」顯示的回呼網址 → 填用戶端 ID／密鑰／資源 ID →「連結 Google 帳號」→ 回報結果頁文字
+- [ ] 依量測結果：延遲 ≤12 分＝飆升全改瀏覽速度；GA4 失敗＝總站流量顯示未連結
+- [ ] Task 4 → 5 → 7 → 8 → 9
 
 ## 測試
 `npm test`、`node build.js --check`、相關 e2e（fbreports、admin）；全部 e2e 只在整合時跑一次。
