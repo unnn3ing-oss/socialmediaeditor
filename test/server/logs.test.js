@@ -97,7 +97,7 @@ test('scheduled 會呼叫 cleanup', async () => {
   env.DB.raw.prepare('INSERT INTO logs (at, tool, code) VALUES (?, ?, ?)').run(Date.now() - 40 * DAY, 'gone', 'x');
   const w = await load();
   let waited;
-  await w.scheduled({}, env, { waitUntil: (p) => { waited = p; } });
+  await w.scheduled({ cron: '17 19 * * *' }, env, { waitUntil: (p) => { waited = p; } });
   await waited;
   assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM logs').get().n, 0);
 });

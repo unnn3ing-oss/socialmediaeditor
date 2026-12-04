@@ -1,0 +1,168 @@
+// 背景巡檢引擎（每 4 分鐘 cron）：讀各粉專近 24 小時貼文＋互動、輪流讀瀏覽 → 存快照 → 留言巡檢掛點
+//   設計：docs/superpowers/specs/2026-12-04-trends-guard-poll-design.md §4
+//   預算：每輪對外呼叫（Graph＋D1＋KV＋計時器）合計 ≤ 45（Workers 免費版每次執行 50 個 subrequest）
+import { graph, GraphError, isRateLimit } from './graph.js';
+import { listPages, FbSetupError } from './pages.js';
+import { readUsage, liveUsage, busyFrom, flushUsage } from './usage.js';
+import { linkFromTimer, linkFromComments } from './source.js';
+import { ensureOnce, ensureSettings } from '../core/once.js';
+import { TREND_DEFAULTS, mergeSnap, pickInsightIds, articleId, recordBase, Budget } from './trendcalc.js';
+
+export const SWEEP_CRON = '*/4 * * * *';
+const MIN = 60000;
+const RECENT = 2 * MIN;          // 距上一輪 <2 分鐘不跑（防立即巡檢與 cron 撞在一起）
+export const LINK_CAP = 8;       // 每輪最多查幾篇網址（計時器＋留言）
+export const LINK_TRIES = 3;     // 每篇最多查幾輪
+const LAG_KEEP = 30;
+const POST_FIELDS = 'id,created_time,message,permalink_url,status_type,full_picture,attachments{type,unshimmed_url},'
+  + 'reactions.summary(total_count).limit(0),comments.filter(stream).summary(total_count).limit(0),shares';
+
+const SNAP_SQL = 'CREATE TABLE IF NOT EXISTS fb_trend_snap (page TEXT PRIMARY KEY, at INTEGER NOT NULL, v TEXT NOT NULL)';
+const ensureSnap = (env) => ensureOnce(env.DB, SNAP_SQL);
+
+async function readRow(env, k) {
+  try { const r = await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(k).first(); return r ? JSON.parse(r.v) : null; } catch { return null; }
+}
+async function writeRow(env, k, v) {
+  await ensureSettings(env);
+  await env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated')
+    .bind(k, JSON.stringify(v), Date.now()).run();
+}
+
+// ---- 設定（管理頁「趨勢設定」）----
+const RANGES = { surgeX: [1.2, 20], riseX: [1.05, 10], minView: [0, 100000], minEng: [0, 10000], minAgeMin: [4, 120] };
+export function cleanTrendCfg(raw) {
+  const o = raw && typeof raw === 'object' ? raw : {};
+  const out = { ...TREND_DEFAULTS, on: o.on === true };
+  for (const [k, [lo, hi]] of Object.entries(RANGES)) {
+    if (o[k] === undefined) continue;
+    const n = Number(o[k]);
+    if (!Number.isFinite(n) || n < lo || n > hi) return null;
+    out[k] = n;
+  }
+  return out;
+}
+export async function readTrendCfg(env) { return cleanTrendCfg(await readRow(env, 'trend')) || { ...TREND_DEFAULTS }; }
+export async function saveTrendCfg(env, cfg) { const c = cleanTrendCfg(cfg); if (!c) throw new Error('bad trend cfg'); await writeRow(env, 'trend', c); return c; }
+
+// ---- 快照 ----
+// Map<粉專 id, Post[]>；基準樣本在 'base:<粉專 id>'
+export async function readSnaps(env) {
+  await ensureSnap(env);
+  const rows = (await env.DB.prepare('SELECT page, v FROM fb_trend_snap').all()).results || [];
+  const m = new Map();
+  for (const r of rows) { try { m.set(r.page, JSON.parse(r.v)); } catch { /* 壞掉的列當沒有 */ } }
+  return m;
+}
+const EMPTY_STATE = { at: 0, ms: 0, skipped: '', calls: 0, pages: 0, posts: 0, links: 0, overflow: 0, viewLag: [], error: '', guard: null };
+export async function readSweepState(env) { return { ...EMPTY_STATE, ...((await readRow(env, 'sweep_state')) || {}) }; }
+
+// 留言巡檢掛點（Task 5 的 guard.js 設定）：{ enabled(env) → boolean, run(env, ctx) → 統計 }
+let guardHook = null;
+export function setGuardHook(h) { guardHook = h; }
+
+async function resolveLinks(env, page, posts, budget, cap) {
+  let n = 0;
+  const todo = posts.filter((p) => !p.url && (p.linkTry || 0) < LINK_TRIES).sort((a, b) => b.created - a.created);
+  for (const p of todo) {
+    const free = articleId(p.link);
+    if (free) { p.url = free; continue; }
+    if (n >= cap) continue;
+    let link = '';
+    if (env.FB_TIMER && budget.take()) { n++; link = await linkFromTimer(env, p.id); }
+    if (!link && n < cap && budget.take()) { n++; link = await linkFromComments(env, p.id, page.id, page.token); }
+    p.linkTry = (p.linkTry || 0) + 1;
+    if (link) p.url = articleId(link);
+  }
+  return n;
+}
+
+function insightsOf(d) {
+  const m = new Map();
+  for (const [id, o] of Object.entries(d || {})) {
+    const list = (o && o.insights && o.insights.data) || [];
+    const val = (name) => { const x = list.find((i) => i && i.name === name); const v = x && x.values && x.values.length ? Number(x.values[x.values.length - 1].value) : null; return Number.isFinite(v) ? v : null; };
+    m.set(id, { views: val('post_media_view'), clicks: val('post_clicks') });
+  }
+  return m;
+}
+
+// 一輪；回寫進 sweep_state 的內容（沒開＝不寫）
+export async function sweep(env, now = Date.now(), { force = false } = {}) {
+  const budget = new Budget(45);
+  budget.take(2);
+  const [cfg, prev] = await Promise.all([readTrendCfg(env), readSweepState(env)]);
+  let hookOn = false;
+  if (guardHook) { try { hookOn = !!(await guardHook.enabled(env)); budget.take(); } catch { hookOn = false; } }
+  if (!cfg.on && !hookOn) return { ...EMPTY_STATE, skipped: 'off' };
+  if (!force && prev.at && now - prev.at < RECENT) return { ...prev, skipped: 'recent' };
+  const st = { ...EMPTY_STATE, at: now, viewLag: prev.viewLag || [] };
+  const done = async () => {
+    st.ms = Date.now() - now;
+    st.calls = budget.used + 1;
+    try { await writeRow(env, 'sweep_state', st); } catch { /* 寫不了就算了 */ }
+    return st;
+  };
+  budget.take();
+  const usage = await readUsage(env);
+  const b0 = busyFrom(usage, '', now);
+  if (b0) { st.skipped = b0; return done(); }
+
+  let pages;
+  budget.take(3);
+  try { pages = await listPages(env, { withToken: true }); } catch (e) {
+    if (e instanceof FbSetupError) { st.error = e.code || 'fb_setup'; return done(); }
+    throw e;
+  }
+  budget.take();
+  const snaps = await readSnaps(env);
+  const out = new Map();
+  st.pages = pages.length;
+  for (const page of pages) {
+    if (busyFrom(liveUsage(env, usage), page.id, now)) continue;
+    if (budget.left < 4) { st.overflow++; continue; }
+    const prevPosts = snaps.get(page.id) || [];
+    let list;
+    try {
+      budget.take();
+      const d = await graph(env, 'GET', '/' + page.id + '/published_posts', { since: Math.floor((now - 24 * 60 * MIN) / 1000), limit: 50, fields: POST_FIELDS }, page.token);
+      list = (d && d.data) || [];
+    } catch (e) {
+      if (e instanceof GraphError && isRateLimit(e)) { st.error = 'throttled'; break; }
+      if (e instanceof GraphError) { st.error = 'page:' + page.id + ':' + e.code; continue; }
+      throw e;
+    }
+    let posts = mergeSnap(prevPosts, list, new Map(), now);
+    const ids = pickInsightIds(posts, now);
+    let ins = new Map();
+    if (ids.length && budget.take()) {
+      try { ins = insightsOf(await graph(env, 'GET', '/', { ids: ids.join(','), fields: 'insights.metric(post_media_view,post_clicks)' }, page.token)); } catch (e) {
+        if (e instanceof GraphError && isRateLimit(e)) { st.error = 'throttled'; }
+        else if (!(e instanceof GraphError)) throw e;
+      }
+    }
+    posts = mergeSnap(prevPosts, list, ins, now);
+    const was = new Map(prevPosts.map((p) => [p.id, p]));
+    for (const p of posts) {
+      const o = was.get(p.id);
+      if (o && !(o.views > 0) && p.views > 0) st.viewLag = [...st.viewLag, Math.round((now - p.created) / MIN)].slice(-LAG_KEEP);
+    }
+    st.links += await resolveLinks(env, page, posts, budget, LINK_CAP - st.links);
+    const base = recordBase(snaps.get('base:' + page.id), posts, now);
+    out.set(page.id, posts);
+    out.set('base:' + page.id, base);
+    st.posts += posts.length;
+    if (st.error === 'throttled') break;
+  }
+
+  if (hookOn && guardHook) {
+    try { st.guard = await guardHook.run(env, { snaps: out, pages, budget, now }); } catch (e) { st.error = st.error || 'guard:' + String(e && e.message || e).slice(0, 80); }
+  }
+
+  if (out.size && budget.take()) {
+    await ensureSnap(env);
+    await env.DB.batch([...out.entries()].map(([k, v]) => env.DB.prepare('INSERT INTO fb_trend_snap (page, at, v) VALUES (?, ?, ?) ON CONFLICT(page) DO UPDATE SET at = excluded.at, v = excluded.v').bind(k, now, JSON.stringify(v))));
+  }
+  if (budget.take(2)) await flushUsage(env, now);
+  return done();
+}

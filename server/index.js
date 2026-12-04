@@ -18,6 +18,9 @@ import { adminSelfReg } from './core/selfreg.js';
 import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
+import { sweep, SWEEP_CRON } from './fb/sweep.js';
+
+const DAILY_CRON = '17 19 * * *';
 
 adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads);
 
@@ -70,6 +73,17 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    const cron = event && event.cron;
+    // 每 4 分鐘：背景巡檢（趨勢採樣＋留言巡檢）
+    if (cron === SWEEP_CRON) {
+      ctx.waitUntil(sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})));
+      return;
+    }
+    // 不認得的 cron（本機 wrangler.toml 拼法不同）：只記錄，不跑清理（清理與續期不能每幾分鐘跑）
+    if (cron !== DAILY_CRON) {
+      ctx.waitUntil(logEvent(env, 'cron', 'unknown_cron', '', String(cron || '')).catch(() => {}));
+      return;
+    }
     // 每天 03:17（UTC 19:17）清理日誌與排程發布操作紀錄（90 天）、防重複發文紀錄（7 天）、留言守門紀錄（30 天）
     ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
   }
