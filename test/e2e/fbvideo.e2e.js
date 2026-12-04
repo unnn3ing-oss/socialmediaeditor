@@ -86,6 +86,8 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/ig/accounts') return opts.ig ? json(opts.ig) : json([]);
     if (p === '/fb/ig/start') {
       const b = JSON.parse(req.postData()); api.igStart.push(b);
+      const old = igJobs.get(b.ref + ':' + b.page);
+      if (old && old.state === 'uploading') return json({ jobs: [{ ...old, uploaded: old.next }], next: { start: old.next, end: Math.min(old.next + CH, old.size) } });   // 接著傳
       const j = { uploadId: b.ref, page: 'ig:' + b.page, igPage: b.page, kind: 'ig', name: b.name, size: b.size, state: 'uploading', next: 0, at: b.at ?? null, error: '', permalink: '', cover: 'done', created: Date.now(), sent: true };
       igJobs.set(b.ref + ':' + b.page, j);
       return json({ jobs: [{ ...j, uploaded: 0 }], next: { start: 0, end: Math.min(CH, b.size) } });
@@ -93,6 +95,8 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/ig/chunk') {
       const id = url.searchParams.get('u'), pg = url.searchParams.get('p'), s = Number(url.searchParams.get('start')), len = req.postDataBuffer().length;
       api.igChunk.push([id, pg, s, len]);
+      const bad = (opts.igFail || []).find((x) => x.start === s && !x.used);
+      if (bad) { bad.used = true; return json({ ok: false, code: bad.code, error: bad.code === 'busy' ? '伺服器暫時忙碌，請稍後再試。' : '需要登入。' }, bad.code === 'busy' ? 503 : 401); }
       const j = igJobs.get(id + ':' + pg); j.next = s + len;
       if (j.next >= j.size) j.state = j.at ? 'scheduled' : 'processing';
       return json({ jobs: [{ ...j, uploaded: j.state === 'uploading' ? j.next : j.size }], next: j.state === 'uploading' ? { start: j.next, end: Math.min(j.next + CH, j.size) } : null });
@@ -692,6 +696,31 @@ test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、
   assert.ok(rows.some((r) => r[0] === '新聞 IG' && /已發布/.test(r[1])), JSON.stringify(rows));
   assert.equal(await page.locator('#logList a.log-open[href^="https://www.instagram.com/"]').count(), 1);
   if (SHOT) await page.locator('#tab-log').screenshot({ path: SHOT + '/ig-log.png' });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Instagram：分段遇到伺服器忙碌自動重試；失敗後「重新上傳 IG」從斷掉的地方接著傳、不重發臉書', async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, igFail: [{ start: 400, code: 'busy' }, { start: 800, code: 'unauthorized' }] });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_IG_重試.mp4', 'tall'));
+  await page.waitForSelector(ED);
+  await pickPage(page, '111');
+  await pickPage(page, 'ig:111');
+  await page.fill(ED + ' .msg', '小編文\n【IG 重試】\n#tag');
+  await until(async () => (await page.evaluate(() => document.querySelector('.ed:not([hidden]) .up-list')?.textContent || '')).includes('上傳完成') || api.chunk.length >= 3);
+  await page.click('#sendBtn');
+  await until(async () => (await page.textContent(ED + ' .up-list')).includes('需要登入'), 15000);
+  assert.deepEqual(api.igChunk.map((c) => c[2]), [0, 400, 400, 800], 'busy 自動重試；需要登入不重試');
+  const retry = page.locator(ED + ' .up-ig-retry');
+  await retry.waitFor({ state: 'visible' });
+  const pubN = api.publish.length;
+  await retry.click();
+  await until(async () => (await page.textContent(ED + ' .up-list')).includes('已發布'), 15000);
+  assert.equal(api.igStart.length, 2);
+  assert.equal(api.igChunk.filter((c) => c[2] === 0).length, 1, '接著傳，不從頭');
+  assert.equal(api.publish.length, pubN, '不重發臉書');
+  assert.ok(await retry.isHidden());
   assert.deepEqual(errors, []);
   await page.close();
 });

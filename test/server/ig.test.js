@@ -219,3 +219,46 @@ test('cachedIgNames：只讀 KV 快取對 IG 帳號名稱，不打臉書', async
     assert.equal(m.size, 1); assert.equal(calls, 0);
   } finally { globalThis.fetch = saved; }
 });
+
+test('重新上傳 IG：上傳到一半失敗 → start 沿用同一個容器、從斷掉的位置接著傳；IG_CHUNK 16MB', async (t) => {
+  assert.equal((await import('../../server/fb/ig.js')).IG_CHUNK, 16 * 1024 * 1024);
+  let fail = false;
+  const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => (fail ? gErr(100, 400, 'bad chunk') : { success: true }) });
+  await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  let r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(4));
+  fail = true;
+  r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=4`, undefined, bytes(6));
+  assert.equal(r.body.data.jobs[0].state, 'failed');
+  assert.equal(r.body.data.next, null);
+  fail = false;
+  r = await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.data.next, { start: 4, end: 10 });
+  assert.equal(r.body.data.jobs[0].state, 'uploading');
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 1, '不重建容器');
+  r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=4`, undefined, bytes(6));
+  assert.equal(r.body.data.jobs[0].state, 'processing');
+});
+
+test('第一段就失敗：重新上傳 IG 重建容器從頭傳', async (t) => {
+  const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => gErr(100, 400, 'bad chunk') });
+  await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(4));
+  const r = await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  assert.deepEqual(r.body.data.next, { start: 0, end: 10 });
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 2);
+});
+
+test('登入檢查讀名單時資料庫出錯：回 busy（503），不是需要登入；記錯誤紀錄', async (t) => {
+  const { env, headers } = await setup(t, { ...IGACCT });
+  const prep = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => { if (/FROM staff s LEFT JOIN/.test(sql)) throw new Error('D1_ERROR: Network connection lost'); return prep(sql); };
+  const r = await call(env, headers, '/fb/ig/accounts');
+  assert.equal(r.status, 503);
+  assert.equal(r.body.code, 'busy');
+  env.DB.prepare = prep;
+  await new Promise((res) => setTimeout(res, 10));
+  const row = await env.DB.prepare("SELECT code, detail FROM logs WHERE code = 'staff_db'").first();
+  assert.ok(row, '有記錯誤紀錄');
+  assert.match(row.detail, /Network connection lost/);
+});

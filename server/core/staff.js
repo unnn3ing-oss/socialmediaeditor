@@ -179,7 +179,7 @@ async function ensureSys(env) {
   await run(env, 'INSERT OR IGNORE INTO staff (id, name, grp, contact, level, enabled, created, updated) VALUES (?, ?, ?, \'\', \'user\', 1, ?, ?)', id, '系統管理者', g.id, now, now);
 }
 
-// 名單內且啟用 → { id, name, group, groupName, perms, level（sys／staff）, pwVer }；系統管理者的 perms 一律全部；否則 null（讀不到資料庫也是 null＝擋下）
+// 名單內且啟用 → { id, name, group, groupName, perms, level（sys／staff）, pwVer }；系統管理者的 perms 一律全部；否則 null（讀不到資料庫丟 StaffDbError，見 findStaff）
 // 記最後使用時間：上次記的早於 SEEN_EVERY 才寫（同一人最多每 5 分鐘寫一次 D1）
 export const SEEN_EVERY = 5 * 60 * 1000;
 // 同一人同時好幾個請求（各自從資料庫讀到舊的 last_seen）：寫入進行中就共用，不重複寫
@@ -194,6 +194,8 @@ export async function touchSeen(env, staff, nowMs = Date.now()) {
   seenWriting.set(staff.id, p);
   await p;
 }
+// 讀名單時資料庫出錯（不是查無此人）：丟這個，由 server/index.js 回 busy（503），不再當成「需要登入」
+export class StaffDbError extends Error {}
 export async function findStaff(env, id) {
   const uid = normId(id);
   if (!uid || !env.DB) return null;
@@ -206,7 +208,7 @@ export async function findStaff(env, id) {
     const perms = level === 'sys' ? PERMS.slice() : r.gname ? parsePerms(r.perms) : [];
     // self：自行註冊、還沒指派權限組（grp 對不到任何權限組；系統管理者除外）
     return { id: r.id, name: r.name, group: r.grp, groupName: r.gname || '', perms, level, self: level !== 'sys' && !r.gname, pwVer: Number(r.pw_ver) || 1, lastSeen: Number(r.last_seen) || 0 };
-  } catch { return null; }
+  } catch (e) { throw new StaffDbError(String((e && e.message) || e).slice(0, 300)); }
 }
 
 // 自己的資料（直播需求單用）：{ id, name, group, contact }

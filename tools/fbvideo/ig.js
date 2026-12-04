@@ -33,26 +33,46 @@ export async function loadIgPages(tb, pages) {
 // 送出臉書成功之後呼叫：依序把 items（[{ page:'ig:111', at }]）傳給 IG。進度寫在 v.ig（和臉書工作同欄位），onChange 通知重畫
 //   結果：v.ig 每筆 { page, state, uploaded, size, error, permalink, cover, coverError, ... }
 export async function runIg(tb, v, items, { caption, onChange }) {
+  v.igCaption = caption;
   v.ig = items.map((x) => ({ page: x.page, igPage: x.page.slice(IG_PREFIX.length), kind: 'ig', state: 'uploading', uploaded: 0, size: v.size, error: '', permalink: '', at: x.at || null, sent: true }));
   onChange();
-  const ref = v.sentRef || v.uploadId;
-  for (const j of v.ig) {
-    const set = (r) => { const n = (r && r.jobs && r.jobs[0]) || null; if (n) Object.assign(j, n, { page: j.page }); onChange(); return r; };
-    try {
-      let r = set(await tb.api.call('/fb/ig/start', { method: 'POST', body: { ref, page: j.igPage, name: v.name, size: v.size, caption, at: j.at, duration: Number.isFinite(v.duration) ? v.duration : undefined } }));
-      let guard = 0;
-      while (r.next && j.state === 'uploading') {
-        if (++guard > 5000) throw new Error('上傳段數太多');
-        const { start, end } = r.next;
-        let err = null;
-        for (let k = 0; k <= RETRY; k++) {
-          try { r = set(await tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true })); err = null; break; }
-          catch (e) { err = e; if (e && /^(bad_request|forbidden|unauthorized)$/.test(e.code || '')) break; await new Promise((res) => setTimeout(res, 2000 * (k + 1))); }
-        }
-        if (err) throw err;
-      }
-    } catch (e) { j.state = 'failed'; j.error = (e && e.message) || '上傳失敗'; onChange(); }
+  for (const j of v.ig) await uploadOne(tb, v, j, onChange);
+}
+// 重新上傳 IG：只重跑失敗的。後端還在上傳階段（或上傳到一半失敗）就從斷掉的位置接著傳，不重發臉書
+export async function retryIg(tb, v, onChange) {
+  const list = (v.ig || []).filter((j) => j.state === 'failed');
+  for (const j of list) {
+    Object.assign(j, { state: 'uploading', error: '' });
+    // 排程時間已經過了：改成立即發布（後端不收過去的時間）
+    if (j.at && j.at * 1000 < Date.now() + IG_MIN_LEAD * 1000) j.at = null;
+    onChange();
+    await uploadOne(tb, v, j, onChange);
   }
+}
+export const igRetryable = (v) => !!(v.ig && v.igCaption && v.ig.some((j) => j.state === 'failed'));
+
+// 暫時性錯誤（伺服器忙碌、網路斷、5xx）重試；權限／內容錯誤不重試
+const hardErr = (e) => e && /^(bad_request|forbidden|unauthorized|fb_no_perm|fb_forbidden|fb_need_staff|fb_self_pending|fb_bad_time|too_large|not_found)$/.test(e.code || '');
+async function withRetry(fn) {
+  let err = null;
+  for (let k = 0; k <= RETRY; k++) {
+    try { return await fn(); }
+    catch (e) { err = e; if (hardErr(e)) break; if (k < RETRY) await new Promise((res) => setTimeout(res, (e && e.code === 'busy' ? 3000 : 2000) * (k + 1))); }
+  }
+  throw err;
+}
+async function uploadOne(tb, v, j, onChange) {
+  const ref = v.sentRef || v.uploadId;
+  const set = (r) => { const n = (r && r.jobs && r.jobs[0]) || null; if (n) Object.assign(j, n, { page: j.page }); onChange(); return r; };
+  try {
+    let r = set(await withRetry(() => tb.api.call('/fb/ig/start', { method: 'POST', body: { ref, page: j.igPage, name: v.name, size: v.size, caption: v.igCaption, at: j.at || null, duration: Number.isFinite(v.duration) ? v.duration : undefined } })));
+    let guard = 0;
+    while (r.next && j.state === 'uploading') {
+      if (++guard > 5000) throw new Error('上傳段數太多');
+      const { start, end } = r.next;
+      r = set(await withRetry(() => tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true })));
+    }
+  } catch (e) { j.state = 'failed'; j.error = (e && e.message) || '上傳失敗'; onChange(); }
 }
 // 送出後追蹤：還在處理／排程的每 8 秒問一次（排程的只問到確定進入「已排程」為止，不一直等到發布）
 export async function pollIg(tb, v, onChange) {

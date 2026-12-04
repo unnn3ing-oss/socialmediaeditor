@@ -4,14 +4,14 @@ import { json, fail, preflight } from './core/http.js';
 import { handleAuth } from './core/auth.js';
 import { handleAssets } from './core/assets.js';
 import { handleAdmin, adminExtras } from './core/admin.js';
-import { handleLogs, adminLogs, cleanup } from './core/logs.js';
+import { handleLogs, adminLogs, cleanup, logEvent } from './core/logs.js';
 import { handleFetch } from './core/fetch.js';
 import { handleFb, adminFb } from './fb/index.js';
 import { handleFbHook } from './fb/webhook.js';
 import { adminGuard, cleanupGuard } from './fb/guard.js';
 import { cleanupSends } from './fb/sends.js';
 import { cleanupNotices } from './fb/notices.js';
-import { adminStaff, cleanupAudit } from './core/staff.js';
+import { adminStaff, cleanupAudit, StaffDbError } from './core/staff.js';
 import { adminMsgs, cleanupMsgs } from './core/msgs.js';
 import { handleSiteVis, adminSiteVis } from './core/sitevis.js';
 import { adminSelfReg } from './core/selfreg.js';
@@ -59,6 +59,12 @@ export default {
       }
       return fail(request, env, 'not_found');
     } catch (e) {
+      // 讀員工名單時資料庫暫時出錯：回 busy（前端可重試），原文記錯誤紀錄
+      if (e instanceof StaffDbError) {
+        const p = logEvent(env, 'auth', 'staff_db', '', e.message).catch(() => {});
+        if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+        return fail(request, env, 'busy');
+      }
       return json(request, env, { ok: false, code: 'misconfigured', error: '後端發生未預期的錯誤。' }, 500);
     }
   },

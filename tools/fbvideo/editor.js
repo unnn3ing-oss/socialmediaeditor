@@ -303,6 +303,12 @@ export function createEditor(v, ctx) {
     fx.busy(upRestart, '重新上傳中');
     try { await ctx.restart(v); } finally { if (v.upload === 'error') fx.fail(upRestart, '重新上傳'); else fx.idle(upRestart, '重新上傳'); }
   });
+  // 重新上傳 IG：只重跑失敗的 IG，從斷掉的地方接著傳，不重發臉書
+  const upIgRetry = q('.up-ig-retry');
+  upIgRetry.addEventListener('click', async () => {
+    fx.busy(upIgRetry, '重新上傳中');
+    try { await ctx.retryIg(v); } finally { if ((v.ig || []).some((j) => j.state === 'failed')) fx.fail(upIgRetry, '重新上傳 IG'); else fx.idle(upIgRetry, '重新上傳 IG'); renderUpload(); }
+  });
   function renderUpload() {
     const igJobs = (v.ig || []).filter((j) => j.state !== 'canceled');
     const jobs = v.jobs.filter((j) => j.state !== 'canceled');
@@ -341,6 +347,7 @@ export function createEditor(v, ctx) {
     if (!text && igJobs.length) { upMsg.textContent = igJobs.some((j) => j.state === 'uploading') ? 'Instagram 上傳中' : 'Instagram 已送出'; }
     upBox.hidden = !upMsg.textContent && !jobs.length && !igJobs.length;
     upRestart.hidden = !(v.upload === 'stopped' || v.upload === 'error');
+    if (!upIgRetry.classList.contains('fx-busy') && upIgRetry.getAttribute('aria-busy') !== 'true') upIgRetry.hidden = !ctx.igRetryable(v);
     ctx.footChanged();
   }
 

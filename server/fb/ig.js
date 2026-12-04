@@ -19,7 +19,7 @@ import { ruploadPart, validUploadId, errText } from './video.js';
 import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
 import { putPublic, dropPublic } from '../core/pubimg.js';
 
-export const IG_CHUNK = 32 * 1024 * 1024;          // 一段最多 32MB（Worker 請求與記憶體上限內）
+export const IG_CHUNK = 16 * 1024 * 1024;          // 一段最多 16MB（使用者指定；每次請求短、記憶體少、失敗重傳量小）
 export const IG_MAX_SIZE = 300 * 1024 * 1024;      // 文件：Reels 檔案上限 300MB
 export const IG_MIN_SEC = 3, IG_MAX_SEC = 15 * 60; // 文件：Reels 長度 3 秒～15 分鐘
 export const IG_COVER_MAX = 8 * 1024 * 1024;        // 文件：Reels 封面 JPEG、8MB
@@ -149,6 +149,12 @@ export async function startIg(env, form, who, origin = '') {
   if (!t) return { error: 'bad_request', message: '找不到這個粉專（token 沒有管理權限）' };
   const old = (await rows(env, form.ref, form.page))[0];
   if (old && !['failed', 'canceled'].includes(old.state)) return { jobs: [view(old)], next: old.state === 'uploading' ? { start: old.next_start, end: Math.min(old.size, old.next_start + IG_CHUNK) } : null };
+  // 重新上傳 IG：上傳到一半失敗（影片容器已建好、還沒傳完、未滿 23 小時）→ 從斷掉的位置接著傳，說明沿用建立容器時的（容器建好就不能改）
+  //   推論：rupload 可用 offset 接續（文件只寫 offset header），接不上會再失敗，下次重試仍從同位置；排程時間改用這次送來的
+  if (old && old.state === 'failed' && old.container && old.upload_url && old.next_start > 0 && old.next_start < old.size && Date.now() - old.created < IG_MAX_LEAD * 1000) {
+    await upd(env, old, { state: 'uploading', error: '', at: form.at });
+    return { jobs: [view(old)], next: { start: old.next_start, end: Math.min(old.size, old.next_start + IG_CHUNK) } };
+  }
   let acct;
   try { acct = await igAccount(env, form.page, t.token); }
   catch (e) { if (!(e instanceof GraphError)) throw e; return { error: 'fb_error', message: 'Instagram：' + permReason(e) }; }
@@ -200,7 +206,7 @@ export async function chunkIg(env, ref, page, start, bytes) {
     try { await ruploadPart(r, t.token, start, bytes); } catch (e) { if (!retryable(e)) throw e; await ruploadPart(r, t.token, start, bytes); }
   } catch (e) {
     if (!(e instanceof GraphError)) throw e;
-    await dropCover(env, r);
+    // 不刪封面暫存：重新上傳 IG 會接著用同一個容器（cover_url 指向它），沒用到的由 cron 2 天後清
     await upd(env, r, { state: 'failed', error: `Instagram ${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` });
     return wrap();
   }

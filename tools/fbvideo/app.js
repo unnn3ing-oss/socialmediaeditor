@@ -11,7 +11,7 @@ import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
 import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt } from './util.js';
 import * as fx from '../../ui/fx.js';
-import { isIg, loadIgPages, runIg, pollIg, igBusy } from './ig.js';
+import { isIg, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
 
 tb.init('fbvideo');
@@ -255,6 +255,8 @@ const edCtx = {
     sync();
   },
   restart: (v) => restartUpload(v, false),
+  retryIg: (v) => retryIgFor(v),
+  igRetryable,
   footChanged: () => renderFoot()
 };
 // 已上傳但還沒送出的粉專：取消它的工作階段
@@ -599,11 +601,25 @@ function startIg(v, items, caption) {
   igChain = igChain.then(async () => {
     const draw = () => { v.ed.renderUpload(); renderQueue(); updateBusy(); };
     await runIg(tb, v, items, { caption, onChange: draw });
-    draw();
-    const bad = (v.ig || []).filter((j) => ['failed', 'unknown'].includes(j.state));
-    toast(bad.length ? `Instagram 沒有發出：${bad.map((j) => pageName(j.page) + '（' + j.error + '）').join('；')}` : 'Instagram 已送出：' + (v.ed.titleText() || v.name), null, bad.length ? 12000 : 5000);
-    await pollIg(tb, v, draw);
+    await igDone(v, draw);
   }).catch(() => {});
+}
+// 重新上傳 IG（編輯區按鈕）：排在同一條 IG 佇列；回傳的 promise 在傳完（還沒追蹤處理進度）時結束，按鈕才不會一直轉圈
+function retryIgFor(v) {
+  let uploaded;
+  const done = new Promise((res) => { uploaded = res; });
+  igChain = igChain.then(async () => {
+    const draw = () => { v.ed.renderUpload(); renderQueue(); updateBusy(); };
+    try { await retryIg(tb, v, draw); } finally { uploaded(); }
+    await igDone(v, draw);
+  }).catch(() => {});
+  return done;
+}
+async function igDone(v, draw) {
+  draw();
+  const bad = (v.ig || []).filter((j) => ['failed', 'unknown'].includes(j.state));
+  toast(bad.length ? `Instagram 沒有發出：${bad.map((j) => pageName(j.page) + '（' + j.error + '）').join('；')}` : 'Instagram 已送出：' + (v.ed.titleText() || v.name), null, bad.length ? 12000 : 5000);
+  await pollIg(tb, v, draw);
 }
 const crossOpen = (j) => (j.cross || []).some((c) => c.status === 'pending' || c.status === 'posting');
 // 送出後追蹤：處理中的每 6 秒問一次，最多 15 分鐘（多文等臉書處理影片，最多再等到 45 分鐘）
