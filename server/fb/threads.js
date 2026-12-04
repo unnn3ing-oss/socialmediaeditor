@@ -271,6 +271,7 @@ export async function adminThreads(request, env, path, who) {
 
 // ---- 發文工作（jobs.js kind 'threads'）----
 const sleepSec = { text: 5, media: 30, child: 20, reply: 5 };
+export const PREP_SEC = 180;   // 排程提早 3 分鐘準備（建 container＋等處理），發布仍在設定時間
 async function ready(token, id, S, key) {
   // 回 null＝可以發布；否則回 { wait } 或 { fail }
   if (S[key] && Date.now() < S[key]) return { wait: Math.ceil((S[key] - Date.now()) / 1000) };
@@ -307,6 +308,11 @@ async function step(job, token) {
     }
     const r = await ready(token, S.container, S, 'readyAt');
     if (r) return r;
+    // 排程：提早 PREP_SEC 秒開始準備，處理完先等到使用者設定的時間才發布（準時，2026-12-04）
+    if (P.pubAt && !S.postId && !S.unsure) {
+      const left = P.pubAt * 1000 - Date.now();
+      if (left > 500) return { wait: Math.max(1, Math.ceil(left / 1000)) };
+    }
     if (!S.pubAt) S.pubAt = Date.now();
     if (S.unsure) {
       const f = await findRecent(token, P, S);
@@ -447,7 +453,8 @@ export function registerThreads(route) {
       if (replies.some((x) => threadsLen(x.text) > TH_MAX_TEXT)) throw new ThreadsError('回覆內容超過 ' + TH_MAX_TEXT + ' 字，請縮短（連結回覆、警語、第 2、3 則都一樣）。');
       const jobId = 'th-' + f.account + '-' + [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('');
       const title = f.text.split('\n').map((l) => l.trim()).find(Boolean) || '';
-      await armJob(env, jobId, { kind: 'threads', at: scheduled ? f.at : now, payload: { account: f.account, username: acc.username, text: f.text.trim(), images, replies, by: me.who && me.who.uid, kind: f.kind, title: title.slice(0, 40) } });
+      // 排程：提早 PREP_SEC 秒建內容、等 Threads 處理，時間到才發布（payload.pubAt）；立即發布照舊
+      await armJob(env, jobId, { kind: 'threads', at: scheduled ? Math.max(now, f.at - PREP_SEC) : now, payload: { ...(scheduled ? { pubAt: f.at } : {}), account: f.account, username: acc.username, text: f.text.trim(), images, replies, by: me.who && me.who.uid, kind: f.kind, title: title.slice(0, 40) } });
       if (f.sendId) await finishSend(env, f.sendId, key, 'ok', jobId);
       await audit(env, me.who, scheduled ? 'threads_schedule' : 'threads_publish', f.account, jobId, [scheduled ? 'at=' + f.at : '', f.kind ? 'kind=' + f.kind : ''].filter(Boolean).join(' '));
       return ok(request, env, { ok: true, jobId, scheduled, ...(scheduled ? { at: f.at } : {}) });

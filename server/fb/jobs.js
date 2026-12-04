@@ -69,5 +69,5 @@ export async function jobAlarm(state, env, job) {
   if (ended(job)) {
     if (h && typeof h.ended === 'function') { try { await h.ended(env, job); } catch { /* 收尾失敗不影響 */ } }
     await s.setAlarm(Date.now() + JOB_PURGE);
-  } else await s.setAlarm(Date.now() + Math.max(5, Number(out && out.wait) || 60) * 1000);
+  } else await s.setAlarm(Date.now() + Math.max(1, Number(out && out.wait) || 60) * 1000);   // 最短 1 秒（Threads 排程等到設定時間要準）
 }

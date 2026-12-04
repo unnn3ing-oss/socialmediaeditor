@@ -247,7 +247,27 @@ test('路由：>500 字擋下；正常送出建立排程工作（圖片進 R2 �
   assert.equal(r3.status, 400);
   const r4 = await (await post.h(postReq(mkForm({ account: '111', text: 'x', at: String(Math.floor(Date.now() / 1000) + 7200) })), env, {}, [], J_ME)).json();
   assert.equal(r4.data.scheduled, true);
-  assert.equal(ft.calls[1].body.at, r4.data.at);
+  assert.equal(ft.calls[1].body.at, r4.data.at - 180, '排程提早 3 分鐘開始準備');
+  assert.equal(ft.calls[1].body.payload.pubAt, r4.data.at, '發布時間＝使用者設定的時間');
+});
+
+test('排程準時：內容準備好後等到 pubAt 才發布，到點立刻發布', async (t) => {
+  await load();
+  const env = mkEnv(); await addAccount(env);
+  const f = stub(threadsFake()); t.after(f.restore);
+  const h = await import('../../server/fb/jobs.js');
+  let job = mkJob({ account: '111', username: 'tbx', text: '準時', images: [], replies: [], pubAt: Math.floor(Date.now() / 1000) + 120 });
+  let alarm = 0;
+  const st = { storage: { async put(k, v) { job = v; }, async setAlarm(ms) { alarm = ms; }, async deleteAlarm() {}, async deleteAll() {}, async get() { return job; } } };
+  await h.jobAlarm(st, env, job);                       // 建 container
+  job.state.readyAt = 0;
+  await h.jobAlarm(st, env, job);                       // 處理完，但還沒到時間
+  assert.equal(f.calls.filter((c) => c.path === '/v1.0/me/threads_publish').length, 0, '還沒到時間不發布');
+  assert.ok(Math.abs(alarm - job.payload.pubAt * 1000) < 2000, '下次叫醒＝設定時間');
+  job.payload.pubAt = Math.floor(Date.now() / 1000) - 1;  // 時間到
+  await h.jobAlarm(st, env, job);
+  assert.equal(f.calls.filter((c) => c.path === '/v1.0/me/threads_publish').length, 1);
+  assert.equal(job.state.postId, 'PC1');
 });
 
 test('路由：帳號清單只回顯示中的、不含權杖；管理設定驗證與排序', async () => {

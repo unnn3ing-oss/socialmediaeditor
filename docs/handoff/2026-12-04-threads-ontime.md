@@ -12,4 +12,5 @@
 `server/fb/threads.js`：armJob 的 at＝排程時間−180 秒（不早於現在），payload 帶 `pubAt`；step 在 publish 前若現在 < pubAt 就 wait 到 pubAt。
 
 ## 下一步
-- [ ] 實作＋單元測試 → 等使用者說推
+- [x] 實作（`PREP_SEC=180`、payload.pubAt、step 發布前等到 pubAt；jobs.js 最短等待 5→1 秒）＋單元測試（threads 12、fb-jobs 2）
+- [ ] 等使用者說推
