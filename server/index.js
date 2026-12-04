@@ -16,8 +16,10 @@ import { adminMsgs, cleanupMsgs } from './core/msgs.js';
 import { handleSiteVis, adminSiteVis } from './core/sitevis.js';
 import { adminSelfReg } from './core/selfreg.js';
 import { blockAiBot } from './core/aibots.js';
+import { handlePublic, cleanupPublic } from './core/pubimg.js';
+import { adminThreads, threadsCron } from './fb/threads.js';
 
-adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg);
+adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads);
 
 const TOOL_PREFIX = /^\/t\/([a-z][a-z0-9-]{1,30})(\/.*)?$/;
 
@@ -38,6 +40,8 @@ export default {
     try {
       if (request.method === 'OPTIONS') return preflight(request, env);
       const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
+      const pub = await handlePublic(request, env, path);   // /pub/<名>：給 Threads／IG 抓的暫存圖片，不擋爬蟲（Meta 用 cURL 抓）
+      if (pub) return pub;
       const bot = blockAiBot(request, path);   // 防 AI 解析：自報身分的 AI 爬蟲一律 403
       if (bot) return bot;
 
@@ -60,7 +64,7 @@ export default {
 
   async scheduled(event, env, ctx) {
     // 每天 03:17（UTC 19:17）清理日誌與排程發布操作紀錄（90 天）、防重複發文紀錄（7 天）、留言守門紀錄（30 天）
-    ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now())]));
+    ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
   }
 };
 export { FbCommentTimer } from './fb/timer.js';
