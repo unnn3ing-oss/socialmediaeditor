@@ -360,7 +360,9 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   await page.click('#schedList li >> text=改時間');
   const at = Math.floor(Date.now() / 1000) + 3 * 3600;
   const d = new Date(at * 1000);
-  await page.fill('#schedList .edit input', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`);
+  await page.fill('#schedList .edit .ed-date', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`);
+  await page.fill('#schedList .edit .ed-time', `${p2(d.getHours())}${p2(d.getMinutes())}`);   // 4 碼自動補冒號
+  assert.equal(await page.inputValue('#schedList .edit .ed-time'), `${p2(d.getHours())}:${p2(d.getMinutes())}`);
   await page.click('#schedList >> text=確認改時間');
   await page.waitForFunction(() => document.getElementById('schedHint').textContent.includes('共'));
   assert.equal(api.reschedules.length, 1);
@@ -793,6 +795,61 @@ test('U6：開視窗焦點在文章網址、背景 inert（Tab 不跑到背景�
   await page.close();
 });
 
+test('改時間：日期＋時間兩格；預設帶目前排程時間、4 碼自動補冒號、↑↓ 調 10 分、格式不對不送出、Enter 送出', async () => {
+  const { page, api, errors } = await newPage('admin');
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.waitForSelector('#schedList li .act-time');
+  const at0 = await page.$eval('#schedList li', (li) => Number(li.dataset.at));
+  await page.click('#schedList li .act-time');
+  const z = (n) => String(n).padStart(2, '0'), d0 = new Date(at0 * 1000);
+  assert.equal(await page.inputValue('#schedList li .ed-date'), `${d0.getFullYear()}-${z(d0.getMonth() + 1)}-${z(d0.getDate())}`);
+  assert.equal(await page.inputValue('#schedList li .ed-time'), `${z(d0.getHours())}:${z(d0.getMinutes())}`);
+  assert.equal(await page.$eval('#schedList li .ed-time', (e) => e === document.activeElement), true, '展開後聚焦時間欄');
+  assert.equal(await page.locator('#schedList li input[type=datetime-local]').count(), 0);
+  // ↑ 一次＝晚 10 分
+  await page.press('#schedList li .ed-time', 'ArrowUp');
+  const d1 = new Date(at0 * 1000 + 600000);
+  assert.equal(await page.inputValue('#schedList li .ed-time'), `${z(d1.getHours())}:${z(d1.getMinutes())}`);
+  // 格式不對：不送出
+  await page.fill('#schedList li .ed-time', '99');
+  await page.click('#schedList li >> text=確認改時間');
+  await page.waitForFunction(() => document.getElementById('schedHint').textContent.includes('時間格式不對'));
+  assert.equal(api.reschedules.length, 0);
+  assert.equal(await page.inputValue('#schedList li .ed-time'), '99', '打錯的字保留，不偷偷換回');
+  assert.equal(await page.$eval('#schedList li .ed-time', (e) => e.hasAttribute('aria-invalid')), true, '標紅');
+  // 明天 0930，Enter 送出
+  const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(9, 30, 0, 0);
+  await page.fill('#schedList li .ed-date', `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}`);
+  await page.fill('#schedList li .ed-time', '0930');
+  assert.equal(await page.inputValue('#schedList li .ed-time'), '09:30');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-resched-desktop.png'), clip: { x: 0, y: 0, width: 1280, height: 420 } });
+  await page.press('#schedList li .ed-time', 'Enter');
+  await page.waitForFunction(() => document.getElementById('schedHint').textContent.includes('已改時間'));
+  assert.equal(api.reschedules.length, 1);
+  assert.equal(api.reschedules[0].at, Math.floor(t.getTime() / 1000));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+for (const [width, side] of [[360, false], [390, false], [360, true]]) test(`改時間 ${width}px${side ? ' 外掛側邊欄' : ''}：日期與時間同一列、確認鈕在下一列`, async () => {
+  const { page, errors } = await newPage('admin', { width, height: 800 });
+  if (side) await page.route('**/tools/fbpost/index.html', async (r) => {
+    const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace('<html lang="zh-Hant-TW">', '<html lang="zh-Hant-TW" class="is-side">') });
+  });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.waitForSelector('#schedList li .act-time');
+  await page.click('#schedList li .act-time');
+  const b = await page.$$eval('#schedList li .edit > *', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), h: r.height, l: r.left, r: r.right, w: r.width }; }));
+  assert.ok(Math.abs((b[0].t + b[0].h / 2) - (b[1].t + b[1].h / 2)) <= 3, '日期與時間同一列');
+  assert.ok(b[2].t > b[0].t, '確認鈕在下一列');
+  assert.ok(Math.abs(b[0].h - b[1].h) <= 1, '日期與時間同高：' + b[0].h + '／' + b[1].h);
+  assert.ok(b[1].w >= 60 && b[0].w >= 120, '兩格不被擠扁：' + JSON.stringify(b));
+  assert.ok(b[1].r <= width, '不超出畫面');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, `fbpost-resched-${width}${side ? '-side' : ''}.png`), clip: { x: 0, y: 0, width, height: 520 } });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('U7：換粉專自動讀一次、切回不重查；改時間、取消成功只更新該列、不重查', async () => {
   const { page, errors, fbCalls, api } = await newPage('admin');
   await page.goto(srv.url + 'tools/fbpost/index.html');
@@ -815,7 +872,8 @@ test('U7：換粉專自動讀一次、切回不重查；改時間、取消成功
   const before = await page.getAttribute('#schedList li', 'data-at');
   await page.click('#schedList li >> text=改時間');
   const later = new Date(Date.now() + 5 * 3600 * 1000), z = (x) => String(x).padStart(2, '0');
-  await page.fill('#schedList li input[type=datetime-local]', `${later.getFullYear()}-${z(later.getMonth() + 1)}-${z(later.getDate())}T${z(later.getHours())}:${z(later.getMinutes())}`);
+  await page.fill('#schedList li .ed-date', `${later.getFullYear()}-${z(later.getMonth() + 1)}-${z(later.getDate())}`);
+  await page.fill('#schedList li .ed-time', `${z(later.getHours())}:${z(later.getMinutes())}`);
   await page.click('#schedList li >> text=確認改時間');
   await page.waitForFunction((b) => document.querySelector('#schedList li').dataset.at !== b, before);
   assert.equal(api.reschedules.length, 1);

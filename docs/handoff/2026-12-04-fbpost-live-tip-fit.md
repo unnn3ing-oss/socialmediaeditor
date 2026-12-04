@@ -1,5 +1,5 @@
 # 排程發布即時狀態小視窗不超出＋側邊欄標題列一列
-- 狀態：進行中　- 分支：claude/funny-galileo-auut5t　- 最後更新：2026-12-04
+- 狀態：已完成（2026-12-04 併入 main）　- 分支：claude/funny-galileo-auut5t　- 最後更新：2026-12-04
 - 使用者原始需求：外掛側邊欄「會出現訊息顯示不完整、膠囊顯示到第二行去了」；選方案 A，並「把外掛的排程發布四個字拿掉」。
 
 ## 已定案的決定
@@ -25,10 +25,11 @@
 
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `tools/fbpost/manage.js` | 改時間 `build()` | 🚧 |
-| `tools/fbpost/fbpost.css` | 兩格寬度、窄版按鈕換列 | ⬜ |
-| `test/e2e/fbpost.e2e.js` | 改寫改時間測試＋新增 4 碼／↑↓／格式錯 | ⬜ |
+| `tools/fbpost/manage.js` | 改時間 `build()`（打錯不還原：保留原字＋`aria-invalid` 紅框，送出擋；改日期會把錯字換回並清紅框） | ✅ |
+| `tools/fbpost/fbpost.css` | `.ed-date`／`.ed-time`（7em）、≤520px 兩格一列按鈕下一列、`padding-block:0` 與按鈕同高；`.card input[type=date]` 套輸入框樣式；`?v=resched-dt` | ✅ |
+| `test/e2e/fbpost.e2e.js` | 改寫 2 項舊測試＋新增 4 項（電腦、360、390、360 側邊欄） | ✅ |
 
 ## 下一步
 - [x] 第一段（即時狀態）完成，e2e 3 項新測試過；既有 4 項 fbpost 失敗、npm test 871／872 同 main
-- [ ] 第二段實作 → 測試 → 截圖給使用者
+- [x] 第二段實作：fbpost＋compose＋sidepanel e2e 111／115（4 項既有）、npm test 871／872（既有）
+- [x] 使用者說「推」→ 併入 main＋更新 CLAUDE.md 目前進度

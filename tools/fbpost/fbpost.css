@@ -9,7 +9,7 @@
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-default); box-shadow: var(--shadow); }
 .card h2 { font-size: 1.05rem; margin: 18px 0 var(--space-tight); }
 .lbl { display: block; font-weight: 500; margin: var(--space-snug) 0 var(--space-micro); }
-.card textarea, .card input[type=url], .card input[type=file], .card select, .card input[type=datetime-local] { width: 100%; max-width: 100%; font: inherit; padding: var(--space-snug) var(--space-snug); min-height: 44px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: #fff; color: var(--text); }
+.card textarea, .card input[type=url], .card input[type=file], .card select, .card input[type=datetime-local], .card input[type=date] { width: 100%; max-width: 100%; font: inherit; padding: var(--space-snug) var(--space-snug); min-height: 44px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: #fff; color: var(--text); }
 .hint { color: var(--muted); font-size: 13px; margin: var(--space-micro) 0; overflow-wrap: anywhere; }
 .hint.bad, .bad { color: var(--bad-text); }
 .pages, .results, .list { list-style: none; margin: 0 0 var(--space-snug); padding: 0; }
@@ -55,6 +55,10 @@
 .pv.armed .thumb, .pv.armed .noimg { opacity: .5; }
 .pv-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .list .edit input { width: auto !important; max-width: 100%; }
+/* 改時間：日期＋時間兩格（時間約 5 字寬）；上下內距歸零，高度只看各尺寸的 min-height，兩格與按鈕同高 */
+.list .edit input:is(.ed-date, .ed-time) { padding-block: 0; }
+.list .edit .ed-time { width: 7em !important; text-align: center; font-variant-numeric: tabular-nums; }
+.list .edit .ed-time[aria-invalid] { border-color: #d92d20; box-shadow: 0 0 0 1px #d92d20; }
 .dlg { border: 1px solid var(--line); border-radius: var(--radius-dialog); padding: var(--space-comfortable); max-width: min(380px, calc(100vw - 32px)); }
 .dlg h2 { margin: 0 0 var(--space-tight); font-size: 1.1rem; }
 .done-dlg { max-width: min(480px, calc(100vw - 32px)); width: 100%; }
@@ -303,7 +307,9 @@ body.no-scroll { overflow: hidden; }
   .tp-row input { flex: 1 1 120px !important; }
   .bar { gap: var(--space-tight); }
   .bar select { max-width: 100%; }
-  .list .edit input { flex: 1 1 100%; }
+  .list .edit .ed-date { flex: 1 1 0; min-width: 0; }
+  .list .edit .ed-time { flex: 0 0 6em; }
+  .list .edit .btn { flex: 1 1 100%; }
   .dlg, .done-dlg { max-width: calc(100vw - 24px); }
   .timepop { max-width: calc(100vw - 16px); }
   .rd { flex-wrap: wrap; }

@@ -1,5 +1,6 @@
 // 已排程／已發佈：進入自動讀目前粉專（每批 50 則、自動最多 2 批）、換粉專自動讀（同次開頁讀過的用記憶體，按刷新才重查）、分頁、列表／卡片；改時間、刪除
-import { $, errText, bounds, inRange, toLocalInput, commentState, say, confirmBox } from './util.js';
+import { $, errText, commentState, say, confirmBox } from './util.js';
+import { typing, toMs, dateStr, timeStr, step, check, MAX_LEAD_MS } from './time.js';
 import { postKey } from './history.js';
 import * as fx from '../../ui/fx.js';
 import { fbPostUrl } from '../../shell/notices.js';
@@ -284,10 +285,39 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       const li = rowBase(it, it.at * 1000, pageName); li.dataset.at = String(it.at || '');
       const acts = document.createElement('div'); acts.className = 'acts';
       const edit = document.createElement('div'); edit.className = 'edit'; edit.hidden = true;
-      const dt = document.createElement('input'); dt.type = 'datetime-local';
+      // 改時間：日期（內建選擇器）＋時間（文字框，同新增發文：打 4 碼自動補冒號、↑↓ 每次 10 分、打錯標紅不送出、Enter 送出）
+      const dDate = document.createElement('input'); dDate.type = 'date'; dDate.className = 'ed-date'; dDate.setAttribute('aria-label', '日期');
+      const dTime = document.createElement('input'); dTime.type = 'text'; dTime.className = 'ed-time'; dTime.inputMode = 'numeric'; dTime.maxLength = 5;
+      dTime.placeholder = '2130'; dTime.setAttribute('aria-label', '時間（24 小時制，例：2130）'); dTime.autocomplete = 'off';
+      let cur = it.at * 1000;   // 目前選的時間（毫秒）
+      const show = () => { dDate.value = dateStr(cur); if (document.activeElement !== dTime) { dTime.value = timeStr(cur); dTime.removeAttribute('aria-invalid'); } };
+      dDate.addEventListener('change', () => { const ms = toMs(dDate.value, timeStr(cur)); if (ms !== null) cur = ms; show(); });
+      dTime.addEventListener('input', () => {
+        const v = typing(dTime.value);
+        if (v !== dTime.value) dTime.value = v;
+        const ms = toMs(dateStr(cur), dTime.value);
+        if (ms !== null) { cur = ms; dDate.value = dateStr(cur); }
+      });
+      dTime.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); ok.click(); return; }
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault(); cur = step(cur, e.key === 'ArrowUp' ? 1 : -1); dDate.value = dateStr(cur); dTime.value = timeStr(cur);
+      });
+      // 離開欄位：看得懂就整理成 HH:MM；看不懂保留原字並標紅（不偷偷換回舊時間，送出時會擋）
+      dTime.addEventListener('blur', () => {
+        const bad = toMs(dateStr(cur), dTime.value) === null;
+        if (!bad) dTime.value = timeStr(cur);
+        dTime.toggleAttribute('aria-invalid', bad);
+      });
+      dTime.addEventListener('focus', () => dTime.removeAttribute('aria-invalid'));
       const ok = btn('確認改時間', 'btn-primary', async () => {
-        const at = Math.floor(new Date(dt.value).getTime() / 1000);
-        if (!inRange(at)) { say('schedHint', '排程時間必須在 10 分鐘到 30 天之間。', true); return; }
+        // 時間欄還在打（例如只打了 3 碼）：以欄位內容為準，看不懂就提示、不送出
+        const typed = toMs(dDate.value, dTime.value);
+        if (typed === null) { say('schedHint', '時間格式不對（例：2130 或 21:30）', true); dTime.setAttribute('aria-invalid', ''); fx.shake(dTime); return; }
+        cur = typed;
+        const c = check(cur);
+        if (!c.ok) { say('schedHint', c.msg, true); return; }
+        const at = Math.floor(cur / 1000);
         fx.busy(ok, '改時間中');
         try {
           await tb.api.call(`/fb/posts/${encodeURIComponent(it.id)}/reschedule`, { method: 'POST', body: { page, at } });
@@ -297,9 +327,11 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
         }
         catch (e) { fx.fail(ok, '確認改時間'); say('schedHint', errText(e), true); }
       });
-      edit.append(dt, ok);
+      edit.append(dDate, dTime, ok);
       const bEdit = btn('改時間', 'btn-secondary act-time', () => {
-        const { min, max } = bounds(); dt.min = min; dt.max = max; dt.value = toLocalInput(it.at * 1000); edit.hidden = !edit.hidden;
+        const n = Date.now(); dDate.min = dateStr(n); dDate.max = dateStr(n + MAX_LEAD_MS);
+        cur = it.at * 1000; dTime.value = ''; dTime.removeAttribute('aria-invalid'); show(); edit.hidden = !edit.hidden;
+        if (!edit.hidden) { dTime.focus(); dTime.select(); }
       });
       const bCancel = delBtn(async () => {
         if (!await confirmBox('刪除排程貼文', '確定要刪除這則排程貼文嗎？刪除後不會發布，無法復原。')) return;
