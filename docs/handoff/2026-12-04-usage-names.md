@@ -12,4 +12,5 @@
 `server/fb/index.js` `usageState` 回 `kind`、IG 名稱；`server/fb/ig.js` 匯出只讀快取的 IG 名稱對照；`admin/admin.js` `usShow`。
 
 ## 下一步
-- [ ] 實作 → 單元＋admin e2e → 等使用者說推
+- [x] 實作（`cachedIgNames`、`usageState` 回 ig、`usShow` 類型＋未知對象＋title ID）→ ig 單元 10、admin e2e 速率限制 → 
+- [ ] 等使用者說推

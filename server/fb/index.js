@@ -23,7 +23,7 @@ import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
 import { registerReports } from './reports.js';
 import { registerThreads } from './threads.js';
-import { registerIg } from './ig.js';
+import { registerIg, cachedIgNames } from './ig.js';
 
 // 把例外轉成回應：設定錯誤（fb_off／fb_token）、臉書錯誤（fb_error 附原因）
 export function fbFail(request, env, e) {
@@ -388,7 +388,13 @@ async function usageState(env) {
   const u = await readUsage(env);
   const names = new Map();
   try { for (const p of (await pageTokens(env)).values()) names.set(p.id, p.name); } catch { /* 沒權杖也照樣回用量 */ }
-  const pages = Object.entries(u.pages).map(([id, p]) => ({ id, name: names.get(id) || '', ...p })).sort((a, b) => (b.at || 0) - (a.at || 0));
+  // 粉專清單對不到的，再用 IG 帳號快取對（只讀快取、不打臉書；2026-12-04）
+  let ig = new Map();
+  try { ig = await cachedIgNames(env, names.keys()); } catch { /* 對不到就算了 */ }
+  const pages = Object.entries(u.pages).map(([id, p]) => {
+    const g = !names.has(id) && ig.get(id);
+    return { id, ...p, name: names.get(id) || (g ? '@' + (g.username || id) + '（' + (names.get(g.page) || g.page) + ' 的 IG）' : ''), ...(g ? { ig: true } : {}) };
+  }).sort((a, b) => (b.at || 0) - (a.at || 0));
   return { app: u.app, pages, throttle: u.throttle };
 }
 adminRoute('GET', /^\/admin\/fb\/usage$/, async (request, env) => ok(request, env, await usageState(env)));

@@ -207,3 +207,15 @@ test('取消：處理中的工作取消；傳錯誤格式的請求 400', async (
   r = await call(env, headers, '/fb/ig/jobs');
   assert.equal(r.status, 200);
 });
+
+test('cachedIgNames：只讀 KV 快取對 IG 帳號名稱，不打臉書', async () => {
+  const { cachedIgNames } = await import('../../server/fb/ig.js');
+  const kv = new Map([['ig:acct:90111', JSON.stringify({ acct: { id: '17841400000000001', username: 'tbxnews' } })], ['ig:acct:90222', JSON.stringify({ acct: null })]]);
+  const env = { CACHE: { get: async (k, t) => (kv.has(k) ? (t === 'json' ? JSON.parse(kv.get(k)) : kv.get(k)) : null) } };
+  const saved = globalThis.fetch; let calls = 0; globalThis.fetch = async () => { calls++; throw new Error('不該打臉書'); };
+  try {
+    const m = await cachedIgNames(env, ['90111', '90222', '90333']);
+    assert.deepEqual(m.get('17841400000000001'), { username: 'tbxnews', page: '90111' });
+    assert.equal(m.size, 1); assert.equal(calls, 0);
+  } finally { globalThis.fetch = saved; }
+});

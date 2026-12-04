@@ -822,7 +822,8 @@ test('速率限制：App 與各粉專三個 % 長條（≥75 黃、≥90 紅）�
   await page.waitForSelector('#usList li .us-bars');
   assert.equal(await page.locator('#usList > li').count(), 3);
   assert.match(await page.textContent('#usList > li:nth-child(1)'), /App（使用者權杖）.*3 分鐘前/);
-  assert.match(await page.textContent('#usList > li:nth-child(3)'), /粉專 222/);
+  assert.match(await page.textContent('#usList > li:nth-child(3)'), /未知對象 222（不在目前任何權杖組別）.*粉專．/);   // 對不到名稱：寫未知對象＋類型
+  assert.equal(await page.getAttribute('#usList > li:nth-child(3)', 'title'), 'ID：222');
   assert.match(await page.textContent('#usList > li:nth-child(3) .us-regain'), /約 25 分鐘後恢復/);
   const bars = page.locator('#usList > li:nth-child(2) .us-bar');
   assert.deepEqual(await bars.evaluateAll((els) => els.map((e) => [e.getAttribute('aria-valuenow'), e.className])), [['78', 'us-bar warn'], ['10', 'us-bar'], ['92', 'us-bar bad']]);

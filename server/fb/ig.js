@@ -52,6 +52,18 @@ async function igAccount(env, page, token) {
   if (env.CACHE) { try { await env.CACHE.put('ig:acct:' + page, JSON.stringify({ acct }), { expirationTtl: ACCT_TTL }); } catch { /* 快取失敗不影響 */ } }
   return acct;
 }
+// 只讀快取（記憶體＋KV）的 IG 帳號對照：igId → { username, page }；不打臉書（速率限制卡片補名稱用）
+export async function cachedIgNames(env, pageIds) {
+  const out = new Map();
+  await Promise.all([...pageIds].map(async (page) => {
+    let acct = null;
+    const hit = mem.get(page);
+    if (hit) acct = hit.acct;
+    else { try { const c = env.CACHE ? await env.CACHE.get('ig:acct:' + page, 'json') : null; acct = c && c.acct; } catch { acct = null; } }
+    if (acct && acct.id) out.set(String(acct.id), { username: acct.username || '', page });
+  }));
+  return out;
+}
 // 顯示中的粉專各查一次；沒有 IG 的略過，查失敗附原因（igId 空）
 export async function listAccounts(env) {
   const [pages, tokens] = await Promise.all([listPages(env), pageTokens(env)]);

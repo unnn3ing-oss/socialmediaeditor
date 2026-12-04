@@ -630,7 +630,15 @@ if (window.top !== window.self) {
   function usShow(d) {
     var ul = $('usList'); ul.textContent = '';
     if (d.app) ul.appendChild(usItem('App（使用者權杖）', '最後更新：' + usAgo(d.app.at), d.app));
-    (d.pages || []).forEach(function (p) { ul.appendChild(usItem(p.name || ('粉專 ' + p.id), '粉專．最後更新：' + usAgo(p.at), p)); });
+    // 類型＝臉書在用量標頭寫的 type；對不到名稱的寫「未知對象」，游標看完整 ID（2026-12-04）
+    var US_TYPE = { pages: '粉專', instagram: 'Instagram', ads_management: '廣告', ads_insights: '廣告', custom_audience: '廣告' };
+    (d.pages || []).forEach(function (p) {
+      var kind = p.ig ? 'Instagram' : (US_TYPE[p.type] || (p.type ? '其他（' + p.type + '）' : '粉專'));
+      var short = p.id.length > 8 ? p.id.slice(0, 4) + '…' + p.id.slice(-4) : p.id;
+      var li = usItem(p.name || ('未知對象 ' + short + '（不在目前任何權杖組別）'), kind + '．最後更新：' + usAgo(p.at), p);
+      li.title = 'ID：' + p.id;
+      ul.appendChild(li);
+    });
     if (!ul.children.length) { var li = document.createElement('li'); li.textContent = '還沒有用量資料：工具呼叫臉書後會出現，或按「立即查詢」。'; ul.appendChild(li); }
     var th = $('usThrottle');
     th.hidden = !d.throttle;
