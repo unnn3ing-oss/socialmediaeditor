@@ -123,3 +123,24 @@ test('scheduled：*/4 跑巡檢、17 19 跑清理、其他 cron 什麼都不做'
   await run('17 19 * * *');
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM logs WHERE tool = 'gone'").get().n, 0);
 });
+
+test('管理頁 /admin/fb/trend：讀設定與巡檢摘要（入帳延遲中位數）、存設定擋範圍外', async (t) => {
+  const f = installFetch({}); t.after(f.restore);
+  const env = mkEnv({ SYS_STAFF_ID: 'SYS1' });
+  const { signToken } = await import('../../server/core/token.js');
+  const h = { authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'admin', Math.floor(Date.now() / 1000) + 600)), 'content-type': 'application/json', origin: 'https://unnn3ing-oss.github.io' };
+  const w = await worker();
+  const req = (method, body) => w.fetch(new Request('https://api.test/admin/fb/trend', { method, headers: h, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil() {} });
+  let r = await req('POST', { on: true, surgeX: 99 });
+  assert.equal(r.status, 400);
+  r = await req('POST', { on: true, surgeX: 4 });
+  assert.equal(r.status, 200);
+  const s = await sw();
+  await env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, 0) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('sweep_state', JSON.stringify({ at: 5, viewLag: [10, 30, 20], posts: 9 })).run();
+  const d = (await (await req('GET')).json()).data;
+  assert.equal(d.cfg.on, true);
+  assert.equal(d.cfg.surgeX, 4);
+  assert.equal(d.state.lagMedian, 20);
+  assert.equal(d.state.lagN, 3);
+  assert.equal((await s.readTrendCfg(env)).surgeX, 4);
+});

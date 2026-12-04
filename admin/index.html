@@ -152,6 +152,21 @@
         <label>hashtag 按鈕（每行一個，例：<code>#國際</code>）<textarea id="vsTags" rows="4"></textarea></label>
         <div class="row"><button id="vsSave" class="primary" type="button">儲存</button></div>
       </section>
+      <section class="card" id="trCard" data-card="trend">
+        <h2>趨勢設定（數據報表）</h2>
+        <p>開啟後，後端每 4 分鐘讀一次各粉專近 24 小時的貼文與互動，算出哪些貼文正在衝（數據報表「趨勢」）。剛發的貼文瀏覽數還沒入帳時先看互動（心情＋留言＋分享），入帳後改看瀏覽。</p>
+        <p class="msg" id="trMsg" role="status"></p>
+        <label class="tr-on"><input type="checkbox" id="trOn"> 開啟背景採樣</label>
+        <div class="tr-grid">
+          <label for="trSurge">飆升：每分鐘速度達基準的幾倍</label><input type="number" id="trSurge" min="1.2" max="20" step="0.1">
+          <label for="trRise">上升：達基準的幾倍且比上次快</label><input type="number" id="trRise" min="1.05" max="10" step="0.05">
+          <label for="trMinView">依瀏覽判斷時，每分鐘至少幾次瀏覽</label><input type="number" id="trMinView" min="0" max="100000" step="10">
+          <label for="trMinEng">依互動判斷時，每分鐘至少幾個互動</label><input type="number" id="trMinEng" min="0" max="10000" step="1">
+          <label for="trMinAge">發文至少幾分鐘後才判斷</label><input type="number" id="trMinAge" min="4" max="120" step="1">
+        </div>
+        <p class="fb-hint" id="trState"></p>
+        <div class="row"><button id="trSave" class="primary" type="button">儲存</button></div>
+      </section>
     </div>
 
     <!-- 留言管理 -->

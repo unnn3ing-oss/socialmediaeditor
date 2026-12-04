@@ -60,6 +60,14 @@ export async function readSweepState(env) { return { ...EMPTY_STATE, ...((await 
 // 留言巡檢掛點（Task 5 的 guard.js 設定）：{ enabled(env) → boolean, run(env, ctx) → 統計 }
 let guardHook = null;
 export function setGuardHook(h) { guardHook = h; }
+export async function guardPollOn(env) { try { return !!(guardHook && (await guardHook.enabled(env))); } catch { return false; } }
+const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// 管理頁「趨勢設定」用的摘要
+export async function trendAdminState(env) {
+  const [cfg, st] = await Promise.all([readTrendCfg(env), readSweepState(env)]);
+  const lag = Array.isArray(st.viewLag) ? st.viewLag : [];
+  return { cfg, state: { at: st.at, skipped: st.skipped, error: st.error, calls: st.calls, pages: st.pages, posts: st.posts, links: st.links, overflow: st.overflow, lagMedian: median(lag), lagN: lag.length, guard: st.guard } };
+}
 
 async function resolveLinks(env, page, posts, budget, cap) {
   let n = 0;

@@ -83,7 +83,7 @@ test('全站開關：只有已解鎖系統管理者；關掉的項目任何人�
   assert.equal((await call(env, '/admin/dash/config', { headers: adm })).status, 403, '未解鎖不能改');
   assert.equal((await call(env, '/admin/dash/config', { headers: d1 })).status, 403);
   const g = (await call(env, '/admin/dash/config', { headers: sys })).body.data;
-  assert.equal(g.items.length, 11, '沒存過＝全部');
+  assert.equal(g.items.length, 12, '沒存過＝全部（含背景巡檢）');
   assert.equal((await post(env, sys, '/admin/dash/config', { items: 'x' })).status, 400);
   const r = await post(env, sys, '/admin/dash/config', { items: ['logs', 'nope', 'access'] });
   assert.deepEqual(r.body.data.items, ['access', 'logs'], '未知 key 剔除、照固定順序');
@@ -109,4 +109,14 @@ test('暫存：5 分鐘內共用；fresh=1 重讀，同一人 10 秒內再按回
   assert.equal(f2.at, f1.at, '同一人 10 秒內回上一份');
   const f3 = await m.snapshot(env, { fresh: true, user: 'V', now: t0 + 6 * 60000 + 6000 });
   assert.notEqual(f3.at, f1.at, '別人不受影響');
+});
+
+test('背景巡檢項目：沒開、正常、太久沒跑、出錯', async () => {
+  const m = await dm();
+  const now = Date.UTC(2026, 11, 5, 6);
+  assert.equal(m.sweepItem({ on: false }, { at: 0 }, now).level, 'info');
+  assert.deepEqual(m.sweepItem({ on: true }, { at: now - 3 * 60000, posts: 40, error: '' }, now), { level: 'ok', text: '3 分鐘前・讀 40 篇' });
+  assert.equal(m.sweepItem({ on: true }, { at: now - 20 * 60000, posts: 1, error: '' }, now).level, 'warn');
+  assert.equal(m.sweepItem({ on: true }, { at: now - 60000, posts: 1, error: 'throttled' }, now).level, 'bad');
+  assert.equal(m.sweepItem({ on: true }, { at: 0 }, now).level, 'warn', '開了但還沒跑過');
 });

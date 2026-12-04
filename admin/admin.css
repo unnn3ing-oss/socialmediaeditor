@@ -285,3 +285,7 @@ table.col-fixed td input[type=text],table.col-fixed td input[type=number],table.
 
 #wnEditor { min-width: 0; margin: 0; padding: 0; border: 0; }
 #wnRows li { margin-block: .4rem; overflow-wrap: anywhere; }
+/* 趨勢設定 */
+.tr-grid{display:grid;grid-template-columns:max-content 120px;gap:var(--space-tight) var(--space-default);align-items:center;margin-top:var(--space-tight)}.tr-grid label{margin:0}
+.tr-on{display:flex;align-items:center;gap:var(--space-tight)}
+@media (max-width:560px){.tr-grid{grid-template-columns:1fr}}

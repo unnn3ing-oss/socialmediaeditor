@@ -27,6 +27,7 @@ export const ROUTES = [
   [/^\/admin\/fb\/(presets|warnings)$/, 'presets'],
   [/^\/admin\/fb\/(comment|video|preview)-opts$/, 'labs'],
   [/^\/admin\/fb\/video-settings$/, 'video'],
+  [/^\/admin\/fb\/trend$/, 'trend'],
   [/^\/admin\/fb\/backgrounds(\/fetch|\/random|\/\d{6,20}(\/img)?)?$/, 'bg'],
   [/^\/admin\/staff-groups(\/\d{1,9})?$/, 'groups'],
   [/^\/admin\/staff(\/[^/]+(\/reset)?)?$/, 'staff'],

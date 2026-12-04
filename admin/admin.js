@@ -478,6 +478,7 @@ if (window.top !== window.self) {
     if (can('pages')) jobs.push(pgLoad());
     if (can('presets')) jobs.push(psLoad(), wnLoad());
     if (can('video')) jobs.push(vsLoad());
+    if (can('trend')) jobs.push(trLoad());
     if (can('bg')) jobs.push(bgLoad());
     if (can('webhook')) jobs.push(whLoad());
     if (can('thacct')) jobs.push(thLoad());
@@ -1007,6 +1008,34 @@ if (window.top !== window.self) {
       else say($('vsMsg'), res.error || '儲存失敗。', 'err');
     }).catch(function () { say($('vsMsg'), '連不上後端，請稍後再試。', 'err'); })
       .then(function () { fxEnd($('vsSave'), $('vsMsg'), '已儲存'); });
+  };
+
+  // ---- 趨勢設定（/admin/fb/trend）----
+  function trAgo(ms) { var d = Math.max(0, Date.now() - ms); return d < 60000 ? '剛剛' : d < 3600000 ? Math.floor(d / 60000) + ' 分鐘前' : Math.floor(d / 3600000) + ' 小時前'; }
+  function trShow(d) {
+    var c = d.cfg, s = d.state;
+    $('trOn').checked = !!c.on; $('trSurge').value = c.surgeX; $('trRise').value = c.riseX; $('trMinView').value = c.minView; $('trMinEng').value = c.minEng; $('trMinAge').value = c.minAgeMin;
+    var t = !s.at ? (c.on ? '已開啟，還沒跑過（確認後端的 wrangler.toml 有每 4 分鐘的 cron）。' : '目前沒有開啟。')
+      : '上次巡檢：' + trAgo(s.at) + '，讀 ' + (s.pages || 0) + ' 個粉專、' + (s.posts || 0) + ' 篇，用了 ' + (s.calls || 0) + ' 次呼叫' + (s.skipped ? '（略過：' + s.skipped + '）' : '') + (s.error ? '，錯誤：' + s.error : '') + '。';
+    t += s.lagN ? ' 瀏覽數入帳延遲：發文後約 ' + s.lagMedian + ' 分鐘（' + s.lagN + ' 篇的中位數）。' : ' 瀏覽數入帳延遲：還沒量到（要有貼文從 0 變成有瀏覽）。';
+    $('trState').textContent = t;
+  }
+  function trLoad() {
+    say($('trMsg'), '讀取中');
+    return api('/admin/fb/trend').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      trShow(res.data); say($('trMsg'), '');
+    }).catch(function (e) { say($('trMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('trSave').onclick = function () {
+    var body = { on: $('trOn').checked, surgeX: Number($('trSurge').value), riseX: Number($('trRise').value), minView: Number($('trMinView').value), minEng: Number($('trMinEng').value), minAgeMin: Number($('trMinAge').value) };
+    fxStart($('trSave'), '儲存中'); say($('trMsg'), '儲存中');
+    api('/admin/fb/trend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      if (res.ok) { trShow(res.data); say($('trMsg'), '已儲存', 'good'); }
+      else if (res.code === 'unauthorized') expired();
+      else say($('trMsg'), res.code === 'bad_request' ? '數字超出範圍，請檢查。' : (res.error || '儲存失敗。'), 'err');
+    }).catch(function () { say($('trMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd($('trSave'), $('trMsg'), '已儲存'); });
   };
 
   // ---- 活動留言（/admin/fb/presets）----
@@ -1902,7 +1931,7 @@ if (window.top !== window.self) {
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
   // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
-    post: [['pages', '粉專設定', 'pgCard', 1], ['threads', 'Threads 帳號', 'thCard', 1], ['presets', '活動留言', 'psCard', 2], ['warnings', '警語', 'wnCard', 2], ['bg', '文字背景', 'bgCard', 3], ['video', '影片設定', 'vsCard', 3]],
+    post: [['pages', '粉專設定', 'pgCard', 1], ['threads', 'Threads 帳號', 'thCard', 1], ['presets', '活動留言', 'psCard', 2], ['warnings', '警語', 'wnCard', 2], ['bg', '文字背景', 'bgCard', 3], ['video', '影片設定', 'vsCard', 3], ['trend', '趨勢設定', 'trCard', 3]],
     guard: [['set', '設定', 'gdCard', 1], ['log', '紀錄', 'gdLogCard', 1]],
     people: [['staff', '授權名單', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
     conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],
