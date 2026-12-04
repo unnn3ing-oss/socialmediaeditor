@@ -1,5 +1,5 @@
 # Instagram 影片＋Threads 發文
-- 狀態：進行中　- 分支：claude/charming-clarke-g3di25　- 最後更新：2026-12-04
+- 狀態：已完成（Threads、IG 皆併入 main，待實測）　- 分支：claude/charming-clarke-g3di25　- 最後更新：2026-12-04
 - 使用者原始需求：「排程發文增加可以發布到 Instagram 跟 Threads…不更改目前介面只增加功能」；補充「Instagram 是要來傳影片用，Threads 才是發文」。選 1C 2B 3B。
 
 ## 已定案的決定
@@ -32,7 +32,8 @@
 - [x] 子代理 T（Threads）、子代理 I（IG）平行
 - [x] 獨立審查（修：IG 未選粉專、只發 IG、Threads uninstall／delete 回呼、Threads 改在臉書之後送）
 - [x] Threads 先併入 main（使用者：「審查完先推 Threads」）；IG 留在開發分支（commit 5d497aa、3107fee），等使用者說推
-- [ ] 使用者部署＋Meta 設定後實測 Threads；IG 實測後再推
+- [x] IG 併入 main（使用者：「推」）
+- [ ] 使用者部署＋Meta 設定後實測 Threads、IG
 
 ## 測試
 `npm test`、`node build.js --check`、相關 e2e（fbpost／fbpost-compose／fbvideo／admin／sidepanel）。臉書／Threads 沙盒連不到，全部用替身 fetch 測。
