@@ -85,6 +85,14 @@
         <div class="row"><button id="pgSave" class="primary" type="button" hidden>儲存</button></div>
       </section>
 
+      <section class="card" id="thCard" data-card="thacct">
+        <h2>Threads 帳號</h2>
+        <p>排程發布新增發文的「〇〇 Threads」膠囊用。簡稱只影響顯示；UTM 加在第 1 則回覆的文章連結。帳號要先在進階設定「Threads 連線」連結。順序由上到下，按「儲存」才會生效。</p>
+        <p class="msg" id="thMsg" role="status"></p>
+        <div id="thRows" class="pg-list"></div>
+        <div class="row"><button id="thSave" class="primary" type="button" hidden>儲存</button></div>
+      </section>
+
       <section class="card" id="psCard" data-card="presets">
       <h2>活動留言</h2>
       <p>發文時第 2、3 則留言可以選這裡的內容帶入（例如活動宣傳），帶入後還能再改。最多 20 則。</p>
@@ -517,6 +525,23 @@
           <div class="row"><button id="appSave" type="button">驗證並儲存</button><button id="appClear" type="button" hidden>清除</button></div>
           <p class="msg" id="appMsg" role="status"></p>
         </div>
+      </section>
+
+      <section class="card" id="tcCard" data-card="thconn">
+        <h2>Threads 連線</h2>
+        <p>Threads 是另一套授權，和臉書粉專權杖無關。先在 Meta 後台的 Threads 用途填入下方回呼網址，再輸入 Threads App ID 與密鑰，按「連結 Threads」登入要發文的帳號（該帳號要先是 Threads 測試者）。權杖 60 天，後端每天自動續期。</p>
+        <dl class="wh-list">
+          <dt>回呼網址</dt><dd><code id="tcUrl">尚未讀取</code><button id="tcUrlCopy" type="button">複製</button></dd>
+          <dt>App ID</dt><dd id="tcAppId">尚未讀取</dd>
+        </dl>
+        <label for="tcId">Threads App ID</label>
+        <input id="tcId" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="25">
+        <label for="tcSecret">Threads App 密鑰</label>
+        <input id="tcSecret" type="password" autocomplete="off" spellcheck="false" maxlength="64" placeholder="已存過就不會顯示，要換才輸入">
+        <div class="row"><button id="tcSave" type="button">儲存 App 設定</button><button id="tcAuth" class="primary" type="button">連結 Threads</button><button id="tcReload" type="button">重新讀取帳號</button></div>
+        <h3>已連結的帳號</h3>
+        <ul id="tcList" class="pg-list"></ul>
+        <p class="msg" id="tcMsg" role="status"></p>
       </section>
 
       <section class="card" id="whCard" data-card="webhook">

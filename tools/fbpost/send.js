@@ -1,6 +1,6 @@
 // 送出：檢查 → 整則（含照片）放進背景送出佇列（queue.js）→ 畫面清空；佇列一次送一則：組 FormData → /fb/post → 排入 RD
 // 結果看背景送出清單（bgq.js）；失敗可「重新編輯」（整則回到送出當下、已成功的粉專鎖住、沿用 sendId）或「再試一次」
-import { $, errText, confirmBox } from './util.js';
+import { $, errText, confirmBox, threadsLen, TH_MAX } from './util.js';
 
 import { BG_MAX } from './compose.js';
 import { stepMode } from './steps.js';
@@ -16,11 +16,12 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
   const unknown = new Set();   // 上次結果不明（可能已發出）的粉專
   function updateButton() {
     const n = targets.count(), noPhoto = composer.needsPhoto();
+    const thLen = targets.threadsOn() ? threadsLen(composer.text()) : 0, thOver = thLen > TH_MAX;   // 勾了 Threads：超過 500 字擋送出
     const b = $('sendBtn');
-    if (b.getAttribute('aria-busy') !== 'true' && !b.classList.contains('fx-bad') && !b.classList.contains('fx-ok')) idle(b, `${restored ? '再試一次' : stepMode() ? '送出貼文' : '全部送出'}（${n} 個粉專）`, { disabled: n === 0 || noPhoto });
+    if (b.getAttribute('aria-busy') !== 'true' && !b.classList.contains('fx-bad') && !b.classList.contains('fx-ok')) idle(b, `${restored ? '再試一次' : stepMode() ? '送出貼文' : '全部送出'}（${n} 個粉專）`, { disabled: n === 0 || noPhoto || thOver });
     if (restored) paintRestore();
     // 自動提示（沒勾粉專、照片套圖沒照片）：使用者送出時的錯誤訊息不蓋掉
-    const auto = !n ? '請先勾選要發的粉專' : noPhoto ? '照片套圖需要照片，請貼上或選一張照片，或改用純文字' : '';
+    const auto = !n ? '請先勾選要發的粉專' : thOver ? `Threads 最多 ${TH_MAX} 字（目前 ${thLen} 字，emoji 以位元組計），請縮短內容或取消勾選 Threads` : noPhoto ? '照片套圖需要照片，請貼上或選一張照片，或改用純文字' : '';
     if (!$('sendErr').textContent || $('sendErr').dataset.auto) { $('sendErr').textContent = auto; $('sendErr').dataset.auto = auto ? '1' : ''; }
   }
 
@@ -88,6 +89,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     if (!/^https?:\/\/\S+$/i.test($('link').value.trim())) { err.textContent = '請貼上文章網址（第 1 則留言和排入 RD 都要用到）。'; return; }
     if (!c.targets.length) return;
     if (composer.needsPhoto()) { err.textContent = '照片套圖需要照片，請貼上或選一張照片，或改用純文字'; return; }
+    if (targets.threadsOn() && threadsLen(composer.text()) > TH_MAX) { err.textContent = `Threads 最多 ${TH_MAX} 字，請縮短內容或取消勾選 Threads`; return; }
     const btn = $('sendBtn'); busy(btn, '準備中');
     let failed = false, queued = false;
     try {
@@ -173,13 +175,22 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       return fd;
     };
     const sentAt = Date.now();
-    let results;
-    if (p.images.length > 1 && tgAll.length > 1) {
+    // Threads 帳號（id 以 th: 開頭）走 /fb/threads/post，其餘是臉書粉專
+    const isTh = (t) => String(t.page).startsWith('th:');
+    const fbAll = tgAll.filter((t) => !isTh(t)), thAll = tgAll.filter(isTh);
+    const thResults = [];
+    for (let i = 0; i < thAll.length; i++) {
+      progress(`送出到 Threads（第 ${i + 1}／${thAll.length} 個）`);
+      thResults.push(await sendThreads(thAll[i], job, progress));
+    }
+    let results = [];
+    if (!fbAll.length) { /* 只發 Threads */ }
+    else if (p.images.length > 1 && fbAll.length > 1) {
       // 多圖：一個粉專送一次（每個粉專要呼叫臉書「張數＋1」次，全部擠在一個請求會超過後端單次的對外呼叫上限）
       results = [];
-      for (let i = 0; i < tgAll.length; i++) {
-        const t = tgAll[i];
-        progress(`送出中（第 ${i + 1}／${tgAll.length} 個粉專）`);
+      for (let i = 0; i < fbAll.length; i++) {
+        const t = fbAll[i];
+        progress(`送出中（第 ${i + 1}／${fbAll.length} 個粉專）`);
         try { results.push(...((await tb.api.call('/fb/post', { method: 'POST', body: mkForm([t]) })).results || [])); }
         catch (e) {
           // 連不上／後端當掉（沒有錯誤碼、回應格式不對、5xx）＝可能已發出，當待確認；後端明確拒絕（驗證、權限等）＝確定沒發
@@ -188,9 +199,10 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
         }
       }
     } else {
-      progress(`送出中（${tgAll.length} 個粉專）`);
-      results = (await tb.api.call('/fb/post', { method: 'POST', body: mkForm(tgAll) })).results || [];
+      progress(`送出中（${fbAll.length} 個粉專）`);
+      results = (await tb.api.call('/fb/post', { method: 'POST', body: mkForm(fbAll) })).results || [];
     }
+    results = [...results, ...thResults];
     if (history && job.hist) history.save(job.hist, results.filter((r) => r.ok && r.postId).map((r) => String(r.postId)));
     if (p.rd && p.rd.on) progress('寫入 RD');
     const rdOut = await rd.write({ results, pageOf: targets.page, link: p.link, title: p.title, sentAt, mode: p.mode, on: p.rd && p.rd.on, slug: p.rd ? p.rd.slug : '' });
@@ -199,6 +211,44 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     return { status: okAll ? 'ok' : 'fail', results: all, rdLines: [...(job.rdLines || []), ...rdOut.lines], rdFailed: mergeRd(job.rdFailed, rdOut.failed), rdMissing: rdOut.missing, error: '' };
   }
   queue.setRunner(runJob);
+
+  // ---- Threads：一個帳號送一次（同一份文字／圖片；文章網址、警語、第 2、3 則變成回覆鏈，由後端工作一步一步發）----
+  async function sendThreads(t, job, progress) {
+    const p = job.payload, page = t.page, res = (o) => ({ page, threads: true, scheduled: t.at !== null, ...(t.at !== null ? { at: t.at } : {}), ...o });
+    const fd = new FormData();
+    fd.append('account', page.slice(3));
+    fd.append('text', p.msg);
+    fd.append('sendId', job.sendId);
+    if ((p.retry || []).includes(page)) fd.append('retry', '1');
+    if (t.at !== null) fd.append('at', String(t.at));
+    if (p.link) { fd.append('link', p.link); if (p.lead) fd.append('commentLead', p.lead); }
+    if (p.comments.length) fd.append('comments', JSON.stringify(p.comments));
+    if (p.warn) fd.append('warn', p.warn);
+    for (const f of p.images) fd.append('image', f, f.name);
+    fd.append('kind', p.kind);
+    let d;
+    try { d = await tb.api.call('/fb/threads/post', { method: 'POST', body: fd }); }
+    catch (e) {
+      const uns = !e || !e.code || e.code === 'bad_response' || /^http_5/.test(e.code);
+      return res({ ok: false, unknown: uns, error: (uns ? '沒有收到結果，可能已經發出：' : '') + errText(e) });
+    }
+    if (!d || !d.ok) return res({ ok: false, unknown: !!(d && d.unknown), error: (d && d.error) || '未知原因' });
+    if (d.dup) return res({ ok: true, dup: true, scheduled: !!d.scheduled, ...(d.at ? { at: d.at } : {}) });
+    if (t.at !== null) return res({ ok: true, jobId: d.jobId, th: 'queued' });
+    // 立即發布：後端背景處理（約 10～60 秒），等結果最多 3 分鐘；逾時就當「背景處理中」
+    const until = Date.now() + (Number.isFinite(globalThis.__tbxThreadsWait) ? globalThis.__tbxThreadsWait : 180000);
+    const gap = Number.isFinite(globalThis.__tbxThreadsGap) ? globalThis.__tbxThreadsGap : 4000;
+    while (Date.now() < until) {
+      progress('Threads 發布中…');
+      await new Promise((r) => setTimeout(r, gap));
+      let st = null;
+      try { st = ((await tb.api.call(`/fb/threads/status?ids=${encodeURIComponent(d.jobId)}`)) || {})[d.jobId]; } catch { /* 下次再問 */ }
+      if (!st) continue;
+      if (st.status === 'done') return res({ ok: true, jobId: d.jobId, th: 'done', replyErrors: (st.result && st.result.replyErrors) || [] });
+      if (st.status === 'failed' || st.status === 'canceled') return res({ ok: false, jobId: d.jobId, error: st.error || '發布失敗' });
+    }
+    return res({ ok: true, jobId: d.jobId, th: 'running' });
+  }
   // RD 沒寫進去：保留前一次的（重送後複製鈕不消失），同一篇文章合併粉專
   function mergeRd(a, b) {
     if (!a) return b || null;

@@ -65,6 +65,7 @@ const HO = { on: false, who: 'all', staff: [], method: 'a', posts: [] };
 const TV = { on: false, hide: ['fbpost', 'fbvideo', 'fbreports'], posts: [] };
 const SR = { on: true, tools: ['pattern', 'linepush', 'watermark', 'design'], posts: [] };
 const SR_OPTIONS = [{ id: 'pattern', name: '圖片套版' }, { id: 'linepush', name: 'LINE 推播' }, { id: 'watermark', name: '浮水印' }, { id: 'design', name: '設計' }];
+const TH = { appId: '', posts: [], accounts: [{ id: '999', username: 'tbxnews', short: 'tbxnews', utm: '', show: true, order: 0, expires: Date.now() + 50 * 86400000, broken: false }, { id: '888', username: 'tbxent', short: 'tbxent', utm: '', show: true, order: 1, expires: Date.now() + 50 * 86400000, broken: false }] };
 const DATA = {
   'GET /admin/dash': (b, u) => { DASH.fresh.push(u.searchParams.get('fresh')); return { at: Date.UTC(2026, 10, 23, 6, 32), items: DASH_ITEMS }; },
   'GET /admin/dash/config': () => ({ items: ['access', 'fbtoken', 'logs'], all: [{ key: 'access', name: '排程發布' }, { key: 'fbtoken', name: '臉書權杖' }, { key: 'logs', name: '未處理錯誤' }, { key: 'online', name: '目前在線' }] }),
@@ -123,6 +124,11 @@ const DATA = {
   'POST /admin/fb/app': (b) => { APP_SAVED = b; APP = { configured: true, appId: b.appId, source: 'admin', savedAt: Date.UTC(2026, 10, 20, 2, 30) }; return APP; },
   'DELETE /admin/fb/app': () => { APP = { configured: false, appId: '', source: null, savedAt: null }; return APP; },
   'DELETE /admin/fb/token': { configured: true, valid: true, expires: 0, missing: [], pages: 6, source: 'secret', app: 'DEV-TOOL' },
+  'GET /admin/threads/conn': () => ({ appId: TH.appId, hasSecret: !!TH.appId, callback: 'https://api.example/threads/callback', scope: 'threads_basic', accounts: TH.accounts }),
+  'POST /admin/threads/app': (b) => { TH.posts.push({ k: 'app', b }); TH.appId = b.appId; return { appId: b.appId, hasSecret: true }; },
+  'GET /admin/threads/auth': () => { TH.posts.push({ k: 'auth' }); return { url: 'https://threads.com/oauth/authorize?client_id=1' }; },
+  'GET /admin/threads/settings': () => ({ accounts: TH.accounts }),
+  'POST /admin/threads/settings': (b) => { TH.posts.push({ k: 'settings', b }); TH.accounts = TH.accounts.map((a) => ({ ...a, ...b.accounts.find((x) => x.id === a.id) })); return { accounts: TH.accounts }; },
   'GET /admin/rundown': { configured: true },
   'POST /admin/rundown/ping': { title: 'FB RUNDOWN(2026)', sheets: ['2026/11'] },
 };
@@ -179,7 +185,7 @@ function resetStaff() {
     { id: 'A003', name: '林主管', group: 'lead', enabled: false, created: 1, lastLogin: null, pw: 'set', locked: true }];
 }
 
-const ALL_CARDS = ['access', 'profiles', 'fbconn', 'webhook', 'labs', 'toolvis', 'selfreg', 'guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'staff', 'groups', 'audit', 'rundown', 'assets', 'logs'];
+const ALL_CARDS = ['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'thacct', 'labs', 'toolvis', 'selfreg', 'guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'staff', 'groups', 'audit', 'rundown', 'assets', 'logs'];
 const SYS = { role: 'sys', roleName: '系統管理者', unlocked: true, cards: ALL_CARDS, name: '系統管理者' };
 // front：首頁登入存在 localStorage 的憑證（{ token, me }），/admin/me 依 Authorization 回身分；'T'＝管理頁密碼登入（系統管理者已解鎖）
 async function open(viewport, hash = '', front = null) {
@@ -859,7 +865,7 @@ test('首頁員工沒有任何卡片：顯示密碼登入與原因', async () =>
 });
 
 test('首頁管理員登入（未解鎖）：敏感卡片隱藏、顯示解鎖區；輸入密碼解鎖後出現，按「鎖定」回到未解鎖', async () => {
-  const locked = { ...SYS, unlocked: false, cards: ALL_CARDS.filter((k) => !['access', 'profiles', 'fbconn', 'webhook', 'groups', 'labs', 'toolvis', 'selfreg'].includes(k)) };
+  const locked = { ...SYS, unlocked: false, cards: ALL_CARDS.filter((k) => !['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'groups', 'labs', 'toolvis', 'selfreg'].includes(k)) };
   const { page } = await open({ width: 1280, height: 860 }, '', { token: 'F3', me: locked });
   await page.waitForSelector('#app:not([hidden])');
   assert.equal(await page.isVisible('#unlockBar'), false, '其他分類不顯示解鎖區');
@@ -945,7 +951,7 @@ test('截圖：電腦版（系統管理者、管理者）與手機版', async ()
   const { page: p2 } = await open({ width: 1280, height: 860 }, '#fb', { token: 'F9', me });
   await p2.waitForSelector('#app:not([hidden])'); await p2.waitForTimeout(500);
   await p2.screenshot({ path: path.join(SHOT, 'admin-mgr-fb.png') });
-  const locked = { ...SYS, unlocked: false, cards: ALL_CARDS.filter((k) => !['access', 'profiles', 'fbconn', 'webhook', 'groups', 'labs', 'toolvis', 'selfreg'].includes(k)) };
+  const locked = { ...SYS, unlocked: false, cards: ALL_CARDS.filter((k) => !['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'groups', 'labs', 'toolvis', 'selfreg'].includes(k)) };
   const { page: p3 } = await open({ width: 390, height: 844 }, '#adv', { token: 'F8', me: locked });
   await p3.waitForSelector('#app:not([hidden])'); await p3.waitForTimeout(500);
   await p3.screenshot({ path: path.join(SHOT, 'admin-mobile-fb.png') });
@@ -1263,7 +1269,7 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#pgCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', '活動留言', '警語', '文字背景', '影片設定']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', '活動留言', '警語', '文字背景', '影片設定', 'Threads 帳號']);
   // 目前分類一直展開，標出目前功能
   assert.equal(await page.isVisible('#side-post'), true);
   assert.equal(await page.getAttribute('#side-post-video', 'aria-current'), 'true');
@@ -1475,4 +1481,39 @@ test('錯誤紀錄：每筆「複製」按鈕複製完整錯誤文字（時間�
     for (const re of [/^時間：/, /工具：排程發布/, /粉專：新聞（TVBS 新聞）／ID 220050085932/, /貼文：評鑑竟全合格？（套版・發布 /, /連結：https:\/\/www\.facebook\.com\/220050085932\/posts\/1368607782354030/, /錯誤：留言失敗（臉書碼 100）\n留言：找不到這個物件（臉書碼 100-33）/, /臉書原文：Unsupported post request\./]) assert.match(t, re);
     await page.context().close();
   } finally { DATA['GET /admin/logs'] = keep; }
+});
+
+test('Threads 兩張卡片：連線（回呼網址、App 設定、連結 Threads、帳號列表）與帳號設定（簡稱、UTM、顯示、順序）', async () => {
+  TH.appId = ''; TH.posts = [];
+  const { page, calls } = await open({ width: 1280, height: 900 }, '#adv');
+  await login(page);
+  await show(page, 'tcCard');
+  await page.waitForFunction(() => /threads\/callback/.test(document.getElementById('tcUrl').textContent));
+  assert.equal(await page.textContent('#tcUrl'), 'https://api.example/threads/callback');
+  assert.equal(await page.isDisabled('#tcAuth'), true, '還沒存 App 設定不能連結');
+  assert.equal(await page.locator('#tcList li').count(), 2);
+  await page.fill('#tcId', '12345678'); await page.fill('#tcSecret', 'abcdef0123456789abcdef');
+  await page.click('#tcSave');
+  await page.waitForFunction(() => !document.getElementById('tcAuth').disabled);
+  assert.deepEqual(TH.posts[0], { k: 'app', b: { appId: '12345678', secret: 'abcdef0123456789abcdef' } });
+  assert.equal(await page.inputValue('#tcSecret'), '', '密鑰送出後清空');
+  let opened = '';
+  await page.context().route('https://threads.com/**', (r) => { opened = r.request().url(); r.fulfill({ status: 200, body: 'ok' }); });
+  await page.click('#tcAuth');
+  await page.waitForFunction(() => true); await new Promise((r) => setTimeout(r, 500));
+  assert.match(opened, /^https:\/\/threads\.com\/oauth\/authorize/);
+  if (SHOT) await page.locator('#tcCard').screenshot({ path: path.join(SHOT, 'threads-admin-conn.png') });
+  await show(page, 'thCard');
+  await page.waitForSelector('#thRows .pg-card');
+  assert.equal(await page.locator('#thRows .pg-card').count(), 2);
+  await page.locator('#thRows .th-short').first().fill('新聞');
+  await page.locator('#thRows .th-utm').first().fill('?&utm_source=threads');
+  await page.locator('#thRows .pg-card').first().getByText('下移').click();
+  await page.click('#thSave');
+  await page.waitForFunction(() => /已儲存/.test(document.getElementById('thMsg').textContent));
+  const saved = TH.posts.find((x) => x.k === 'settings').b.accounts;
+  assert.deepEqual(saved.map((a) => a.id), ['888', '999']);
+  assert.deepEqual(saved[1], { id: '999', short: '新聞', utm: '?&utm_source=threads', show: true });
+  if (SHOT) await page.locator('#thCard').screenshot({ path: path.join(SHOT, 'threads-admin-accounts.png') });
+  assert.ok(!calls.some((c) => typeof c === 'string'), '沒有頁面錯誤');
 });

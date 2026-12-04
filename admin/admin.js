@@ -480,6 +480,8 @@ if (window.top !== window.self) {
     if (can('video')) jobs.push(vsLoad());
     if (can('bg')) jobs.push(bgLoad());
     if (can('webhook')) jobs.push(whLoad());
+    if (can('thacct')) jobs.push(thLoad());
+    if (can('thconn')) jobs.push(tcLoad());
     if (can('guard')) jobs.push(gdLoad());
     if (can('usage')) jobs.push(usLoad());
     if (can('fbstate')) jobs.push(fsLoad());
@@ -649,6 +651,107 @@ if (window.top !== window.self) {
       say($('usMsg'), '已查詢 ' + res.data.asked + ' 次' + (res.data.failed ? '，' + res.data.failed + ' 次失敗' : '') + '。', res.data.failed ? 'err' : 'good');
     }).catch(function (e) { say($('usMsg'), '查詢失敗：' + (e && e.message || ''), 'err'); })
       .then(function () { fxEnd($('usAsk'), $('usMsg'), '已查詢'); });
+  };
+  // ---- Threads 帳號（/admin/threads/settings）：簡稱、UTM、顯示、順序 ----
+  var thItems = [];
+  function thSync() {
+    thItems.forEach(function (it, i) {
+      var r = $('thRows').children[i]; if (!r) return;
+      it.short = r.querySelector('.th-short').value; it.utm = r.querySelector('.th-utm').value; it.show = r.querySelector('.th-show').checked;
+    });
+  }
+  function thRender() {
+    var box = $('thRows'); box.textContent = '';
+    thItems.forEach(function (it, i) {
+      var card = document.createElement('div'); card.className = 'pg-card';
+      var head = document.createElement('div'); head.className = 'pg-head';
+      var no = document.createElement('span'); no.className = 'pg-no'; no.textContent = String(i + 1); head.appendChild(no);
+      var nm = document.createElement('span'); nm.className = 'pg-name'; nm.textContent = '@' + (it.username || it.id) + (it.broken ? '（權杖失效，請重新連結）' : ''); head.appendChild(nm);
+      [['上移', -1], ['下移', 1]].forEach(function (m) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = m[0]; b.setAttribute('aria-label', '@' + it.username + m[0]);
+        b.disabled = (i + m[1] < 0 || i + m[1] >= thItems.length);
+        b.onclick = function () { thSync(); var x = thItems.splice(i, 1)[0]; thItems.splice(i + m[1], 0, x); thRender(); };
+        head.appendChild(b);
+      });
+      card.appendChild(head);
+      var grid = document.createElement('div'); grid.className = 'pg-grid';
+      function fld(label, cls, val, ph, max, wide) {
+        var l = document.createElement('label'); if (wide) l.className = 'pg-wide'; l.appendChild(document.createTextNode(label));
+        var inp = document.createElement('input'); inp.type = 'text'; inp.className = cls; inp.value = val || ''; inp.maxLength = max; if (ph) inp.placeholder = ph;
+        inp.setAttribute('aria-label', '@' + it.username + ' ' + label); l.appendChild(inp); return l;
+      }
+      grid.appendChild(fld('簡稱', 'th-short', it.short, '', 20));
+      var cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'th-show'; cb.checked = !!it.show; cb.setAttribute('aria-label', '@' + it.username + ' 顯示');
+      var sl = document.createElement('label'); sl.className = 'pg-showlbl'; sl.appendChild(cb); sl.appendChild(document.createTextNode('顯示')); grid.appendChild(sl);
+      grid.appendChild(fld('UTM', 'th-utm', it.utm, '?&utm_source=threads&utm_medium=…', 300, true));
+      card.appendChild(grid); box.appendChild(card);
+    });
+    $('thSave').hidden = !thItems.length;
+  }
+  function thLoad() {
+    say($('thMsg'), '讀取中');
+    return api('/admin/threads/settings').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      thItems = res.data.accounts; thRender();
+      say($('thMsg'), thItems.length ? '' : '還沒有連結任何 Threads 帳號（進階設定 → Threads 連線）。', thItems.length ? '' : 'err');
+    }).catch(function (e) { say($('thMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('thSave').onclick = function () {
+    thSync();
+    for (var i = 0; i < thItems.length; i++) if (thItems[i].short.trim().length < 1) return say($('thMsg'), '第 ' + (i + 1) + ' 個帳號的簡稱不能空白。', 'err');
+    var body = { accounts: thItems.map(function (it) { return { id: it.id, short: it.short.trim(), utm: it.utm.trim(), show: !!it.show }; }) };
+    fxStart($('thSave'), '儲存中'); say($('thMsg'), '儲存中');
+    api('/admin/threads/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      if (res.ok) { thItems = res.data.accounts; thRender(); say($('thMsg'), '已儲存', 'good'); }
+      else if (res.code === 'unauthorized') expired();
+      else say($('thMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('thMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd($('thSave'), $('thMsg'), '已儲存'); });
+  };
+  // ---- Threads 連線（/admin/threads/conn｜app｜auth｜accounts/:id）----
+  function tcShow(d) {
+    $('tcUrl').textContent = d.callback; $('tcAppId').textContent = d.appId ? d.appId + (d.hasSecret ? '（密鑰已存）' : '') : '還沒設定';
+    if (d.appId && !$('tcId').value) $('tcId').value = d.appId;
+    $('tcAuth').disabled = !d.hasSecret;
+    var ul = $('tcList'); ul.textContent = '';
+    (d.accounts || []).forEach(function (a) {
+      var li = document.createElement('li'); li.className = 'pg-card';
+      var t = document.createElement('span'); t.textContent = '@' + (a.username || a.id) + '　' + (a.broken ? '權杖失效，請重新連結' : '權杖到期 ' + fmtTime(a.expires)); li.appendChild(t);
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = '移除'; b.setAttribute('aria-label', '移除 @' + a.username);
+      b.onclick = function () {
+        askConfirm({ title: '移除 @' + (a.username || a.id) + '？', message: '移除後就不能發到這個 Threads 帳號，排程中的貼文會失敗。', okText: '移除', danger: true }).then(function (yes) {
+          if (!yes) return;
+          api('/admin/threads/accounts/' + a.id, { method: 'DELETE' }).then(function (res) { if (res.ok) { say($('tcMsg'), '已移除。', 'good'); tcLoad(); } else say($('tcMsg'), res.error || '移除失敗。', 'err'); });
+        });
+      };
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  function tcLoad() {
+    return api('/admin/threads/conn').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      tcShow(res.data);
+    }).catch(function (e) { say($('tcMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('tcUrlCopy').onclick = function () {
+    if (!navigator.clipboard) return say($('tcMsg'), '這個瀏覽器不能自動複製，請手動選取。', 'err');
+    navigator.clipboard.writeText($('tcUrl').textContent).then(function () { say($('tcMsg'), '已複製回呼網址。', 'good'); }, function () { say($('tcMsg'), '複製失敗，請手動選取。', 'err'); });
+  };
+  $('tcSave').onclick = function () {
+    fxStart($('tcSave'), '儲存中');
+    api('/admin/threads/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appId: $('tcId').value.trim(), secret: $('tcSecret').value.trim() }) }).then(function (res) {
+      if (res.ok) { $('tcSecret').value = ''; say($('tcMsg'), '已儲存 App 設定。', 'good'); return tcLoad(); }
+      if (res.code === 'unauthorized') return expired();
+      say($('tcMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('tcMsg'), '連不上後端，請稍後再試。', 'err'); }).then(function () { fxEnd($('tcSave'), $('tcMsg'), '已儲存'); });
+  };
+  $('tcReload').onclick = function () { say($('tcMsg'), ''); tcLoad(); };
+  $('tcAuth').onclick = function () {
+    api('/admin/threads/auth').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); return say($('tcMsg'), res.error || '無法產生授權網址。', 'err'); }
+      window.open(res.data.url, '_blank', 'noopener');
+      say($('tcMsg'), '已開啟 Threads 授權頁，完成後回到這裡按「重新讀取帳號」。');
+    });
   };
   // ---- Webhook（/admin/fb/webhook）：回呼網址、驗證權杖、簽章狀態、最後收到 ----
   function whLoad() {
@@ -1784,12 +1887,12 @@ if (window.top !== window.self) {
   var OLD_TABS = { fb: 'post', staff: 'people', rd: 'conn', logs: 'rec' };
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
   var SUBS = {
-    post: [['pages', '粉專設定', 'pgCard'], ['presets', '活動留言', 'psCard'], ['warnings', '警語', 'wnCard'], ['bg', '文字背景', 'bgCard'], ['video', '影片設定', 'vsCard']],
+    post: [['pages', '粉專設定', 'pgCard'], ['presets', '活動留言', 'psCard'], ['warnings', '警語', 'wnCard'], ['bg', '文字背景', 'bgCard'], ['video', '影片設定', 'vsCard'], ['threads', 'Threads 帳號', 'thCard']],
     guard: [['set', '設定', 'gdCard'], ['log', '紀錄', 'gdLogCard']],
     people: [['online', '目前在線', 'olCard'], ['msg', '發送通知', 'msCard'], ['staff', '授權名單', 'sfCard']],
     conn: [['fb', '臉書粉專連線狀態', 'fsCard'], ['rd', 'Rundown 連線', 'rdCard'], ['usage', '速率限制', 'usCard']],
     rec: [['audit', '操作紀錄', 'auCard'], ['logs', '錯誤紀錄', 'lgCard']],
-    adv: [['access', '臉書工具開關', 'acCard'], ['dash', '儀表板顯示項目', 'dcCard'], ['toolvis', '未登入隱藏工具', 'tvCard'], ['selfreg', '自行註冊', 'srCard'], ['labs', '實驗功能', 'labCard'], ['profiles', '權杖組別', 'tpCard'], ['fbconn', '臉書連線', 'fbCard'], ['webhook', 'Webhook', 'whCard'], ['groups', '權限組', 'sgCard']]
+    adv: [['access', '臉書工具開關', 'acCard'], ['dash', '儀表板顯示項目', 'dcCard'], ['toolvis', '未登入隱藏工具', 'tvCard'], ['selfreg', '自行註冊', 'srCard'], ['labs', '實驗功能', 'labCard'], ['profiles', '權杖組別', 'tpCard'], ['fbconn', '臉書連線', 'fbCard'], ['webhook', 'Webhook', 'whCard'], ['threads', 'Threads 連線', 'tcCard'], ['groups', '權限組', 'sgCard']]
   };
   var curSub = {};   // 每個分類目前的功能
   var assetsLoaded = false;

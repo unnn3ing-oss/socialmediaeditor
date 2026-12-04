@@ -24,7 +24,7 @@
 | `server/fb/jobs.js` | 共用排程工作：`registerJob(kind,handler)`、`armJob`、`cancelJob`、`jobStatus`；DO 內 `jobFetch`／`jobAlarm`（測試 `test/server/fb-jobs.test.js`） | ✅ |
 | `server/fb/timer.js` | fetch 開頭 `job-*` 交給 jobs、alarm 開頭有 `job` 就交給 jobs | ✅ |
 | `server/core/pubimg.js` | R2 暫存公開圖片＋`/pub/<名>`＋清理（掛在 `server/index.js`） | ✅ |
-| `server/fb/threads*.js`、`tools/fbpost/*`、`admin/*`、隱私權政策 | Threads 全部 | 🚧 子代理 T（sonnet） |
+| `server/fb/threads*.js`、`tools/fbpost/*`、`admin/*`、隱私權政策 | Threads 全部（`threads.js`、管理頁兩張卡片 thconn／thacct、fbpost 膠囊 `th:<id>`、`send.js` `sendThreads`） | ✅ 子代理 T，待審查 |
 | `server/fb/ig.js`、`tools/fbvideo/*` | IG 影片全部 | 🚧 子代理 I（sonnet） |
 
 ## 下一步

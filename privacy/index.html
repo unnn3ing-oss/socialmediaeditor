@@ -34,6 +34,7 @@
         <tr><td><code>read_insights</code></td><td>數據報表：讀取粉專貼文的成效數字（瀏覽、點擊、心情等）</td></tr>
         <tr><td><code>pages_manage_engagement</code></td><td>在粉專自己的貼文下發布留言（例如附上新聞連結）</td></tr>
         <tr><td><code>pages_read_user_content</code></td><td>發留言前讀取該貼文的留言，確認粉專是否已留過同一則，避免重複留言</td></tr>
+        <tr><td>Threads：<code>threads_basic</code>、<code>threads_content_publish</code>、<code>threads_manage_replies</code></td><td>（另一套 Threads 授權，只用於團隊自己的 Threads 帳號）讀取帳號代號與名稱、發布 Threads 貼文、在自己的貼文下發布回覆（例如附上新聞連結）</td></tr>
       </tbody>
     </table></div>
     <p>本工具只對粉專自己的貼文與留言進行操作，不會讀取或保存其他臉書使用者的個人資料。</p>
@@ -55,6 +56,7 @@
         <tr><td>系統管理者發送的通知（發送者姓名、通知內容（最多 200 字）、收件員工編號、發送時間、收件人已讀時間）</td><td>Cloudflare D1</td><td>30 天後自動刪除</td></tr>
         <tr><td>數據報表查詢結果</td><td>貼文摘要（最多 80 字）、發布時間、原文連結與成效數字，只在後端短期快取供同條件重查，不寫入資料庫；畫面上的報表在重新整理、登出或權限變更時清除</td><td>快取最長 10 分鐘自動失效</td></tr>
         <tr><td>臉書文字背景樣式</td><td>管理員匯入的背景清單（代號、名稱、顏色）與從臉書下載的背景圖樣，存在後端資料庫與檔案儲存，僅登入的使用者可讀取；不含任何使用者資料</td><td>管理員刪除或重新匯入時刪除</td></tr>
+        <tr><td>Threads 帳號授權與暫存圖片</td><td>團隊連結的 Threads 帳號代號、名稱與加密後的存取權杖（存在後端資料庫，僅供發文使用，不對外回傳）；發圖貼文時，圖片會暫存在後端檔案儲存的公開網址供 Threads 讀取，發布完成後立即刪除，最久 2 天自動清除</td><td>管理員移除帳號時刪除權杖；暫存圖片發布後刪除</td></tr>
         <tr><td>Meta Webhook 通知（如有設定）</td><td>只記錄最後一次收到的時間與事件種類（例如 page／feed），不保存通知內容</td><td>每次收到新通知即覆蓋；管理員可要求刪除</td></tr>
         <tr><td>留言管理（如有開啟）</td><td>粉專留言符合洗版規則時，保存該則留言的內容（最多 500 字）、留言者名稱與 ID、標註的帳號名稱、處理結果，用於判斷與隱藏洗版留言；未符合規則的留言不保存</td><td>30 天後自動刪除；管理員可要求刪除</td></tr>
         <tr><td>「排入 Rundown」寫入的內容（文章 ID、類型、SLUG）</td><td>由本工具轉送至團隊自己的 Google 試算表（Google Apps Script），本工具不另存</td><td>依團隊試算表自身的管理，由團隊內部刪除</td></tr>
@@ -107,6 +109,7 @@
         <tr><td><code>read_insights</code></td><td>Data reports: read performance numbers of Page posts (views, clicks, reactions, etc.)</td></tr>
         <tr><td><code>pages_manage_engagement</code></td><td>Publish comments on the Page's own posts (e.g., a link to the full news article)</td></tr>
         <tr><td><code>pages_read_user_content</code></td><td>Before commenting, read a post's comments to check whether the Page has already posted the same comment, to avoid duplicates</td></tr>
+        <tr><td>Threads: <code>threads_basic</code>, <code>threads_content_publish</code>, <code>threads_manage_replies</code></td><td>(A separate Threads authorization, used only for the team's own Threads accounts) Read the account ID and username, publish Threads posts, and publish replies under its own posts (e.g., a link to the full news article)</td></tr>
       </tbody>
     </table></div>
     <p>The Tool only acts on the Page's own posts and comments. It does not read or store personal data of other Facebook users.</p>
@@ -128,6 +131,7 @@
         <tr><td>Notices sent by the system administrator to staff (sender name, notice text (up to 200 characters), recipient staff IDs, time sent, time each recipient marked it read)</td><td>Cloudflare D1</td><td>Deleted automatically after 30 days</td></tr>
         <tr><td>Data report query results</td><td>Post summaries (up to 80 characters), publish time, post link and performance numbers are only cached briefly on the backend for repeated queries with the same conditions and are not written to the database; the report on screen is cleared on reload, logout or permission change</td><td>Cache expires automatically within 10 minutes</td></tr>
         <tr><td>Facebook text background styles</td><td>The background list imported by an administrator (ID, name, colors) and background pattern images downloaded from Facebook, stored in the back-end database and file storage and readable only by signed-in users; contains no user data</td><td>Deleted when an administrator deletes or re-imports them</td></tr>
+        <tr><td>Threads account authorization and temporary images</td><td>The ID, username and encrypted access token of the Threads accounts the team connects (stored in the back-end database, used only for posting, never returned to the browser); for posts with images, the images are kept at a public URL in back-end file storage so Threads can fetch them, deleted right after publishing and automatically within 2 days at most</td><td>Token deleted when an administrator removes the account; temporary images deleted after publishing</td></tr>
         <tr><td>Meta Webhook notifications (if configured)</td><td>Only the time and event type of the most recent notification (e.g., page / feed) are recorded; notification content is not stored</td><td>Overwritten by each new notification; deleted on request by an administrator</td></tr>
         <tr><td>Comment guard (if enabled)</td><td>When a Page comment matches the spam rules, its text (up to 500 characters), commenter name and ID, tagged account names, and the action taken are stored to detect and hide spam; comments that do not match are not stored</td><td>Deleted automatically after 30 days; deleted on request by an administrator</td></tr>
         <tr><td>Content written by "Add to Rundown" (article ID, type, slug)</td><td>Forwarded by the Tool to the team's own Google Sheet (Google Apps Script); not otherwise stored by the Tool</td><td>Managed within the team's own spreadsheet; deleted internally by the team</td></tr>

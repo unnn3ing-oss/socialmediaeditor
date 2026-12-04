@@ -39,6 +39,12 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
       if (r.scheduled && r.at) t += '（' + fmt(r.at * 1000) + '）';
       return { ok: true, text: t };
     }
+    if (r.ok && r.threads) {   // Threads 由後端背景工作發布
+      if (r.scheduled) t += '排程成功' + (r.at ? '（' + fmt(r.at * 1000) + '）' : '') + '，到點由後端發布（含回覆）';
+      else t += r.th === 'running' ? '已送出，後端還在處理（稍後完成）' : '發布成功';
+      if (r.replyErrors && r.replyErrors.length) t += '；' + r.replyErrors.map((x) => `第 ${x.n} 則回覆失敗（${x.error}）`).join('；');
+      return { ok: true, text: t };
+    }
     if (r.ok) {
       t += r.scheduled ? '排程成功' : '發布成功';
       if (r.scheduled && r.at) t += '（' + fmt(r.at * 1000) + '）';

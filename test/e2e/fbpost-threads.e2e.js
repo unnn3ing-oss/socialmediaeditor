@@ -1,0 +1,142 @@
+// 排程發布 × Threads：膠囊列多「〇〇 Threads」、勾選送到 /fb/threads/post、超過 500 字擋送出、管理頁兩張卡片
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { serve } = require('../helpers/serve.js');
+const { launch } = require('../helpers/browser.js');
+const { API_BASE, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
+
+const ROOT = path.join(__dirname, '..', '..');
+let srv, browser;
+test.before(async () => { srv = await serve(ROOT); browser = await launch(); });
+test.after(async () => { await browser.close(); await srv.close(); });
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const PAGES = [{ id: '111', short: '新聞', order: 1, rd: 'news', noTextUtm: false }];
+const SHOT = process.env.SHOT_DIR;
+
+async function newPage(viewport = { width: 1280, height: 900 }, { threads = [{ id: '999', short: '新聞', username: 'tbxnews' }], side = false } = {}) {
+  const page = await browser.newPage({ viewport });
+  const errors = [], api = { fb: [], th: [], status: [] };
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await presetDuty(page, []);
+  const soon = Math.floor(Date.now() / 1000) + 7200;
+  if (side) await page.route('**/tools/fbpost/index.html', async (r) => { const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace('<html lang="zh-Hant-TW">', '<html lang="zh-Hant-TW" class="is-side">') }); });
+  await page.route(API_BASE + '/**', async (r) => {
+    const req = r.request(), p = new URL(req.url()).pathname;
+    const json = (data, status = 200) => r.fulfill({ status, headers: CORS, json: status === 200 ? { ok: true, data } : data });
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    if (p === '/auth/status') return json({ company: true, exp: soon, admin: true });
+    if (p === '/fb/access') return json({ mode: 'admin' });
+    if (p === '/fb/pages') return json(PAGES);
+    if (p === '/fb/threads/accounts') return json(threads);
+    if (p === '/fb/threads/post') { api.th.push(req.postData() || ''); return json({ ok: true, jobId: 'th-999-aaaaaaaaaaaa', scheduled: false }); }
+    if (p === '/fb/threads/status') { api.status.push(1); return json({ 'th-999-aaaaaaaaaaaa': { ok: true, status: 'done', result: { postId: 'P1', replies: 1 } } }); }
+    if (p === '/fb/post') { api.fb.push(req.postData() || ''); const t = JSON.parse(/name="targets"\r\n\r\n([^\r]*)\r\n/.exec(req.postData())[1]); return json({ results: t.map((x) => ({ page: x.page, ok: true, postId: x.page + '_9', scheduled: false, comment: 'done' })) }); }
+    if (p === '/fb/scheduled') return json([]);
+    if (p === '/fb/published') return json({ items: [], next: null });
+    if (p === '/fb/presets') return json([]);
+    return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
+  });
+  await page.addInitScript(() => { window.__tbxThreadsGap = 50; });
+  return { page, errors, api };
+}
+async function openPost(page) {
+  await page.waitForSelector('#fbpostApp:not([hidden])');
+  await page.click('#newBtn');
+  await page.waitForSelector('#postDlg:not([hidden])');
+  await page.waitForSelector('#pages .chip', { state: 'attached' });
+}
+const chip = (id) => `#pages .chip[data-page="${id}"]`;
+const textMode = async (page, text, link = 'https://news.tvbs.com.tw/life/1') => {
+  await page.click('#modeSeg [data-mode=text]');
+  await setTitle(page, text);
+  await page.evaluate((l) => { document.getElementById('link').value = l; document.getElementById('link').dispatchEvent(new Event('input', { bubbles: true })); }, link);
+};
+
+test('Threads 膠囊：FB 粉專後面多出「新聞 Threads」，預設不勾，同一個立即／排程選單', async () => {
+  const { page, errors } = await newPage();
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await page.waitForSelector(chip('th:999'));
+  const names = await page.$$eval('#pages .chip', (l) => l.map((x) => x.querySelector('.chip-l span:not(.box):not(.chip-done)').textContent.trim()));
+  assert.deepEqual(names, ['新聞', '新聞 Threads']);
+  assert.equal(await page.getAttribute(chip('th:999') + ' .chip-l', 'aria-pressed'), 'false');
+  await page.click(chip('th:999') + ' .chip-l');
+  assert.equal(await page.getAttribute(chip('th:999') + ' .chip-l', 'aria-pressed'), 'true');
+  await page.click(chip('th:999') + ' .chip-r');
+  await page.waitForSelector('#tpMenu:not([hidden])');
+  assert.match(await page.textContent('#tpMenu'), /立即發布/);
+  assert.match(await page.textContent('#tpMenu'), /排程發布/);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'threads-new-desktop.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('沒有 Threads 帳號時不出現膠囊', async () => {
+  const { page } = await newPage(undefined, { threads: [] });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#pages .chip').count(), 1);
+  await page.close();
+});
+
+test('勾 Threads 送出：打 /fb/threads/post（帶文字、連結、帳號），不打 /fb/post；結果在清單', async () => {
+  const { page, api, errors } = await newPage();
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await textMode(page, '只有文字');
+  await page.click(chip('th:999') + ' .chip-l');
+  await sendAndWait(page);
+  assert.equal(api.fb.length, 0);
+  assert.equal(api.th.length, 1);
+  const b = api.th[0];
+  assert.match(b, /name="account"\r\n\r\n999\r\n/);
+  assert.match(b, /name="text"\r\n\r\n只有文字\r\n/);
+  assert.match(b, /name="link"\r\n\r\nhttps:\/\/news\.tvbs\.com\.tw\/life\/1\r\n/);
+  assert.equal(api.status.length > 0, true);
+  await page.click('#bgqBtn');
+  assert.match(await page.textContent('#bgqList'), /新聞 Threads：發布成功/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('FB 與 Threads 一起勾：各打各的 API', async () => {
+  const { page, api } = await newPage();
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await textMode(page, '一起發');
+  await page.click(chip('111') + ' .chip-l');
+  await page.click(chip('th:999') + ' .chip-l');
+  await sendAndWait(page);
+  assert.equal(api.fb.length, 1); assert.equal(api.th.length, 1);
+  assert.deepEqual(JSON.parse(/name="targets"\r\n\r\n([^\r]*)\r\n/.exec(api.fb[0])[1]), [{ page: '111', at: null }]);
+  await page.close();
+});
+
+test('勾 Threads 且超過 500 字：送出鈕停用並提示，取消勾選就能送', async () => {
+  const { page, api } = await newPage();
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await textMode(page, '字'.repeat(501));
+  await page.click(chip('111') + ' .chip-l');
+  await page.click(chip('th:999') + ' .chip-l');
+  await page.waitForFunction(() => document.getElementById('sendBtn').disabled);
+  assert.match(await page.textContent('#sendErr'), /Threads 最多 500 字（目前 501 字/);
+  await page.click(chip('th:999') + ' .chip-l');
+  await page.waitForFunction(() => !document.getElementById('sendBtn').disabled);
+  assert.equal(api.th.length, 0);
+  await page.close();
+});
+
+test('外掛側邊欄（360px）：有 Threads 膠囊、不橫向捲動', async () => {
+  const { page } = await newPage({ width: 360, height: 800 }, { side: true });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await page.waitForSelector(chip('th:999'));
+  assert.ok(await page.evaluate(() => document.documentElement.classList.contains('is-side')));
+  assert.ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'threads-new-side.png') });
+  await page.close();
+});

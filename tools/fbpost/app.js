@@ -107,7 +107,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     targets = createTargets({ timePop: createTimePop(), onChange: () => {
       if (sender) sender.updateButton();
       if (!document.documentElement.classList.contains('is-side')) return;
-      const selected = $('pages').querySelector('.chip.on') || $('pages').querySelector('.chip');
+      const selected = $('pages').querySelector('.chip.on:not([data-page^="th:"])') || $('pages').querySelector('.chip:not([data-page^="th:"])');
       const short = selected && targets.shortOf(selected.dataset.page);
       $('leadBubbleHead').textContent = short ? (short.endsWith('粉專') ? short : short + '粉專') : '第一則留言';
     }, defaults: () => duty.ids() });
@@ -115,6 +115,8 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
       onRestored: () => { if (!dialog.isOpen || !dialog.isOpen()) dialog.open(); } });
     steps = createSteps({ composer, sender, dialog });   // 手機：① 編輯 → ② 選粉專＋RD
     targets.setPages(currentPages);
+    // Threads 帳號（管理頁連結過才有；讀不到就不出現）
+    if (canPost) tb.api.call('/fb/threads/accounts').then((l) => { if (Array.isArray(l) && l.length) targets.setThreads(l.filter((x) => !x.broken)); }).catch(() => {});
   })().catch((e) => { loading = null; throw e; }));
   // 留言失敗：回到列表就切到「已發佈」並讀出錯誤（最新一則失敗的粉專）；外掛側邊欄另有即時狀態燈
   const goFailed = (items) => { if (!items.length || !$('tab-pub')) return; showTab('pub'); manage.showPub(items[0].page); };
