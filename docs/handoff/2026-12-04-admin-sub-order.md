@@ -14,4 +14,5 @@
 `admin/admin.js` `SUBS` 改順序＋群組起點標記，功能分頁與左側手風琴畫分隔線（`admin/admin.css`）；網址代號不變。
 
 ## 下一步
-- [ ] 改 SUBS＋分隔線 → admin e2e → 截圖（電腦＋手機）→ 等使用者說推
+- [x] 改 SUBS＋分隔線（`subApply` 動態標 `.grp`；功能分頁列改插在 DOM 最前面那張卡片前）→ admin e2e 50 → 截圖
+- [ ] 等使用者說推

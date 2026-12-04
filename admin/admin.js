@@ -1892,13 +1892,16 @@ if (window.top !== window.self) {
   // 舊網址（分類改版前）轉到新分類
   var OLD_TABS = { fb: 'post', staff: 'people', rd: 'conn', logs: 'rec' };
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
+  // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
-    post: [['pages', '粉專設定', 'pgCard'], ['presets', '活動留言', 'psCard'], ['warnings', '警語', 'wnCard'], ['bg', '文字背景', 'bgCard'], ['video', '影片設定', 'vsCard'], ['threads', 'Threads 帳號', 'thCard']],
-    guard: [['set', '設定', 'gdCard'], ['log', '紀錄', 'gdLogCard']],
-    people: [['online', '目前在線', 'olCard'], ['msg', '發送通知', 'msCard'], ['staff', '授權名單', 'sfCard']],
-    conn: [['fb', '臉書粉專連線狀態', 'fsCard'], ['rd', 'Rundown 連線', 'rdCard'], ['usage', '速率限制', 'usCard']],
-    rec: [['audit', '操作紀錄', 'auCard'], ['logs', '錯誤紀錄', 'lgCard']],
-    adv: [['access', '臉書工具開關', 'acCard'], ['dash', '儀表板顯示項目', 'dcCard'], ['toolvis', '未登入隱藏工具', 'tvCard'], ['selfreg', '自行註冊', 'srCard'], ['labs', '實驗功能', 'labCard'], ['profiles', '權杖組別', 'tpCard'], ['fbconn', '臉書連線', 'fbCard'], ['webhook', 'Webhook', 'whCard'], ['threads', 'Threads 連線', 'tcCard'], ['groups', '權限組', 'sgCard']]
+    post: [['pages', '粉專設定', 'pgCard', 1], ['threads', 'Threads 帳號', 'thCard', 1], ['presets', '活動留言', 'psCard', 2], ['warnings', '警語', 'wnCard', 2], ['bg', '文字背景', 'bgCard', 3], ['video', '影片設定', 'vsCard', 3]],
+    guard: [['set', '設定', 'gdCard', 1], ['log', '紀錄', 'gdLogCard', 1]],
+    people: [['staff', '授權名單', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
+    conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],
+    rec: [['audit', '操作紀錄', 'auCard', 1], ['logs', '錯誤紀錄', 'lgCard', 1]],
+    adv: [['access', '臉書工具開關', 'acCard', 1], ['toolvis', '未登入隱藏工具', 'tvCard', 1], ['selfreg', '自行註冊', 'srCard', 1], ['dash', '儀表板顯示項目', 'dcCard', 1],
+      ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['webhook', 'Webhook', 'whCard', 2],
+      ['groups', '權限組', 'sgCard', 3], ['labs', '實驗功能', 'labCard', 4]]
   };
   var curSub = {};   // 每個分類目前的功能
   var assetsLoaded = false;
@@ -1930,7 +1933,8 @@ if (window.top !== window.self) {
       };
       bar.appendChild(b);
     });
-    var first = $(SUBS[t][0][2]);
+    // 功能分頁列放在這個分類 DOM 裡最前面那張卡片之前（SUBS 順序不一定等於 DOM 順序）
+    var first = SUBS[t].map(function (s) { return $(s[2]); }).reduce(function (a, c) { return a.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING ? c : a; });
     first.parentNode.insertBefore(bar, first);
   });
   // 權限變了（登入、解鎖）：重算每排看得到的功能
@@ -1938,6 +1942,12 @@ if (window.top !== window.self) {
     Object.keys(SUBS).forEach(function (t) {
       var v = visSubs(t);
       SUBS[t].forEach(function (s) { $('sub-' + t + '-' + s[0]).hidden = v.indexOf(s) < 0; });
+      // 看得到的功能裡，換群組的第一個前面畫分隔線（功能分頁列＋左側手風琴）
+      v.forEach(function (s, i) {
+        var g = i > 0 && v[i - 1][3] !== s[3];
+        $('sub-' + t + '-' + s[0]).classList.toggle('grp', g);
+        var sb = $('side-' + t + '-' + s[0]); if (sb) sb.classList.toggle('grp', g);
+      });
       $('subs-' + t).hidden = v.length < 2;
       markSub(t, curSub[t]);
     });
