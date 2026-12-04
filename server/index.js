@@ -19,10 +19,11 @@ import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
+import { adminGa4, handleGa4Callback } from './core/ga4.js';
 
 const DAILY_CRON = '17 19 * * *';
 
-adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads);
+adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads, adminGa4);
 
 const TOOL_PREFIX = /^\/t\/([a-z][a-z0-9-]{1,30})(\/.*)?$/;
 
@@ -35,6 +36,7 @@ const modules = [
   (req, env, ctx, path) => handleFetch(req, env, path),
   (req, env, ctx, path) => handleFbHook(req, env, path, ctx),
   (req, env, ctx, path) => handleThreadsCallback(req, env, path),
+  (req, env, ctx, path) => handleGa4Callback(req, env, path),
   (req, env, ctx, path) => handleFb(req, env, ctx, path),
   (req, env, ctx, path) => handleAdmin(req, env, path)
 ];

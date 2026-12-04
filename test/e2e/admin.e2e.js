@@ -104,6 +104,9 @@ const DATA = {
   'POST /admin/fb/presets': (b) => { PS_SAVED = b; return b.presets; },
   'GET /admin/fb/video-settings': { prefixes: ['1118_'], suffixes: [], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際'] },
   'POST /admin/fb/video-settings': (b) => { VS_SAVED = b; return b; },
+  'GET /admin/ga4/conn': () => GA,
+  'POST /admin/ga4/app': (b) => { GA = { ...GA, clientId: b.clientId, property: b.property, hasSecret: true }; return GA; },
+  'GET /admin/ga4/auth': { url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' },
   'GET /admin/fb/trend': () => ({ cfg: TR.cfg, state: { at: Date.now() - 3 * 60000, pages: 6, posts: 120, calls: 30, lagMedian: 18, lagN: 12 } }),
   'POST /admin/fb/trend': (b) => { TR.posts.push(b); TR.cfg = b; return { cfg: b, state: { at: 0, lagN: 0 } }; },
   'POST /admin/fb/refresh': {},
@@ -187,7 +190,7 @@ function resetStaff() {
     { id: 'A003', name: '林主管', group: 'lead', enabled: false, created: 1, lastLogin: null, pw: 'set', locked: true }];
 }
 
-const ALL_CARDS = ['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'thacct', 'labs', 'toolvis', 'selfreg', 'guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'trend', 'staff', 'groups', 'audit', 'rundown', 'assets', 'logs'];
+const ALL_CARDS = ['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'ga4conn', 'thacct', 'labs', 'toolvis', 'selfreg', 'guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'trend', 'staff', 'groups', 'audit', 'rundown', 'assets', 'logs'];
 const SYS = { role: 'sys', roleName: '系統管理者', unlocked: true, cards: ALL_CARDS, name: '系統管理者' };
 // front：首頁登入存在 localStorage 的憑證（{ token, me }），/admin/me 依 Authorization 回身分；'T'＝管理頁密碼登入（系統管理者已解鎖）
 async function open(viewport, hash = '', front = null) {
@@ -305,6 +308,19 @@ test('網址帶分類時登入後直接打開；手機版分類不超出畫面',
   assert.equal(await page.isVisible('#panel-rec'), true);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 0, '頁面不能橫向捲動：' + overflow);
+});
+
+let GA = { clientId: '', hasSecret: false, property: '', linked: false, email: '', linkedAt: 0, lastOk: 0, error: '', callback: 'https://api.test/ga4/callback' };
+test('進階設定 GA4 連線：顯示回呼網址、儲存設定後狀態改變', async () => {
+  const { page } = await open({ width: 1280, height: 860 }, '#adv/ga4');
+  await login(page);
+  await page.waitForFunction(() => document.getElementById('gaUrl').textContent.includes('/ga4/callback'));
+  await page.fill('#gaClient', '1-a.apps.googleusercontent.com');
+  await page.fill('#gaSecret', 'GOCSPX-abcdef');
+  await page.fill('#gaProp', '123456789');
+  await page.click('#gaSave');
+  await page.waitForFunction(() => /已存設定/.test(document.getElementById('gaState').textContent));
+  assert.equal(await page.inputValue('#gaSecret'), '', '密鑰欄清空');
 });
 
 let TR = { cfg: { on: false, surgeX: 3, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8 }, posts: [] };
@@ -882,7 +898,7 @@ test('首頁員工沒有任何卡片：顯示密碼登入與原因', async () =>
 });
 
 test('首頁管理員登入（未解鎖）：敏感卡片隱藏、顯示解鎖區；輸入密碼解鎖後出現，按「鎖定」回到未解鎖', async () => {
-  const locked = { ...SYS, unlocked: false, cards: ALL_CARDS.filter((k) => !['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'groups', 'labs', 'toolvis', 'selfreg'].includes(k)) };
+  const locked = { ...SYS, unlocked: false, cards: ALL_CARDS.filter((k) => !['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'ga4conn', 'groups', 'labs', 'toolvis', 'selfreg'].includes(k)) };
   const { page } = await open({ width: 1280, height: 860 }, '', { token: 'F3', me: locked });
   await page.waitForSelector('#app:not([hidden])');
   assert.equal(await page.isVisible('#unlockBar'), false, '其他分類不顯示解鎖區');

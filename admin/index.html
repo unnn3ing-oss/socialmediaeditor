@@ -561,6 +561,24 @@
         <p class="msg" id="tcMsg" role="status"></p>
       </section>
 
+      <section class="card" id="gaCard" data-card="ga4conn">
+        <h2>GA4 連線（數據報表「總站流量」）</h2>
+        <p>用你自己的 Google 帳號授權一次，後端以你的身分唯讀網站的 GA4（帳號在 GA4 要有檢視權限）。先在 Google Cloud 建 OAuth 用戶端（網頁應用程式），把下方回呼網址加進「已授權的重新導向 URI」，再填用戶端 ID、密鑰與 GA4 資源 ID。</p>
+        <p class="fb-hint">OAuth 同意畫面優先選「內部」（公司帳號，不用 Google 驗證、不會過期）；選不到才用「外部」並維持測試狀態，這時每 7 天要回來按一次「連結 Google 帳號」。</p>
+        <dl class="wh-list">
+          <dt>回呼網址</dt><dd><code id="gaUrl">尚未讀取</code><button id="gaUrlCopy" type="button">複製</button></dd>
+          <dt>狀態</dt><dd id="gaState">尚未讀取</dd>
+        </dl>
+        <label for="gaClient">OAuth 用戶端 ID</label>
+        <input id="gaClient" type="text" autocomplete="off" spellcheck="false" maxlength="140" placeholder="xxxx.apps.googleusercontent.com">
+        <label for="gaSecret">OAuth 用戶端密鑰</label>
+        <input id="gaSecret" type="password" autocomplete="off" spellcheck="false" maxlength="100" placeholder="已存過就不會顯示，要換才輸入">
+        <label for="gaProp">GA4 資源 ID（GA4「管理」的「資源詳細資料」右上角數字）</label>
+        <input id="gaProp" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="15">
+        <div class="row"><button id="gaSave" type="button">儲存設定</button><button id="gaAuth" class="primary" type="button">連結 Google 帳號</button><button id="gaReload" type="button">重新讀取</button><button id="gaOff" type="button">中斷連結</button></div>
+        <p class="msg" id="gaMsg" role="status"></p>
+      </section>
+
       <section class="card" id="whCard" data-card="webhook">
 
         <h2>Webhook</h2>

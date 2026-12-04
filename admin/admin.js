@@ -483,6 +483,7 @@ if (window.top !== window.self) {
     if (can('webhook')) jobs.push(whLoad());
     if (can('thacct')) jobs.push(thLoad());
     if (can('thconn')) jobs.push(tcLoad());
+    if (can('ga4conn')) jobs.push(gaLoad());
     if (can('guard')) jobs.push(gdLoad());
     if (can('usage')) jobs.push(usLoad());
     if (can('fbstate')) jobs.push(fsLoad());
@@ -766,6 +767,43 @@ if (window.top !== window.self) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); return say($('tcMsg'), res.error || '無法產生授權網址。', 'err'); }
       window.open(res.data.url, '_blank', 'noopener');
       say($('tcMsg'), '已開啟 Threads 授權頁，完成後回到這裡按「重新讀取帳號」。');
+    });
+  };
+  // ---- GA4 連線（/admin/ga4/*）----
+  function gaShow(d) {
+    $('gaUrl').textContent = d.callback; $('gaClient').value = d.clientId || ''; $('gaProp').value = d.property || '';
+    var s = d.error === 'relink' ? '授權已失效，請重新按「連結 Google 帳號」。' : d.linked ? '已連結 ' + (d.email || '') + '（' + fmtTime(d.linkedAt) + '）' + (d.lastOk ? '，上次成功讀取 ' + fmtTime(d.lastOk) : '') : d.hasSecret ? '已存設定，還沒連結 Google 帳號。' : '還沒設定。';
+    $('gaState').textContent = s; $('gaState').className = d.error === 'relink' ? 'err' : d.linked ? 'good' : '';
+  }
+  function gaLoad() {
+    return api('/admin/ga4/conn').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      gaShow(res.data);
+    }).catch(function (e) { say($('gaMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('gaUrlCopy').onclick = function () {
+    if (!navigator.clipboard) return say($('gaMsg'), '這個瀏覽器不能自動複製，請手動選取。', 'err');
+    navigator.clipboard.writeText($('gaUrl').textContent).then(function () { say($('gaMsg'), '已複製回呼網址。', 'good'); }, function () { say($('gaMsg'), '複製失敗，請手動選取。', 'err'); });
+  };
+  $('gaSave').onclick = function () {
+    fxStart($('gaSave'), '儲存中');
+    api('/admin/ga4/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: $('gaClient').value.trim(), secret: $('gaSecret').value.trim(), property: $('gaProp').value.trim() }) }).then(function (res) {
+      if (res.ok) { $('gaSecret').value = ''; gaShow(res.data); say($('gaMsg'), '已儲存設定。', 'good'); return; }
+      if (res.code === 'unauthorized') return expired();
+      say($('gaMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('gaMsg'), '連不上後端，請稍後再試。', 'err'); }).then(function () { fxEnd($('gaSave'), $('gaMsg'), '已儲存'); });
+  };
+  $('gaReload').onclick = function () { say($('gaMsg'), ''); gaLoad(); };
+  $('gaAuth').onclick = function () {
+    api('/admin/ga4/auth').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); return say($('gaMsg'), res.error || '無法產生授權網址。', 'err'); }
+      window.open(res.data.url, '_blank', 'noopener');
+      say($('gaMsg'), '已開啟 Google 授權頁，完成後回到這裡按「重新讀取」。');
+    });
+  };
+  $('gaOff').onclick = function () {
+    api('/admin/ga4/disconnect', { method: 'POST' }).then(function (res) {
+      if (res.ok) { gaShow(res.data); say($('gaMsg'), '已中斷連結。', 'good'); } else say($('gaMsg'), res.error || '中斷失敗。', 'err');
     });
   };
   // ---- Webhook（/admin/fb/webhook）：回呼網址、驗證權杖、簽章狀態、最後收到 ----
@@ -1937,7 +1975,7 @@ if (window.top !== window.self) {
     conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],
     rec: [['audit', '操作紀錄', 'auCard', 1], ['logs', '錯誤紀錄', 'lgCard', 1]],
     adv: [['access', '臉書工具開關', 'acCard', 1], ['toolvis', '未登入隱藏工具', 'tvCard', 1], ['selfreg', '自行註冊', 'srCard', 1], ['dash', '儀表板顯示項目', 'dcCard', 1],
-      ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['webhook', 'Webhook', 'whCard', 2],
+      ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['ga4', 'GA4 連線', 'gaCard', 2], ['webhook', 'Webhook', 'whCard', 2],
       ['groups', '權限組', 'sgCard', 3], ['labs', '實驗功能', 'labCard', 4]]
   };
   var curSub = {};   // 每個分類目前的功能
