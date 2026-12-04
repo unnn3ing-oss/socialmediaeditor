@@ -1,5 +1,5 @@
 # Threads 排程準時發布
-- 狀態：進行中　- 分支：claude/charming-clarke-g3di25　- 最後更新：2026-12-04
+- 狀態：已完成　- 分支：claude/charming-clarke-g3di25　- 最後更新：2026-12-04
 - 使用者原始需求：「Threads排程發文請依照設定時間發送，不要有之前我看到的晚三分鐘的設定」
 
 ## 已定案
@@ -13,4 +13,4 @@
 
 ## 下一步
 - [x] 實作（`PREP_SEC=180`、payload.pubAt、step 發布前等到 pubAt；jobs.js 最短等待 5→1 秒）＋單元測試（threads 12、fb-jobs 2）
-- [ ] 等使用者說推
+- [x] 使用者說推，併入 main

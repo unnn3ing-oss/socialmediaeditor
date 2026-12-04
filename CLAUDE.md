@@ -63,6 +63,8 @@
 
 ## 目前進度
 
+- **Threads 排程準時發布已併入 main**：Threads API 沒有原生排程（Threads 後台看不到），由後端計時器發。原本到點才建 container 再等處理（文字 5 秒、有圖 30 秒、處理中每 10 秒再問）會晚發；改為排程工作提早 3 分鐘開始（`server/fb/threads.js` `PREP_SEC=180`，`armJob` at＝排程時間−180、不早於現在，payload `pubAt`），建好內容、處理完後等到 `pubAt` 才 `threads_publish`；`server/fb/jobs.js` 最短等待 5→1 秒。立即發布不變。npm test 895／896（既有 sidepanel opens site）、threads 單元 12（新增準時測試）、fb-jobs 2。**後端需重新部署（正式＋測試）**，外掛不升版號。交接：`docs/handoff/2026-12-04-threads-ontime.md`。
+
 - **速率限制卡片補類型與名稱已併入 main**：管理頁「連接狀態 → 速率限制」每筆第二行依臉書 `X-Business-Use-Case-Usage` 的 type 寫 粉專／Instagram／廣告／其他（原本一律「粉專」）；粉專清單對不到名稱時用 IG 帳號快取補（`server/fb/ig.js` `cachedIgNames`，只讀記憶體＋KV、不打臉書，顯示「@帳號（〇〇 的 IG）」），都對不到寫「未知對象 1063…2465（不在目前任何權杖組別）」，游標看完整 ID（`server/fb/index.js` `usageState`、`admin/admin.js` `usShow`）。npm test 894／895（既有 sidepanel opens site）、ig 單元 10、admin e2e 速率限制。**後端需重新部署（正式＋測試）**，外掛不升版號。交接：`docs/handoff/2026-12-04-usage-names.md`。
 
 - **管理頁功能分頁依功能排序已併入 main**：方案 A（只調順序、分類與網址不變）。`admin/admin.js` `SUBS` 第 4 欄＝群組，`subApply` 在看得到的功能裡換群組處加 `.grp`（功能分頁列細直線、左側手風琴上框線，`admin/admin.css`）；功能分頁列改插在該分類 DOM 最前面那張卡片前。發文設定＝粉專設定、Threads 帳號｜活動留言、警語｜文字背景、影片設定；人員與權限＝授權名單、目前在線、發送通知；連接狀態＝臉書粉專連線狀態、速率限制、Rundown 連線；進階設定＝臉書工具開關、未登入隱藏工具、自行註冊、儀表板顯示項目｜權杖組別、臉書連線、Threads 連線、Webhook｜權限組｜實驗功能。admin e2e 50。純網站，不需部署後端、外掛不升版號。交接：`docs/handoff/2026-12-04-admin-sub-order.md`。
