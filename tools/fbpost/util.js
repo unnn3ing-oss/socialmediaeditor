@@ -97,3 +97,11 @@ export function hscroll(el) {
   sync();
   return { sync, reveal };
 }
+
+// Threads 文字長度：上限 500，emoji 以 UTF-8 位元組計（官方文件），其他字元算 1（後端 threadsLen 同規則）
+export const TH_MAX = 500;
+export function threadsLen(text) {
+  let n = 0;
+  for (const ch of String(text || '')) n += /\p{Extended_Pictographic}/u.test(ch) ? new TextEncoder().encode(ch).length : 1;
+  return n;
+}

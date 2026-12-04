@@ -88,7 +88,7 @@ async function getAccount(env, id) {
   await ensureAcc(env);
   return env.DB.prepare('SELECT id, username, token, expires, short, utm, broken FROM threads_accounts WHERE id = ?').bind(id).first();
 }
-async function upsertAccount(env, { id, username, token, expires }) {
+export async function upsertAccount(env, { id, username, token, expires }) {
   await ensureAcc(env);
   const enc = await encryptToken(env, token);
   const now = Date.now();
@@ -254,7 +254,7 @@ async function step(job, token) {
         while (S.children.length < imgs.length) {
           S.children.push((await th('POST', '/v1.0/me/threads', { media_type: 'IMAGE', image_url: imgs[S.children.length].url, is_carousel_item: 'true' }, token)).id);
         }
-        if (!S.childAt) { S.childAt = Date.now() + sleepSec.child * 1000; return { wait: sleepSec.child }; }
+        if (!S.childWaited) { S.childWaited = true; S.childAt = Date.now() + sleepSec.child * 1000; return { wait: sleepSec.child }; }
         for (const c of S.children) { const r = await ready(token, c, S, 'childAt'); if (r) return r; }
         S.container = (await th('POST', '/v1.0/me/threads', { media_type: 'CAROUSEL', children: S.children.join(','), ...(P.text ? { text: P.text } : {}) }, token)).id;
       } else if (imgs.length === 1) {

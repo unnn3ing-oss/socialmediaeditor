@@ -8,7 +8,7 @@ const defaultAt = () => { const ms = plus(Date.now(), 30); return Math.ceil(ms /
 // defaults()：值班粉專 id（開始、清空時自動勾選）
 export function createTargets({ timePop, onChange, defaults = () => [] }) {
   hscroll($('pages'));   // 粉專一列左右滑（滾輪也可以）
-  let pages = [];
+  let pages = [], fbPages = [], thPages = [];   // pages＝臉書粉專＋Threads 帳號（id 以 th: 開頭、名稱「〇〇 Threads」）
   const sel = new Map();   // pageId -> { on, sched, at(ms) }
   const nodes = new Map(); // pageId -> { chip, left, right }
   const locked = new Set(); // 重新編輯：已成功的粉專（灰掉、不能勾、送出時跳過）
@@ -54,7 +54,10 @@ export function createTargets({ timePop, onChange, defaults = () => [] }) {
   }
 
   return {
-    setPages(list) { pages = list; render(); },
+    setPages(list) { fbPages = list; pages = [...fbPages, ...thPages]; render(); },
+    // Threads 帳號：[{ id, short }] → 膠囊「〇〇 Threads」，同一個立即／排程選單；預設不勾
+    setThreads(list) { thPages = (list || []).map((a) => ({ id: 'th:' + a.id, short: `${a.short} Threads`, threads: true, noTextUtm: false })); pages = [...fbPages, ...thPages]; render(); },
+    threadsOn: () => pages.some((p) => p.threads && sel.get(p.id) && sel.get(p.id).on && !locked.has(p.id)),
     pages: () => pages,
     page: (id) => pages.find((x) => x.id === id) || null,
     shortOf: (id) => { const p = pages.find((x) => x.id === id); return p ? p.short : id; },
