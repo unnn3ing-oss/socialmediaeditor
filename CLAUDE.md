@@ -63,6 +63,8 @@
 
 ## 目前進度
 
+- **速率限制卡片補類型與名稱已併入 main**：管理頁「連接狀態 → 速率限制」每筆第二行依臉書 `X-Business-Use-Case-Usage` 的 type 寫 粉專／Instagram／廣告／其他（原本一律「粉專」）；粉專清單對不到名稱時用 IG 帳號快取補（`server/fb/ig.js` `cachedIgNames`，只讀記憶體＋KV、不打臉書，顯示「@帳號（〇〇 的 IG）」），都對不到寫「未知對象 1063…2465（不在目前任何權杖組別）」，游標看完整 ID（`server/fb/index.js` `usageState`、`admin/admin.js` `usShow`）。npm test 894／895（既有 sidepanel opens site）、ig 單元 10、admin e2e 速率限制。**後端需重新部署（正式＋測試）**，外掛不升版號。交接：`docs/handoff/2026-12-04-usage-names.md`。
+
 - **管理頁功能分頁依功能排序已併入 main**：方案 A（只調順序、分類與網址不變）。`admin/admin.js` `SUBS` 第 4 欄＝群組，`subApply` 在看得到的功能裡換群組處加 `.grp`（功能分頁列細直線、左側手風琴上框線，`admin/admin.css`）；功能分頁列改插在該分類 DOM 最前面那張卡片前。發文設定＝粉專設定、Threads 帳號｜活動留言、警語｜文字背景、影片設定；人員與權限＝授權名單、目前在線、發送通知；連接狀態＝臉書粉專連線狀態、速率限制、Rundown 連線；進階設定＝臉書工具開關、未登入隱藏工具、自行註冊、儀表板顯示項目｜權杖組別、臉書連線、Threads 連線、Webhook｜權限組｜實驗功能。admin e2e 50。純網站，不需部署後端、外掛不升版號。交接：`docs/handoff/2026-12-04-admin-sub-order.md`。
 
 - **Threads 排入 RD（新聞脆）已併入 main**：管理頁「發文設定 → Threads 帳號」多「RD 區段」下拉（不寫入／新聞脆，D1 `threads_accounts.rd` 自動補欄），`/fb/threads/accounts` 回 `rd`；排程發布勾 Threads 且開排入 RD → 寫 RD `page:'threads'`（`server/fb/rundown.js` PAGES 加 threads），格式同 FB（`文章ID/圖文|文字/SLUG`），時間同 FB（立即＝送出時間、排程＝排程時間），結果顯示「新聞脆 HH:MM → …」。Apps Script `RD_SECTIONS` 加 `threads: ['新聞脆']`（使用者已改，說明 `docs/rundown-gs-threads.md`）。npm test 893／894（既有 sidepanel opens site）、threads 單元 11、fbpost-threads e2e 7、admin e2e 50。**後端需重新部署（正式＋測試）**，外掛不升版號；部署後到「Threads 帳號」把新聞帳號 RD 區段選新聞脆。交接：`docs/handoff/2026-12-04-threads-rd.md`。

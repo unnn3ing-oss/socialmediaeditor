@@ -1,5 +1,5 @@
 # 速率限制卡片：沒名稱的 ID 補類型與名稱
-- 狀態：進行中　- 分支：claude/charming-clarke-g3di25　- 最後更新：2026-12-04
+- 狀態：已完成　- 分支：claude/charming-clarke-g3di25　- 最後更新：2026-12-04
 - 使用者原始需求：「怎麼會變數字沒有名稱」（速率限制卡片出現「粉專 106342862112465」）
 
 ## 已定案
@@ -13,4 +13,4 @@
 
 ## 下一步
 - [x] 實作（`cachedIgNames`、`usageState` 回 ig、`usShow` 類型＋未知對象＋title ID）→ ig 單元 10、admin e2e 速率限制 → 
-- [ ] 等使用者說推
+- [x] 使用者說推，併入 main
