@@ -1,5 +1,5 @@
 # Threads 排入 RD（新聞脆）
-- 狀態：進行中　- 分支：claude/charming-clarke-g3di25　- 最後更新：2026-12-04
+- 狀態：已完成　- 分支：claude/charming-clarke-g3di25　- 最後更新：2026-12-04
 - 使用者原始需求：「threads 可以填入RD嗎?」→ 選 1A（帳號設定 RD 區段下拉）、2 照 FB（圖文／文字）、3A（立即＝送出時間、排程＝排程時間）；RD 只有「新聞脆」區段。
 
 ## 已定案的決定
@@ -20,7 +20,7 @@
 
 ## 下一步
 - [x] 上表逐項、測試（npm test 893／894、threads 單元 11、fbpost-threads e2e 7、admin e2e 50）、截圖
-- [ ] 等使用者說推（使用者已改 Apps Script RD_SECTIONS）
+- [x] 使用者說推，併入 main（使用者已改 Apps Script RD_SECTIONS）
 
 ## 測試
 npm test、build --check、fbpost-threads／admin e2e。
