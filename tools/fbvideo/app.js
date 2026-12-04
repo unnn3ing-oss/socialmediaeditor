@@ -376,7 +376,7 @@ function queueState(v) {
   if (v.sent) return [...new Set(v.jobs.filter((j) => j.sent).map((j) => STATE_TEXT[j.state] || j.state))].join('／') || '已送出';
   if (isUploading(v)) return `上傳中 ${uploadPct(v)}%`;
   if (v.jobs.some((j) => j.state === 'uploaded')) return '已上傳';
-  return wantPages(v).length ? '' : '未選粉專';
+  return v.ed.selected().length ? '' : '未選粉專';   // 含 Instagram（只發 IG 也算選了）
 }
 async function removeVideo(v) {
   if (isUploading(v)) { if (v.li) fx.shake(v.li); toast('影片上傳中，等上傳完成才能移除（或先按「停止上傳」）'); return; }
@@ -541,8 +541,7 @@ $('sendBtn').addEventListener('click', async () => {
     const p = v.ed.pagesForSend();
     if (p.error) { select(v); v.ed.el.querySelector('.pg-dd').open = true; toast(label + '：' + p.error); return; }
     if (v.upload === 'stopped' || v.upload === 'error') { select(v); toast(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
-    const fbPages = p.pages.filter((x) => !isIg(x.page));
-    if (!fbPages.length) { select(v); toast(label + '：Instagram 要搭配至少一個臉書粉專一起送出'); return; }
+    const fbPages = p.pages.filter((x) => !isIg(x.page));   // 只勾 Instagram 時 fbPages 空：不呼叫臉書，直接走 IG 流程
     forms.push({ v, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });
   }
   sending = true;
@@ -555,6 +554,15 @@ $('sendBtn').addEventListener('click', async () => {
     for (const [i, { v, body, ig }] of forms.entries()) {
       fx.busy(btn, forms.length > 1 ? `送出中（第 ${i + 1}／${forms.length} 支）` : '送出中');
       const name = v.ed.titleText() || v.name;
+      if (!body.pages.length) {   // 只發 Instagram：不送臉書、不寫 RD
+        body.uploadId = v.uploadId;
+        await sendCover(v);
+        v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId; v.rdDone = true;
+        v.ed.lock();
+        okN++;
+        startIg(v, ig, body.description);
+        continue;
+      }
       if (!v.jobs.length) { fails.push(`「${name}」還沒開始上傳`); continue; }
       body.uploadId = v.uploadId;
       await sendCover(v);

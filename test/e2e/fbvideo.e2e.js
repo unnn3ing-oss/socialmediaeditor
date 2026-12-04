@@ -636,7 +636,7 @@ test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點�
 
 // ===== Instagram =====
 const IGA = [{ page: '111', igId: '9001', username: 'tvbs_news' }, { page: '222', igId: '', username: '', error: '缺少 Instagram 權限' }];
-test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有）；發布方式只有立即／排程；IG 要搭配臉書粉專', async () => {
+test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有）；發布方式只有立即／排程；只勾 IG 也能送（不呼叫臉書）', async () => {
   const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
   await page.waitForSelector('#app:not([hidden])');
   await page.setInputFiles('#fileIn', file('Reels_IG_測試.mp4', 'tall'));
@@ -650,11 +650,14 @@ test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有�
   assert.deepEqual(opts.filter(([, off]) => !off).map(([v]) => v), ['now', 'sched']);
   assert.ok(opts.filter(([, off]) => off).length === 3, '草稿、多文、放待排 2359 停用');
   if (SHOT) { await page.click(ED + ' .pg-dd summary').catch(() => {}); await page.locator('#app').screenshot({ path: SHOT + '/ig-pages.png' }); }
+  assert.notEqual((await page.textContent('#vqList')).includes('未選粉專'), true, '只勾 IG：左側清單不顯示未選粉專');
   await page.fill(ED + ' .msg', '小編文\n【IG 測試】');
   await page.click('#sendBtn');
-  await until(async () => (await page.textContent('#toast')).includes('Instagram'));
-  assert.equal(api.publish.length, 0, '只選 IG 不送');
-  assert.match(await page.textContent('#toast'), /Instagram 要搭配至少一個臉書粉專/);
+  await until(() => api.igStart.length === 1 && api.igChunk.length >= 3, 8000);
+  assert.equal(api.publish.length, 0, '只選 IG：不呼叫臉書發布');
+  assert.equal(api.start.length, 0, '只選 IG：不開臉書上傳');
+  assert.match(api.igStart[0].caption, /【IG 測試】/);
+  await until(async () => (await page.textContent(ED + ' .up-list')).includes('已發布'), 15000);
   assert.deepEqual(errors, []);
   await page.close();
 });
