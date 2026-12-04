@@ -30,7 +30,9 @@
 ## 下一步
 - [x] 主對話：jobs 掛點＋pubimg＋路由空殼＋TOOL_ACTIONS 預留，commit
 - [x] 子代理 T（Threads）、子代理 I（IG）平行
-- [ ] 獨立審查 → 全部 e2e → 截圖給使用者
+- [x] 獨立審查（修：IG 未選粉專、只發 IG、Threads uninstall／delete 回呼、Threads 改在臉書之後送）
+- [x] Threads 先併入 main（使用者：「審查完先推 Threads」）；IG 留在開發分支（commit 5d497aa、3107fee），等使用者說推
+- [ ] 使用者部署＋Meta 設定後實測 Threads；IG 實測後再推
 
 ## 測試
 `npm test`、`node build.js --check`、相關 e2e（fbpost／fbpost-compose／fbvideo／admin／sidepanel）。臉書／Threads 沙盒連不到，全部用替身 fetch 測。
