@@ -81,7 +81,7 @@ GA4 授權：使用者在 GA4 只有**檢視權限**、加不了服務帳戶 →
 ### 4.2 每輪步驟
 1. `usageBusy(env)`（App 或 10 分鐘內被限流）→ 整輪跳過；之後每個粉專打之前再 `usageBusy(env, page)`，該粉專 ≥90% 就略過該粉專。
 2. **讀貼文清單**：使用中組別、顯示中的粉專（`listPages({withToken:true})`），每粉專 1 次，**用 `/published_posts`（同 `reports.js`，不含訪客貼文與排程中貼文）、不展開 insights**：
-   `GET /{page}/published_posts?since=<now-24h>&limit=50&fields=id,created_time,message,permalink_url,status_type,attachments{type,unshimmed_url},reactions.summary(total_count).limit(0),comments.filter(stream).summary(total_count).limit(0),shares`
+   `GET /{page}/published_posts?since=<now-24h>&limit=50&fields=id,created_time,message,permalink_url,status_type,full_picture,attachments{type,unshimmed_url},reactions.summary(total_count).limit(0),comments.filter(stream).summary(total_count).limit(0),shares`
 3. **瀏覽與點擊**：每粉專 1 次 `GET /?ids=<≤10 篇>&fields=insights.metric(post_media_view,post_clicks)`，不在清單裡一次展開 50 篇。選篇：3 小時內的貼文每輪都讀；3～24 小時的貼文輪流（每輪補最久沒讀的，湊滿 10 篇）。
 4. **算速度**：互動速度 `espeed`、瀏覽速度 `vspeed`（兩次採樣都有瀏覽才算）；判斷用的 `speed`＝有 `vspeed` 用它，否則用 `espeed`，並記 `basis`（view／eng）。
 5. **文章網址**（給「已發／未發」比對用）：快照裡沒有網址的新貼文才查，順序同 `source.js`：計時器紀錄（`linkFromTimer`，不打臉書）→ 貼文 `attachments.unshimmed_url`（清單已帶）→ 都沒有才讀粉專自己的留言（`linkFromComments`，每輪最多 4 次）。網址先解 `l.facebook.com/l.php?u=` 轉址，再正規化成**文章 ID**（§5.4）。查不到的最多試 3 輪（`linkTry` 次數），之後不再查。
@@ -91,7 +91,7 @@ GA4 授權：使用者在 GA4 只有**檢視權限**、加不了服務帳戶 →
 
 ### 4.3 快照儲存
 - D1 新表 `fb_trend_snap (page TEXT PRIMARY KEY, at INTEGER, v TEXT)`，`v`＝JSON：
-  `[{id, created, title(≤40 字), url(文章 ID), type, eng, views, clicks, ccount(留言總數), at, vat(瀏覽讀取時間), prevEng, prevViews, prevAt, espeed, vspeed, speed, prevSpeed, basis, linkTry, gc(留言巡到的時間), gcCount(上次巡時的留言總數), viral:{since}}]`
+  `[{id, created, title(≤40 字), url(文章 ID), type, pic, hist(最近 6 次 speed), eng, views, clicks, ccount(留言總數), at, vat(瀏覽讀取時間), prevEng, prevViews, prevAt, espeed, vspeed, speed, prevSpeed, basis, linkTry, gc(留言巡到的時間), gcCount(上次巡時的留言總數), viral:{since}}]`
 - 只留 24 小時內的貼文；每輪每粉專覆寫 1 列 → 6 粉專×360＝2,160 列寫入／天。
 - 歷史基準（§5.2）存同表另一列 k=`base:<page>`，每天 03:17 cron 更新一次。
 
@@ -106,6 +106,14 @@ GA4 授權：使用者在 GA4 只有**檢視權限**、加不了服務帳戶 →
 - 前端：開著該子分頁且頁面可見時才自動更新（臉書飆升每 2 分鐘讀快照；總站流量即時每 75 秒），切走或背景分頁就停。
 
 ### 5.2 臉書即時飆升
+
+**版面（使用者選定 2026-12-04：電腦 B1＋縮圖、手機 A）**
+- 電腦（>820px）：白卡片「正在衝的貼文」＋全站切換鈕「全部 N｜飆升 N｜上升 N｜熱門 N」＋粉專下拉（同數據報表 `.dd`）＋勾選「只看還有粉專沒發的」（預設勾）。表格沿用 `.tbl`：狀態（彩色圓點＋字：飆升紅 #d92d20、上升橘 #dc6803、熱門藍 accent、計算中灰）｜貼文（56px 縮圖＋標題＋灰字「粉專．類型．N 分鐘前」）｜累計瀏覽｜每分鐘（數字＋單位「瀏覽／互動」，預設依此排序，欄名可點排序）｜近 20 分鐘（最近 6 次速度小長條）｜加速｜還沒發（粉專選項膠囊，預設全選、點一下取消）｜「同步發文（N）」主按鈕（N＝選中數；計算中的列用次要按鈕）。飆升／上升列左緣 3px 色條。
+- 手機（≤820px）：A 卡片，左緣 4px 色條；狀態＋粉專＋時間；標題；三格數字（累計瀏覽／每分鐘／加速）；「還沒發：」選項膠囊；整排 44px「同步發文（N）」。
+- 不用表情符號；勾選標記用 ✓ 文字。
+- 縮圖：清單欄位加 `full_picture`，快照存 `pic`（只收 https fbcdn）；沒有圖顯示灰底。
+- 樣張：使用者在對話中看過（scratchpad `mock/final-B1.png`、`mock/M.png`）。
+
 每篇貼文一張卡：粉專、標題、發文多久、累計瀏覽（還沒入帳顯示「入帳中」）、累計互動、每分鐘瀏覽或互動（標明依據）、點擊、加速倍數、標籤、**已發／未發粉專**、「同步發文」按鈕。
 
 標籤（我的初版規則，數字在管理頁可調，上線後依實際資料再修）：
