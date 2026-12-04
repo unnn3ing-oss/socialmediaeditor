@@ -56,7 +56,7 @@ export function createTargets({ timePop, onChange, defaults = () => [] }) {
   return {
     setPages(list) { fbPages = list; pages = [...fbPages, ...thPages]; render(); },
     // Threads 帳號：[{ id, short }] → 膠囊「〇〇 Threads」，同一個立即／排程選單；預設不勾
-    setThreads(list) { thPages = (list || []).map((a) => ({ id: 'th:' + a.id, short: `${a.short} Threads`, threads: true, noTextUtm: false })); pages = [...fbPages, ...thPages]; render(); },
+    setThreads(list) { thPages = (list || []).map((a) => ({ id: 'th:' + a.id, short: `${a.short} Threads`, threads: true, rd: a.rd || '', noTextUtm: false })); pages = [...fbPages, ...thPages]; render(); },
     threadsOn: () => pages.some((p) => p.threads && sel.get(p.id) && sel.get(p.id).on && !locked.has(p.id)),
     pages: () => pages,
     page: (id) => pages.find((x) => x.id === id) || null,

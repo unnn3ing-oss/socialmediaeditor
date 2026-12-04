@@ -3,7 +3,7 @@ import { ok, fail } from '../core/http.js';
 
 // 個人帳號 …/macros/s/<ID>/exec；Google Workspace 帳號 …/a/macros/<網域>/s/<ID>/exec
 const URL_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[A-Za-z0-9.-]+\/|macros\/)s\/[\w-]+\/exec$/;
-const PAGES = ['news', 'ent', 'shaokang', 'intl'];
+const PAGES = ['news', 'ent', 'shaokang', 'intl', 'threads'];   // threads＝RD「新聞脆」區段（Threads 帳號，2026-12-04）
 
 const rdUrl = (env) => String(env.RUNDOWN_URL || '').trim();
 const rdToken = (env) => String(env.RUNDOWN_TOKEN || '').trim();

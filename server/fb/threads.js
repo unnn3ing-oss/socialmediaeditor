@@ -61,7 +61,16 @@ export async function th(method, path, params = {}, token = '') {
 
 // ---- 設定與帳號 ----
 const ACC_SQL = "CREATE TABLE IF NOT EXISTS threads_accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL DEFAULT '', token TEXT NOT NULL, expires INTEGER NOT NULL DEFAULT 0, refreshed INTEGER NOT NULL DEFAULT 0, short TEXT NOT NULL DEFAULT '', utm TEXT NOT NULL DEFAULT '', show INTEGER NOT NULL DEFAULT 1, ord INTEGER NOT NULL DEFAULT 999, broken INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL DEFAULT 0)";
-const ensureAcc = (env) => ensureOnce(env.DB, ACC_SQL);
+// 舊表沒有 rd（RD 區段：''＝不寫入、'threads'＝新聞脆，2026-12-04）→ 補欄位；每個執行個體只檢查一次
+export const TH_RD_CODES = ['', 'threads'];
+const accCols = new WeakSet();
+async function ensureAcc(env) {
+  await ensureOnce(env.DB, ACC_SQL);
+  if (!env.DB || accCols.has(env.DB)) return;
+  try { await env.DB.prepare("ALTER TABLE threads_accounts ADD COLUMN rd TEXT NOT NULL DEFAULT ''").run(); }
+  catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
+  accCols.add(env.DB);
+}
 
 export const APP_ID_RE = /^\d{5,25}$/;
 export const APP_SECRET_RE = /^[A-Za-z0-9]{16,64}$/;
@@ -81,8 +90,8 @@ async function clearApp(env) { await ensureSettings(env); await env.DB.prepare('
 
 export async function listAccounts(env) {
   await ensureAcc(env);
-  const { results } = await env.DB.prepare('SELECT id, username, expires, refreshed, short, utm, show, ord, broken FROM threads_accounts ORDER BY ord, created').all();
-  return (results || []).map((r) => ({ id: r.id, username: r.username, short: r.short || r.username, utm: r.utm, show: !!r.show, order: r.ord, expires: r.expires, broken: !!r.broken || (r.expires > 0 && r.expires < Date.now()) }));
+  const { results } = await env.DB.prepare('SELECT id, username, expires, refreshed, short, utm, rd, show, ord, broken FROM threads_accounts ORDER BY ord, created').all();
+  return (results || []).map((r) => ({ id: r.id, username: r.username, short: r.short || r.username, utm: r.utm, rd: TH_RD_CODES.includes(r.rd) ? r.rd : '', show: !!r.show, order: r.ord, expires: r.expires, broken: !!r.broken || (r.expires > 0 && r.expires < Date.now()) }));
 }
 async function getAccount(env, id) {
   await ensureAcc(env);
@@ -105,15 +114,16 @@ export function validSettings(body) {
   for (const a of list) {
     if (!a || typeof a.id !== 'string' || !/^\d{1,30}$/.test(a.id) || seen.has(a.id)) return null;
     const short = String(a.short || '').replace(/\s+/g, ' ').trim(), utm = String(a.utm || '').trim();
-    if (!short || [...short].length > 20 || utm.length > 300 || !UTM_RE.test(utm) || typeof a.show !== 'boolean') return null;
+    const rd = a.rd === undefined ? '' : a.rd;
+    if (!short || [...short].length > 20 || utm.length > 300 || !UTM_RE.test(utm) || typeof a.show !== 'boolean' || !TH_RD_CODES.includes(rd)) return null;
     seen.add(a.id);
-    out.push({ id: a.id, short, utm, show: a.show });
+    out.push({ id: a.id, short, utm, rd, show: a.show });
   }
   return out;
 }
 async function saveSettings(env, list) {
   await ensureAcc(env);
-  await env.DB.batch(list.map((a, i) => env.DB.prepare('UPDATE threads_accounts SET short = ?, utm = ?, show = ?, ord = ? WHERE id = ?').bind(a.short, a.utm, a.show ? 1 : 0, i, a.id)));
+  await env.DB.batch(list.map((a, i) => env.DB.prepare('UPDATE threads_accounts SET short = ?, utm = ?, rd = ?, show = ?, ord = ? WHERE id = ?').bind(a.short, a.utm, a.rd, a.show ? 1 : 0, i, a.id)));
 }
 
 // ---- OAuth ----
@@ -392,7 +402,7 @@ export function parseThreadsForm(fd) {
 export function registerThreads(route) {
   route('GET', /^\/fb\/threads\/accounts$/, async (request, env) => {
     const l = (await listAccounts(env)).filter((a) => a.show);
-    return ok(request, env, l.map((a) => ({ id: a.id, short: a.short, username: a.username, order: a.order, broken: a.broken })));
+    return ok(request, env, l.map((a) => ({ id: a.id, short: a.short, username: a.username, order: a.order, broken: a.broken, rd: a.rd })));
   }, 'post');
 
   route('POST', /^\/fb\/threads\/post$/, async (request, env, ctx, m, me) => {

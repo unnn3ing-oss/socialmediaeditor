@@ -652,12 +652,13 @@ if (window.top !== window.self) {
     }).catch(function (e) { say($('usMsg'), '查詢失敗：' + (e && e.message || ''), 'err'); })
       .then(function () { fxEnd($('usAsk'), $('usMsg'), '已查詢'); });
   };
-  // ---- Threads 帳號（/admin/threads/settings）：簡稱、UTM、顯示、順序 ----
+  // ---- Threads 帳號（/admin/threads/settings）：簡稱、UTM、RD 區段、顯示、順序 ----
   var thItems = [];
+  var TH_RD_OPTS = [['', '不寫入'], ['threads', '新聞脆']];
   function thSync() {
     thItems.forEach(function (it, i) {
       var r = $('thRows').children[i]; if (!r) return;
-      it.short = r.querySelector('.th-short').value; it.utm = r.querySelector('.th-utm').value; it.show = r.querySelector('.th-show').checked;
+      it.short = r.querySelector('.th-short').value; it.utm = r.querySelector('.th-utm').value; it.rd = r.querySelector('.th-rd').value; it.show = r.querySelector('.th-show').checked;
     });
   }
   function thRender() {
@@ -681,6 +682,10 @@ if (window.top !== window.self) {
         inp.setAttribute('aria-label', '@' + it.username + ' ' + label); l.appendChild(inp); return l;
       }
       grid.appendChild(fld('簡稱', 'th-short', it.short, '', 20));
+      var rs = document.createElement('select'); rs.className = 'th-rd'; rs.setAttribute('aria-label', '@' + it.username + ' RD 區段');
+      TH_RD_OPTS.forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; rs.appendChild(op); });
+      rs.value = it.rd || '';
+      var rl = document.createElement('label'); rl.appendChild(document.createTextNode('RD 區段')); rl.appendChild(rs); grid.appendChild(rl);
       var cb = document.createElement('input'); cb.type = 'checkbox'; cb.className = 'th-show'; cb.checked = !!it.show; cb.setAttribute('aria-label', '@' + it.username + ' 顯示');
       var sl = document.createElement('label'); sl.className = 'pg-showlbl'; sl.appendChild(cb); sl.appendChild(document.createTextNode('顯示')); grid.appendChild(sl);
       grid.appendChild(fld('UTM', 'th-utm', it.utm, '?&utm_source=threads&utm_medium=…', 300, true));
@@ -699,7 +704,7 @@ if (window.top !== window.self) {
   $('thSave').onclick = function () {
     thSync();
     for (var i = 0; i < thItems.length; i++) if (thItems[i].short.trim().length < 1) return say($('thMsg'), '第 ' + (i + 1) + ' 個帳號的簡稱不能空白。', 'err');
-    var body = { accounts: thItems.map(function (it) { return { id: it.id, short: it.short.trim(), utm: it.utm.trim(), show: !!it.show }; }) };
+    var body = { accounts: thItems.map(function (it) { return { id: it.id, short: it.short.trim(), utm: it.utm.trim(), rd: it.rd || '', show: !!it.show }; }) };
     fxStart($('thSave'), '儲存中'); say($('thMsg'), '儲存中');
     api('/admin/threads/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
       if (res.ok) { thItems = res.data.accounts; thRender(); say($('thMsg'), '已儲存', 'good'); }

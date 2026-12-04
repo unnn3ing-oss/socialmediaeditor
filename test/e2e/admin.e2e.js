@@ -1508,12 +1508,14 @@ test('Threads 兩張卡片：連線（回呼網址、App 設定、連結 Threads
   assert.equal(await page.locator('#thRows .pg-card').count(), 2);
   await page.locator('#thRows .th-short').first().fill('新聞');
   await page.locator('#thRows .th-utm').first().fill('?&utm_source=threads');
+  await page.locator('#thRows .th-rd').first().selectOption('threads');   // RD 區段：新聞脆
   await page.locator('#thRows .pg-card').first().getByText('下移').click();
   await page.click('#thSave');
   await page.waitForFunction(() => /已儲存/.test(document.getElementById('thMsg').textContent));
   const saved = TH.posts.find((x) => x.k === 'settings').b.accounts;
   assert.deepEqual(saved.map((a) => a.id), ['888', '999']);
-  assert.deepEqual(saved[1], { id: '999', short: '新聞', utm: '?&utm_source=threads', show: true });
+  assert.deepEqual(saved[1], { id: '999', short: '新聞', utm: '?&utm_source=threads', rd: 'threads', show: true });
+  assert.equal(saved[0].rd, '');
   if (SHOT) await page.locator('#thCard').screenshot({ path: path.join(SHOT, 'threads-admin-accounts.png') });
   assert.ok(!calls.some((c) => typeof c === 'string'), '沒有頁面錯誤');
 });

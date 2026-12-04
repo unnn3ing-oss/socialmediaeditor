@@ -4,7 +4,7 @@ import { dateStr, timeStr } from './time.js';
 import { slugOf, articleId, rdText, rdBatches } from './slug.js';
 
 const KEY = 'tbx.fbpost.rd';
-const LABEL = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉' };
+const LABEL = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉', threads: '新聞脆' };
 
 export function createRd({ tb }) {
   const sw = $('rdOn');

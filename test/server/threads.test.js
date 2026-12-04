@@ -262,6 +262,12 @@ test('路由：帳號清單只回顯示中的、不含權杖；管理設定驗�
   assert.equal((await adminThreads(mk({ accounts: [{ id: '2', short: '新聞', utm: '?&utm_a=1', show: true }, { id: '1', short: '隱藏', utm: '', show: false }] }), env, '/admin/threads/settings', {})).status, 200);
   const b2 = await (await acc.h(new Request('https://api.test/x'), env)).json();
   assert.deepEqual(b2.data.map((x) => x.short), ['新聞']);
+  assert.equal((await adminThreads(mk({ accounts: [{ id: '2', short: '新聞', utm: '', rd: 'threads', show: true }] }), env, '/admin/threads/settings', {})).status, 200);
+  const b3 = await (await acc.h(new Request('https://api.test/x'), env)).json();
+  assert.equal(b3.data.find((x) => x.id === '2').rd, 'threads', 'RD 區段＝新聞脆');
+  assert.equal((await adminThreads(mk({ accounts: [{ id: '2', short: '新聞', utm: '', rd: 'news', show: true }] }), env, '/admin/threads/settings', {})).status, 400, 'Threads 只能選新聞脆');
+  const { rundownBody } = await import('../../server/fb/rundown.js');
+  assert.equal(rundownBody({ entries: [{ page: 'threads', date: '2026-12-04', time: '08:00', text: '4059358/文字/巴菲特' }] }).entries[0].page, 'threads');
   assert.equal((await adminThreads(mk({ accounts: [{ id: '2', short: '', utm: '', show: true }] }), env, '/admin/threads/settings', {})).status, 400);
   assert.equal((await adminThreads(mk({ accounts: [{ id: '2', short: 'a', utm: '<script>', show: true }] }), env, '/admin/threads/settings', {})).status, 400);
 });
