@@ -8,11 +8,11 @@ import { audit } from '../core/staff.js';
 import { systemMsg, recallSystem } from '../core/msgs.js';
 import { jobFetch, jobAlarm } from './jobs.js';
 async function callTimer(env, postId, action, body) {
-  if (!env.FB_TIMER) throw new Error('FB_TIMER 未綁定');
+  if (!env.FB_TIMER) throw Object.assign(new Error('FB_TIMER 未綁定'), { refused: true });
   const stub = env.FB_TIMER.get(env.FB_TIMER.idFromName(String(postId)));
   const r = await stub.fetch('https://timer/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
   const d = await r.json();
-  if (action === 'arm' && (!d || !d.ok)) throw new Error((d && d.error) || '計時器沒有接受');   // 沒排上就不能當成排好了
+  if (action === 'arm' && (!d || !d.ok)) throw Object.assign(new Error((d && d.error) || '計時器沒有接受'), { refused: true });   // refused＝確定沒排上   // 沒排上就不能當成排好了
   return d;
 }
 export const armTimer = (env, rec) => callTimer(env, rec.postId, 'arm', rec);

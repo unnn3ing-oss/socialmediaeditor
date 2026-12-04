@@ -13,14 +13,15 @@ const lp = async () => (postMod = postMod || (await import('../../server/fb/post
 const ACCOUNTS = { data: [{ id: '111', name: '新聞', access_token: 'PT111' }, { id: '222', name: '少康', access_token: 'PT222' }] };
 
 // 記錄 arm 的替身計時器
-class RecTimer { constructor(state) { this.state = state; } async fetch(req) { const u = new URL(req.url); const b = await req.json().catch(() => ({})); RecTimer.log.push([u.pathname, b]); return Response.json({ ok: true }); } }
-RecTimer.log = [];
+// legacy＝true：每則貼文第一次 arm 失敗（模擬計時器排不上 → 退回當場留言的舊做法）
+class RecTimer { constructor(state) { this.state = state; } async fetch(req) { const u = new URL(req.url); const b = await req.json().catch(() => ({})); if (RecTimer.legacy && u.pathname === '/arm' && b.published === true && !RecTimer.seen.has(b.postId)) { RecTimer.seen.add(b.postId); return Response.json({ ok: false, error: 'x' }); } RecTimer.log.push([u.pathname, b]); return Response.json({ ok: true }); } }
+RecTimer.log = []; RecTimer.legacy = false; RecTimer.seen = new Set();
 
 async function setup(t, handlers) {
   const f = installFetch({ 'GET /me/accounts': () => ACCOUNTS, ...handlers }); t.after(f.restore);
   let env;
   env = mkEnv({ FB_USER_TOKEN: 'U', FB_TIMER: fakeNamespace(RecTimer, () => env) });
-  RecTimer.log = [];
+  RecTimer.log = []; RecTimer.legacy = false; RecTimer.seen = new Set();
   env.DB.raw.prepare("INSERT INTO fb_pages (id, short, utm, rd, ord, show, updated) VALUES ('111','新聞','?&utm_source=facebook&utm_medium=fbarticlepic','news',0,1,0), ('222','少康','?&utm_source=facebook&utm_medium=2100roompic','shaokang',1,1,0)").run();
   env.DB.raw.prepare("UPDATE fb_pages SET utm_text = '?&utm_source=facebook&utm_medium=fbarticletext' WHERE id = '111'").run();
   const { signToken } = await tok();
@@ -29,6 +30,7 @@ async function setup(t, handlers) {
   return { f, env, headers };
 }
 async function send(env, headers, fields) {
+  RecTimer.seen = new Set();   // legacy：每次送出每則貼文的第一次 arm 失敗
   if (!('link' in fields)) fields = { link: 'https://news.tvbs.com.tw/sports/4051394', ...fields };   // 文章網址必填：沒指定就帶預設
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) if (Array.isArray(v)) v.forEach((x) => fd.append(k, x)); else if (v !== undefined) fd.set(k, v);
@@ -49,13 +51,14 @@ test('commentLink／commentText', async () => {
   assert.equal(commentText(LINK, ''), '看更多新聞內容\n' + LINK);
 });
 
-test('有圖立即：/photos 帶 caption → 馬上留言，各粉專各自 UTM', async (t) => {
+test('（計時器排不上，當場留）有圖立即：/photos 帶 caption → 馬上留言，各粉專各自 UTM', async (t) => {
   const { f, env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /222/photos': () => ({ id: 'P2', post_id: '222_9' }),
     'POST /111_9/comments': () => ({ id: 'C1' }),
     'POST /222_9/comments': () => ({ id: 'C2' })
   });
+  RecTimer.legacy = true;
   const r = await send(env, headers, { message: '【標題】', link: LINK, image: img(), targets: JSON.stringify([{ page: '111', at: null }, { page: '222', at: null }]) });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const res = r.body.data.results;
@@ -153,11 +156,12 @@ test('文字背景：圖樣類與格式不對的資料不開放', async () => {
   assert.equal(toBackground({ preset_id: '1881421442117417', type: 'solid', background_color: '#111111', text_color: '#FFFFFF', fb_description: '黑色' }).name, '黑色', '沒有 label 用臉書描述');
 });
 
-test('立即發布第 1 則留言失敗：交給計時器重試，第 2、3 則排在它後面', async (t) => {
+test('（計時器排不上，當場留）立即發布第 1 則留言失敗：交給計時器重試，第 2、3 則排在它後面', async (t) => {
   const { env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => Response.json({ error: { code: 2, message: 'temporary' } }, { status: 500 })
   });
+  RecTimer.legacy = true;
   const before = nowSec();
   const r = await send(env, headers, { message: 'm', image: img(), targets: JSON.stringify([{ page: '111', at: null }]), comments: JSON.stringify([{ message: '二', delay: 5 }]) });
   const x = r.body.data.results[0];
@@ -170,11 +174,12 @@ test('立即發布第 1 則留言失敗：交給計時器重試，第 2、3 則�
   assert.equal(arm.items[0].recheck, true, '第 1 則可能其實已留成功：計時器先查再留');
 });
 
-test('立即發布第 1 則留言臉書明確回錯誤：確定沒留，計時器直接重留（不帶 recheck）', async (t) => {
+test('（計時器排不上，當場留）立即發布第 1 則留言臉書明確回錯誤：確定沒留，計時器直接重留（不帶 recheck）', async (t) => {
   const { env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => gErr(100, 400, 'bad')
   });
+  RecTimer.legacy = true;
   await send(env, headers, { message: 'm', image: img(), targets: JSON.stringify([{ page: '111', at: null }]) });
   const arm = RecTimer.log[0][1];
   assert.equal(arm.items[0].recheck, undefined);
@@ -182,12 +187,13 @@ test('立即發布第 1 則留言臉書明確回錯誤：確定沒留，計時�
   assert.equal(arm.published, true);
 });
 
-test('第一個粉專失敗不影響第二個；時間超出範圍不呼叫臉書', async (t) => {
+test('（計時器排不上，當場留）第一個粉專失敗不影響第二個；時間超出範圍不呼叫臉書', async (t) => {
   const { f, env, headers } = await setup(t, {
     'POST /111/photos': () => gErr(200, 403, 'no permission'),
     'POST /222/photos': () => ({ id: 'P2', post_id: '222_1' }),
     'POST /222_1/comments': () => gErr(1, 500, 'boom')
   });
+  RecTimer.legacy = true;
   const r = await send(env, headers, { message: 'm', link: LINK, image: img(), targets: JSON.stringify([{ page: '111', at: null }, { page: '222', at: null }]) });
   const [a, b] = r.body.data.results;
   assert.equal(a.ok, false); assert.match(a.error, /權限不足.*臉書碼 200/);
@@ -227,7 +233,7 @@ test('排程成功後真的計時器有紀錄（整合）', async (t) => {
   assert.equal(await state.storage.getAlarm(), (at + 60) * 1000);
 });
 
-test('留言開頭文字：預設、自訂、空白只放連結、太長 400', async (t) => {
+test('（計時器排不上，當場留）留言開頭文字：預設、自訂、空白只放連結、太長 400', async (t) => {
   const { commentText } = await lp();
   assert.equal(commentText(LINK, ''), '看更多新聞內容\n' + LINK);
   assert.equal(commentText(LINK, '', '完整報導'), '完整報導\n' + LINK);
@@ -237,6 +243,7 @@ test('留言開頭文字：預設、自訂、空白只放連結、太長 400', a
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => ({ id: 'C1' })
   });
+  RecTimer.legacy = true;
   await send(env, headers, { message: 'm', link: LINK, commentLead: '點我看', image: img(), targets: JSON.stringify([{ page: '111', at: null }]) });
   assert.equal(f.calls.find((c) => /comments$/.test(c.path)).body.message, '點我看\n' + LINK + '?&utm_source=facebook&utm_medium=fbarticlepic');
   const empty = await send(env, headers, { message: 'm', link: LINK, commentLead: '', image: img(), targets: JSON.stringify([{ page: '111', at: null }]) });
@@ -246,11 +253,12 @@ test('留言開頭文字：預設、自訂、空白只放連結、太長 400', a
   assert.equal(long.status, 400);
 });
 
-test('第 2、3 則留言：立即發布＝第 1 則馬上留、其餘交給計時器（距上一則累加）', async (t) => {
+test('（計時器排不上，當場留）第 2、3 則留言：立即發布＝第 1 則馬上留、其餘交給計時器（距上一則累加）', async (t) => {
   const { f, env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => ({ id: 'C1' })
   });
+  RecTimer.legacy = true;
   const before = nowSec();
   const r = await send(env, headers, { message: 'm', link: LINK, image: img(), targets: JSON.stringify([{ page: '111', at: null }]), comments: JSON.stringify([{ message: '第二則', delay: 5 }, { message: '第三則', delay: 10 }]) });
   const x = r.body.data.results[0];
@@ -272,11 +280,12 @@ test('第 2、3 則留言：排程＝三則一起交給計時器', async (t) => 
 
 });
 
-test('零延遲：與上一則使用同一個到點時間，立即發布不加排程等待', async (t) => {
+test('（計時器排不上，當場留）零延遲：與上一則使用同一個到點時間，立即發布不加排程等待', async (t) => {
   const { env, headers } = await setup(t, {
     'POST /111/feed': () => ({ id: '111_7' }),
     'POST /111_7/comments': () => ({ id: 'C1' })
   });
+  RecTimer.legacy = true;
   const comments = JSON.stringify([{ message: '二', delay: 0 }, { message: '三', delay: 0 }]);
   assert.equal((await send(env, headers, { message: 'm', link: LINK, targets: JSON.stringify([{ page: '111', at: null }]), comments })).status, 200);
   assert.equal(RecTimer.log[0][1].immediateExtras, true);
@@ -294,13 +303,14 @@ test('第 2、3 則留言驗證：最多 2 則、5 分鐘倍數、0～1440、內
   }
 });
 
-test('純文字（沒附圖）第 1 則留言用「文字」UTM，沒設定就不加 UTM', async (t) => {
+test('（計時器排不上，當場留）純文字（沒附圖）第 1 則留言用「文字」UTM，沒設定就不加 UTM', async (t) => {
   const { f, env, headers } = await setup(t, {
     'POST /111/feed': () => ({ id: '111_5' }),
     'POST /222/feed': () => ({ id: '222_5' }),
     'POST /111_5/comments': () => ({ id: 'C1' }),
     'POST /222_5/comments': () => ({ id: 'C2' })
   });
+  RecTimer.legacy = true;
   const r = await send(env, headers, { message: '只有字', link: LINK, targets: JSON.stringify([{ page: '111', at: null }, { page: '222', at: null }]) });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(f.calls.find((c) => c.path === '/111_5/comments').body.message, '看更多新聞內容\n' + LINK + '?&utm_source=facebook&utm_medium=fbarticletext');
@@ -311,7 +321,7 @@ test('純文字（沒附圖）第 1 則留言用「文字」UTM，沒設定就�
 const SID = 'abcd1234-ef56-7890-abcd-1234567890ab';
 const rowOf = (env, page) => env.DB.raw.prepare('SELECT status, post_id FROM fb_sends WHERE send_id = ? AND page = ?').get(SID, page);
 
-test('防重複：部分失敗後同一 sendId 再送，只重送失敗的粉專；成功的回 dup、不留言、不記操作紀錄', async (t) => {
+test('（計時器排不上，當場留）防重複：部分失敗後同一 sendId 再送，只重送失敗的粉專；成功的回 dup、不留言、不記操作紀錄', async (t) => {
   let fail111 = true;
   const { f, env, headers } = await setup(t, {
     'POST /111/photos': () => (fail111 ? gErr(200, 403, 'no permission') : { id: 'P1', post_id: '111_1' }),
@@ -319,6 +329,7 @@ test('防重複：部分失敗後同一 sendId 再送，只重送失敗的粉專
     'POST /111_1/comments': () => ({ id: 'C1' }),
     'POST /222_1/comments': () => ({ id: 'C2' })
   });
+  RecTimer.legacy = true;
   const targets = JSON.stringify([{ page: '111', at: null }, { page: '222', at: null }]);
   const r1 = await send(env, headers, { message: 'm', image: img(), targets, sendId: SID });
   assert.deepEqual(r1.body.data.results.map((x) => x.ok), [false, true]);
@@ -438,12 +449,13 @@ test('summaryOf：整行【標題】優先、否則第一行有字的、超過 4
   assert.equal(summaryOf('字'.repeat(45)), '字'.repeat(40) + '…');
 });
 
-test('實驗功能（第 1 則留言再編輯）：全部人／指定員工（看發文者）；管理頁 comment-opts 敏感卡片', async (t) => {
+test('（計時器排不上，當場留）實驗功能（第 1 則留言再編輯）：全部人／指定員工（看發文者）；管理頁 comment-opts 敏感卡片', async (t) => {
   const { f, env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => ({ id: 'C1' }),
     'POST /C1': () => ({ success: true })
   });
+  RecTimer.legacy = true;
   const w = await load();
   const { signToken } = await tok();
   const adm = { authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'admin', nowSec() + 600)) };
@@ -480,7 +492,7 @@ test('實驗功能（第 1 則留言再編輯）：全部人／指定員工（�
   assert.equal(editApplies(normOpts({ edit: true, who: 'some', staff: ['A1'] }), ''), false, '沒有發文者＝指定員工時不適用');
 });
 
-test('實驗功能（第 1 則留言移除預覽）：開啟＋適用＋這次勾選才做；A＝先文字再編輯加連結、B＝完整留言後帶空附件編輯；排程帶 np；/fb/me 回 noPreview', async (t) => {
+test('（計時器排不上，當場留）實驗功能（第 1 則留言移除預覽）：開啟＋適用＋這次勾選才做；A＝先文字再編輯加連結、B＝完整留言後帶空附件編輯；排程帶 np；/fb/me 回 noPreview', async (t) => {
   let n = 0;
   const { f, env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
@@ -488,6 +500,7 @@ test('實驗功能（第 1 則留言移除預覽）：開啟＋適用＋這次�
     'POST /C1': () => ({ success: true }), 'POST /C2': () => ({ success: true }), 'POST /C3': () => ({ success: true }), 'POST /C4': () => ({ success: true }),
     'POST /111/feed': () => ({ id: '111_7' })
   });
+  RecTimer.legacy = true;
   const w = await load();
   const { signToken } = await tok();
   const adm = { authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'admin', nowSec() + 600)) };
@@ -538,12 +551,13 @@ test('實驗功能（第 1 則留言移除預覽）：開啟＋適用＋這次�
   assert.deepEqual(arm.items.map((x) => [x.n, x.np || null]), [[1, 'a'], [2, null]]);
 });
 
-test('第 1 則留言移除預覽：A 法編輯兩次都失敗＝留言只有文字，結果明講；不影響發文', async (t) => {
+test('（計時器排不上，當場留）第 1 則留言移除預覽：A 法編輯兩次都失敗＝留言只有文字，結果明講；不影響發文', async (t) => {
   const { f, env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => ({ id: 'C1' }),
     'POST /C1': () => gErr(10, 400, 'Permission denied')
   });
+  RecTimer.legacy = true;
   const { saveNpOpts, npHead } = await import('../../server/fb/comment.js');
   await saveNpOpts(env, { on: true, method: 'a' });
   const r = (await send(env, headers, { message: '【標題】', link: LINK, image: img(), noPreview: '1', targets: JSON.stringify([{ page: '111', at: null }]) })).body.data.results[0];
@@ -554,11 +568,12 @@ test('第 1 則留言移除預覽：A 法編輯兩次都失敗＝留言只有文
   assert.equal(npHead('https://x'), '');
 });
 
-test('警語留言：立即＝第 1 則成功後馬上留，不佔第 2、3 則名額', async (t) => {
+test('（計時器排不上，當場留）警語留言：立即＝第 1 則成功後馬上留，不佔第 2、3 則名額', async (t) => {
   const { f, env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => ({ id: 'C1' })
   });
+  RecTimer.legacy = true;
   const r = await send(env, headers, { message: 'm', image: img(), targets: JSON.stringify([{ page: '111', at: null }]), warn: '💬珍愛生命請撥打1925', comments: JSON.stringify([{ message: '二', delay: 5 }, { message: '三', delay: 5 }]) });
   assert.equal(r.status, 200);
   const x = r.body.data.results[0];
@@ -578,24 +593,26 @@ test('警語留言：排程＝排在第 1 則之後、同一時間（offset 0）
   assert.equal(RecTimer.log[0][1].items[1].message, '▲危險動作，請勿模仿');
 });
 
-test('警語留言：第 1 則失敗＝警語交給計時器排在第 1 則後面；臉書沒回應＝先查再留', async (t) => {
+test('（計時器排不上，當場留）警語留言：第 1 則失敗＝警語交給計時器排在第 1 則後面；臉書沒回應＝先查再留', async (t) => {
   let n = 0;
   const { env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => (++n === 1 ? gErr(100, 400, 'bad') : ({ id: 'C' }))
   });
+  RecTimer.legacy = true;
   const r = await send(env, headers, { message: 'm', image: img(), targets: JSON.stringify([{ page: '111', at: null }]), warn: 'W' });
   assert.equal(r.body.data.results[0].warn, 'retry');
   assert.equal(n, 1, '第 1 則沒留上前不留警語');
   assert.deepEqual(RecTimer.log[0][1].items.map((i) => [i.n, i.message.split('\n')[0]]), [[1, '看更多新聞內容'], [2, 'W']]);
 });
 
-test('警語留言：第 1 則成功、警語沒收到回應＝計時器先查再留（recheck）', async (t) => {
+test('（計時器排不上，當場留）警語留言：第 1 則成功、警語沒收到回應＝計時器先查再留（recheck）', async (t) => {
   let n = 0;
   const { env, headers } = await setup(t, {
     'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
     'POST /111_9/comments': () => (++n === 1 ? ({ id: 'C1' }) : Response.json({ error: { code: 2, message: 'temporary' } }, { status: 500 }))
   });
+  RecTimer.legacy = true;
   const r = await send(env, headers, { message: 'm', image: img(), targets: JSON.stringify([{ page: '111', at: null }]), warn: 'W' });
   assert.equal(r.body.data.results[0].warn, 'retry');
   const it = RecTimer.log[0][1].items;
@@ -650,4 +667,41 @@ test('多圖：中途照片上傳失敗＝這個粉專失敗、不呼叫 /feed�
   assert.ok(!f.calls.some((c) => c.path === '/111/feed'));
   const r2 = await send(env, headers, { message: 'x', image: Array.from({ length: 11 }, img), targets: JSON.stringify([{ page: '111', at: null }]) });
   assert.equal(r2.status, 400);
+});
+
+test('加速：立即發布留言全部交給計時器（第 1 則、警語、第 2 則），不當場留；結果 queued；附各步驟耗時', async (t) => {
+  const { f, env, headers } = await setup(t, {
+    'POST /111/photos': () => ({ id: 'P1', post_id: '111_9' }),
+    'POST /111_9/comments': () => ({ id: 'C1' })
+  });
+  const r = await send(env, headers, { message: 'm', image: img(), warn: 'W', comments: JSON.stringify([{ message: '二', delay: 5 }]), targets: JSON.stringify([{ page: '111', at: null }]) });
+  const x = r.body.data.results[0];
+  assert.equal(x.ok, true); assert.equal(x.comment, 'queued'); assert.equal(x.warn, 'queued'); assert.equal(x.extra, 1);
+  assert.ok(Number.isFinite(x.ms.pub) && Number.isFinite(x.ms.total), '有耗時');
+  assert.ok(!f.calls.some((c) => c.path === '/111_9/comments'), '沒有當場留言');
+  assert.equal(RecTimer.log.length, 1);
+  const arm = RecTimer.log[0][1];
+  assert.equal(arm.published, true); assert.equal(arm.immediateExtras, true);
+  assert.deepEqual(arm.items.map((i) => [i.n, i.offset, i.message.split('\n')[0]]), [[1, 0, '看更多新聞內容'], [2, 0, 'W'], [3, 5, '二']]);
+  assert.equal(arm.items[0].message, '看更多新聞內容\n' + LINK + '?&utm_source=facebook&utm_medium=fbarticlepic', 'UTM 照粉專設定');
+});
+
+test('加速：多個粉專同時處理，結果順序照原本', async (t) => {
+  let live = 0, peak = 0;
+  const slow = (id) => async () => { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 30)); live--; return { id: 'P', post_id: id }; };
+  const { env, headers } = await setup(t, { 'POST /111/photos': slow('111_1'), 'POST /222/photos': slow('222_1') });
+  const r = await send(env, headers, { message: 'm', image: img(), sendId: 'a'.repeat(32), targets: JSON.stringify([{ page: '222', at: null }, { page: '111', at: null }]) });
+  assert.deepEqual(r.body.data.results.map((x) => [x.page, x.ok, x.postId]), [['222', true, '222_1'], ['111', true, '111_1']]);
+  assert.equal(peak, 2, '兩個粉專同時發');
+});
+
+test('加速：計時器沒回應（可能已排上）不當場留，避免重複；明確拒絕才退回當場留', async (t) => {
+  const { f, env, headers } = await setup(t, {
+    'POST /111/feed': () => ({ id: '111_5' }),
+    'POST /111_5/comments': () => ({ id: 'C1' })
+  });
+  env.FB_TIMER = { idFromName: (n) => n, get: () => ({ fetch: async () => { throw new Error('network'); } }) };
+  const x = (await send(env, headers, { message: 'm', targets: JSON.stringify([{ page: '111', at: null }]) })).body.data.results[0];
+  assert.equal(x.ok, true); assert.equal(x.comment, 'failed'); assert.match(x.commentError, /計時器沒有回應/);
+  assert.ok(!f.calls.some((c) => c.path === '/111_5/comments'), '沒有當場留');
 });

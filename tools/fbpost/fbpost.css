@@ -809,6 +809,7 @@ body.no-scroll { overflow: hidden; }
 .bgq-sub { margin: var(--space-micro) 0 0 18px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
 .bgq-sub .ok { color: #067647; }
 .bgq-sub .bad { color: #b42318; }
+.bgq-sub .tm { font-size: var(--fs-12, 12px); }
 .bgq-rd { margin: var(--space-tight) 0 0 18px; display: flex; align-items: center; gap: var(--space-tight); color: #b54708; word-break: break-all; }
 .bgq-acts { margin: var(--space-tight) 0 0 18px; display: flex; gap: var(--space-tight); }
 .bgq-note { margin: var(--space-tight) 0 0 18px; color: #b42318; }

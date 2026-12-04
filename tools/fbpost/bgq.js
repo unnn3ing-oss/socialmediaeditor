@@ -2,7 +2,7 @@
 //   清單每列：送出中（進度）／等待中／完成（×）／失敗（重新編輯、再試一次、×）；側邊欄下方另列留言失敗
 import { $, fmt, copyText, COMMENT, alertLine, postWait } from './util.js';
 
-const WARN = { done: '警語已留言', armed: '警語排程後補留言', retry: '警語稍後重試', failed: '警語排定失敗' };
+const WARN = { done: '警語已留言', queued: '警語幾秒內自動留言', armed: '警語排程後補留言', retry: '警語稍後重試', failed: '警語排定失敗' };
 import { busy, idle, shake } from '../../ui/fx.js';
 
 const side = () => document.documentElement.classList.contains('is-side');
@@ -60,6 +60,16 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
     return { ok: false, text: t + '貼文失敗（' + (r.error === 'fb_bad_time' ? '排程時間必須在 10 分鐘到 30 天之間' : (r.error || '未知原因')) + '）' };
   }
 
+  // 耗時（找慢在哪）：總秒數＋臉書／Threads／RD；游標移上看各粉專（後端：發文、含留言排定）
+  const sec = (ms) => (ms / 1000).toFixed(1);
+  function timingText(j) {
+    const t = j.timing; if (!t || !Number.isFinite(t.total)) return null;
+    const parts = [`臉書 ${sec(t.fb || 0)}`, ...(Number.isFinite(t.th) ? [`Threads ${sec(t.th)}`] : []), ...(t.rd >= 50 ? [`RD ${sec(t.rd)}`] : [])];
+    const title = (j.results || []).filter((r) => r.ms && Number.isFinite(r.ms.total))
+      .map((r) => `${shortOf(r.page)}：${Number.isFinite(r.ms.pub) ? `發文 ${sec(r.ms.pub)} 秒、` : ''}共 ${sec(r.ms.total)} 秒`).join('\n');
+    return { text: `耗時 ${sec(t.total)} 秒（${parts.join('・')}）`, title };
+  }
+
   function item(j) {
     const li = document.createElement('li'); li.className = 'bgq-item is-' + j.status; li.dataset.id = j.id;
     const row = document.createElement('div'); row.className = 'bgq-row';
@@ -83,6 +93,8 @@ export function createBgqUI({ queue, shortOf, live, onRestore, onRetry }) {
       for (const x of rs) { const s = document.createElement('span'); s.className = x.ok ? 'ok' : 'bad'; s.textContent = x.text; sub.append(s); }
       for (const line of j.rdLines || []) { const s = document.createElement('span'); s.className = /失敗|未寫入/.test(line) ? 'bad' : 'rd'; s.textContent = line; sub.append(s); }
       if (j.status === 'ok' && !rs.length) sub.textContent = '完成';
+      const tm = timingText(j);
+      if (tm) { const s = document.createElement('span'); s.className = 'tm'; s.textContent = tm.text; s.title = tm.title; sub.append(s); }
     }
     li.append(sub);
     // RD 沒寫進去：一鍵複製

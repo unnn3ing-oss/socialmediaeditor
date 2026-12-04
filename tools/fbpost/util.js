@@ -9,7 +9,7 @@ export const errText = (e) => (e && e.message) || '失敗';
 export const bounds = () => { const n = Date.now(); return { min: toLocalInput(n + MIN_S * 1000), max: toLocalInput(n + MAX_S * 1000) }; };
 export const inRange = (at) => { const n = Math.floor(Date.now() / 1000); return Number.isFinite(at) && at >= n + MIN_S && at <= n + MAX_S; };
 
-export const COMMENT = { done: '已留言', armed: '排程後補留言', retry: '第 1 則稍後重試', pending: '等待補留言', posting: '等待補留言', none: '不留言', failed: '留言失敗', canceled: '已取消', retrying: '重新留言中' };
+export const COMMENT = { done: '已留言', queued: '幾秒內自動留言', armed: '排程後補留言', retry: '第 1 則稍後重試', pending: '等待補留言', posting: '等待補留言', none: '不留言', failed: '留言失敗', canceled: '已取消', retrying: '重新留言中' };
 // 貼文還沒發布（等發布中／遲遲未發布）：不是留言失敗，提醒文字不寫「第 N 則留言失敗」（2026-12-01）
 export const postWait = (error) => /^貼文(尚未|還沒|遲遲未)發布/.test(String(error || ''));
 // 即時狀態／清單的一行：「粉專｜第 N 則留言失敗：原因」或「粉專｜貼文尚未發布，發布後會補留言」

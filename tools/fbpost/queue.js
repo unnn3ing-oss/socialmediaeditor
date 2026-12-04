@@ -34,6 +34,20 @@ export function createQueue({ idb = globalThis.indexedDB, onChange = () => {}, n
     catch { /* 忽略 */ }
   }
 
+  async function finish(job, out) {
+    if (!jobs.includes(job)) return;
+    Object.assign(job, out, { progress: '', doneAt: now() });
+    delete job.tail;
+    if (job.status === 'ok') {
+      // 完成：照片與編輯狀態不再需要，清掉並刪除暫存（畫面上留一列「完成」）
+      job.payload = null; job.state = null; job.hist = null;
+      await del(job.id);
+      const oks = jobs.filter((j) => j.status === 'ok').sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+      for (const old of oks.slice(OK_KEEP)) jobs.splice(jobs.indexOf(old), 1);
+    } else await put(job);
+    changed();
+  }
+
   async function pump() {
     if (pumping || !run) return;
     pumping = true;
@@ -45,15 +59,15 @@ export function createQueue({ idb = globalThis.indexedDB, onChange = () => {}, n
         try { out = await run(job, (text) => { job.progress = text; changed(); }); }
         catch (e) { out = { status: 'fail', error: (e && e.message) || '送出失敗', results: job.okBefore || [] }; }
         if (!jobs.includes(job)) continue;   // 送出途中被移除（不會發生：送出中不能移除）
-        Object.assign(job, out, { progress: '', doneAt: now() });
-        if (job.status === 'ok') {
-          // 完成：照片與編輯狀態不再需要，清掉並刪除暫存（畫面上留一列「完成」）
-          job.payload = null; job.state = null; job.hist = null;
-          await del(job.id);
-          const oks = jobs.filter((j) => j.status === 'ok').sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-          for (const old of oks.slice(OK_KEEP)) jobs.splice(jobs.indexOf(old), 1);
-        } else await put(job);
-        changed();
+        if (out && out.tail) {
+          // 還有背景收尾（例：等 Threads 結果）：這則維持送出中、先換上目前結果，接著送下一則；收尾完成才算完成（2026-12-04）
+          const { tail, ...cur } = out;
+          Object.assign(job, cur, { status: 'run', progress: job.progress || '收尾中' });
+          changed(); await put(job);
+          Promise.resolve(tail).then((fin) => finish(job, fin), (e) => finish(job, { ...cur, status: 'fail', error: (e && e.message) || '送出失敗' }));
+          continue;
+        }
+        await finish(job, out);
       }
     } finally { pumping = false; }
   }

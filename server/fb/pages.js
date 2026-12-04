@@ -120,6 +120,9 @@ async function settings(env) {
   return new Map((results || []).map((r) => [r.id, r]));
 }
 
+// 發文用：一次讀全部粉專設定（UTM 等），不用每個粉專查一次
+export const pageSettings = (env) => settings(env);
+
 // 合併臉書粉專與設定；all=false 只回「顯示」的；withToken＝後端內部用（數據報表），每列多帶 token，不可直接回給前端
 export async function listPages(env, { all = false, withToken = false } = {}) {
   const [tokens, conf] = await Promise.all([activePageTokens(env), settings(env)]);
