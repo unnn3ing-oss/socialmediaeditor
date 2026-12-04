@@ -619,7 +619,7 @@ async function igDone(v, draw) {
   draw();
   const bad = (v.ig || []).filter((j) => ['failed', 'unknown'].includes(j.state));
   toast(bad.length ? `Instagram 沒有發出：${bad.map((j) => pageName(j.page) + '（' + j.error + '）').join('；')}` : 'Instagram 已送出：' + (v.ed.titleText() || v.name), null, bad.length ? 12000 : 5000);
-  await pollIg(tb, v, draw);
+  pollIg(tb, v, draw).catch(() => {});   // 追蹤處理進度不佔 IG 上傳佇列（重新上傳不用等它）
 }
 const crossOpen = (j) => (j.cross || []).some((c) => c.status === 'pending' || c.status === 'posting');
 // 送出後追蹤：處理中的每 6 秒問一次，最多 15 分鐘（多文等臉書處理影片，最多再等到 45 分鐘）

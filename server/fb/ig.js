@@ -151,7 +151,8 @@ export async function startIg(env, form, who, origin = '') {
   if (old && !['failed', 'canceled'].includes(old.state)) return { jobs: [view(old)], next: old.state === 'uploading' ? { start: old.next_start, end: Math.min(old.size, old.next_start + IG_CHUNK) } : null };
   // 重新上傳 IG：上傳到一半失敗（影片容器已建好、還沒傳完、未滿 23 小時）→ 從斷掉的位置接著傳，說明沿用建立容器時的（容器建好就不能改）
   //   推論：rupload 可用 offset 接續（文件只寫 offset header），接不上會再失敗，下次重試仍從同位置；排程時間改用這次送來的
-  if (old && old.state === 'failed' && old.container && old.upload_url && old.next_start > 0 && old.next_start < old.size && Date.now() - old.created < IG_MAX_LEAD * 1000) {
+  if (old && old.state === 'failed' && old.container && old.upload_url && old.next_start > 0 && old.next_start < old.size && Date.now() - old.created < IG_MAX_LEAD * 1000
+      && (form.at === null || form.at <= Math.floor(old.created / 1000) + IG_MAX_LEAD)) {   // 排程不能超過容器 24 小時期限（留 1 小時），超過就重建
     await upd(env, old, { state: 'uploading', error: '', at: form.at });
     return { jobs: [view(old)], next: { start: old.next_start, end: Math.min(old.size, old.next_start + IG_CHUNK) } };
   }
