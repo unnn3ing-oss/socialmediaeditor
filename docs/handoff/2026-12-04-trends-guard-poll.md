@@ -17,12 +17,14 @@
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
 | 設計文件 | 已寫、兩輪獨立審查併入 | ✅ |
-| 實作計畫 `docs/superpowers/plans/2026-12-04-trends-guard-poll.md` | 依設計拆任務 | ⬜ |
+| 實作計畫 `docs/superpowers/plans/2026-12-04-trends-guard-poll.md` | 9 個 task＋檢查點 | ✅ |
+| 版面 | 電腦 B1 表格＋縮圖、手機 A 卡片（spec §5.2） | ✅ 定案 |
 | 關卡 F 量測、關卡 G GA4 連線 | 先做 | ⬜ |
 | `server/fb/sweep.js`、`server/fb/trends.js`、`server/core/ga4.js`、`tools/fbreports/`、`server/fb/guard.js`、`admin/` | 見計畫 | ⬜ |
 
 ## 下一步
-- [ ] 寫實作計畫（superpowers:writing-plans）
+- [x] 寫實作計畫
+- [ ] 使用者確認計畫與執行方式後，照計畫順序 Task 1 → 2 → 6 → 3 → 檢查點
 - [ ] 關卡 F：瀏覽數延遲量測
 - [ ] 關卡 G：GA4 連線卡片＋OAuth，使用者實測連結
 - [ ] 其餘依計畫
