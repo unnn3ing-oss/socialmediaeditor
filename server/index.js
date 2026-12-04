@@ -19,9 +19,18 @@ import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
+import { ensureSettings } from './core/once.js';
 import { adminGa4, handleGa4Callback } from './core/ga4.js';
 
-const DAILY_CRON = '17 19 * * *';
+// 每日清理一天最多一次：fb_settings k='daily_run' 記 UTC 日期，先寫再跑
+async function dailyOnce(env, now) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  try {
+    await ensureSettings(env);
+    const r = await env.DB.prepare("INSERT INTO fb_settings (k, v, updated) VALUES ('daily_run', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated WHERE fb_settings.v != excluded.v").bind(day, now).run();
+    return !!(r && r.meta && r.meta.changes);
+  } catch { return true; }   // 記不了就照跑（清理本身可重複執行）
+}
 
 adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads, adminGa4);
 
@@ -81,11 +90,8 @@ export default {
       ctx.waitUntil(sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})));
       return;
     }
-    // 不認得的 cron（本機 wrangler.toml 拼法不同）：只記錄，不跑清理（清理與續期不能每幾分鐘跑）
-    if (cron !== DAILY_CRON) {
-      ctx.waitUntil(logEvent(env, 'cron', 'unknown_cron', '', String(cron || '')).catch(() => {}));
-      return;
-    }
+    // 其他 cron 一律當每日清理（本機 wrangler.toml 拼法可能不同），但一天最多跑一次（防每幾分鐘的 cron 拼錯而一直清理、續期）
+    if (!(await dailyOnce(env, Date.now()))) return;
     // 每天 03:17（UTC 19:17）清理日誌與排程發布操作紀錄（90 天）、防重複發文紀錄（7 天）、留言守門紀錄（30 天）
     ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
   }

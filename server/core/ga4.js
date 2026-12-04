@@ -40,14 +40,22 @@ async function hmac(env, s) {
   const k = await crypto.subtle.importKey('raw', enc.encode('ga4-state\u0000' + env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }
+// state 只能用一次：nonce 存 KV 10 分鐘，驗過就刪（沒有 KV 時只驗簽章與時間）
 export async function makeState(env, now = Date.now()) {
-  const body = (Math.floor(now / 1000) + STATE_TTL) + '.' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const nonce = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const body = (Math.floor(now / 1000) + STATE_TTL) + '.' + nonce;
+  if (env.CACHE) await env.CACHE.put('ga4st:' + nonce, '1', { expirationTtl: STATE_TTL });
   return body + '.' + (await hmac(env, body));
 }
 export async function checkState(env, state, now = Date.now()) {
   const m = /^(\d{9,12})\.([0-9a-f]{16})\.([0-9a-f]{32})$/.exec(String(state || ''));
   if (!m || Number(m[1]) * 1000 < now) return false;
-  return (await hmac(env, m[1] + '.' + m[2])) === m[3];
+  if ((await hmac(env, m[1] + '.' + m[2])) !== m[3]) return false;
+  if (env.CACHE) {
+    if (!(await env.CACHE.get('ga4st:' + m[2]))) return false;
+    await env.CACHE.delete('ga4st:' + m[2]);
+  }
+  return true;
 }
 const callbackUrl = (request) => new URL(request.url).origin + '/ga4/callback';
 

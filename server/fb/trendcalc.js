@@ -67,7 +67,7 @@ export function mergeSnap(prev, list, ins, now) {
     const views = iv && iv.views > 0 ? iv.views : (o ? o.views : null);
     const clicks = iv && iv.clicks != null ? iv.clicks : (o ? o.clicks : null);
     const vat = iv ? now : (o ? o.vat : 0);
-    let espeed = null, vspeed = o ? o.vspeed : null;
+    let espeed = null, vspeed = null;   // 瀏覽速度只用這輪剛讀到的，沒讀就退回互動速度（不沿用舊值）
     if (o && now > o.at) espeed = r1(Math.max(0, (eng - o.eng) / ((now - o.at) / MIN)));
     if (iv && iv.views > 0 && o && o.views > 0 && o.vat && now > o.vat) vspeed = r1(Math.max(0, (iv.views - o.views) / ((now - o.vat) / MIN)));
     const speed = vspeed != null ? vspeed : espeed;

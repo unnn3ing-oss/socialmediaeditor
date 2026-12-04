@@ -13,6 +13,9 @@ const MIN = 60000;
 const RECENT = 2 * MIN;          // 距上一輪 <2 分鐘不跑（防立即巡檢與 cron 撞在一起）
 export const LINK_CAP = 8;       // 每輪最多查幾篇網址（計時器＋留言）
 export const LINK_TRIES = 3;     // 每篇最多查幾輪
+export const INS_MAX = 6;        // 每粉專每輪最多讀幾篇瀏覽（每篇都算臉書用量）
+export const SWEEP_BUSY_PCT = 70; // 用量 ≥70% 巡檢就讓路（發文用的 90% 門檻留給發文）
+const YOUNG_MS = 3 * 60 * MIN;
 const LAG_KEEP = 30;
 const POST_FIELDS = 'id,created_time,message,permalink_url,status_type,full_picture,attachments{type,unshimmed_url},'
   + 'reactions.summary(total_count).limit(0),comments.filter(stream).summary(total_count).limit(0),shares';
@@ -32,7 +35,8 @@ async function writeRow(env, k, v) {
 // ---- 設定（管理頁「趨勢設定」）----
 const RANGES = { surgeX: [1.2, 20], riseX: [1.05, 10], minView: [0, 100000], minEng: [0, 10000], minAgeMin: [4, 120] };
 export function cleanTrendCfg(raw) {
-  const o = raw && typeof raw === 'object' ? raw : {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw;
   const out = { ...TREND_DEFAULTS, on: o.on === true };
   for (const [k, [lo, hi]] of Object.entries(RANGES)) {
     if (o[k] === undefined) continue;
@@ -76,9 +80,10 @@ async function resolveLinks(env, page, posts, budget, cap) {
     const free = articleId(p.link);
     if (free) { p.url = free; continue; }
     if (n >= cap) continue;
-    let link = '';
-    if (env.FB_TIMER && budget.take()) { n++; link = await linkFromTimer(env, p.id); }
-    if (!link && n < cap && budget.take()) { n++; link = await linkFromComments(env, p.id, page.id, page.token); }
+    let link = '', tried = false;
+    if (env.FB_TIMER && budget.take()) { n++; tried = true; link = await linkFromTimer(env, p.id); }
+    if (!link && n < cap && budget.take()) { n++; tried = true; link = await linkFromComments(env, p.id, page.id, page.token); }
+    if (!tried) continue;   // 預算不夠：這輪沒查，不消耗次數
     p.linkTry = (p.linkTry || 0) + 1;
     if (link) p.url = articleId(link);
   }
@@ -126,51 +131,61 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
   const snaps = await readSnaps(env);
   const out = new Map();
   st.pages = pages.length;
+  const linkPer = Math.max(1, Math.floor(LINK_CAP / Math.max(1, pages.length)));
+  // 每個粉專處理完就寫自己的兩列（快照＋基準）：中途 CPU 超限或出錯，前面的粉專也已存好
+  const save = async (ids) => {
+    if (!ids.length || !budget.take()) return;
+    await ensureSnap(env);
+    await env.DB.batch(ids.filter((k) => out.has(k)).map((k) => env.DB.prepare('INSERT INTO fb_trend_snap (page, at, v) VALUES (?, ?, ?) ON CONFLICT(page) DO UPDATE SET at = excluded.at, v = excluded.v').bind(k, now, JSON.stringify(out.get(k)))));
+  };
   for (const page of pages) {
-    if (busyFrom(liveUsage(env, usage), page.id, now)) continue;
-    if (budget.left < 4) { st.overflow++; continue; }
-    const prevPosts = snaps.get(page.id) || [];
-    let list;
+    if (busyFrom(liveUsage(env, usage), page.id, now, SWEEP_BUSY_PCT)) continue;
+    if (budget.left < 5) { st.overflow++; continue; }
     try {
-      budget.take();
-      const d = await graph(env, 'GET', '/' + page.id + '/published_posts', { since: Math.floor((now - 24 * 60 * MIN) / 1000), limit: 50, fields: POST_FIELDS }, page.token);
-      list = (d && d.data) || [];
-    } catch (e) {
-      if (e instanceof GraphError && isRateLimit(e)) { st.error = 'throttled'; break; }
-      if (e instanceof GraphError) { st.error = 'page:' + page.id + ':' + e.code; continue; }
-      throw e;
-    }
-    let posts = mergeSnap(prevPosts, list, new Map(), now);
-    const ids = pickInsightIds(posts, now);
-    let ins = new Map();
-    if (ids.length && budget.take()) {
-      try { ins = insightsOf(await graph(env, 'GET', '/', { ids: ids.join(','), fields: 'insights.metric(post_media_view,post_clicks)' }, page.token)); } catch (e) {
-        if (e instanceof GraphError && isRateLimit(e)) { st.error = 'throttled'; }
-        else if (!(e instanceof GraphError)) throw e;
+      const prevPosts = snaps.get(page.id) || [];
+      let list;
+      try {
+        budget.take();
+        const d = await graph(env, 'GET', '/' + page.id + '/published_posts', { since: Math.floor((now - 24 * 60 * MIN) / 1000), limit: 50, fields: POST_FIELDS }, page.token);
+        list = (d && d.data) || [];
+      } catch (e) {
+        if (e instanceof GraphError && isRateLimit(e)) { st.error = 'throttled'; break; }
+        throw e;
       }
+      let posts = mergeSnap(prevPosts, list, new Map(), now);
+      const ids = pickInsightIds(posts, now, INS_MAX);
+      let ins = new Map();
+      if (ids.length && budget.take()) {
+        try { ins = insightsOf(await graph(env, 'GET', '/', { ids: ids.join(','), fields: 'insights.metric(post_media_view,post_clicks)' }, page.token)); } catch (e) {
+          if (e instanceof GraphError && isRateLimit(e)) st.error = 'throttled';
+          else st.error = st.error || 'insights:' + page.id + ':' + (e instanceof GraphError ? e.code : String(e && e.message || e).slice(0, 40));
+        }
+      }
+      posts = mergeSnap(prevPosts, list, ins, now);
+      const was = new Map(prevPosts.map((p) => [p.id, p]));
+      for (const p of posts) {
+        const o = was.get(p.id);
+        if (o && !(o.views > 0) && p.views > 0 && now - p.created <= YOUNG_MS) st.viewLag = [...st.viewLag, Math.round((now - p.created) / MIN)].slice(-LAG_KEEP);
+      }
+      st.links += await resolveLinks(env, page, posts, budget, Math.min(linkPer, LINK_CAP - st.links));
+      out.set(page.id, posts);
+      out.set('base:' + page.id, recordBase(snaps.get('base:' + page.id), posts, now));
+      st.posts += posts.length;
+      await save([page.id, 'base:' + page.id]);
+    } catch (e) {
+      st.error = st.error || 'page:' + page.id + ':' + (e instanceof GraphError ? e.code : String(e && e.message || e).slice(0, 60));
     }
-    posts = mergeSnap(prevPosts, list, ins, now);
-    const was = new Map(prevPosts.map((p) => [p.id, p]));
-    for (const p of posts) {
-      const o = was.get(p.id);
-      if (o && !(o.views > 0) && p.views > 0) st.viewLag = [...st.viewLag, Math.round((now - p.created) / MIN)].slice(-LAG_KEEP);
-    }
-    st.links += await resolveLinks(env, page, posts, budget, LINK_CAP - st.links);
-    const base = recordBase(snaps.get('base:' + page.id), posts, now);
-    out.set(page.id, posts);
-    out.set('base:' + page.id, base);
-    st.posts += posts.length;
     if (st.error === 'throttled') break;
   }
 
+  // 留言巡檢會改快照的 gc／gcCount／viral：回 changed（粉專 id 陣列）再寫一次
   if (hookOn && guardHook) {
-    try { st.guard = await guardHook.run(env, { snaps: out, pages, budget, now }); } catch (e) { st.error = st.error || 'guard:' + String(e && e.message || e).slice(0, 80); }
+    try {
+      st.guard = await guardHook.run(env, { snaps: out, pages, budget, now });
+      await save((st.guard && st.guard.changed) || []);
+    } catch (e) { st.error = st.error || 'guard:' + String(e && e.message || e).slice(0, 80); }
   }
 
-  if (out.size && budget.take()) {
-    await ensureSnap(env);
-    await env.DB.batch([...out.entries()].map(([k, v]) => env.DB.prepare('INSERT INTO fb_trend_snap (page, at, v) VALUES (?, ?, ?) ON CONFLICT(page) DO UPDATE SET at = excluded.at, v = excluded.v').bind(k, now, JSON.stringify(v))));
-  }
   if (budget.take(2)) await flushUsage(env, now);
   return done();
 }

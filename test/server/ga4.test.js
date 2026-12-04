@@ -51,7 +51,8 @@ test('存 OAuth 用戶端：讀取不回密鑰；資源 ID 要純數字；非系
 });
 
 test('授權網址帶 offline／consent／唯讀範圍；state 驗得過、竄改驗不過', async (t) => {
-  const { env, auth, state } = await linked(t);
+  const { env, auth } = await linked(t);
+  const state = new URL(auth).searchParams.get('state');
   const u = new URL(auth);
   assert.equal(u.origin + u.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
   assert.equal(u.searchParams.get('access_type'), 'offline');
@@ -60,6 +61,7 @@ test('授權網址帶 offline／consent／唯讀範圍；state 驗得過、竄�
   assert.equal(u.searchParams.get('redirect_uri'), 'https://api.test/ga4/callback');
   const m = await ga();
   assert.equal(await m.checkState(env, state), true);
+  assert.equal(await m.checkState(env, state), false, 'state 只能用一次');
   assert.equal(await m.checkState(env, state.replace(/.$/, (c) => (c === 'a' ? 'b' : 'a'))), false);
 });
 

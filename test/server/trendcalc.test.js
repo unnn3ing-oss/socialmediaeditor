@@ -121,3 +121,14 @@ test('isViral：瀏覽門檻、互動門檻、飆升', async () => {
   assert.equal(isViral({ views: null, eng: 600 }, g, false, ''), true);
   assert.equal(isViral({ views: null, eng: 10 }, g, false, 'surge'), true);
 });
+
+test('mergeSnap：這輪沒讀瀏覽時速度退回互動速度，不沿用舊的瀏覽速度', async () => {
+  const { mergeSnap } = await load();
+  const c = NOW - 20 * MIN;
+  let s = mergeSnap([], [gp('p_1', c, { reactions: 10 })], new Map([['p_1', { views: 1000 }]]), NOW);
+  s = mergeSnap(s, [gp('p_1', c, { reactions: 20 })], new Map([['p_1', { views: 3000 }]]), NOW + 4 * MIN);
+  assert.equal(s[0].basis, 'view');
+  s = mergeSnap(s, [gp('p_1', c, { reactions: 60 })], new Map(), NOW + 8 * MIN);
+  assert.equal(s[0].basis, 'eng');
+  assert.equal(s[0].speed, 10);
+});

@@ -109,7 +109,7 @@ test('查不到網址：最多試 3 輪', async (t) => {
   assert.equal((await s.readSnaps(env)).get('111')[0].linkTry, 3);
 });
 
-test('scheduled：*/4 跑巡檢、17 19 跑清理、其他 cron 什麼都不做', async (t) => {
+test('scheduled：*/4 跑巡檢；其他 cron 跑每日清理，但一天最多一次', async (t) => {
   const f = installFetch(fakeFb(['111'], 1)); t.after(f.restore);
   const w = await worker(); const s = await sw();
   const env = fbEnv();
@@ -117,11 +117,69 @@ test('scheduled：*/4 跑巡檢、17 19 跑清理、其他 cron 什麼都不做'
   const run = async (cron) => { let p; await w.scheduled({ cron }, env, { waitUntil: (x) => { p = x; } }); await p; };
   await run('*/4 * * * *');
   assert.ok((await s.readSweepState(env)).at > 0, '巡檢有跑');
-  env.DB.raw.prepare('INSERT INTO logs (at, tool, code) VALUES (?, ?, ?)').run(Date.now() - 400 * 24 * 60 * MIN, 'gone', 'x');
-  await run('0 0 * * *');
-  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM logs WHERE tool = 'gone'").get().n, 1, '不認得的 cron 不清理');
+  const gone = () => env.DB.raw.prepare("SELECT COUNT(*) AS n FROM logs WHERE tool = 'gone'").get().n;
+  const add = () => env.DB.raw.prepare('INSERT INTO logs (at, tool, code) VALUES (?, ?, ?)').run(Date.now() - 400 * 24 * 60 * MIN, 'gone', 'x');
+  add();
   await run('17 19 * * *');
-  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM logs WHERE tool = 'gone'").get().n, 0);
+  assert.equal(gone(), 0, '每日清理有跑');
+  add();
+  await run('0 0 * * *');
+  assert.equal(gone(), 1, '同一天第二次不再清理');
+  const env2 = fbEnv();
+  env2.DB.raw.prepare('INSERT INTO logs (at, tool, code) VALUES (?, ?, ?)').run(Date.now() - 400 * 24 * 60 * MIN, 'gone', 'x');
+  let p; await w.scheduled({ cron: '19 17 * * *' }, env2, { waitUntil: (x) => { p = x; } }); await p;
+  assert.equal(env2.DB.raw.prepare("SELECT COUNT(*) AS n FROM logs WHERE tool = 'gone'").get().n, 0, '本機拼法不同的每日 cron 也會清理');
+});
+
+test('單一粉專壞掉不拖垮整輪：其他粉專快照照寫、錯誤記下來', async (t) => {
+  const now = Date.now();
+  const h = fakeFb(['111', '222'], 2, { t0: now, link: () => 'https://news.tvbs.com.tw/x/1234' });
+  h['GET /111/published_posts'] = () => new Response('not json', { status: 200 });
+  const f = installFetch(h); t.after(f.restore);
+  const env = fbEnv(); const s = await sw();
+  await s.saveTrendCfg(env, { on: true });
+  const st = await s.sweep(env, now);
+  assert.ok((await s.readSnaps(env)).get('222'), '222 照寫');
+  assert.match(st.error, /111/);
+});
+
+test('巡檢讓路門檻 70%：粉專用量 75% 就略過該粉專', async (t) => {
+  const now = Date.now();
+  const f = installFetch(fakeFb(['111', '222'], 1, { t0: now, link: () => 'https://news.tvbs.com.tw/x/1234' })); t.after(f.restore);
+  const env = fbEnv(); const s = await sw();
+  await s.saveTrendCfg(env, { on: true });
+  await env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, 0) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind('rate_usage', JSON.stringify({ app: null, throttle: null, pages: { 111: { callCount: 75, totalTime: 1, totalCputime: 1, at: now } } })).run();
+  await s.sweep(env, now);
+  assert.equal(graphCalls(f).filter((c) => c.path === '/111/published_posts').length, 0);
+  assert.equal(graphCalls(f).filter((c) => c.path === '/222/published_posts').length, 1);
+});
+
+test('讀不到瀏覽（例如缺權限）要記錯誤；舊貼文第一次讀到瀏覽不算入帳延遲', async (t) => {
+  const now = Date.now();
+  const h = fakeFb(['111'], 1, { t0: now - 5 * 60 * MIN, link: () => 'https://news.tvbs.com.tw/x/1234', views: {} });
+  let denied = true;
+  const views = h['GET /'];
+  h['GET /'] = (c) => (denied ? Response.json({ error: { code: 10, message: 'no perm' } }, { status: 400 }) : views(c));
+  const f = installFetch(h); t.after(f.restore);
+  const env = fbEnv(); const s = await sw();
+  await s.saveTrendCfg(env, { on: true });
+  assert.match((await s.sweep(env, now)).error, /insights/);
+  denied = false;
+  h['GET /'] = (c) => Object.fromEntries(String(c.query.ids).split(',').map((id) => [id, { insights: { data: [{ name: 'post_media_view', values: [{ value: 900 }] }] } }]));
+  const st = await s.sweep(env, now + 4 * MIN);
+  assert.equal(st.viewLag.length, 0, '發文 5 小時的舊貼文不記');
+});
+
+test('網址查詢每個粉專都分得到、預算不夠時不消耗次數', async (t) => {
+  const now = Date.now();
+  const f = installFetch(fakeFb(['111', '222', '333'], 20, { t0: now })); t.after(f.restore);
+  const env = fbEnv(); const s = await sw();
+  await s.saveTrendCfg(env, { on: true });
+  await s.sweep(env, now);
+  for (const pg of ['111', '222', '333']) assert.ok(graphCalls(f).some((c) => c.path.startsWith('/' + pg + '_') && c.path.endsWith('/comments')), pg + ' 有查');
+  const snaps = await s.readSnaps(env);
+  const tried = [...snaps.entries()].filter(([k]) => !k.startsWith('base:')).flatMap(([, v]) => v).filter((p) => p.linkTry > 0).length;
+  assert.equal(tried, (await s.readSweepState(env)).links, '有查才加次數');
 });
 
 test('管理頁 /admin/fb/trend：讀設定與巡檢摘要（入帳延遲中位數）、存設定擋範圍外', async (t) => {
@@ -133,6 +191,7 @@ test('管理頁 /admin/fb/trend：讀設定與巡檢摘要（入帳延遲中位�
   const req = (method, body) => w.fetch(new Request('https://api.test/admin/fb/trend', { method, headers: h, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil() {} });
   let r = await req('POST', { on: true, surgeX: 99 });
   assert.equal(r.status, 400);
+  assert.equal((await w.fetch(new Request('https://api.test/admin/fb/trend', { method: 'POST', headers: h, body: 'oops' }), env, { waitUntil() {} })).status, 400, '壞 JSON 不存成預設');
   r = await req('POST', { on: true, surgeX: 4 });
   assert.equal(r.status, 200);
   const s = await sw();
