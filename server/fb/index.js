@@ -22,6 +22,8 @@ import { getVideoSettings, validVideoSettings, saveVideoSettings } from './video
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
 import { registerReports } from './reports.js';
+import { registerThreads } from './threads.js';
+import { registerIg } from './ig.js';
 
 // 把例外轉成回應：設定錯誤（fb_off／fb_token）、臉書錯誤（fb_error 附原因）
 export function fbFail(request, env, e) {
@@ -196,6 +198,10 @@ route('GET', /^\/fb\/video\/jobs$/, async (request, env) => ok(request, env, awa
 
 // 數據報表（tools/fbreports，見 reports.js）：唯讀
 registerReports(route);
+
+// Threads 發文（threads.js）、Instagram 影片（ig.js），2026-12-04
+registerThreads(route);
+registerIg(route);
 
 route('POST', /^\/rundown$/, async (request, env) => rundownAdd(request, env, await readJsonBody(request, 16384)), ['post', 'vpost']);
 

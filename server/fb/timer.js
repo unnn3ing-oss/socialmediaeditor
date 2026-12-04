@@ -6,6 +6,7 @@ import { setNotice, logCommentFail } from './notices.js';
 import { PTYPES, logEvent } from '../core/logs.js';
 import { audit } from '../core/staff.js';
 import { systemMsg, recallSystem } from '../core/msgs.js';
+import { jobFetch, jobAlarm } from './jobs.js';
 async function callTimer(env, postId, action, body) {
   if (!env.FB_TIMER) throw new Error('FB_TIMER 未綁定');
   const stub = env.FB_TIMER.get(env.FB_TIMER.idFromName(String(postId)));
@@ -155,6 +156,7 @@ export class FbCommentTimer {
     const action = new URL(request.url).pathname.slice(1);
     let body = {};
     try { body = await request.json(); } catch { body = {}; }
+    if (action.startsWith('job-')) return jobFetch(this.state, action, body);   // IG／Threads 排程工作（jobs.js）
     const s = this.state.storage;
     const rec = await s.get('rec');
     if (action === 'arm') {
@@ -355,6 +357,8 @@ export class FbCommentTimer {
 
   async alarm() {
     const s = this.state.storage;
+    const job = await s.get('job');
+    if (job) return jobAlarm(this.state, this.env, job);   // IG／Threads 排程工作（jobs.js）
     const rec = await s.get('rec');
     if (!rec) return;
     if (!anyOpen(rec)) {   // 都結束了：到清除時間就刪整筆，還沒到（例：舊紀錄沒有 purgeAt）就排清除
