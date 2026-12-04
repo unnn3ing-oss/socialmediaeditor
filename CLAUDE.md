@@ -63,6 +63,8 @@
 
 ## 目前進度
 
+- **IG 上傳「需要登入」修正＋每段 16MB＋重新上傳 IG 已併入 main**：使用者在正式後端、登入中傳 2 支約 40MB 影片，IG 顯示「失敗：需要登入」。原因推論：登入檢查讀員工名單時 D1 暫時出錯，被 `findStaff` 的 catch 當成查無此人 → 401，前端 IG 分段又不重試。修正：`findStaff` 資料庫錯誤丟 `StaffDbError`，`server/index.js` 頂層轉 `busy`（503「伺服器暫時忙碌」）並記錯誤紀錄 `auth`／`staff_db`（審查確認所有呼叫點都 fail closed；素材清單 D1 出錯時改回 503，不再只列公開素材）；`tools/fbvideo/ig.js` start／chunk 遇忙碌、斷線、5xx 重試 2 次（權限／內容錯誤不重試）；`IG_CHUNK` 32→16MB（使用者指定）；IG 失敗時上傳狀態多「重新上傳 IG」（`.up-ig-retry`，`retryIg`）：後端 `startIg` 遇上傳到一半失敗（已有容器、0<next_start<size、23 小時內、排程不超過容器期限）沿用同一容器從斷點接著傳，否則重建容器從頭傳，不重發臉書；排程已過改立即；分段失敗不再刪封面暫存；`pollIg` 不佔 IG 上傳佇列。ig 單元 13、fbvideo＋admin e2e 71、npm test 898／899（既有 sidepanel opens site）、獨立審查通過。**未實測**：rupload 能否依 offset 接續（推論）。**後端需重新部署（正式＋測試）**，外掛不升版號。交接：`docs/handoff/2026-12-04-ig-upload-auth.md`。
+
 - **Threads 排程準時發布已併入 main**：Threads API 沒有原生排程（Threads 後台看不到），由後端計時器發。原本到點才建 container 再等處理（文字 5 秒、有圖 30 秒、處理中每 10 秒再問）會晚發；改為排程工作提早 3 分鐘開始（`server/fb/threads.js` `PREP_SEC=180`，`armJob` at＝排程時間−180、不早於現在，payload `pubAt`），建好內容、處理完後等到 `pubAt` 才 `threads_publish`；`server/fb/jobs.js` 最短等待 5→1 秒。立即發布不變。npm test 895／896（既有 sidepanel opens site）、threads 單元 12（新增準時測試）、fb-jobs 2。**後端需重新部署（正式＋測試）**，外掛不升版號。交接：`docs/handoff/2026-12-04-threads-ontime.md`。
 
 - **速率限制卡片補類型與名稱已併入 main**：管理頁「連接狀態 → 速率限制」每筆第二行依臉書 `X-Business-Use-Case-Usage` 的 type 寫 粉專／Instagram／廣告／其他（原本一律「粉專」）；粉專清單對不到名稱時用 IG 帳號快取補（`server/fb/ig.js` `cachedIgNames`，只讀記憶體＋KV、不打臉書，顯示「@帳號（〇〇 的 IG）」），都對不到寫「未知對象 1063…2465（不在目前任何權杖組別）」，游標看完整 ID（`server/fb/index.js` `usageState`、`admin/admin.js` `usShow`）。npm test 894／895（既有 sidepanel opens site）、ig 單元 10、admin e2e 速率限制。**後端需重新部署（正式＋測試）**，外掛不升版號。交接：`docs/handoff/2026-12-04-usage-names.md`。
