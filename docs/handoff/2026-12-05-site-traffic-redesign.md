@@ -1,5 +1,5 @@
 # 總站流量改版（即時／今天）＋巡檢 insights 錯誤 100 修正
-- 狀態：進行中　- 分支：claude/lucid-hopper-jhq90z　- 最後更新：2026-12-05
+- 狀態：已併入 main　- 分支：claude/lucid-hopper-jhq90z　- 最後更新：2026-12-05
 - 使用者原始需求：「希望可以最後介面是類似這樣，更方便直覺閱讀」（附對方工具「總站流量｜即時」截圖）；「上次巡檢…錯誤：insights:159274760583986:100」。
 - 樣張：使用者已看過（scratchpad `mock/site.html`，即時電腦／今天電腦／即時手機），回覆「1.是 2.可 3要 開始」。
 
@@ -26,7 +26,7 @@
 - [x] 巡檢 insights 100 修正（先寫測試）
 - [x] 後端 GA4 資料（先寫測試）
 - [x] 前端版面＋e2e＋截圖（npm test 967／968 既有 sidepanel、fbreports e2e 11）
-- [ ] 獨立審查 → 給使用者看 → 說「推」才併 main
+- [x] 獨立審查 → 給使用者看 → 說「推」才併 main
 
 ## 測試
 `npm test`、`node --test test/e2e/fbreports.e2e.js`、`node build.js --check`。
