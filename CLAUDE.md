@@ -69,6 +69,8 @@
 
 ## 目前進度
 
+- **設計規範交接入口已併入 main**：`CLAUDE.md` 加「設計規範（改畫面時才讀）」小節（不用 `@` 匯入，省 token）；新增 `docs/design/README.md`（優先順序 tokens.css → UI_UX_DESIGN_RULES → 11-18 規格 → S5／S6 稿、必用共用元件、必守重點、C 批進度表）與 `AGENTS.md`（指向 CLAUDE.md，給非 Claude 的 AI）。純文件，不需部署、外掛不升版號。下一步 C3 照進度表做，做完更新表。交接：`docs/handoff/2026-12-05-design-rules-handoff.md`。
+
 - **Facebook Reels 412 分段回退與按粉專重傳**。Meta 回報 `OffsetInvalidError` 時，系統依 Meta 回報的位置只回退遭拒的粉專，每個上傳工作最多兩次。仍失敗時可以手動重傳該粉專，沿用既有排程及台灣觀看限制。需部署新版 Worker，並等待網站前端更新。
 
 - **Instagram 分段上傳診斷**。Meta 未回報已收到的位元組數時顯示未知。容器可續傳時，優先依 Meta 回報的位置接續，讀不到才沿用工具上次記錄的位置。分段被拒的 Worker 日誌會記錄分段起點、是否為最後一段及 Meta 提供的追蹤 ID。需部署新版 Worker 後才能收集正式環境的診斷資料。
