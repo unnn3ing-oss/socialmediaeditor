@@ -732,6 +732,74 @@ test('隨機背景：照管理頁「列入隨機」（rnd）挑；舊後端沒�
 });
 
 
+test('網頁編輯器：依照單次選檔、拖曳及貼上的張數切換，逐張預覽並送出浮水印', async () => {
+  const { page, frame, posts, errors } = await openFb();
+  try {
+    await frame.fill('#link', 'https://news.tvbs.com.tw/sports/4051394');
+    await frame.waitForFunction(() => document.getElementById('pullHint').textContent.includes('主圖'));
+    const raw = '#frameRow [data-frame=photo]';
+    const photos = [[30, 130, 30], [50, 90, 210]].map((color, i) => ({ name: `photo${i}.png`, mimeType: 'image/png', buffer: fakeAsset(color) }));
+    await frame.setInputFiles('#photoFile', photos[0]);
+    await frame.waitForFunction(() => document.getElementById('pullHint').textContent === '已選擇照片');
+    assert.equal(await frame.getAttribute(raw, 'aria-pressed'), 'false');
+    await frame.setInputFiles('#photoFile', photos[1]);
+    await frame.waitForFunction(() => document.getElementById('pullHint').textContent === '已選擇照片');
+    assert.equal(await frame.getAttribute(raw, 'aria-pressed'), 'false', '分兩次各加入一張，維持套版');
+    await frame.setInputFiles('#photoFile', photos);
+    await frame.waitForFunction(() => document.querySelectorAll('#psList .ps-thumb').length === 3);
+    assert.equal(await frame.getAttribute(raw, 'aria-pressed'), 'true');
+    assert.doesNotMatch(await frame.inputValue('#msg'), /（圖／TVBS）/);
+    assert.equal(await frame.isChecked('#sideWatermark'), true);
+    await frame.waitForFunction(() => {
+      const [r, g, b] = document.getElementById('cv').getContext('2d').getImageData(960, 96, 1, 1).data;
+      return r === 255 && g === 0 && b === 255;
+    });
+    const marked = await canvasHash(frame, '#cv');
+    await frame.uncheck('#sideWatermark');
+    assert.notEqual(await canvasHash(frame, '#cv'), marked);
+    await frame.check('#sideWatermark');
+    assert.equal(await canvasHash(frame, '#cv'), marked);
+
+    const add = (type, count, selector) => frame.evaluate(async ({ type, count, selector }) => {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      c.getContext('2d').fillRect(0, 0, 64, 64);
+      const blob = await new Promise((resolve) => c.toBlob(resolve));
+      const transfer = new DataTransfer();
+      for (let i = 0; i < count; i++) transfer.items.add(new File([blob], `extra${i}.png`, { type: 'image/png' }));
+      const target = document.querySelector(selector);
+      target.dispatchEvent(type === 'paste'
+        ? new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer })
+        : new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    }, { type, count, selector });
+    await add('paste', 1, '#cv');
+    await frame.waitForFunction(() => document.querySelectorAll('#psList .ps-thumb').length === 4);
+    await frame.click('#frameSeg [data-frame=news]');
+    assert.match(await frame.inputValue('#msg'), /（圖／TVBS）/);
+    await frame.click('#modeSeg [data-mode=text]');
+    await add('drop', 2, '#noImg');
+    await frame.waitForFunction(() => document.querySelectorAll('#psList .ps-thumb').length === 6);
+    assert.equal(await frame.getAttribute(raw, 'aria-pressed'), 'true');
+
+    await frame.click('#pages .chip[data-page="111"] .chip-l');
+    await sendAndWait(frame);
+    assert.equal(posts.length, 1);
+    const boundary = posts[0].subarray(2, posts[0].indexOf('\r\n')).toString();
+    const form = await new Response(posts[0], { headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } }).formData();
+    const images = form.getAll('image');
+    assert.deepEqual(images.map((f) => f.name), ['photo1.jpg', 'photo2.jpg', 'photo3.jpg', 'photo4.jpg', 'photo5.jpg', 'photo6.jpg']);
+    for (const file of images.slice(3)) {
+      const logoPixel = await frame.evaluate(async (bytes) => {
+        const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }));
+        const c = document.createElement('canvas'); c.width = image.width; c.height = image.height;
+        const ctx = c.getContext('2d'); ctx.drawImage(image, 0, 0);
+        return [...ctx.getImageData(57, 6, 1, 1).data];
+      }, [...new Uint8Array(await file.arrayBuffer())]);
+      assert.ok(logoPixel[0] > 180 && logoPixel[1] < 70 && logoPixel[2] > 180, logoPixel.join(','));
+    }
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 test('外掛編輯器：一次貼兩張切純照片，保留貼文格式和浮水印，切回套版仍可使用 T寶', async () => {
   const { page, frame, posts, errors } = await openFb({ side: true });
   try {

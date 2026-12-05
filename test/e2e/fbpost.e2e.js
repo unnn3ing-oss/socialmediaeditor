@@ -1632,7 +1632,7 @@ test('列表每列「開啟貼文 ↗」：已發佈用 permalink、已排程用
   await page.close();
 });
 
-test('幫直出（多圖）：照片套圖＋「照片」框、每張帶入、貼文內容、標題、去 utm 的連結，粉專全不勾；送出 kind=photo 且照順序送全部照片', async () => {
+test('幫直出（多圖）：照片套版＋「照片」框、帶入照片與文字，預設沿用原圖且粉專全不勾', async () => {
   const png = fakeAsset().toString('base64');
   const { page, errors, api } = await newPage('admin', undefined, { duty: ['111'], source: { message: '\n小編文\n【大新聞 標題】\n#tag', link: 'https://news.tvbs.com.tw/politics/3000000', images: [{ type: 'image/png', data: png }, { type: 'image/png', data: png }], imageFailed: false } });
   await page.goto(srv.url + 'tools/fbpost/index.html');
@@ -1643,9 +1643,10 @@ test('幫直出（多圖）：照片套圖＋「照片」框、每張帶入、�
   await page.waitForFunction(() => document.querySelectorAll('#psList .ps-thumb').length === 2);
   assert.deepEqual(api.sources, [{ id: '111_5', page: '111' }]);
   assert.equal(await page.getAttribute('#modeSeg [data-mode=image]', 'aria-pressed'), 'true');
-  assert.equal((await page.textContent('#modeSeg [data-mode=image]')).trim(), '照片套圖');
+  assert.equal((await page.textContent('#modeSeg [data-mode=image]')).trim(), '照片套版');
   assert.equal(await page.locator('#modeSeg [data-mode]').count(), 3, '模式只有三個');
   assert.equal(await page.getAttribute('#frameRow [data-frame=photo]', 'aria-pressed'), 'true', '「照片」框');
+  assert.equal(await page.isChecked('#sideWatermark'), false);
   assert.equal(await page.inputValue('#link'), 'https://news.tvbs.com.tw/politics/3000000');
   assert.equal(await page.inputValue('#msg'), '\n小編文\n【大新聞 標題】\n#tag');
   assert.equal(await page.inputValue('#title'), '大新聞 標題');
@@ -1741,6 +1742,8 @@ test('多圖發多個粉專：一個粉專送一次請求（避免單次請求�
   await page.click('#frameRow [data-frame=photo]');
   await pasteImage(page, fakeAsset()); await pasteImage(page, fakeAsset());
   await page.waitForFunction(() => document.querySelectorAll('#psList .ps-thumb').length === 2);
+  await page.waitForSelector('#sideWatermarkError:not([hidden])');   // 此測試沒有公司素材，使用原圖送出
+  await page.uncheck('#sideWatermark');
   await page.fill('#link', 'https://example.com/a');
   await page.click(chip(111) + ' .chip-l'); await page.click(chip(333) + ' .chip-l');
   await page.click('#sendBtn');

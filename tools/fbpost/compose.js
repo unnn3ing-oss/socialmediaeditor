@@ -1,5 +1,5 @@
 import { loadWatermark, paintWatermark, watermarkPosition } from './watermark.js';
-// 做圖＋帶入：貼上文章網址就自動帶入標題、主圖、貼文內容、框；[照片套圖｜純文字圖｜純文字]，照片套圖的框可選 新聞｜娛樂｜照片（不套框、1～10 張原樣送出）。
+// 做圖＋帶入：貼上文章網址就自動帶入標題、主圖、貼文內容、框；照片模式可選新聞／娛樂套版，或發布 1～10 張不套框的照片。
 // 畫圖用共用核心 ui/compose（和「圖片套版」同一份畫法）；字級本工具固定：照片套圖 66px、純文字圖 76px。框的判斷用 rules.js。
 import { $, errText, say, confirmBox, segmented, stripLead, hscroll } from './util.js';
 import { frameForUrl } from './rules.js';
@@ -23,22 +23,29 @@ const ARTICLE_RE = /^https?:\/\/\S+\/\d{6,9}\/?(?:[?#]\S*)?$/i;   // 打完一�
 
 export function createComposer({ tb, assets, onState = () => {} }) {   // onState：模式／照片改變（送出鈕要重算能不能送）
   const side = document.documentElement.classList.contains('is-side');
-  let manualPhotos = 0, importedCaption = '', captionRemoved = false;
-  const watermark = side ? loadWatermark(tb).catch(() => null) : Promise.resolve(null);
-  let logo = null;
+  let importedCaption = '', captionRemoved = false;
+  const watermarkInput = $('sideWatermark');
+  const watermarkError = $('sideWatermarkError');
+  let logo;
+  let watermark;
   const positionCache = new WeakMap();
   const position = (im) => {
     if (!positionCache.has(im)) positionCache.set(im, watermarkPosition(im, logo));
     return positionCache.get(im);
   };
-  const watermarkOn = () => side && $('sideWatermark').checked;
-  if (side) {
-    watermark.then((result) => { logo = result; $('sideWatermarkError').hidden = !!logo || !watermarkOn(); draw(); });
-    $('sideWatermark').onchange = () => {
-      $('sideWatermarkError').hidden = !!logo || !watermarkOn();
+  function getWatermark() {
+    if (!watermark) watermark = loadWatermark(tb).catch(() => null).then((result) => {
+      logo = result;
       draw();
-    };
+      return logo;
+    });
+    return watermark;
   }
+  function setWatermark(enabled) {
+    watermarkInput.checked = enabled;
+    draw();
+  }
+  watermarkInput.addEventListener('change', () => setWatermark(watermarkInput.checked));
   const renderer = createRenderer(assets);
   const kit = createFxKit({ stickerUrls: assets.stickers });
   const canvas = $('cv');
@@ -54,7 +61,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
 
   const source = () => (st.mode === 'color' ? { type: 'color', color: st.color }
     : st.mode === 'image' && st.photo ? (isRaw() ? { type: 'raw' } : { type: 'image', image: st.photo, view: st.view }) : null);
-  const isRaw = () => st.mode === 'image' && st.frame === 'photo';   // 照片框：不套框、不畫標題、原樣送出
+  const isRaw = () => st.mode === 'image' && st.frame === 'photo';   // 照片框：不套框、不畫標題
   const usesPhoto = () => st.mode === 'image';
   // 有公司素材但公司標題字型沒載入：標題會改用 Noto Sans TC，提示原因
   if (assets.company && !assets.fontLoaded) {
@@ -80,14 +87,18 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     canvas.classList.remove('pannable');
   }
 
-  // 照片框預覽：選中的那張整張放進方框（不裁切），四周淡灰；送出的是原始檔，不是這張預覽
+  // 照片框預覽：整張照片縮進方框，浮水印依原圖比例繪製
   function drawRaw() {
     const im = (st.photos[st.cur] || st.photos[0]).img, k = Math.min(SIZE / im.naturalWidth, SIZE / im.naturalHeight);
     const w = im.naturalWidth * k, h = im.naturalHeight * k;
     ctx.fillStyle = '#eef1f5'; ctx.fillRect(0, 0, SIZE, SIZE);
     const x = (SIZE - w) / 2, y = (SIZE - h) / 2;
     ctx.drawImage(im, x, y, w, h);
-    if (logo && watermarkOn()) paintWatermark(ctx, logo, position(im), x, y, w, h);
+    if (watermarkInput.checked) {
+      getWatermark();
+      if (logo) paintWatermark(ctx, logo, position(im), x, y, w, h);
+    }
+    watermarkError.hidden = !watermarkInput.checked || logo !== null;
     canvas.classList.remove('pannable');
   }
   function draw() {
@@ -286,7 +297,6 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       $('modeSeg').querySelector('[data-mode=image]').classList.toggle('is-on', st.mode === 'image' && !raw);
       $('imgArea').classList.toggle('side-raw', raw);
       $('sideAddPhoto').hidden = !raw;
-      $('photoFile').multiple = raw;
       $('msg').placeholder = raw ? '小編文（第一行）\n【標題】\n#hashtag' : '小編文（第一行）\n【標題】\n（圖說）\n#hashtag';
     }
     $('msg').hidden = text; $('msgLbl').hidden = text;
@@ -298,7 +308,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     if (!text) { $('titleLines').hidden = isRaw(); $('title').setAttribute('wrap', 'off'); }   // 純文字的換行與每行字數由 msgCount 依有無背景設定
     if (isRaw()) $('titleName').textContent = '標題（不畫在圖上）';
     $('title').placeholder = text ? '純文字貼文只發這一欄的內容' : isRaw() ? '用在 RD 與貼文內容的【標題】' : '帶入時自動換行';
-    $('cvEmpty').querySelector('strong').textContent = isRaw() ? '連點兩下選照片（可多張，原樣送出）' : '連點兩下選照片';
+    $('cvEmpty').querySelector('strong').textContent = isRaw() ? '連點兩下選照片（可多張）' : '連點兩下選照片';
     renderStrip();
     if (!text) $('msgCount').classList.remove('bad');
     titleChanged();
@@ -307,8 +317,8 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     draw(); syncFx(); msgCount();
   }
   const defaultFrame = () => assets.company ? frameForUrl($('link').value.trim()) : 'generic';
-  // 帶入的圖說行（【標題】下一行，例：（圖／OOO攝））：純文字圖不放（沒有照片）、側邊欄照片框也不放；切回照片套圖補回
-  const hideCaption = () => st.mode === 'color' || (side && isRaw());
+  // 帶入的圖說行（【標題】下一行，例：（圖／OOO攝））：純文字圖和照片框省略，切回照片套圖補回
+  const hideCaption = () => st.mode === 'color' || isRaw();
   function updateCaption() {
     if (!importedCaption) return;
     const hide = hideCaption();
@@ -361,7 +371,6 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     $('sideRawLater').onclick = () => moveRaw(1);
     $('sideRawRemove').onclick = () => {
       st.photos.splice(st.cur, 1);
-      manualPhotos = st.photos.filter((p) => p.manual).length;
       syncPhotos();
     };
     updateLinkPreview();
@@ -475,15 +484,15 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     renderStrip(); draw(); syncFx();
   }
   // add＝加一張（照片框）；不然換掉第 1 張（套版）
-  function loadPhoto(blob, add = isRaw(), generation) {
+  function loadPhoto(blob, add, generation, origin) {
     return new Promise((resolve) => {
       if (add && st.photos.length >= MAX_PHOTOS) { say('pullHint', `最多 ${MAX_PHOTOS} 張`, true); resolve(false); return; }
       const url = URL.createObjectURL(blob);
       const im = new Image();
       im.onload = () => {
         URL.revokeObjectURL(url);
-        if (generation !== undefined && generation !== photoGeneration) { resolve(false); return; }
-        const item = { img: im, blob };
+        if ((generation !== undefined && generation !== photoGeneration) || (origin === 'imported' && st.photos.some((p) => p.manual))) { resolve(false); return; }
+        const item = { img: im, blob, imported: origin === 'imported', manual: origin === 'manual' };
         if (add) { st.photos.push(item); st.cur = st.photos.length - 1; } else st.photos[0] = item;
         syncPhotos(); resolve(true);
       };
@@ -492,11 +501,11 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     });
   }
   let photoQueue = Promise.resolve(), photoGeneration = 0;
-  // 外掛側邊欄：依「這一次」放入的張數決定模式（拖曳、選檔、貼上都一樣；網址帶入的主圖不算）
+  // 依「這一次」放入的張數決定模式（拖曳、選檔、貼上都一樣；網址帶入的主圖不算）
   // 1 張：純照片就加一張；其他模式用照片套版、換掉第 1 張。2 張以上：一律切純照片（手動選過新聞／娛樂框也切）
-  function addSidePhotos(files) {
+  function addPhotos(files, singleHint) {
     const valid = [...files].filter((f) => /^image\//.test(f.type));
-    if (!valid.length) return;
+    if (!valid.length) { say('pullHint', '請選擇圖片檔', true); return; }
     if (titleEd) titleEd.end();
     const many = valid.length >= 2;
     if (many) {
@@ -508,90 +517,65 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       if (st.frame === 'photo') pickFrame(defaultFrame());
       showMode();
     }
-    const generation = photoGeneration;
+    const append = isRaw(), generation = photoGeneration;
     photoQueue = photoQueue.then(async () => {
+      let n = 0;
       for (const file of valid) {
         if (generation !== photoGeneration) return;
         // 第 1 張是網址帶入的主圖（或套版模式）就換掉；純照片已有手動照片就往後加
-        const replace = !isRaw() || !st.photos.length || (manualPhotos === 0 && st.photos[0]?.imported);
-        if (!await loadPhoto(file, !replace, generation)) continue;
-        (replace ? st.photos[0] : st.photos.at(-1)).manual = true;
-        manualPhotos = st.photos.filter((p) => p.manual).length;
+        const replace = !append || !st.photos.length || (st.photos[0].imported && !st.photos.some((p) => p.manual));
+        if (await loadPhoto(file, !replace, generation, 'manual')) n++;
       }
       if (generation !== photoGeneration) return;
       if (many && isRaw()) { st.cur = 0; syncPhotos(); }   // 一次放多張：從第 1 張開始看
-      say('pullHint', st.photos.length >= MAX_PHOTOS ? `最多 ${MAX_PHOTOS} 張` : '');
+      if (st.photos.length >= MAX_PHOTOS) say('pullHint', `最多 ${MAX_PHOTOS} 張`, n < valid.length);
+      else if (n < valid.length) say('pullHint', '部分或全部照片讀取失敗', true);
+      else say('pullHint', n === 1 && !isRaw() ? singleHint : `已加入 ${n} 張照片`);
     }).catch((err) => say('pullHint', errText(err), true));
   }
 
-  // 沒照片時：連點兩下選照片、拖曳照片進來（點一下只聚焦預覽框，方便 Ctrl+V）
-  async function usePhoto(file, how) {
-    if (!file || !/^image\//.test(file.type)) { say('pullHint', '請選擇圖片檔', true); return; }
-    if (!usesPhoto()) { st.mode = 'image'; setMode('image'); showMode(); }
-    if (await loadPhoto(file)) say('pullHint', how); else say('pullHint', '照片讀取失敗', true);
-  }
+  // 預覽連點兩下選照片，套版有圖時依各版既有的標題編輯方式處理。
   canvas.addEventListener('pointerdown', () => { if (!source()) $('cvWrap').focus({ preventScroll: true }); });
-  // 沒照片時連點兩下＝選照片（搶在標題編輯器的「點兩下改標題」之前）；點在標題上第一下已進入改標題，就不開
-  // 外掛側邊欄：連點兩下標題以外的地方＝選照片（有照片時是換照片）；點在標題上由標題編輯器處理
   canvas.addEventListener('dblclick', (e) => {
     if (titleEd.editing()) return;
-    if (side) {
+    if (!side && source() && !isRaw()) return;
+    if (side && !isRaw()) {
       const r = canvas.getBoundingClientRect();
-      if (!isRaw() && st.mode !== 'text' && titleEd.hitIndex((e.clientX - r.left) * SIZE / r.width, (e.clientY - r.top) * SIZE / r.height) >= 0) return;
-      e.stopImmediatePropagation(); $('photoFile').click(); return;
+      if (titleEd.hitIndex((e.clientX - r.left) * SIZE / r.width, (e.clientY - r.top) * SIZE / r.height) >= 0) return;
     }
-    if (!source()) { e.stopImmediatePropagation(); $('photoFile').click(); }
+    if (side || st.mode === 'image') { e.stopImmediatePropagation(); $('photoFile').click(); }
   }, true);
   $('cvWrap').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !source() && e.target === $('cvWrap')) { e.preventDefault(); $('photoFile').click(); } });
-  $('photoFile').addEventListener('change', async () => {
+  $('photoFile').addEventListener('change', () => {
     const fs = [...$('photoFile').files]; $('photoFile').value = '';
-    if (!fs.length) return;
-    if (side) { addSidePhotos(fs); return; }
-    if (!isRaw()) { usePhoto(fs[0], '已選擇照片'); return; }   // 套版只用一張
-    let n = 0;
-    for (const f of fs) { if (st.photos.length >= MAX_PHOTOS) break; if (/^image\//.test(f.type) && await loadPhoto(f, true)) n++; }
-    say('pullHint', `已加入 ${n} 張照片` + (n < fs.length ? `（最多 ${MAX_PHOTOS} 張，或有檔案不是圖片）` : ''), n < fs.length);
+    if (fs.length) addPhotos(fs, '已選擇照片');
   });
-  $('cvWrap').addEventListener('dragover', (e) => { if (st.mode === 'text') return; e.preventDefault(); $('cvWrap').classList.add('is-drop'); });
-  $('cvWrap').addEventListener('dragleave', () => $('cvWrap').classList.remove('is-drop'));
-  $('cvWrap').addEventListener('drop', (e) => {
-    $('cvWrap').classList.remove('is-drop');
-    if (st.mode === 'text') return;
-    e.preventDefault();   // 不論是不是圖片都攔下，免得瀏覽器把頁面換成那個檔案
-    const fs = [...(e.dataTransfer?.files || [])].filter((x) => /^image\//.test(x.type));
-    if (!fs.length) { say('pullHint', '請拖曳圖片檔', true); return; }
-    if (side) { addSidePhotos(fs); return; }
-    if (isRaw()) { (async () => { let n = 0; for (const f of fs) { if (st.photos.length >= MAX_PHOTOS) break; if (await loadPhoto(f, true)) n++; } say('pullHint', `已加入 ${n} 張照片`); })(); return; }
-    usePhoto(fs[0], '已放入照片');
-  });
-
-  // 外掛側邊欄：純文字模式也能把照片拖進預覽區（依張數切套版／純照片）
-  if (side) {
-    $('noImg').addEventListener('dragover', (e) => { if (![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); $('noImg').classList.add('is-drop'); });
-    $('noImg').addEventListener('dragleave', () => $('noImg').classList.remove('is-drop'));
-    $('noImg').addEventListener('drop', (e) => {
-      $('noImg').classList.remove('is-drop');
+  // 純文字模式也能從預覽區拖入照片。
+  for (const zone of [$('cvWrap'), $('noImg')]) {
+    zone.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault(); zone.classList.add('is-drop');
+    });
+    zone.addEventListener('dragleave', () => zone.classList.remove('is-drop'));
+    zone.addEventListener('drop', (e) => {
+      zone.classList.remove('is-drop');
       const fs = [...(e.dataTransfer?.files || [])];
       if (!fs.length) return;
       e.preventDefault();
-      if (!fs.some((x) => /^image\//.test(x.type))) { say('pullHint', '請拖曳圖片檔', true); return; }
-      addSidePhotos(fs);
+      addPhotos(fs, '已放入照片');
     });
   }
 
-  document.addEventListener('paste', async (e) => {
+  document.addEventListener('paste', (e) => {
     if ($('postDlg').hidden) return;
     if ($('cfDlg').open) return;
     const cd = e.clipboardData;
-    const file = [...((cd && cd.files) || [])].find((f) => /^image\//.test(f.type));
-    if (!file) return;               // 不是圖片：照常貼文字
+    if (![...(cd?.files || [])].some((f) => /^image\//.test(f.type))) return;   // 不是圖片：照常貼文字
     // 從 Excel／Word 複製會同時帶文字和圖片：貼在文字欄位時照常貼文字
     const t = e.target;
     if (cd.getData('text/plain') && t && /^(INPUT|TEXTAREA)$/.test(t.tagName) && !t.classList.contains('cv-title')) return;
     e.preventDefault();
-    if (side) { addSidePhotos(cd.files); return; }
-    if (!usesPhoto()) { st.mode = 'image'; setMode('image'); showMode(); }   // 貼照片就是要套版（照片框＝加一張）
-    if (await loadPhoto(file)) say('pullHint', '已貼上照片'); else say('pullHint', '照片讀取失敗', true);
+    addPhotos(cd.files, '已貼上照片');
   });
 
   // ---- 帶入：貼上或打完新聞網址就自動帶入；Enter 也可以重新帶入 ----
@@ -602,11 +586,8 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       try {
         const res = await tb.api.call('/fetch/image?url=' + encodeURIComponent(im.url), { raw: true });
         const blob = await res.blob();
-        if (side && (generation !== photoGeneration || manualPhotos)) return false;
-        if (blob && blob.size && (await loadPhoto(blob, false, generation))) {
-          st.photos[0].imported = true;
-          return true;
-        }
+        if (generation !== photoGeneration || st.photos.some((p) => p.manual)) return false;
+        if (blob && blob.size && await loadPhoto(blob, false, generation, 'imported')) return true;
       } catch { /* 換下一張 */ }
     }
     return false;
@@ -631,7 +612,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       if (!article.title && !article.images.length) { say('pullHint', '帶入失敗：文章裡找不到標題或圖片', true); return; }
       skel(false);
       if (($('title').value.trim() || $('msg').value.trim() || st.photo) &&
-          !(await confirmBox('要用文章內容覆蓋嗎？', '目前已有標題、貼文內容或照片，帶入會覆蓋它們（框也會依網址切換）。'))) {
+          !(await confirmBox('要用文章內容覆蓋嗎？', '帶入會更新標題、貼文內容與文章主圖，套版框會依網址切換。手動加入的照片會保留。'))) {
         say('pullHint', '已取消帶入'); return;
       }
       if (generation !== photoGeneration) return;
@@ -646,8 +627,10 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       done.push('貼文內容');
       let imgFail = false;
       skel(true);
-      if (side && manualPhotos) { /* 保留手動加入的照片。 */ }
-      else if (article.images.length) { if (await firstImage(article.images, generation)) done.push('主圖'); else imgFail = true; } else imgFail = true;
+      if (!st.photos.some((p) => p.manual)) {
+        if (article.images.length && await firstImage(article.images, generation)) done.push('主圖');
+        else imgFail = !st.photos.some((p) => p.manual);
+      }
       if (generation !== photoGeneration) return;
       draw();
       if (side) updateLinkPreview();
@@ -667,18 +650,14 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     if (ARTICLE_RE.test(url) && url !== lastPulled) typingTimer = setTimeout(() => { if ($('link').value.trim() !== lastPulled) pull(); }, 700);
   });
 
-  // 照片框送出用的檔案：JPG／PNG 且 ≤ 8MB 原樣送；其他格式或太大轉 JPG（長邊最多 4096）
-  async function rawFile({ img: im, blob: b }, n) {
+  // 有浮水印、格式不符或超過 8 MB 時轉 JPG（長邊最多 4096）。
+  async function rawFile({ img: im, blob: b }, n, mark) {
     const name = (ext) => `photo${n}.${ext}`;
-    if (!watermarkOn() && b && ['image/jpeg', 'image/png'].includes(b.type) && b.size <= RAW_MAX) return new File([b], name(b.type === 'image/png' ? 'png' : 'jpg'), { type: b.type });
+    if (!mark && b && ['image/jpeg', 'image/png'].includes(b.type) && b.size <= RAW_MAX) return new File([b], name(b.type === 'image/png' ? 'png' : 'jpg'), { type: b.type });
     const k = Math.min(1, 4096 / Math.max(im.naturalWidth, im.naturalHeight));
     const c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
     const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
-    if (watermarkOn()) {
-      const mark = await watermark;
-      if (!mark) throw new Error('無法載入新版浮水印，可取消勾選後送出。');
-      paintWatermark(x, mark, position(im), 0, 0, c.width, c.height);
-    }
+    if (mark) paintWatermark(x, mark, position(im), 0, 0, c.width, c.height);
     for (const q of [0.92, 0.85, 0.75]) {
       const out = await new Promise((r) => c.toBlob(r, 'image/jpeg', q));
       if (out && out.size <= RAW_MAX) return new File([out], name('jpg'), { type: 'image/jpeg' });
@@ -728,8 +707,8 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   function renderStrip() {
     const box = $('photoStrip'), raw = isRaw();
     box.hidden = side || !raw;
+    $('sideRawActions').hidden = !raw || !st.photos.length;
     if (side) {
-      $('sideRawActions').hidden = !raw || !st.photos.length;
       $('sideRawCount').textContent = `${st.photos.length ? st.cur + 1 : 0} / ${st.photos.length}`;
       $('sideRawEarlier').disabled = !st.cur;
       $('sideRawLater').disabled = st.cur + 1 >= st.photos.length;
@@ -787,18 +766,24 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     reset() {
       if (titleEd) titleEd.end();
       $('link').value = ''; $('title').value = ''; $('msg').value = ''; $('lead').value = ''; msgCount();
-      photoGeneration++; manualPhotos = 0; importedCaption = ''; captionRemoved = false;
-      if (side) { $('sideWatermark').checked = true; $('sideWatermark').onchange(); updateLinkPreview(); }
+      photoGeneration++; importedCaption = ''; captionRemoved = false;
       st.photos = []; st.cur = 0; st.photo = null; st.photoBlob = null; st.view = newView(); st.fx.length = 0; st.fx.gray = false; lastPulled = ''; st.bg = randomBg();
+      setWatermark(true);
+      if (side) updateLinkPreview();
       say('pullHint', '');
       titleChanged(); showMode();
     },
-    // 送出用的圖（陣列）：照片框＝全部照片原樣（JPG／PNG ≤ 8MB，否則轉 JPG）；套版／純文字圖＝輸出 1080 PNG 一張；純文字或沒有照片＝[]
+    // 照片框送全部照片；套版／純文字圖輸出一張 1080 PNG；純文字或沒有照片回空陣列。
     async images() {
+      await photoQueue;
       if (!ready()) return [];
       if (isRaw()) {
+        const photos = [...st.photos];
+        const useWatermark = watermarkInput.checked;
+        const mark = useWatermark ? await getWatermark() : null;
+        if (useWatermark && !mark) throw new Error(watermarkError.textContent);
         const out = [];
-        for (let i = 0; i < st.photos.length; i++) out.push(await rawFile(st.photos[i], i + 1));
+        for (let i = 0; i < photos.length; i++) out.push(await rawFile(photos[i], i + 1, mark));
         if (out.reduce((a, f) => a + f.size, 0) > RAW_TOTAL) throw new Error('照片合計超過 25MB，請減少張數或換小一點的照片');
         return out;
       }
@@ -816,7 +801,10 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       st.bg = '';
       const has = photos.length > 0;
       st.mode = has ? 'image' : 'text'; setMode(st.mode);
-      if (has) { st.frame = 'photo'; setFrame('photo'); }
+      if (has) {
+        st.frame = 'photo'; setFrame('photo');
+        if (!side) setWatermark(false);   // 網頁「幫直出」預設沿用已發佈的照片，避免再加一次浮水印
+      }
       $('link').value = link; lastPulled = link; if (side) updateLinkPreview();
       if (has) { $('title').value = title; $('msg').value = message; }
       else $('title').value = message;
@@ -827,13 +815,15 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     },
     // 送出記錄用（再發一次）：文章網址、發出時的標題、模式、框、底色、原始照片（照片框存全部，套版只存第 1 張）
     snapshot: () => ({ link: $('link').value.trim(), title: $('title').value, mode: st.mode, frame: st.frame, color: st.color, bg: st.bg,
-      photo: st.photo ? st.photoBlob || null : null, photos: isRaw() ? st.photos.map((p) => p.blob) : undefined }),
+      photo: st.photo ? st.photoBlob || null : null, photos: isRaw() ? st.photos.map((p) => p.blob) : undefined,
+      watermark: isRaw() ? watermarkInput.checked : undefined }),
     // 再發一次：清空後帶回（不自動重新帶入文章、不帶貼文內容）
     async restore(rec) {
       this.reset();
       if (rec.mode === 'photo') rec = { ...rec, mode: 'image', frame: 'photo' };   // 舊記錄的「原圖」＝現在的照片框
       if (['image', 'color', 'text'].includes(rec.mode)) { st.mode = rec.mode; setMode(rec.mode); }
       if ((assets.company && (rec.frame === 'news' || rec.frame === 'entertainment')) || rec.frame === 'photo') { st.frame = rec.frame; setFrame(rec.frame); }
+      if (isRaw()) setWatermark(typeof rec.watermark === 'boolean' ? rec.watermark : side);
       if (typeof rec.color === 'string' && PRESET_COLORS.includes(rec.color)) { st.color = rec.color; setColor(rec.color); }
       $('link').value = rec.link || ''; lastPulled = $('link').value.trim(); if (side) updateLinkPreview();
       $('title').value = rec.title || '';
@@ -850,7 +840,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       mode: st.mode, frame: st.frame, color: st.color, bg: st.bg,
       photos: st.photos.map((p) => ({ blob: p.blob, imported: !!p.imported, manual: !!p.manual })), cur: st.cur,
       view: { ...st.view }, fx: st.fx.map((it) => ({ ...it })), gray: !!st.fx.gray,
-      watermark: side ? $('sideWatermark').checked : undefined
+      watermark: watermarkInput.checked
     }),
     async load(s) {
       this.reset();
@@ -860,12 +850,11 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       st.bg = typeof s.bg === 'string' ? s.bg : '';
       $('link').value = s.link || ''; lastPulled = $('link').value.trim(); if (side) updateLinkPreview();
       $('title').value = s.title || ''; $('msg').value = s.msg || ''; $('lead').value = s.lead || '';
-      if (side && typeof s.watermark === 'boolean') { $('sideWatermark').checked = s.watermark; $('sideWatermark').onchange(); }
+      if (isRaw() || typeof s.watermark === 'boolean') setWatermark(typeof s.watermark === 'boolean' ? s.watermark : side);
       showMode();
       const list = Array.isArray(s.photos) ? s.photos.filter((p) => p && p.blob instanceof Blob) : [];
       const n = list.length ? await setPhotos(list.map((p) => p.blob)) : 0;
       list.forEach((p, i) => { if (st.photos[i]) { st.photos[i].imported = p.imported; st.photos[i].manual = p.manual; } });
-      manualPhotos = st.photos.filter((p) => p.manual).length;
       if (s.view && st.photo) { st.view = { ...st.view, ...s.view }; clampView(st.photo, st.view); }
       st.cur = Math.min(s.cur || 0, Math.max(st.photos.length - 1, 0));
       st.fx.length = 0;
