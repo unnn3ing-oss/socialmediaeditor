@@ -40,8 +40,10 @@ async function ensure(env) {
   for (const col of ["cover TEXT NOT NULL DEFAULT ''", 'cover_tries INTEGER NOT NULL DEFAULT 0', "cover_error TEXT NOT NULL DEFAULT ''", 'cover_at INTEGER NOT NULL DEFAULT 0', 'draft INTEGER NOT NULL DEFAULT 0', "xpost TEXT NOT NULL DEFAULT '[]'"]) {
     try { await env.DB.prepare('ALTER TABLE fb_video_jobs ADD COLUMN ' + col).run(); } catch { /* 已有 */ }
   }
-  try { await env.DB.prepare('ALTER TABLE fb_video_jobs ADD COLUMN taiwan_only INTEGER NOT NULL DEFAULT 0').run(); }
-  catch (e) { if (!/duplicate column name/i.test(String(e?.message))) throw e; }
+  for (const col of ['taiwan_only', 'reel_rewinds']) {
+    try { await env.DB.prepare(`ALTER TABLE fb_video_jobs ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`).run(); }
+    catch (e) { if (!/duplicate column name/i.test(String(e?.message))) throw e; }
+  }
   ready.add(env.DB);
 }
 
@@ -57,10 +59,11 @@ export async function rows(env, uploadId) {
   return results || [];
 }
 // 只有工作還在 from 狀態才寫入（避免慢回來的請求蓋掉剛按的「停止」等狀態）
-export async function updateIf(env, r, fields, from) {
+export async function updateIf(env, r, fields, from, start) {
   const keys = Object.keys(fields);
-  const c = await env.DB.prepare(`UPDATE fb_video_jobs SET ${keys.map((k) => k + ' = ?').join(', ')}, updated = ? WHERE upload_id = ? AND page = ? AND state = ?`)
-    .bind(...keys.map((k) => fields[k]), Date.now(), r.upload_id, r.page, from).run();
+  const match = start === undefined ? [] : [start, r.video_id, r.reel_rewinds];
+  const c = await env.DB.prepare(`UPDATE fb_video_jobs SET ${keys.map((k) => k + ' = ?').join(', ')}, updated = ? WHERE upload_id = ? AND page = ? AND state = ?${match.length ? ' AND next_start = ? AND video_id = ? AND reel_rewinds = ?' : ''}`)
+    .bind(...keys.map((k) => fields[k]), Date.now(), r.upload_id, r.page, from, ...match).run();
   if (c && c.meta && c.meta.changes) Object.assign(r, fields);
 }
 export async function update(env, r, fields) {
@@ -111,18 +114,21 @@ export function parseStart(b) {
 }
 
 // 開工作階段：還沒開過（或已停止／失敗）的粉專才開；同一個 uploadId 的 kind、size 不能變
-export async function startUpload(env, form, who) {
+export async function startUpload(env, form, who, { retry = false } = {}) {
   const list = await rows(env, form.uploadId);
   if (list.some((r) => r.kind !== form.kind || r.size !== form.size)) return { error: 'bad_request' };
-  if (list.some((r) => r.sent)) return { error: 'bad_request' };   // 已送出就不能再加粉專
+  if (retry ? (!list.length || form.pages.some((p) => !list.some((r) => r.page === p))) : list.some((r) => r.sent)) return { error: 'bad_request' };
   const tokens = await pageTokens(env);
   const now = Date.now();
   const created = list.length ? Math.min(...list.map((r) => r.created)) : now;   // 同一支影片共用建立時間（列表排序）
   for (const page of form.pages) {
     const old = list.find((r) => r.page === page);
-    if (old && !['stopped', 'failed', 'canceled'].includes(old.state)) continue;
+    if (old && !(retry ? ['stopped', 'failed'] : ['stopped', 'failed', 'canceled']).includes(old.state)) continue;
     const t = tokens.get(page);
     const row = { upload_id: form.uploadId, page, kind: form.kind, name: form.name, size: form.size, state: 'uploading', session_id: '', video_id: '', upload_url: '', next_start: 0, next_end: 0, sent: 0, title: '', description: '', at: null, comments: '[]', error: '', who: String(who && who.uid || ''), draft: 0, xpost: '[]', created, updated: now };
+    row.reel_rewinds = 0;
+    if (retry) Object.assign(row, { sent: old.sent, title: old.title, description: old.description, at: old.at, comments: old.comments,
+      who: old.who, draft: old.draft, xpost: old.xpost, taiwan_only: old.taiwan_only, cover: '', cover_tries: 0, cover_error: '', cover_at: 0 });
     try {
       if (!t) throw new StartError('找不到這個粉專（token 沒有管理權限）');
       if (form.kind === 'video') {
@@ -139,7 +145,8 @@ export async function startUpload(env, form, who) {
       row.state = 'failed'; row.error = errText(e);
     }
     const cols = Object.keys(row);
-    await env.DB.prepare(`INSERT INTO fb_video_jobs (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT(upload_id, page) DO UPDATE SET ${cols.filter((c) => c !== 'upload_id' && c !== 'page').map((c) => c + ' = excluded.' + c).join(', ')}`)
+    const guard = retry ? " WHERE fb_video_jobs.state IN ('stopped', 'failed')" : '';
+    await env.DB.prepare(`INSERT INTO fb_video_jobs (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT(upload_id, page) DO UPDATE SET ${cols.filter((c) => c !== 'upload_id' && c !== 'page').map((c) => c + ' = excluded.' + c).join(', ')}${guard}`)
       .bind(...cols.map((c) => row[c])).run();
   }
   return result(env, form.uploadId);
@@ -177,6 +184,10 @@ export function ruploadError(status, data) {
     const raw = JSON.stringify(dbg).slice(0, 500);
     const e = new GraphError(-1, '上傳被拒：' + (msg ? msg.slice(0, 160) : '沒有說明') + (type ? `（${type}）` : '') + `（HTTP ${status}）`, status, undefined, false, raw);
     e.retriable = dbg.retriable === true;
+    if (status === 412 && type === 'OffsetInvalidError') {
+      const match = /Maximum accepted offset:\s*(\d+)\s*,\s*offset received:\s*(\d+)/i.exec(msg);
+      if (match) [e.maxOffset, e.receivedOffset] = match.slice(1).map(Number);
+    }
     return e;
   }
   const err = (data && data.error) || {};
@@ -185,9 +196,17 @@ export function ruploadError(status, data) {
   return new GraphError(c, raw || c > 0 ? zhError(c, err.error_subcode, raw) : '臉書上傳失敗（HTTP ' + status + '）', status, err.error_subcode, false, raw);
 }
 
+// 只回退 Meta 明確指出的粉專與位置，限制次數以免一直重傳同一段。
+export async function rewindReel(env, r, start, e) {
+  const offset = e.maxOffset;
+  if (r.kind !== 'reel' || e.receivedOffset !== start || !Number.isSafeInteger(offset) || offset < 0 || offset >= start || r.reel_rewinds >= 2) return false;
+  await updateIf(env, r, { next_start: offset, next_end: offset, reel_rewinds: r.reel_rewinds + 1 }, 'uploading', start);
+  return true;
+}
+
 // 結果不明（連不上、5xx、錯誤碼 1／2）時同一段再試一次；分段上傳靠 offset，重送同一段不會變成兩份
 //   限制：橫式 transfer 若第一次其實已被臉書收下、只是回應斷了，重送可能回 offset 不符而標失敗（和不重試結果相同）
-const retryable = (e) => e instanceof GraphError && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
+const retryable = (e) => e instanceof GraphError && e.maxOffset === undefined && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
 async function withRetry(fn) {
   try { return await fn(); } catch (e) { if (!retryable(e)) throw e; return fn(); }
 }
@@ -222,12 +241,13 @@ export async function receiveChunk(env, uploadId, start, bytes) {
         else await updateIf(env, r, { next_start: ns, next_end: ne }, 'uploading');
       } else {
         await withRetry(() => ruploadPart(r, t.token, start, bytes));
-        if (end >= r.size) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading');
-        else await updateIf(env, r, { next_start: end, next_end: end }, 'uploading');
+        if (end >= r.size) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
+        else await updateIf(env, r, { next_start: end, next_end: end }, 'uploading', start);
       }
     } catch (e) {
       if (!(e instanceof GraphError)) throw e;
-      await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading');
+      if (await rewindReel(env, r, start, e)) return;
+      await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', r.kind === 'reel' ? start : undefined);
     }
   };
   await Promise.all(list.filter((r) => r.state === 'uploading' && r.next_start === start).map(one));

@@ -155,10 +155,10 @@ route('POST', /^\/fb\/comment\/retry$/, async (request, env, ctx, m, me) => {
 // 影片發布（tools/fbvideo，見 video.js）
 const vout = (request, env, r) => (r.error ? fail(request, env, r.error, r.message) : ok(request, env, r));
 route('GET', /^\/fb\/video\/settings$/, async (request, env) => ok(request, env, { ...await getVideoSettings(env), taiwanOnly: true }), 'vview');
-route('POST', /^\/fb\/video\/start$/, async (request, env, ctx, m, me) => {
+route('POST', /^\/fb\/video\/(start|retry)$/, async (request, env, ctx, m, me) => {
   const form = parseStart(await readJsonBody(request, 8192));
   if (!form) return fail(request, env, 'bad_request');
-  return vout(request, env, await startUpload(env, form, me.who));
+  return vout(request, env, await startUpload(env, form, me.who, { retry: m[1] === 'retry' }));
 }, 'vpost');
 route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   const q = new URL(request.url).searchParams;

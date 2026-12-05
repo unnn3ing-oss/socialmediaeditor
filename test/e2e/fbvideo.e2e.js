@@ -21,12 +21,13 @@ const file = (name, src = 'wide') => ({ name, mimeType: 'video/mp4', buffer: fs.
 
 async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, opts = {}) {
   const page = await browser.newPage({ viewport });
-  const errors = [], api = { start: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [] };
+  const errors = [], api = { start: [], retry: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [] };
   const igJobs = new Map();   // Instagram 替身：ref:page -> 工作
   const ups = new Map();
   let hold = null;   // 設成 Promise 時，分段請求等它（測試上傳中）
   let stopHold = null;   // 設成 Promise 時，停止請求等它（測試停止途中分段剛好傳完）
   let failN = 0;   // 接下來 N 個分段回 502（前端每段會自動重試 2 次，所以 3＝這段真的失敗）
+  let failPage = opts.failPage;
   page.on('pageerror', (e) => errors.push(String(e)));
   const view = (id) => {
     const u = ups.get(id);
@@ -54,6 +55,12 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       for (const pg of b.pages) if (!u.pages[pg] || ['stopped', 'canceled'].includes(u.pages[pg].state)) u.pages[pg] = { state: 'uploading', next: 0 };
       return json(view(b.uploadId));
     }
+    if (p === '/fb/video/retry') {
+      const b = JSON.parse(req.postData()); api.retry.push(b);
+      const u = ups.get(b.uploadId);
+      for (const pg of b.pages) if (['failed', 'stopped'].includes(u.pages[pg]?.state)) Object.assign(u.pages[pg], { state: 'uploading', next: 0 });
+      return json(view(b.uploadId));
+    }
     if (p === '/fb/video/chunk') {
       const id = url.searchParams.get('u'), s = Number(url.searchParams.get('start'));
       const len = req.postDataBuffer().length;
@@ -61,6 +68,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       if (hold) await hold;
       if (failN > 0) { failN--; return json({ ok: false, code: 'fb_error', error: '連線中斷' }, 502); }
       const u = ups.get(id);
+      if (failPage && u.pages[failPage]?.sent) { u.pages[failPage].state = 'failed'; failPage = ''; }
       for (const j of Object.values(u.pages)) if (j.state === 'uploading' && j.next === s) { j.next = s + len; if (j.next >= u.size) j.state = 'uploaded'; }
       finish(u);
       return json(opts.noMs ? view(id) : { ...view(id), ms: { read: 0, fwd: 0 } });
@@ -325,7 +333,7 @@ test('上傳中：擋取消粉專、移除影片、切類型；關分頁要確�
   await page.close();
 });
 
-test('送出後上傳失敗：重新上傳後自動用已送出的內容發布', async () => {
+test('送出後上傳請求失敗：重新上傳以原工作續傳', async () => {
   const { page, errors, api, setHold, failChunk } = await newPage();
   await page.waitForSelector('#app:not([hidden])');
   let release; setHold(new Promise((r) => { release = r; }));
@@ -340,13 +348,31 @@ test('送出後上傳失敗：重新上傳後自動用已送出的內容發布',
   assert.match(await page.textContent('#stText'), /1 支失敗或停止/);
   assert.match(await page.textContent('.vq-err'), /上傳失敗/);
   await page.click(ED + ' .up-restart');
-  await until(() => api.publish.length === 2);
-  assert.notEqual(api.publish[1].uploadId, api.publish[0].uploadId);
-  assert.deepEqual({ ...api.publish[1], uploadId: '' }, { ...api.publish[0], uploadId: '' });
   await page.waitForSelector('#stText:has-text("上傳完成")');
-  assert.ok(api.stop.some((s) => s.uploadId === api.publish[0].uploadId), '舊的上傳停掉');
+  assert.equal(api.publish.length, 1);
+  assert.ok(api.chunk.every(([id]) => id === api.publish[0].uploadId));
+  assert.equal(api.stop.length, 0);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('某粉專上傳失敗：顯示重新上傳，只重傳該粉專', async () => {
+  const { page, api, setHold } = await newPage('admin', undefined, { failPage: '222' });
+  try {
+    let release;
+    setHold(new Promise((r) => { release = r; }));
+    await page.setInputFiles('#fileIn', file('橫式.mp4'));
+    await pickPage(page, '111'); await pickPage(page, '222');
+    assert.ok(await until(() => api.start.some((r) => r.pages.includes('222'))));
+    await page.click('#sendBtn');
+    assert.ok(await until(() => api.publish.length === 1));
+    setHold(null); release();
+    await page.locator(ED + ' .up-restart').click();
+    await page.waitForSelector('#stText:has-text("上傳完成")');
+    assert.deepEqual(api.retry.map((r) => r.pages), [['222']]);
+    assert.equal(api.retry[0].uploadId, api.publish[0].uploadId);
+    assert.equal(api.publish.length, 1);
+  } finally { await page.close(); }
 });
 
 test('封面：從影片選一格 → 類型右側與左欄縮圖換成封面；送出前先送封面；恢復臉書自動', async () => {

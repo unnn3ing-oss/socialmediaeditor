@@ -262,6 +262,7 @@ const edCtx = {
     sync();
   },
   restart: (v) => restartUpload(v, false),
+  canRestart: (v) => v.upload === 'error' || v.upload === 'stopped' || v.jobs.some((j) => j.state === 'failed'),
   retryIg: (v) => retryIgFor(v),
   igRetryable,
   footChanged: () => renderFoot()
@@ -271,24 +272,30 @@ async function dropPage(v, page) {
   if (v.sent || !v.jobs.some((j) => j.page === page && ['uploaded', 'uploading'].includes(j.state))) return;
   try { apply(v, await tb.api.call('/fb/video/drop', { method: 'POST', body: { uploadId: v.uploadId, page } })); } catch { /* 沒送出就不會發布 */ }
 }
-// 重新上傳：停掉舊的、換新的 uploadId；已送出的，開好工作階段後自動用已送出的內容發布
 const publishVideo = (body, taiwanOnly) => tb.api.call(taiwanOnly ? '/fb/video/publish/tw' : '/fb/video/publish', { method: 'POST', body });
+// 已送出的影片沿用工作 ID，只有失敗或停止的粉專會重開工作階段。
 async function restartUpload(v, quiet) {
+  if (v.sent) {
+    try {
+      let r = await tb.api.call('/fb/video/status?u=' + v.uploadId);
+      const pages = r.jobs.filter((j) => ['failed', 'stopped'].includes(j.state)).map((j) => j.page);
+      if (pages.length) {
+        r = await tb.api.call('/fb/video/retry', { method: 'POST', body: { uploadId: v.uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages } });
+        v.rdDone = false;
+      }
+      const pending = new Set(r.jobs.filter((j) => !j.sent && ['uploading', 'uploaded'].includes(j.state)).map((j) => j.page));
+      const unsent = v.sentBody.pages.filter((x) => pending.has(x.page));
+      if (unsent.length) r = await publishVideo({ ...v.sentBody, pages: unsent }, v.sentTaiwanOnly);
+      v.upload = 'idle'; v.err = ''; v.stopReq = false; v.next = r.next;
+      apply(v, r); pump(); poll();
+    } catch (e) { v.upload = 'error'; v.err = errText(e); v.ed.renderUpload(); renderQueue(); }
+    return;
+  }
   if (v.jobs.length) { try { await tb.api.call('/fb/video/stop', { method: 'POST', body: { uploadId: v.uploadId } }); } catch { /* 沒 finish 就不會發布 */ } }
   v.uploadId = newId(); v.jobs = []; v.upload = 'idle'; v.err = ''; v.stopReq = false; v.next = null;
   v.ed.renderUpload(); renderQueue();
   if (!quiet) toast('重新上傳：' + (v.ed.titleText() || v.name));
-  if (!v.sent) { sync(); return; }
-  try {
-    const body = { ...v.sentBody, uploadId: v.uploadId };
-    const r = await tb.api.call('/fb/video/start', { method: 'POST', body: { uploadId: v.uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages: body.pages.map((x) => x.page) } });
-    v.next = r.next;
-    apply(v, r);
-    await sendCover(v);
-    apply(v, await publishVideo(body, v.sentTaiwanOnly));
-    v.sentBody = body; v.rdDone = false;
-    pump(); poll();
-  } catch (e) { v.upload = 'error'; v.err = errText(e); v.next = null; v.ed.renderUpload(); renderQueue(); }
+  await sync();
 }
 
 // ===== 左欄影片列表 =====
@@ -675,6 +682,13 @@ async function maybeRd(v) {
   const slug = v.ed.slugText();
   if (!slug) { toast(`「${v.ed.titleText()}」沒有 SLUG，RD 未寫入`); return; }
   const entries = [];
+  const attempted = v.rdEntries ||= new Set();
+  const addEntry = (entry) => {
+    const key = `${entry.page}:${entry.date}:${entry.time}:${entry.slot || ''}`;
+    if (attempted.has(key)) return;
+    attempted.add(key);
+    entries.push(entry);
+  };
   for (const j of sent) {
     const p = S.pages.find((x) => x.id === j.page);
     if (!OK_STATES.includes(j.state) || !p || !p.rd) continue;
@@ -684,12 +698,12 @@ async function maybeRd(v) {
     const e = at && at.q2359
       ? { page: p.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), text: rdTextQ(v.name, slug), style: 'video', slot: 'q2359', kind: 'reel' }
       : { page: p.rd, date: dateStr(ms), time: timeStr(ms), text: rdText(v.kind, slug), style: 'video', ...(j.state === 'draft' ? { slot: 'draft', kind: v.kind } : {}) };
-    if (!entries.some((x) => x.page === e.page && x.time === e.time && x.date === e.date && x.slot === e.slot)) entries.push(e);
+    addEntry(e);
     if (j.state === 'draft') continue;
     for (const c of (at && at.cross) || []) {
       const cp = S.pages.find((x) => x.id === c);
-      if (!cp || !cp.rd || entries.some((x) => x.page === cp.rd && x.slot === 'cross')) continue;
-      entries.push({ page: cp.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), text: rdText('video', slug), style: 'video', slot: 'cross', kind: 'video' });
+      if (!cp || !cp.rd) continue;
+      addEntry({ page: cp.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), text: rdText('video', slug), style: 'video', slot: 'cross', kind: 'video' });
     }
   }
   if (!entries.length) return;
