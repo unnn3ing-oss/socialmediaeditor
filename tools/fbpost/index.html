@@ -13,7 +13,8 @@
 <link rel="stylesheet" href="../../ui/fx.css">
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
-<link rel="stylesheet" href="fbpost.css?v=resched-dt">
+<link rel="stylesheet" href="fbpost.css?v=wide3">
+<link rel="stylesheet" href="rdboard.css?v=1">
 <link rel="stylesheet" href="../../ui/compose/fx.css">
 <script>
   // 被外掛側邊欄（chrome-extension://）嵌入：先加 class，第一次畫面就是窄版按鈕，不閃爍
@@ -76,6 +77,8 @@
     <span class="conn-wrap"><button type="button" class="pill conn-pill ok" id="connPill" aria-describedby="connTip" aria-expanded="false"><span id="connLbl">已連線</span></button><span class="conn-tip" id="connTip" role="tooltip" hidden><span id="pagesState">已連線 0 個粉專</span><span class="who" id="whoAmI" hidden></span><span class="tip-test test-pill">測試模式（僅管理員可用）</span></span></span>
     <span class="grow"></span>
     <button type="button" class="btn btn-primary btn-lead new-btn" id="newBtn">＋ 新增發文</button>
+    <!-- 滿版三欄（寬版）才出現：版面 A 抽屜／B 三欄縮小，只在視窗 <1600px 顯示 -->
+    <div class="seg wide-seg" id="wideSeg" role="group" aria-label="版面"><button type="button" data-wm="A" aria-pressed="false" title="左右收成側邊條，點了滑出">A 抽屜</button><button type="button" data-wm="B" aria-pressed="true" title="三欄都在，縮小">B 三欄縮小</button></div>
   </header>
   <p class="tok-warn" id="tokWarn" role="alert" hidden></p>
 
@@ -115,10 +118,16 @@
       <p class="list-end" id="pubEnd" hidden>已經到底了</p>
     </div>
   </section>
+  <!-- 滿版三欄（html.wide）：左欄 RD 狀態（內容由別的模組填進 #rdBoardBody）；A 抽屜版面的側邊條與遮罩。窄版／外掛側邊欄一律不顯示 -->
+  <aside id="rdBoard" class="rd-board" aria-label="RD 狀態"><div id="rdBoardBody"></div></aside>
+  <button type="button" class="wide-rail rail-l" id="railL" aria-expanded="false" aria-controls="rdBoard"><span class="rail-ar" aria-hidden="true">›</span><span class="rail-t">RD 狀態</span><b class="rail-badge" id="rdRailBadge" hidden></b></button>
+  <button type="button" class="wide-rail rail-r" id="railR" aria-expanded="false" aria-controls="listCard"><span class="rail-ar" aria-hidden="true">‹</span><span class="rail-t">已排程／已發佈</span></button>
+  <div class="wide-shade" id="wideShade" hidden></div>
 </main>
 
 <!-- 新增發文：彈出視窗（隱藏切換，關閉後內容保留）。頂部／中間捲動／底列固定 -->
 <div class="veil" id="postDlg" hidden>
+  <div class="post-sk" id="postSk" aria-hidden="true"><span class="sk" style="width:38%;height:26px"></span><span class="sk" style="width:100%;height:46%"></span><span class="sk" style="width:70%;height:18px"></span><span class="sk" style="width:90%;height:18px"></span></div>
   <section class="post" role="dialog" aria-modal="true" aria-labelledby="postTitle" id="tab-new">
     <header class="post-head">
       <h2 id="postTitle">新增發文</h2>

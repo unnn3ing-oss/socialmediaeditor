@@ -1493,7 +1493,22 @@ if (window.top !== window.self) {
       $('rdState').textContent = res.data.configured ? '狀態：已設定' : (RD_STATE[res.data.state] || RD_STATE.missing);
       $('rdState').className = 'fb-state ' + (res.data.configured ? 'on' : 'off');
     }).catch(function () { say($('rdMsg'), '讀取設定狀態失敗。', 'err'); });
+    api('/admin/fb/rd-grid').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      $('rdFrom').value = res.data.from; $('rdTo').value = res.data.to;
+    }).catch(function () { say($('rdGridMsg'), '讀取檢查時段失敗。', 'err'); });
   }
+  $('rdGridSave').onclick = function () {
+    var from = $('rdFrom').value, to = $('rdTo').value;
+    if (!from || !to || from >= to) return say($('rdGridMsg'), '開始要早於結束。', 'err');
+    fxStart($('rdGridSave'), '儲存中'); say($('rdGridMsg'), '儲存中');
+    api('/admin/fb/rd-grid', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from: from, to: to }) }).then(function (res) {
+      if (res.ok) say($('rdGridMsg'), '已儲存：' + res.data.from + '～' + res.data.to, 'good');
+      else if (res.code === 'unauthorized') expired();
+      else say($('rdGridMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('rdGridMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd($('rdGridSave'), $('rdGridMsg'), '已儲存'); });
+  };
 
     // ---- 授權名單／權限組／操作紀錄（後端 /admin/staff、/admin/staff-groups、/admin/audit）----
   var sfState = null, staffLoaded = false;

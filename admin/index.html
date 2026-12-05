@@ -330,6 +330,14 @@
         <p class="fb-state" id="rdState">狀態：尚未讀取</p>
         <div class="row"><button id="rdPing" type="button">測試連線</button></div>
         <p class="msg" id="rdMsg" role="status"></p>
+        <h3>檢查時段</h3>
+        <p class="fb-hint">排程發布左欄每 5 分鐘檢查一次是否有稿的時段（範圍外的時段照列、不標空檔）。</p>
+        <div class="row">
+          <label>開始 <input type="time" id="rdFrom" value="08:00"></label>
+          <label>結束 <input type="time" id="rdTo" value="23:59"></label>
+          <button id="rdGridSave" type="button">儲存</button>
+        </div>
+        <p class="msg" id="rdGridMsg" role="status"></p>
       </section>
 
       <section class="card" id="usCard" data-card="usage">

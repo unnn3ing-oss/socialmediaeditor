@@ -1,6 +1,6 @@
-// 發文：依序對每個粉專立即或排程；有圖排程照 Meta 官方範例（暫存照片 → /feed attached_media）
+// 發文：同時最多 3 個粉專（FB_PAR），對每個粉專立即或排程；有圖排程照 Meta 官方範例（暫存照片 → /feed attached_media）
 import { graph, GraphError } from './graph.js';
-import { pageTokens, pageUtm } from './pages.js';
+import { pageTokens, pageUtm, pageSettings } from './pages.js';
 import { commentText, postComment, editAfterPost, npMethodFor, postFirstNoPreview, MAX_LEAD as MAX_COMMENT_LEAD } from './comment.js';
 import { armTimer } from './timer.js';
 import { claimSend, finishSend } from './sends.js';
@@ -161,35 +161,56 @@ async function publishOne(env, page, token, { message, file, files, bg, at }) {
 }
 
 // who：送出的人（{ uid }），記給留言計時器，留言失敗通知只給他（和看全部的人）
+// 同時處理幾個粉專（2026-12-04 加速）：粉專權杖的速率限制是各粉專分開算（推論），同時發不同粉專不會互相擠
+export const FB_PAR = 3;
+async function pool(list, n, fn) {
+  const out = new Array(list.length);
+  let i = 0, err = null;
+  // 某個粉專丟出非預期錯誤：不再開始新的粉專，等進行中的做完再丟出（與原本逐一處理時一樣：後面的不送）
+  const worker = async () => { while (i < list.length && !err) { const k = i++; try { out[k] = await fn(list[k], k); } catch (e) { err = err || e; } } };
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, worker));
+  if (err) throw err;
+  return out;
+}
+
 export async function createPosts(env, form, who = null) {
   const by = who && who.uid ? String(who.uid).slice(0, 20) : '';
   const title = summaryOf(form.message);
   const np = form.link ? await npMethodFor(env, !!form.noPreview, by) : null;   // 第 1 則移除連結預覽（實驗功能）：'a'|'b'|null
-  const tokens = await pageTokens(env);
+  const [tokens, conf] = await Promise.all([pageTokens(env), form.link ? pageSettings(env).catch(() => null) : null]);   // UTM 一次讀完
+  const utmOf = async (page) => {
+    if (!conf) return pageUtm(env, page, !form.file);
+    const c = conf.get(page);
+    return c ? (!form.file ? (c.utm_text || '') : (c.utm || '')) : '';
+  };
   const now = Math.floor(Date.now() / 1000);
-  const results = [];
-  for (const t of form.targets) {   // 依序，不並行（避免臉書限流）
+  return pool(form.targets, FB_PAR, (t) => onePage(t));
+
+  async function onePage(t) {
+    const t0 = Date.now();
     const scheduled = t.at !== null;
     const r = { page: t.page, ok: false, scheduled, ...(scheduled ? { at: t.at } : {}), comment: 'none' };
-    results.push(r);
+    const done = () => { r.ms = { ...(r.ms || {}), total: Date.now() - t0 }; return r; };
     const p = tokens.get(t.page);
-    if (!p) { r.error = '找不到這個粉專（token 沒有管理權限）'; continue; }
-    if (scheduled && !timeOk(t.at, now)) { r.error = 'fb_bad_time'; continue; }
+    if (!p) { r.error = '找不到這個粉專（token 沒有管理權限）'; return r; }
+    if (scheduled && !timeOk(t.at, now)) { r.error = 'fb_bad_time'; return r; }
     const sid = form.sendId;
     if (sid) {
       let c;
       try { c = await claimSend(env, sid, t.page, { retry: (form.retry || []).includes(t.page), scheduled, at: scheduled ? t.at : null }); }
-      catch { r.error = '無法記錄送出狀態，這個粉專未送出'; continue; }
+      catch { r.error = '無法記錄送出狀態，這個粉專未送出'; return r; }
       if (!c.claimed) {
         if (c.status === 'ok') {   // 這則先前已成功：不重送、不留言
           Object.assign(r, { ok: true, dup: true, postId: c.postId, scheduled: c.scheduled, comment: 'none' });
           if (c.scheduled && c.at) r.at = c.at; else delete r.at;
         } else { r.unknown = true; r.error = c.status === 'pending' ? '上一次送出還沒有結果' : '上一次送出結果不明'; }
-        continue;
+        return r;
       }
     }
     try {
+      const tp = Date.now();
       r.postId = await publishOne(env, t.page, p.token, { message: form.message, file: form.file, files: form.files, bg: form.bg, at: t.at });
+      r.ms = { pub: Date.now() - tp };
       r.ok = true;
       if (sid) await finishSend(env, sid, t.page, 'ok', r.postId);
     } catch (e) {
@@ -197,18 +218,19 @@ export async function createPosts(env, form, who = null) {
       r.error = String(e.message).slice(0, 200);
       if (e.uncertain) r.unknown = true;   // 臉書可能已發出：待確認，不能直接重送
       if (sid) await finishSend(env, sid, t.page, e.uncertain ? 'unknown' : 'failed');
-      continue;
+      return done();
     }
     const extras = form.extras || [];
     const warnItem = form.warn ? [{ message: form.warn, offset: 0, warn: true }] : [];
-    const first = form.link ? commentText(form.link, await pageUtm(env, t.page, !form.file), form.lead) : null;
+    const first = form.link ? commentText(form.link, await utmOf(t.page), form.lead) : null;
     const errText = (e) => String((e && e.message) || e).slice(0, 200);
+    const base = { pageId: t.page, postId: r.postId, by, title, ptype: form.kind || undefined, pageName: p.name };
     if (scheduled) {
       // 排程：第 1 則（有網址才有）與第 2、3 則一起交給計時器，發布後依序留
       const items = [...(first ? [{ message: first, offset: 0, n: 1, ...(np ? { np } : {}) }] : []), ...numbered([...warnItem, ...extras])];
-      if (!items.length) continue;
+      if (!items.length) return done();
       try {
-        await armTimer(env, { pageId: t.page, postId: r.postId, at: t.at, items, by, title, ptype: form.kind || undefined, pageName: p.name });
+        await armTimer(env, { ...base, at: t.at, items });
         if (first) r.comment = 'armed';
         if (warnItem.length) r.warn = 'armed';
         if (extras.length) r.extra = extras.length;
@@ -217,9 +239,35 @@ export async function createPosts(env, form, who = null) {
         if (warnItem.length) { r.warn = 'failed'; r.warnError = errText(e); }
         if (extras.length) r.extraError = errText(e);
       }
-      continue;
+      return done();
     }
-    // 立即：第 1 則最重要，先馬上留；失敗就連同第 2、3 則交給計時器，由計時器先重試第 1 則，成功後才留後面的
+    // 立即（2026-12-04 加速）：留言全部交給計時器（第 2、3 則的「發布後 N 分鐘」改從發布當下算，比舊做法早 60 秒），貼文一發出就回結果（計時器幾秒內依序留第 1 則、警語、第 2、3 則，
+    //   移除預覽／再編輯／重試也由計時器做）；計時器排不上才退回下面「當場留」的舊做法
+    const all = [...(first ? [{ message: first, offset: 0, n: 1, ...(np ? { np } : {}) }] : []), ...numbered([...warnItem, ...extras])];
+    if (!all.length) return done();
+    try {
+      // published：貼文剛剛由臉書回應成功發出，計時器不用再問「發布了沒」（那一步需要讀取權限，可能被擋）
+      await armTimer(env, { ...base, at: Math.floor(Date.now() / 1000), published: true, immediateExtras: true, items: all });
+      if (first) r.comment = 'queued';
+      if (warnItem.length) r.warn = 'queued';
+      if (extras.length) r.extra = extras.length;
+      return done();
+    } catch (e) {
+      // 計時器確定沒排上才退回當場留；沒收到回應（可能已排上）不當場留，避免重複留言
+      if (!e || !e.refused) {
+        const msg = '計時器沒有回應，留言可能仍會自動留上，請到「已發佈」確認';
+        if (first) { r.comment = 'failed'; r.commentError = msg; }
+        if (warnItem.length) { r.warn = 'failed'; r.warnError = msg; }
+        if (extras.length) r.extraError = msg;
+        return done();
+      }
+    }
+    await inlineComments(r, p, first, warnItem, extras, base, errText);
+    return done();
+  }
+
+  // 舊做法（計時器排不上時）：第 1 則最重要，先馬上留；失敗就連同第 2、3 則交給計時器，由計時器先重試第 1 則，成功後才留後面的
+  async function inlineComments(r, p, first, warnItem, extras, base, errText) {
     let firstOk = false, firstUnsure = false;
     if (first) {
       try {
@@ -241,18 +289,15 @@ export async function createPosts(env, form, who = null) {
     // 已留成功的警語仍佔編號（第 2 則），後面的照原編號
     const rest = numbered([...warnItem, ...extras]).filter((x) => !x.warn || warnLeft.length).map((x) => (x.warn && warnLeft[0].recheck ? { ...x, recheck: true } : x));
     const items = [...(first && !firstOk ? [{ message: first, offset: 0, n: 1, ...(firstUnsure ? { recheck: true } : {}), ...(np ? { np } : {}) }] : []), ...rest];
-    if (items.length) {
-      try {
-        // published：貼文剛剛由臉書回應成功發出，計時器不用再問「發布了沒」（那一步需要讀取權限，可能被擋）
-        await armTimer(env, { pageId: t.page, postId: r.postId, at: Math.floor(Date.now() / 1000), published: true, immediateExtras: extras.some((x) => x.offset === 0), items, by, title, ptype: form.kind || undefined, pageName: p.name });
-        if (first && !firstOk) r.comment = 'retry';
-        if (warnLeft.length) r.warn = 'retry';
-        if (extras.length) r.extra = extras.length;
-      } catch (e) {
-        if (warnLeft.length) { r.warn = 'failed'; r.warnError = errText(e); }
-        if (extras.length) r.extraError = errText(e);
-      }
+    if (!items.length) return;
+    try {
+      await armTimer(env, { ...base, at: Math.floor(Date.now() / 1000), published: true, immediateExtras: extras.some((x) => x.offset === 0), items });
+      if (first && !firstOk) r.comment = 'retry';
+      if (warnLeft.length) r.warn = 'retry';
+      if (extras.length) r.extra = extras.length;
+    } catch (e) {
+      if (warnLeft.length) { r.warn = 'failed'; r.warnError = errText(e); }
+      if (extras.length) r.extraError = errText(e);
     }
   }
-  return results;
 }

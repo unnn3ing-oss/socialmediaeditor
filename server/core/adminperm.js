@@ -34,6 +34,7 @@ export const ROUTES = [
   [/^\/admin\/staff(\/[^/]+(\/reset)?)?$/, 'staff'],
   [/^\/admin\/audit$/, 'audit'],
   [/^\/admin\/rundown(\/ping)?$/, 'rundown'],
+  [/^\/admin\/fb\/rd-grid$/, 'rundown'],
   [/^\/admin\/assets(\/[^/]+)?$/, 'assets'],
   [/^\/admin\/logs(\/read)?$/, 'logs']
 ];

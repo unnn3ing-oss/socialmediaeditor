@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { serve } = require('../helpers/serve.js');
 const { launch } = require('../helpers/browser.js');
-const { API_BASE, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
+const { openNew, API_BASE, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 let srv, browser;
@@ -44,7 +44,7 @@ async function newPage(viewport = { width: 1280, height: 900 }, { threads = [{ i
 }
 async function openPost(page) {
   await page.waitForSelector('#fbpostApp:not([hidden])');
-  await page.click('#newBtn');
+  await openNew(page);
   await page.waitForSelector('#postDlg:not([hidden])');
   await page.waitForSelector('#pages .chip', { state: 'attached' });
 }

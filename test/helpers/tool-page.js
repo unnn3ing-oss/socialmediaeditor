@@ -69,4 +69,20 @@ async function sendAndWait(target, btn = '#sendBtn') {
   await target.waitForFunction((n) => { const b = document.getElementById('bgqBtn'); return Number(b.dataset.done || 0) > n && b.dataset.active === '0'; }, before);
 }
 
-module.exports = { openTool, fakeAsset, API_BASE, presetDuty, setTitle, sendAndWait };
+// 排程發布開新增發文：網頁版寬螢幕（滿版三欄，html.wide）新增發文常駐中欄，不用按；其他（外掛側邊欄、窄螢幕）按「＋ 新增發文」
+async function openNew(page) {
+  await page.waitForSelector('#fbpostApp:not([hidden])');
+  if (await page.evaluate(() => document.documentElement.classList.contains('wide'))) {
+    await page.waitForFunction(() => !document.documentElement.classList.contains('wide-loading') && !document.getElementById('postDlg').hidden);
+    return;
+  }
+  await page.click('#newBtn');
+}
+
+// 關掉新增發文回列表：寬版常駐沒有 ×，什麼都不做；其他按 ×
+async function closeNew(page) {
+  if (await page.evaluate(() => document.documentElement.classList.contains('wide'))) return;
+  await page.click('#dlgClose');
+}
+
+module.exports = { closeNew, openNew, openTool, fakeAsset, API_BASE, presetDuty, setTitle, sendAndWait };

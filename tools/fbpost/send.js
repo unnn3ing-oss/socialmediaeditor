@@ -197,24 +197,54 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       progress(`送出中（${fbAll.length} 個粉專）`);
       results = (await tb.api.call('/fb/post', { method: 'POST', body: mkForm(fbAll) })).results || [];
     }
-    // Threads 放在臉書之後：立即發布要等 Threads 結果（最多 3 分鐘），不能拖慢臉書發文
-    const thResults = [];
+    const tFb = Date.now();
+    // Threads 放在臉書之後：先送出（排程或後端背景工作），立即發布的結果在佇列外面等（最多 3 分鐘），下一則不用等（2026-12-04）
+    const thResults = [], polls = [];
     for (let i = 0; i < thAll.length; i++) {
       progress(`送出到 Threads（第 ${i + 1}／${thAll.length} 個）`);
-      thResults.push(await sendThreads(thAll[i], job, progress));
+      const s = await startThreads(thAll[i], job);
+      thResults.push(s.res);
+      if (s.wait) polls.push(s);
     }
+    const tTh = Date.now();
+    const waiting = new Set(polls.map((x) => x.res.page));
     results = [...results, ...thResults];
     if (history && job.hist) history.save(job.hist, results.filter((r) => r.ok && r.postId).map((r) => String(r.postId)));
+    // RD：還在等 Threads 結果的先不寫，等結果出來再寫（發布失敗就不寫）
+    const rdArgs = { pageOf: targets.page, link: p.link, title: p.title, sentAt, mode: p.mode, on: p.rd && p.rd.on, slug: p.rd ? p.rd.slug : '' };
     if (p.rd && p.rd.on) progress('寫入 RD');
-    const rdOut = await rd.write({ results, pageOf: targets.page, link: p.link, title: p.title, sentAt, mode: p.mode, on: p.rd && p.rd.on, slug: p.rd ? p.rd.slug : '' });
-    const all = [...(job.okBefore || []).filter((o) => !results.some((r) => r.page === o.page)), ...results];
-    const okAll = all.length > 0 && tgAll.every((t) => all.some((r) => r.page === t.page && r.ok)) && all.every((r) => r.ok);
-    return { status: okAll ? 'ok' : 'fail', results: all, rdLines: [...(job.rdLines || []), ...rdOut.lines], rdFailed: mergeRd(job.rdFailed, rdOut.failed), rdMissing: rdOut.missing, error: '' };
+    // 上次等 Threads 結果時關了頁面（重送全是 dup）：那些 Threads 的 RD 還沒寫，照新的寫
+    const prevPending = new Set(job.rdPending || []);
+    const forRd = (list) => list.map((r) => (r.dup && r.ok && prevPending.has(r.page) ? { ...r, dup: false } : r));
+    const now1 = forRd(results.filter((r) => !waiting.has(r.page)));
+    const NONE = { lines: [], failed: null, missing: null };
+    const rdOut = !polls.length || now1.some((r) => r.ok) ? await rd.write({ results: now1, ...rdArgs }) : NONE;   // 只有等結果的 Threads：等結果出來再寫
+    const timing = { fb: tFb - sentAt, ...(thAll.length ? { th: tTh - tFb } : {}), rd: Date.now() - tTh, total: Date.now() - sentAt };
+    const finish = (res, rdx) => {
+      const all = [...(job.okBefore || []).filter((o) => !res.some((r) => r.page === o.page)), ...res];
+      const okAll = all.length > 0 && tgAll.every((t) => all.some((r) => r.page === t.page && r.ok)) && all.every((r) => r.ok);
+      return { status: okAll ? 'ok' : 'fail', results: all, rdLines: [...(job.rdLines || []), ...rdx.lines], rdFailed: mergeRd(job.rdFailed, rdx.failed), rdMissing: rdx.missing, error: '', timing, rdPending: [] };
+    };
+    const out = finish(results, rdOut);
+    if (!polls.length) return out;
+    // 背景收尾：等 Threads 結果 → 換掉結果、補寫 RD
+    const tail = (async () => {
+      progress('Threads 發布中…');
+      const fin = await Promise.all(polls.map((x) => x.wait(progress)));
+      const res = results.map((r) => fin.find((f) => f.page === r.page) || r);
+      // 第一次已寫過（或已知缺文章 ID／SLUG）：第二次的「沒有要寫的」說明不重複顯示
+      const fin2 = forRd(fin);
+      const rd2 = rdOut.missing || !fin2.some((r) => r.ok && !r.dup) ? NONE : await rd.write({ results: fin2, ...rdArgs });
+      const lines = rdOut.lines.length ? rd2.lines.filter((l) => !/^RD：(成功的粉專都沒有設定 RD 區段|先前已送出)/.test(l)) : rd2.lines;
+      return finish(res, { lines: [...rdOut.lines, ...lines], failed: mergeRd(rdOut.failed, rd2.failed), missing: rdOut.missing || rd2.missing });
+    })();
+    return { ...out, rdPending: [...waiting], tail };   // rdPending 會跟著這則存進 IndexedDB
   }
   queue.setRunner(runJob);
 
   // ---- Threads：一個帳號送一次（同一份文字／圖片；文章網址、警語、第 2、3 則變成回覆鏈，由後端工作一步一步發）----
-  async function sendThreads(t, job, progress) {
+  // 回傳 { res（送出當下的結果）, wait?(progress)（立即發布：等後端結果，回最終結果） }
+  async function startThreads(t, job) {
     const p = job.payload, page = t.page, res = (o) => ({ page, threads: true, scheduled: t.at !== null, ...(t.at !== null ? { at: t.at } : {}), ...o });
     const fd = new FormData();
     fd.append('account', page.slice(3));
@@ -231,12 +261,16 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     try { d = await tb.api.call('/fb/threads/post', { method: 'POST', body: fd }); }
     catch (e) {
       const uns = !e || !e.code || e.code === 'bad_response' || /^http_5/.test(e.code);
-      return res({ ok: false, unknown: uns, error: (uns ? '沒有收到結果，可能已經發出：' : '') + errText(e) });
+      return { res: res({ ok: false, unknown: uns, error: (uns ? '沒有收到結果，可能已經發出：' : '') + errText(e) }) };
     }
-    if (!d || !d.ok) return res({ ok: false, unknown: !!(d && d.unknown), error: (d && d.error) || '未知原因' });
-    if (d.dup) return res({ ok: true, dup: true, scheduled: !!d.scheduled, ...(d.at ? { at: d.at } : {}) });
-    if (t.at !== null) return res({ ok: true, jobId: d.jobId, th: 'queued' });
-    // 立即發布：後端背景處理（約 10～60 秒），等結果最多 3 分鐘；逾時就當「背景處理中」
+    if (!d || !d.ok) return { res: res({ ok: false, unknown: !!(d && d.unknown), error: (d && d.error) || '未知原因' }) };
+    if (d.dup) return { res: res({ ok: true, dup: true, scheduled: !!d.scheduled, ...(d.at ? { at: d.at } : {}) }) };
+    if (t.at !== null) return { res: res({ ok: true, jobId: d.jobId, th: 'queued' }) };
+    return { res: res({ ok: true, jobId: d.jobId, th: 'running' }), wait: (progress) => waitThreads(res, d.jobId, progress) };
+  }
+  // 立即發布：後端背景處理（約 10～60 秒），等結果最多 3 分鐘；逾時就當「背景處理中」
+  async function waitThreads(res, jobId, progress) {
+    const d = { jobId };
     const until = Date.now() + (Number.isFinite(globalThis.__tbxThreadsWait) ? globalThis.__tbxThreadsWait : 180000);
     const gap = Number.isFinite(globalThis.__tbxThreadsGap) ? globalThis.__tbxThreadsGap : 4000;
     while (Date.now() < until) {

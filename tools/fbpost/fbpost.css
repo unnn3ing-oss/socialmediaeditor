@@ -809,6 +809,7 @@ body.no-scroll { overflow: hidden; }
 .bgq-sub { margin: var(--space-micro) 0 0 18px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
 .bgq-sub .ok { color: #067647; }
 .bgq-sub .bad { color: #b42318; }
+.bgq-sub .tm { font-size: var(--fs-12, 12px); }
 .bgq-rd { margin: var(--space-tight) 0 0 18px; display: flex; align-items: center; gap: var(--space-tight); color: #b54708; word-break: break-all; }
 .bgq-acts { margin: var(--space-tight) 0 0 18px; display: flex; gap: var(--space-tight); }
 .bgq-note { margin: var(--space-tight) 0 0 18px; color: #b42318; }
@@ -863,3 +864,87 @@ html:not(.is-side) .fp-head .conn-tip { left: auto; right: 0; }
 .fail-tag.is-post { background: #d92d20; color: #fff; }
 .fail-tag.is-comment { background: #fef0c7; color: #93370d; }
 .bgq-live li.is-wait, .live-tip li.is-wait { color: #b54708; }
+
+/* ==== 網頁版滿版三欄（html.wide，wide.js）：左 RD 狀態｜中 新增發文常駐｜右 已排程／已發佈 ====
+   外掛側邊欄、≤820px 不加 html.wide，下面全部不生效。頁面本身不捲，每欄自己捲。 */
+.rd-board, .wide-rail, .wide-shade, .wide-seg, .post-sk { display: none; }
+html.wide, html.wide body { height: 100%; }
+html.wide body {
+  --wl: 320px; --wr: 380px; --wgap: 16px;
+  display: grid; position: relative; overflow: hidden; height: 100vh; box-sizing: border-box;
+  grid-template-columns: var(--wl) minmax(0, 1fr) var(--wr); grid-template-rows: auto auto minmax(0, 1fr);
+  column-gap: var(--wgap); padding: 0 var(--wgap) var(--wgap);
+}
+html.wide #fbpostApp { display: contents; }   /* 標題列、列表卡片、左欄直接當 body 的格子 */
+html.wide .fp-head { grid-column: 1 / -1; grid-row: 1; padding: var(--space-snug) 0; min-width: 0; }
+html.wide .tok-warn { grid-column: 1 / -1; grid-row: 2; }
+html.wide .noview { grid-column: 3; grid-row: 3; align-self: start; }
+html.wide #newBtn { display: none; }
+html.wide .wide-seg { display: inline-flex; }
+html.wide .wide-seg button { height: 32px; min-height: 32px; padding: 0 var(--space-snug); font-size: 13px; }
+html.wide .rd-board { display: block; grid-column: 1; grid-row: 3; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-snug); }
+/* 中欄：新增發文不是遮罩彈窗，是一般區塊 */
+html.wide #postDlg { position: static; z-index: auto; grid-column: 2; grid-row: 3; display: block; min-width: 0; min-height: 0; padding: 0; overflow: hidden; background: none; }
+html.wide #postDlg .post { width: 100%; max-width: none; height: 100%; max-height: none; border: 1px solid var(--line); box-shadow: none; }
+html.wide #dlgClose { display: none; }
+html.wide .post-sk { display: none; flex-direction: column; gap: var(--space-default); height: 100%; padding: var(--space-comfortable); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-dialog); }
+html.wide.wide-loading .post-sk { display: flex; }
+html.wide.wide-loading #postDlg > .post { display: none; }
+.post-sk .sk { display: block; }
+/* 右欄：列表卡片 */
+html.wide #listCard { grid-column: 3; grid-row: 3; display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: var(--space-snug); }
+html.wide #listCard > #tab-sched, html.wide #listCard > #tab-pub { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+html.wide .tabs-row { flex: none; margin-bottom: var(--space-tight); }
+html.wide .tabs-row .ctl { flex: 1 1 100%; order: 3; margin: 0; justify-content: flex-start; }
+html.wide .tabs-row .bar select { max-width: 116px; min-width: 0; }
+html.wide .tabs-row .view-seg { display: none; }   /* 右欄窄，一律用橫條（wide.js 把 data-view 固定成 list） */
+html.wide .list li { grid-template-columns: 64px minmax(0, 1fr); row-gap: var(--space-tight); column-gap: var(--space-snug); }
+html.wide .list .when { display: none; }
+html.wide .list .when-m { display: inline; }
+html.wide .list .when-m::before { content: '．'; }
+html.wide .list .acts { grid-column: 1 / -1; flex-wrap: wrap; }
+html.wide .list .acts .btn, html.wide .list .acts a { flex: 0 0 auto; white-space: nowrap; }
+/* 右欄窄：列表按鈕縮小（30px、13px 字），一列放得下 */
+html.wide .list .acts { gap: 6px; }
+html.wide .list .acts .btn, html.wide .list .acts a.btn { height: 30px; min-height: 30px; padding-inline: 10px; font-size: 13px; border-radius: 8px; }
+html.wide .list .edit { grid-column: 1 / -1; }
+html.wide #listCard .pager { flex-wrap: wrap; gap: var(--space-snug); }
+
+/* <1600：A 抽屜、B 三欄縮小；≥1600 完整三欄、切換鈕隱藏 */
+@media (min-width: 1600px) { html.wide .wide-seg { display: none; } }
+@media (max-width: 1599px) {
+  html.wide.wide-b body { --wl: 260px; --wr: 300px; --wgap: 12px; }
+  html.wide.wide-b .fp-head { padding-block: var(--space-tight); }
+  /* B：中欄預覽與欄位改上下排（整個 compose 一起捲），預覽最寬 360px */
+  html.wide.wide-b .post-body > .compose { display: block; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-default); }
+  html.wide.wide-b .compose > .left, html.wide.wide-b .compose > .right { overflow: visible; padding: 0; }
+  html.wide.wide-b .compose > .right { margin-top: var(--space-default); }
+  html.wide.wide-b .canvas-wrap { width: min(100%, 360px); }
+  html.wide.wide-b .post-head, html.wide.wide-b .post-foot { padding-inline: var(--space-snug); }
+  html.wide.wide-b .post-foot .sendrow { flex-wrap: wrap; }
+  html.wide.wide-b .send-wrap { flex: 1 1 220px; min-width: 0; display: flex; }
+  html.wide.wide-b .send { flex: 1 1 auto; min-width: 0; }
+  html.wide.wide-b .post-foot .rd { flex: 1 1 260px; }
+  html.wide.wide-b #listCard { padding: var(--space-tight); }
+
+  /* A：左右收成 44px 側邊條，點了從那一側滑出浮層 */
+  html.wide.wide-a body { --wl: 44px; --wr: 44px; --wgap: 8px; }
+  html.wide.wide-a .wide-rail { display: flex; flex-direction: column; align-items: center; gap: var(--space-tight); padding: 12px 0; min-height: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); font: 600 14px var(--font); color: var(--accent); cursor: pointer; }
+  html.wide.wide-a .wide-rail:hover { background: var(--fill); }
+  html.wide.wide-a .wide-rail:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  html.wide.wide-a .rail-l { grid-column: 1; grid-row: 3; }
+  html.wide.wide-a .rail-r { grid-column: 3; grid-row: 3; }
+  .rail-t { writing-mode: vertical-rl; letter-spacing: .12em; white-space: nowrap; }   /* 直排只套在文字上，箭頭與徽章不轉 */
+  .rail-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--danger); color: #fff; font: 700 12px/20px var(--font); text-align: center; font-variant-numeric: tabular-nums; }
+  html.wide.wide-a #fbpostApp.no-view .rail-r { display: none; }
+  html.wide.wide-a .wide-shade { display: block; position: absolute; z-index: 20; left: 0; right: 0; bottom: 0; top: var(--wide-top, 0px); background: rgba(20, 30, 50, .28); }
+  html.wide.wide-a .wide-shade[hidden] { display: none; }
+  html.wide.wide-a .rd-board, html.wide.wide-a #listCard {
+    grid-area: auto; position: absolute; z-index: 30; top: var(--wide-top, 0px); bottom: var(--wgap);
+    box-shadow: var(--shadow-menu); visibility: hidden; pointer-events: none; transition: transform .2s ease, visibility 0s linear .2s;
+  }
+  html.wide.wide-a .rd-board { left: var(--wgap); width: 340px; transform: translateX(calc(-100% - var(--wgap))); }
+  html.wide.wide-a #listCard { right: var(--wgap); width: 400px; transform: translateX(calc(100% + var(--wgap))); }
+  html.wide.wide-a.drawer-l .rd-board, html.wide.wide-a.drawer-r #listCard { transform: none; visibility: visible; pointer-events: auto; transition: transform .2s ease, visibility 0s; }
+}
+@media (prefers-reduced-motion: reduce) { html.wide.wide-a .rd-board, html.wide.wide-a #listCard { transition: none !important; } }

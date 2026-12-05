@@ -7,7 +7,7 @@ import { listPages, validPages, savePages, clearPageCache, tokenStatus, connectT
 import { saveToken, clearToken, savePageTokens, appCred, saveAppCred, clearAppCred, APP_ID_RE, APP_SECRET_RE, readProfiles, createProfile, renameProfile, activateProfile, deleteProfile, forProfile, storedPageTokens, userToken, brokenAt, PROFILE_ID_RE, MAX_PROFILES } from './tokenstore.js';
 import { GraphError, checkAppCred, graph } from './graph.js';
 import { parsePostForm, createPosts, MAX_IMAGES_TOTAL } from './post.js';
-import { rundownAdd, adminRundown } from './rundown.js';
+import { rundownAdd, rundownDay, adminRundown } from './rundown.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
 import { commentOpts, saveCommentOpts, validOpts, npOpts, saveNpOpts, validNpOpts, npApplies } from './comment.js';
 import { videoOpts, saveVideoOpts, validVideoOpts, streamApplies, receiveChunkStream } from './videostream.js';
@@ -207,9 +207,10 @@ registerThreads(route);
 registerIg(route);
 
 route('POST', /^\/rundown$/, async (request, env) => rundownAdd(request, env, await readJsonBody(request, 16384)), ['post', 'vpost']);
+route('POST', /^\/rundown\/day$/, async (request, env, ctx) => rundownDay(request, env, await readJsonBody(request, 1024), ctx), ['post', 'vpost']);
 
 export async function handleFb(request, env, ctx, path) {
-  if (!path.startsWith('/fb/') && path !== '/rundown') return null;
+  if (!path.startsWith('/fb/') && path !== '/rundown' && path !== '/rundown/day') return null;
   // 首頁用（不需登入）：只回有沒有開放，不含關閉原因
   if (path === '/fb/open' && request.method === 'GET') return ok(request, env, { open: (await accessMode(env)) === 'company' }, { 'cache-control': 'no-store' });
   for (const [method, re, handler, need] of routes) {

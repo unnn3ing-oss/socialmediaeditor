@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { serve } = require('../helpers/serve.js');
 const { launch } = require('../helpers/browser.js');
-const { fakeAsset, API_BASE, openTool, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
+const { openNew, fakeAsset, API_BASE, openTool, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SHOT = process.env.SHOT_DIR;
@@ -26,7 +26,7 @@ const BGS = [{ id: '106018623298955', name: '純紫', type: 'solid', css: '#C600
 const BG_IMG_HITS = [];
 
 // 公司模式（假外殼＋假憑證）開排程發布
-async function openFb({ side = false } = {}) {
+async function openFb({ side = false, noWide = false } = {}) {
   const page = await browser.newPage({ viewport: { width: side ? 366 : 1280, height: 1000 } });
   if (side) await page.route(srv.url + 'tools/fbpost/index.html', async (route) => {
     const response = await route.fetch();
@@ -35,6 +35,7 @@ async function openFb({ side = false } = {}) {
   const posts = [], errors = [], articles = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await presetDuty(page);
+  if (noWide) await page.addInitScript(() => { try { sessionStorage.setItem('test.noWide', '1'); } catch {} });   // 測彈窗內兩欄版面的尺寸：不進滿版三欄
   await page.addInitScript(() => { try { localStorage.setItem('tbx.company', JSON.stringify({ token: 't', exp: Math.floor(Date.now() / 1000) + 3600, admin: true })); } catch {} });
   await page.route(API_BASE + '/**', async (r) => {
     const req = r.request(), u = new URL(req.url()), p = u.pathname;
@@ -59,8 +60,7 @@ async function openFb({ side = false } = {}) {
   });
   await page.goto(srv.url + 'test/fixtures/company-host.html?tool=fbpost');
   const frame = await (await page.waitForSelector('iframe[name=tool]')).contentFrame();
-  await frame.waitForSelector('#newBtn:not([hidden])');
-  await frame.click('#newBtn');   // 第一次開啟才載入做圖模組
+  await openNew(frame);   // 窄版按「＋ 新增發文」（第一次開啟才載入做圖模組）；寬版常駐不用按
   await frame.waitForSelector('#postDlg:not([hidden])');
   await frame.waitForSelector('#pages .chip', { state: 'attached' });
   return { page, frame, posts, errors, articles };
@@ -257,7 +257,7 @@ test('純文字文字背景：預設隨機純色／漸層、選「無」不顯�
 });
 
 test('純文字背景預覽：可直接編輯並同步標題框；字級自適應；每行 11 字右側提醒不擋送出', async () => {
-  const { page, frame, posts } = await openFb();
+  const { page, frame, posts } = await openFb({ noWide: true });
   await frame.click('#modeSeg [data-mode=text]');
   await frame.waitForSelector('#bgBox:not([hidden])');
   await frame.click('#bgSws .sw[data-bg="106018623298955"]');
@@ -563,7 +563,7 @@ test('貼文內容：有填小編文就照原樣送出；字數不算開頭空�
 });
 
 test('照片套版不顯示標題框（只留一行字數提醒）；電腦版聚焦外框不被裁切', async () => {
-  const { page, frame } = await openFb();
+  const { page, frame } = await openFb({ noWide: true });
   await setTitle(frame, '第一行\n第二行標題\n第三行\n第四行');
   assert.equal(await frame.isHidden('#titleRow'), true, '標題在預覽上改，不顯示標題框');
   assert.equal(await frame.isVisible('#sideRule'), true);

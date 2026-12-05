@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { serve } = require('../helpers/serve.js');
 const { launch } = require('../helpers/browser.js');
-const { fakeAsset, API_BASE, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
+const { closeNew, openNew, fakeAsset, API_BASE, presetDuty, setTitle, sendAndWait } = require('../helpers/tool-page.js');
 
 const ROOT = path.join(__dirname, '..', '..');
 let srv, browser;
@@ -22,6 +22,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
   const soon = Math.floor(Date.now() / 1000) + 7200;
   page.on('pageerror', (e) => errors.push(String(e)));
   if (opts.duty !== false) await presetDuty(page, opts.duty || []);
+  if (opts.noWide) await page.addInitScript(() => { try { sessionStorage.setItem('test.noWide', '1'); } catch {} });   // 測彈窗行為的測試：不進滿版三欄（寬版常駐沒有彈窗）
   await page.route(API_BASE + '/**', async (r) => {
     const req = r.request(), u = new URL(req.url()), p = u.pathname;
     const json = (data, status = 200) => r.fulfill({ status, headers: CORS, json: status === 200 ? { ok: true, data } : data });
@@ -111,7 +112,7 @@ test('已開放給公司帳號：公司帳號可以用，不顯示「測試模�
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#fbpostApp:not([hidden])');
   await page.waitForFunction(() => [...document.querySelectorAll('.test-pill')].every((e) => e.hidden));
-  await page.click('#newBtn');
+  await openNew(page);
   assert.equal(await page.locator('.test-pill:visible').count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
@@ -151,7 +152,7 @@ test('純文字貼文：勾到沒設定文字 UTM 的粉專會先提醒，返回
 });
 
 test('背景送出：按送出立刻清空，頁首膠囊轉圈顯示送出中，完成後清單有 ×', async () => {
-  const { page, api } = await newPage('admin', undefined, { postDelay: 600 });
+  const { page, api } = await newPage('admin', undefined, { postDelay: 600, noWide: true });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.click('#modeSeg [data-mode=text]');
@@ -217,7 +218,7 @@ async function withPhoto(page) {
 }
 async function openPost(page) {
   await page.waitForSelector('#fbpostApp:not([hidden])');
-  await page.click('#newBtn');   // 第一次開啟才載入做圖模組，按鈕先顯示「載入中…」
+  await openNew(page);   // 第一次開啟才載入做圖模組，按鈕先顯示「載入中…」
   await page.waitForSelector('#postDlg:not([hidden])');
   await page.waitForSelector('#pages .chip', { state: 'attached' });
 }
@@ -239,7 +240,7 @@ const pasteImage = (target, buf) => target.evaluate((b64) => {
 }, buf.toString('base64'));
 
 test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊、排程時間小視窗、送出、改時間、取消、刪除', async () => {
-  const { page, errors, api } = await newPage('admin');
+  const { page, errors, api } = await newPage('admin', undefined, { noWide: true });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#fbpostApp:not([hidden])');
   assert.equal(await page.locator('#fbpostOff').isVisible(), false);
@@ -344,9 +345,9 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   // 關閉後內容保留
   await page.keyboard.press('Escape');
   await page.waitForSelector('#postDlg', { state: 'hidden' });
-  await page.click('#newBtn');
+  await openNew(page);
   assert.equal(await page.inputValue('#msg'), '測試貼文');
-  await page.click('#dlgClose');
+  await closeNew(page);
 
   // 已排程
   await page.click('#schedReload');
@@ -648,7 +649,7 @@ test('警語留言：選單多選（打勾）、再點拿掉、Esc 關閉；警�
 });
 
 test('背景送出全部成功：不跳視窗、留在新增發文可接著寫；關閉回已排程、不自動查詢', async () => {
-  const { page, api, fbCalls, errors } = await newPage('admin');
+  const { page, api, fbCalls, errors } = await newPage('admin', undefined, { noWide: true });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.click('#tabs [data-tab=pub]');
   await openPost(page);
@@ -678,7 +679,7 @@ test('背景送出全部成功：不跳視窗、留在新增發文可接著寫�
   await page.waitForTimeout(200);
   assert.equal(fbCalls.filter((p) => p === '/fb/scheduled').length, before, '不自動查詢');
   // 再打開新增發文是空的
-  await page.click('#newBtn');
+  await openNew(page);
   assert.equal(await page.inputValue('#msg'), '');
   assert.deepEqual(errors, []);
   await page.close();
@@ -774,7 +775,7 @@ test('舊版版面：1280×800 與窄寬度下，新增發文底列（粉專、�
 });
 
 test('U6：開視窗焦點在文章網址、背景 inert（Tab 不跑到背景）、關閉後還原；開頁不載做圖模組', async () => {
-  const { page, errors } = await newPage('admin');
+  const { page, errors } = await newPage('admin', undefined, { noWide: true });
   const reqs = [];
   page.on('request', (r) => reqs.push(r.url()));
   await page.goto(srv.url + 'tools/fbpost/index.html');
@@ -924,7 +925,7 @@ test('送出提示不佔位：平常隱藏，游標移到送出鈕才浮出；�
 });
 
 test('電腦版新增發文：左邊預覽固定，只有右邊捲動', async () => {
-  const { page, errors } = await newPage('admin', { width: 1280, height: 720 });
+  const { page, errors } = await newPage('admin', { width: 1280, height: 720 }, { noWide: true });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.fill('#msg', Array.from({ length: 40 }, (_, i) => '第 ' + i + ' 行').join('\n'));   // 標題框拿掉後右邊變短，用長內文撐出捲動
@@ -999,13 +1000,15 @@ test('沒有 view 權限：列表區隱藏並提示；讀不到 /fb/me 視為全
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await a.page.waitForSelector('#noView:not([hidden])');
   assert.equal(await a.page.isVisible('#listCard'), false);
-  assert.equal(await a.page.isVisible('#newBtn'), true);
+  // 沒有列表權限但有發文權限：彈窗版看得到「＋ 新增發文」；寬版新增發文常駐中欄
+  assert.equal(await a.page.isVisible(await a.page.evaluate(() => document.documentElement.classList.contains('wide')) ? '#postDlg' : '#newBtn'), true);
   await a.page.close();
   const b = await newPage('companyOpen', { width: 1280, height: 700 });   // /fb/me 404
   await b.page.goto(srv.url + 'tools/fbpost/index.html');
   await b.page.waitForSelector('#fbpostApp:not([hidden])');
   await b.page.waitForTimeout(300);
-  assert.equal(await b.page.isVisible('#newBtn'), true);
+  // 寬版（滿版三欄）新增發文常駐，沒有「＋ 新增發文」按鈕
+  assert.equal(await b.page.isVisible(await b.page.evaluate(() => document.documentElement.classList.contains('wide')) ? '#postDlg' : '#newBtn'), true);
   assert.equal(await b.page.isVisible('#listCard'), true);
   await b.page.close();
 });
@@ -1153,7 +1156,7 @@ test('外掛側邊欄：「＋ 新增發文」在已排程／已發佈右邊同�
   assert.equal(Math.round(nb.height), Math.round(tabs.height), '和分頁外框同高');
   assert.equal(await overflow(a.page), 0);
   if (SHOT) await a.page.screenshot({ path: path.join(SHOT, 'side-list.png') });
-  await a.page.click('#newBtn');
+  await openNew(a.page);
   await a.page.waitForSelector('#postDlg:not([hidden])');
   assert.deepEqual(a.errors, []);
   await a.page.close();
@@ -1217,13 +1220,13 @@ test('值班粉專：班段第一次開啟要先選（不能略過），選好�
   await page.click('#cfYes');
   assert.deepEqual(await on(), ['111', '333']);
   // 從按鈕改值班（可以取消）；已有勾選時不蓋掉
-  await page.click('#dlgClose');
+  await closeNew(page);
   await page.click('#dutyBtn');
   assert.equal(await page.isVisible('#dutyCancel'), true);
   await page.uncheck('#dutyList input[value="333"]');
   await page.click('#dutyOk');
   assert.equal(await page.textContent('#dutyBtn'), '值班：新聞');
-  await page.click('#newBtn');
+  await openNew(page);
   assert.deepEqual(await on(), ['111', '333'], '正在編輯的勾選不被改掉');
   await page.click('#clearBtn'); await page.click('#cfYes');
   assert.deepEqual(await on(), ['111']);
@@ -1245,12 +1248,12 @@ test('值班粉專：膠囊列值班排前面，改值班即時重排、勾選�
   assert.deepEqual(await order(), ['333', '111', '222']);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-duty-order.png'), clip: await page.locator('#pages').boundingBox().then((b) => ({ x: b.x - 8, y: b.y - 8, width: b.width + 16, height: b.height + 16 })) });
   await page.click(chip(222) + ' .chip-l');
-  await page.click('#dlgClose');
+  await closeNew(page);
   await page.click('#dutyBtn');
   await page.check('#dutyList input[value="222"]');
   await page.uncheck('#dutyList input[value="333"]');
   await page.click('#dutyOk');
-  await page.click('#newBtn');
+  await openNew(page);
   assert.deepEqual(await order(), ['222', '111', '333'], '值班改成娛樂：娛樂排第一，其他照原順序');
   assert.deepEqual((await on()).sort(), ['222', '333'], '正在編輯的勾選不變');
   assert.deepEqual(errors, []);
@@ -1280,7 +1283,7 @@ test('再發一次：送出記錄帶回網址、照片、發出時的標題與�
   await setTitle(page, '改過的標題');
   await page.fill('#msg', '貼文內容不帶回');
   await sendAndWait(page);
-  await page.click('#dlgClose');
+  await closeNew(page);
   await page.click('#schedReload');
   await page.waitForSelector('#schedList li[data-id="111_7"]');
   const r7 = '#schedList li[data-id="111_7"] .act-resend', r9 = '#schedList li[data-id="111_9"] .act-resend';
@@ -1300,7 +1303,7 @@ test('再發一次：送出記錄帶回網址、照片、發出時的標題與�
   assert.match(await page.textContent('#pullHint'), /已帶回上次送出的網址、標題、照片/);
   // 已有內容：先問，按返回不動
   await setTitle(page, '正在編輯');
-  await page.click('#dlgClose');
+  await closeNew(page);
   await page.click(r9);
   await page.waitForSelector('#cfDlg[open]');
   await page.click('#cfNo');
@@ -1342,7 +1345,7 @@ test('再發一次：純文字帶回模式與標題框', async () => {
   await setTitle(page, '純文字標題');
   await sendAndWait(page);
   await page.click('#modeSeg [data-mode=image]');
-  await page.click('#dlgClose');
+  await closeNew(page);
   await page.click('#schedReload');
   await page.click('#schedList li[data-id="111_9"] .act-resend');
   await page.waitForSelector('#postDlg:not([hidden])');
@@ -1366,7 +1369,7 @@ test('再發一次：純色底色帶回時色塊亮起；值班視窗開著按 E
   await setTitle(page, '純色標題');
   await sendAndWait(page);
   await page.click('#modeSeg [data-mode=image]');
-  await page.click('#dlgClose');
+  await closeNew(page);
   await page.click('#schedReload');
   await page.click('#schedList li[data-id="111_9"] .act-resend');
   await page.waitForSelector('#postDlg:not([hidden])');
@@ -1516,10 +1519,10 @@ test('即時狀態（側邊欄）：沒問題綠燈；權限組沒開通知就�
   await b.page.waitForTimeout(300);
   assert.equal(await b.page.isVisible('#liveState'), false);
   await b.page.close();
-  const c = await newPage('admin', undefined, { notices: { enabled: true, items: [] } });
+  const c = await newPage('admin', undefined, { noWide: true, notices: { enabled: true, items: [] } });   // 測標題列順序（含「＋ 新增發文」）：寬版沒有這顆
   await c.page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(c.page);
-  await c.page.click('#dlgClose');
+  await closeNew(c.page);
   // 網頁版：列表頁頂端右側「● 已連線」→「即時狀態」→「＋ 新增發文」
   await c.page.waitForSelector('#liveState:not([hidden])');
   const order = await c.page.$eval('.fp-head', (h) => [...h.children].filter((e) => e.offsetParent).map((e) => e.id || e.className));
@@ -1556,16 +1559,16 @@ test('即時狀態（側邊欄）：留言失敗紅燈閃爍；點一下關新�
 
 test('網頁版：留言失敗時關閉新增發文回列表，直接切到已發佈並顯示錯誤；沒有失敗維持原分頁', async () => {
   let fail = false;
-  const { page, api } = await newPage('admin', undefined, { notices: () => (fail ? FAIL_NOTE : { enabled: true, items: [] }), pub: ALERT_PUB });
+  const { page, api } = await newPage('admin', undefined, { noWide: true, notices: () => (fail ? FAIL_NOTE : { enabled: true, items: [] }), pub: ALERT_PUB });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
-  await page.click('#dlgClose');
+  await closeNew(page);
   await page.waitForTimeout(300);
   assert.equal(await page.isVisible('#tab-sched'), true, '沒有失敗留在已排程');
   assert.deepEqual(api.pubPages, ['111'], '只有進入時自動讀第一個粉專');
   fail = true;
-  await page.click('#newBtn'); await page.waitForSelector('#postDlg:not([hidden])');
-  await page.click('#dlgClose');
+  await openNew(page); await page.waitForSelector('#postDlg:not([hidden])');
+  await closeNew(page);
   await page.waitForFunction(() => document.getElementById('pubPage').value === '222' && !document.getElementById('tab-pub').hidden && /共 3 則/.test(document.getElementById('pubHint').textContent));
   assert.equal(await page.isVisible('#tab-pub'), true);
   assert.deepEqual(api.pubPages, ['111', '222']);
@@ -1763,7 +1766,7 @@ test('手機兩步驟：① 底部只有取消發文／下一步 → ② 摘要�
   assert.equal(await page.isHidden('#postDlg'), true);
   assert.equal(await page.evaluate(() => document.getElementById('cfDlg').open), false);
   // 有內容：先問；繼續編輯＝留著
-  await page.click('#newBtn'); await page.waitForSelector('#postDlg:not([hidden])');
+  await openNew(page); await page.waitForSelector('#postDlg:not([hidden])');
   await page.fill('#link', 'https://example.com/a'); await setTitle(page, '測試標題');
   await page.click('#mCancel');
   await page.waitForFunction(() => document.getElementById('cfDlg').open);
@@ -1793,7 +1796,7 @@ test('手機兩步驟：① 底部只有取消發文／下一步 → ② 摘要�
   await page.click('#mCancel'); await page.waitForFunction(() => document.getElementById('cfDlg').open);
   await page.click('#cfYes');
   assert.equal(await page.isHidden('#postDlg'), true);
-  await page.click('#newBtn'); await page.waitForSelector('#postDlg:not([hidden])');
+  await openNew(page); await page.waitForSelector('#postDlg:not([hidden])');
   assert.equal(await page.inputValue('#title'), '', '已清空');
   assert.equal(api.posts.length, 0);
   assert.deepEqual(errors, []);
@@ -1922,7 +1925,7 @@ test('預設粉專＝值班粉專第一個；值班改了且沒手動換過就�
 });
 
 test('沒有值班粉專：預設第一個粉專；列表／卡片切換記在瀏覽器、不重建資料', async () => {
-  const { page, errors } = await newPage('admin');
+  const { page, errors } = await newPage('admin', undefined, { noWide: true });   // 寬版右欄固定用橫條、沒有列表／卡片切換
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#schedList li');
   assert.equal(await page.inputValue('#schedPage'), '111');
@@ -1943,7 +1946,7 @@ test('沒有值班粉專：預設第一個粉專；列表／卡片切換記在�
 });
 
 test('控制列在分頁右邊同一列；窄版與側邊欄換到下一行、不超出畫面', async () => {
-  const wide = await newPage('admin');
+  const wide = await newPage('admin', undefined, { noWide: true });   // 彈窗版的電腦寬度（滿版三欄的右欄控制列另有兩列版面）
   await wide.page.goto(srv.url + 'tools/fbpost/index.html');
   await wide.page.waitForSelector('#schedList li');
   const box = (pg, sel) => pg.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, b: r.bottom }; });
@@ -2159,10 +2162,10 @@ test('外掛側邊欄標題列：排程發布｜值班｜已連線｜即時狀�
   await t.page.evaluate(() => { document.getElementById('liveState').hidden = false; });
   const tops = await t.page.$$eval('#dutyBtn, #connPill, #liveState', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
   assert.ok(Math.max(...tops) - Math.min(...tops) <= 3, '同一列：' + tops);
-  await t.page.click('#newBtn');
+  await openNew(t.page);
   await t.page.waitForSelector('#postDlg:not([hidden])');
   assert.equal(await t.page.$eval('#liveState', (e) => !!e.closest('#postDlg')), true, '打開新增發文：搬進新增發文標題列');
-  await t.page.click('#dlgClose');
+  await closeNew(t.page);
   await t.page.waitForSelector('#postDlg', { state: 'hidden' });
   assert.equal(await t.page.$eval('#liveState', (e) => e.parentElement.previousElementSibling?.contains(document.getElementById('connPill'))), true, '關掉：回到已連線右邊');
   assert.deepEqual(t.errors, []);
@@ -2184,7 +2187,7 @@ test('同步發文：從數據報表帶網址與粉專，開新增發文只勾�
       assert.deepEqual(await page.$$eval('#pages .chip.on', (els) => els.map((e) => e.dataset.page)), ['222', '333']);
     } else {
       await page.waitForTimeout(500);
-      assert.equal(await page.isHidden('#postDlg'), true, '超過 10 分鐘不帶');
+      assert.equal(await page.inputValue('#link').catch(() => ''), '', '超過 10 分鐘不帶（寬版新增發文常駐，看網址沒被填）');
     }
     assert.equal(await page.evaluate(() => sessionStorage.getItem('tbx.fbpost.sync')), null, '讀完就刪');
     assert.deepEqual(errors, []);
