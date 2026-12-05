@@ -746,7 +746,7 @@ test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有�
   await page.close();
 });
 
-test('Instagram：影片只傳一次——臉書分段帶 keep，臉書傳完才開始 IG，IG 不再分段、顯示從伺服器取片', async () => {
+test('Instagram：影片只傳一次暫停中——臉書分段不帶 keep，IG 由瀏覽器分段', async () => {
   const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, igUrl: true });
   await page.waitForSelector('#app:not([hidden])');
   await page.setInputFiles('#fileIn', file('Reels_IG_一次.mp4', 'tall'));
@@ -757,12 +757,8 @@ test('Instagram：影片只傳一次——臉書分段帶 keep，臉書傳完才
   await until(() => api.start.length >= 1);
   await page.click('#sendBtn');
   await until(() => api.igStart.length === 1, 15000);
-  const total = api.chunk.reduce((m, c) => Math.max(m, c[1] + c[2]), 0);
-  assert.ok(api.chunk.length && api.chunk.every((c) => c[3]), '有勾 IG：每段帶 keep=1');
-  assert.equal(total, api.start[0].size, 'IG 開始時臉書已傳完');
-  await until(async () => (await page.textContent(ED + ' .up-list')).includes('從伺服器取片'), 15000);
-  assert.equal(api.igChunk.length, 0, 'IG 不再由瀏覽器分段');
-  assert.match(await page.textContent(ED + ' .up-list'), /新聞 IG：\S+（Instagram 從伺服器取片，不用再傳）/);
+  assert.ok(api.chunk.length && api.chunk.every((c) => !c[3]), '暫停中：分段不帶 keep');
+  await until(() => api.igChunk.length > 0, 15000);
   assert.deepEqual(errors, []);
   await page.close();
 });

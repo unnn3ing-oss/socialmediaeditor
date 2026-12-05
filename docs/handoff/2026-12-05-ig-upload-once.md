@@ -44,3 +44,10 @@
 - 修正：`server/fb/video.js` `ruploadPart`、`server/fb/ig.js` `uploadByUrl` 只在 HTTP 非 2xx、沒回應內容、`error` 或 `success:false` 才算失敗；`ruploadError` 解析 debug_info 不變（真的失敗時仍顯示原因）。
 - 測試：`test/server/fb-video.test.js` 新增「中間段回 206＋PartialRequestError 照常前進」（舊程式重現失敗）；npm test 983／985（2 項既有）、fbvideo e2e 25、build --check。
 - **後端需重新部署（正式＋測試）**。
+
+## 再修正：帶 keep 的分段 Failed to fetch → 暫停「只傳一次」
+- 現象：206 修正部署後，臉書分段「0MB 處上傳失敗：Failed to fetch」（原本沒問題的臉書上傳也壞了）。
+- 已知：206 那次分段有到後端（keepChunk 只在臉書成功才跑，所以那次沒跑）；修好 206 後 keepChunk 開始跑，就 Failed to fetch。
+- 推論（未看 Cloudflare 紀錄）：keep=1 會跳過實驗「串流上傳」改整段讀進記憶體，再加 8MB 寫 R2，超出 Worker CPU／記憶體，Worker 被中止、沒回 CORS → 瀏覽器只看到 Failed to fetch。
+- 處理：`tools/fbvideo/app.js` `KEEP_ON = false`，分段不再帶 keep（回到原本做法；IG 照舊由瀏覽器分段，保留 400 修正與斷點續傳）。純前端，不用重新部署後端。後端 keep／`/pubv` 程式留著但不會被用到。
+- 要重開前：先用 `wrangler tail` 看帶 keep 的分段錯誤原文，再決定做法。

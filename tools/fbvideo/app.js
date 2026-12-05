@@ -14,6 +14,7 @@ import * as fx from '../../ui/fx.js';
 import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
 import { newTiming, addChunk } from './timing.js';
+const KEEP_ON = false;   // 影片只傳一次（後端存 R2、IG 用 file_url）：暫停中
 
 tb.init('fbvideo');
 
@@ -444,7 +445,8 @@ async function sendChunk(v, id, start, end) {
     try {
       // 這支可能發 Instagram（有 IG 帳號可選、符合 Reels 限制）：請後端順便存一份（keep=1），IG 之後從伺服器取片，不用再傳一次
       //   不等勾 IG：上傳在勾臉書粉專時就開始，晚勾 IG 前面的段就沒存到；沒發 IG 的暫存 1 天內自動清
-      const keep = S.igPages.length && !igWhy(v) ? '&keep=1' : '';
+      // 2026-12-05 暫停：帶 keep 的分段在正式環境 Failed to fetch（推論：關掉串流＋存 R2 超出 Worker 資源），先回原本做法，IG 由瀏覽器分段
+      const keep = KEEP_ON && S.igPages.length && !igWhy(v) ? '&keep=1' : '';
       const r = await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}${keep}`, { method: 'POST', body: v.file.slice(start, end), binary: true });
       if (v.timing && v.timing.id === id) addChunk(v.timing, { bytes: end - start, total: performance.now() - t0, ms: r && r.ms, retries: i });
       return r;
