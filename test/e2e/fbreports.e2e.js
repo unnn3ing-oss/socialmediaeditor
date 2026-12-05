@@ -297,6 +297,31 @@ test('趨勢：手機顯示卡片；沒有發文權限不顯示同步發文；�
   await page.close();
 });
 
+// 總站流量假資料（照樣張數字）
+function siteFixture() {
+  const RT = [34, 33, 34, 34, 33, 31, 31, 32, 32, 36, 32, 34, 31, 30, 32, 36, 32, 29, 29, 31, 30, 30, 32, 29, 28, 26, 27, 27, 25, 8];
+  const series = RT.map((x, i) => ({ min: 29 - i, views: i === 28 ? 2299 : x * 80, users: 1500 }));
+  const groups = [
+    { key: 'social', name: '社群', share: 0.69, subs: [{ name: 'FB', share: 0.61 }, { name: 'Threads', share: 0.07 }, { name: 'IG', share: 0.003 }] },
+    { key: 'search', name: '搜尋', share: 0.06, subs: [{ name: 'Google', share: 0.05 }, { name: 'Yahoo', share: 0.01 }] },
+    { key: 'line', name: 'LINE', share: 0.1, subs: [{ name: '新聞', share: 0.08 }, { name: '娛樂', share: 0.02 }] },
+    { key: 'direct', name: '直接／其他', share: 0.15, subs: [] }
+  ];
+  const H = [52, 30, 18, 12, 10, 14, 35, 78, 120, 140, 150, 158, 166, 160, 72].map((x) => x * 600);
+  const B = [48, 29, 20, 13, 11, 15, 33, 70, 112, 131, 139, 146, 160, 150, 148, 140, 130, 128, 135, 140, 120, 100, 80, 60].map((x) => x * 600);
+  const total = 1386000;
+  return {
+    realtime: { view: 'realtime', at: Date.now(), kpi: { pv: 2299, users: 1512, active5: 1662, views30: 82000 }, series, base: { pvMin: 2704, hour: 14 }, groups, top: [{ title: '台北耶誕季開跑', views: 300 }] },
+    today: {
+      view: 'today', at: Date.now(), hour: 14, min: 3, total, baseToNow: 1307000, hours: H.map((v, h) => ({ h, views: v, base: B[h] })),
+      groups: groups.map((g) => ({ ...g, views: Math.round(total * g.share), hours: H.map((v) => v * g.share) })),
+      fbPages: [['新聞', 412000], ['少康', 98000], ['茶水間', 41000], ['TVBS+', 23000]].map(([name, views], i) => ({ name, views, page: String(i) })),
+      pages: PG3,
+      top: [{ host: 'news.tvbs.com.tw', path: '/politics/4046330', title: '台北耶誕季開跑', views: 1000, fb: 400, id: '4046330', posted: ['111'], todo: ['222', '333'] }]
+    }
+  };
+}
+
 test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天（今天有同步發文）', async () => {
   const { page, errors, st } = await newPage();
   await openTrend(page);
@@ -304,18 +329,33 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   await page.click('#tv-site');
   await page.waitForSelector('#trSiteMsg:not([hidden])');
   assert.match(await page.textContent('#trSiteMsg'), /GA4 還沒連結（到管理頁進階設定連結）/);
-  st.site = {
-    realtime: { view: 'realtime', at: Date.now(), kpi: { active: 1234, views30: 5000 }, series: [{ min: 1, active: 50 }, { min: 0, active: 60 }], top: [{ title: '台北耶誕季開跑', active: 300 }] },
-    today: { view: 'today', at: Date.now(), hours: [{ h: 10, views: 900, base: 700 }], pages: PG3,
-      top: [{ host: 'news.tvbs.com.tw', path: '/politics/4046330', title: '台北耶誕季開跑', views: 1000, fb: 400, id: '4046330', posted: ['111'], todo: ['222', '333'] }] }
-  };
+  st.site = siteFixture();
   await page.click('#trReload');
   await page.waitForSelector('#siteRt:not([hidden])');
-  assert.equal(await page.textContent('#rtActive'), '1,234');
+  assert.equal(await page.textContent('#rtPv'), '2,299');
+  assert.equal(await page.locator('#rtSrc .st-sc').count(), 5);
+  assert.match(await page.textContent('#rtSrc .c-social'), /~1,586.*FB 61%/s);
+  assert.match(await page.textContent('#rtState'), /低於常態 −15%.*7 日此時均值 2,704 PV／分/s);
+  assert.equal(await page.locator('#rtBars > i').count(), 30);
+  assert.equal(await page.locator('#rtBars > i.now').count(), 1);
+  await page.hover('#rtBars > i:nth-child(29)');
+  assert.match(await page.textContent('#rtBars .st-tip'), /2,299 PV／分.*對比 7 日均值 2,704（−15%）/s);
   assert.match(await page.textContent('#rtTop'), /台北耶誕季開跑/);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt.png'), fullPage: true });
   await page.click('#siteTabs [data-site="today"]');
   await page.waitForSelector('#siteToday:not([hidden])');
+  assert.equal(await page.textContent('#tdTotal'), '138.6 萬');
+  assert.match(await page.textContent('#tdState'), /符合常態 \+6%/);
+  assert.equal(await page.locator('#tdBars .c').count(), 24);
+  assert.match(await page.textContent('#tdFb'), /新聞.*41.2 萬.*少康/s);
   assert.match(await page.textContent('#tdRows'), /已發 新聞/);
+  if (SHOT) {
+    await page.screenshot({ path: path.join(SHOT, 'site-td.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.click('#siteTabs [data-site="realtime"]');
+    await page.screenshot({ path: path.join(SHOT, 'site-rt-m.png'), fullPage: true });
+    await page.click('#siteTabs [data-site="today"]');
+  }
   assert.equal(await page.locator('#tdRows .tr-sync').innerText(), '同步發文（2）');
   assert.deepEqual(errors, []);
   await page.close();

@@ -105,15 +105,38 @@
       </div>
       <p class="tr-msg" id="trSiteMsg" role="status" hidden></p>
       <div id="siteRt" class="tr-col" hidden>
-        <div class="kpis">
-          <div class="kpi"><b>近 30 分鐘活躍使用者</b><strong id="rtActive">—</strong></div>
-          <div class="kpi"><b>近 30 分鐘瀏覽</b><strong id="rtViews">—</strong></div>
+        <div class="box st-box">
+          <div class="c-head"><h2>總站流量｜即時</h2></div>
+          <div class="st-src" id="rtSrc"></div>
+          <div class="st-hero">
+            <div><div class="st-ht">總站即時流量 <span class="st-chip">近 30 分鐘</span></div>
+              <div class="st-hn"><span class="st-n" id="rtPv">—</span><span class="st-u">PV／分</span><span class="st-chip" id="rtOn"></span><span class="st-chip" id="rtV30"></span></div></div>
+            <div class="st-state" id="rtState"></div>
+          </div>
+          <div class="st-bars" id="rtBars"></div>
+          <div class="st-ax" id="rtAxis"></div>
+          <p class="hint st-note">來源卡片的數字前面有「~」＝估算：GA4 即時報表沒有來源，用今天各來源占比乘上即時總量。</p>
+          <div class="st-foot" id="rtFoot"></div>
         </div>
-        <div class="box"><div class="c-head"><h2>每分鐘活躍使用者</h2></div><div class="chart" id="rtChart"></div><div class="axis" id="rtAxis"></div></div>
-        <div class="box"><div class="c-head"><h2>現在熱門新聞</h2><span class="hint">依頁面標題，GA4 即時報表不含網址</span></div><ol class="rank" id="rtTop"></ol></div>
+        <div class="box"><div class="c-head"><h2>現在熱門新聞</h2><span class="hint">近 30 分鐘瀏覽，依頁面標題（GA4 即時報表不含網址）</span></div><ol class="rank" id="rtTop"></ol></div>
       </div>
       <div id="siteToday" class="tr-col" hidden>
-        <div class="box"><div class="c-head"><h2>今天每小時瀏覽</h2><span class="hint">長條＝今天，灰線＝上週同一天</span></div><div class="chart" id="tdChart"></div><div class="axis" id="tdAxis"></div></div>
+        <div class="box st-box">
+          <div class="c-head"><h2>總站流量｜今天</h2><span class="hint" id="tdRange"></span></div>
+          <div class="st-src" id="tdSrc"></div>
+          <div class="st-hero">
+            <div><div class="st-ht">今天累計瀏覽</div>
+              <div class="st-hn"><span class="st-n" id="tdTotal">—</span><span class="st-u">PV</span><span class="st-chip" id="tdHour"></span></div></div>
+            <div class="st-state" id="tdState"></div>
+          </div>
+          <div class="st-bars st-hb" id="tdBars"></div>
+          <div class="st-ax2" id="tdAxis"></div>
+          <p class="hint st-note">長條＝每小時瀏覽（顏色淡＝低於 7 日均值）、虛線＝7 日同時段均值；綠色＝這小時，還在累計中。</p>
+        </div>
+        <div class="box"><div class="c-head"><h2>臉書導流．哪個粉專帶來流量</h2><span class="hint">依各粉專 UTM 對照（今天），沒帶 UTM 的不算</span></div>
+          <div class="st-fbr" id="tdFb"></div>
+          <p class="hint tr-empty" id="tdFbEmpty" hidden>今天還沒有對得到粉專 UTM 的臉書流量。</p>
+        </div>
         <div class="box"><div class="c-head"><h2>今天熱門新聞</h2><span class="hint">新文章的流量可能晚一小時左右才進來</span></div>
           <div class="tbl-wrap"><table class="tbl tr-tbl">
             <thead><tr><th class="l">新聞</th><th>瀏覽</th><th>臉書導流</th><th class="l">還沒發（點選取消）</th><th><span class="sr">操作</span></th></tr></thead>

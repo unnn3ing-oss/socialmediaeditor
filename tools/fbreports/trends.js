@@ -124,23 +124,115 @@ ${syncBtn(k, urlOf(it), it.todo, hot)}</article>`;
 }
 
 // ---- 總站流量 ----
+const GCOL = { all: '#155eef', social: '#155eef', search: '#dc6803', line: '#079455', direct: '#667085' };
+const SCOL = { FB: '#155eef', Threads: '#101828', IG: '#c11574', 其他社群: '#98a2b3', Google: '#dc6803', Yahoo: '#f79009', Bing: '#fdb022', 其他搜尋: '#fec84b', 新聞: '#079455', 娛樂: '#73e2a3' };
+const DIR_NOTE = '直接、AI 助理、其他';
+const wan = (v) => (v == null ? '—' : v >= 10000 ? (Math.round(v / 1000) / 10).toLocaleString('zh-TW') + ' 萬' : Math.round(v).toLocaleString('zh-TW'));
+const pct = (r) => (r > 0 && r < 0.005 ? '<1%' : Math.round(r * 100) + '%');
+const sign = (d) => (d >= 0 ? '+' : '−') + Math.abs(Math.round(d * 100)) + '%';
+const h2 = (h) => String(h).padStart(2, '0');
+// 和 7 日均值比：差 15% 以內＝符合常態
+function stateHtml(val, base, small) {
+  if (!base) return `<span class="st-p p-ok">還沒有 7 日均值</span>`;
+  const d = val / base - 1, p = Math.round(d * 100);   // 用顯示的整數 % 判斷，避免「−15% 卻符合常態」
+  const [cls, txt] = p >= 15 ? ['p-up', '▲ 高於常態'] : p <= -15 ? ['p-down', '▼ 低於常態'] : ['p-ok', '符合常態'];
+  return `<span class="st-p ${cls}">${txt} ${sign(d)}</span><small>${esc(small)}</small>`;
+}
+function sparkSvg(pts, c) {
+  const n = pts.length, m = Math.max(1, ...pts);
+  if (n < 2) return '';
+  const d = pts.map((p, i) => `${(i / (n - 1) * 100).toFixed(1)},${(34 - p / m * 28).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,34 ${d} 100,34" fill="${c}" opacity=".14"/><polyline points="${d}" fill="none" stroke="${c}" stroke-width="1.2" opacity=".7" vector-effect="non-scaling-stroke"/></svg>`;
+}
+// 五張來源卡片：all＝{ head, value, spark, sub }；groups＝後端 groups（null＝讀不到來源）
+function srcCards(all, groups, valOf, sparkOf) {
+  const card = (k, name, head, v, sp, sub) => `<div class="st-sc c-${k}"><div class="h">${esc(name)}<span>${esc(head)}</span></div><div class="v">${v}</div>${sp}<div class="s">${sub}</div></div>`;
+  let h = card('all', '全部', all.head, all.value, sparkSvg(all.spark, GCOL.all), esc(all.sub));
+  for (const k of ['social', 'search', 'line', 'direct']) {
+    const g = (groups || []).find((x) => x.key === k);
+    const name = { social: '社群', search: '搜尋', line: 'LINE', direct: '直接／其他' }[k];
+    if (!g) { h += card(k, name, '', '—', '', '<span class="u">來源讀不到</span>'); continue; }
+    const sub = k === 'direct' ? esc(DIR_NOTE) : g.subs.filter((x) => x.share > 0).map((x) => `<i style="--c:${SCOL[x.name] || '#98a2b3'}">${esc(x.name)} ${pct(x.share)}</i>`).join('');
+    h += card(k, name, pct(g.share), valOf(g), sparkSvg(sparkOf(g), GCOL[k]), sub);
+  }
+  return h;
+}
+// 長條圖提示（滑鼠移上；手機不顯示，靠 title）
+function bindTip(box, html) {
+  box.onmousemove = (e) => {
+    const b = e.target.closest('[data-i]');
+    let tip = box.querySelector('.st-tip');
+    if (!b) { if (tip) tip.hidden = true; return; }
+    if (!tip) { tip = document.createElement('div'); tip.className = 'st-tip'; tip.setAttribute('aria-hidden', 'true'); box.appendChild(tip); }
+    tip.innerHTML = html(Number(b.dataset.i));
+    tip.hidden = false;
+    const r = box.getBoundingClientRect(), x = b.getBoundingClientRect();
+    const left = x.left - r.left + x.width / 2;
+    tip.style.left = Math.min(Math.max(8, left - tip.offsetWidth / 2), r.width - tip.offsetWidth - 8) + 'px';
+  };
+  box.onmouseleave = () => { const t = box.querySelector('.st-tip'); if (t) t.hidden = true; };
+}
+
 function renderRt() {
   const d = T.rt;
   if (!d) return;
-  $('rtActive').textContent = num(d.kpi.active);
-  $('rtViews').textContent = num(d.kpi.views30);
-  const s = d.series || [], m = Math.max(1, ...s.map((x) => x.active));
-  $('rtChart').innerHTML = s.map((x) => `<div class="bar" title="${x.min} 分鐘前：${num(x.active)}"><i style="height:${Math.round(x.active / m * 100)}%"></i></div>`).join('');
-  $('rtAxis').innerHTML = s.map((x, i) => `<span>${i === s.length - 1 ? '現在' : i % 5 === 0 ? '-' + x.min : ''}</span>`).join('');
-  $('rtTop').innerHTML = (d.top || []).map((x) => `<li><div class="r-line"><span class="r-text">${esc(x.title)}</span><span class="r-val">${num(x.active)}</span></div></li>`).join('') || '<li class="u">目前沒有資料</li>';
-  $('trAt').textContent = '即時每 75 秒更新・上次 ' + hhmm(d.at);
+  const s = d.series || [], k = d.kpi || {}, base = d.base && d.base.pvMin;
+  const at = (m) => hhmm(d.at - m * 60000);
+  const views = s.map((x) => x.views);
+  $('rtSrc').innerHTML = srcCards({ head: 'PV／分', value: num(k.pv), spark: views, sub: '全站．線上約 ' + num(k.active5) + ' 人' },
+    d.groups, (g) => '~' + num(Math.round(g.share * k.pv)), (g) => views.map((v) => v * g.share));
+  $('rtPv').textContent = num(k.pv);
+  $('rtOn').textContent = '線上約 ' + num(k.active5) + ' 人';
+  $('rtV30').textContent = '近 30 分 ' + wan(k.views30) + ' PV';
+  $('rtState').innerHTML = stateHtml(k.pv, base, base ? `7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）` : '');
+  const m = Math.max(1, base || 0, ...views) * 1.1;
+  $('rtBars').innerHTML = s.map((x, i) => {
+    const cls = i === s.length - 1 ? 'now' : base && x.views < base ? 'lo' : '';
+    return `<i data-i="${i}" class="${cls}" style="height:${(x.views / m * 100).toFixed(1)}%" title="${at(x.min)}：${num(x.views)} PV"></i>`;
+  }).join('') + (base ? `<div class="st-base" style="bottom:${(base / m * 100).toFixed(1)}%"><em>7 日均值</em></div>` : '');
+  bindTip($('rtBars'), (i) => {
+    const x = s[i];
+    const cmp = base ? `<span class="${x.views < base ? 'w' : 'g'}">對比 7 日均值 ${num(base)}（${sign(x.views / base - 1)}）</span>` : '';
+    return `${at(x.min)}${x.min === 0 ? '（這分鐘還在累計）' : ''}<b>${num(x.views)} PV／分</b>這分鐘 ${num(x.users)} 人<br>${cmp}`;
+  });
+  $('rtAxis').innerHTML = s.length ? `<span>${at(s[0].min)}</span><span>${at(s[Math.floor(s.length / 2)].min)}</span><span>${at(0)} 現在</span>` : '';
+  const last = s[s.length - 2];
+  $('rtFoot').innerHTML = last ? `<b>${at(last.min)}．${num(last.views)} PV／分．線上約 ${num(k.active5)} 人${base ? '．對比 7 日此時 ' + sign(last.views / base - 1) : ''}</b>` : '';
+  $('rtTop').innerHTML = (d.top || []).map((x) => `<li><div class="r-line"><span class="r-text">${esc(x.title)}</span><span class="r-val">${num(x.views)}</span></div></li>`).join('') || '<li class="u">目前沒有資料</li>';
+  $('trAt').textContent = '同步 ' + hhmm(d.at) + '・每 75 秒自動更新';
 }
 function renderToday() {
   const d = T.today;
   if (!d) return;
-  const h = d.hours || [], m = Math.max(1, ...h.map((x) => Math.max(x.views, x.base)));
-  $('tdChart').innerHTML = h.map((x) => `<div class="bar tr-hb" title="${x.h} 點：今天 ${num(x.views)}、上週 ${num(x.base)}"><i style="height:${Math.round(x.views / m * 100)}%"></i><b class="tr-base" style="bottom:${Math.round(x.base / m * 100)}%"></b></div>`).join('');
-  $('tdAxis').innerHTML = h.map((x) => `<span>${x.h % 3 === 0 ? x.h : ''}</span>`).join('');
+  const h = d.hours || [], cur = d.hour != null ? d.hour : (h.length ? h[h.length - 1].h : 0);
+  const now = h2(cur) + ':' + h2(d.min || 0);
+  const totSpark = h.map((x) => x.views);
+  const vs = d.baseToNow ? '對比 7 日同時段 ' + sign(d.total / d.baseToNow - 1) : '今天 00:00 到現在';
+  $('tdRange').textContent = '00:00 到現在（' + now + '）';
+  $('tdSrc').innerHTML = srcCards({ head: '今天 PV', value: wan(d.total), spark: totSpark, sub: vs },
+    d.groups, (g) => wan(g.views), (g) => (g.hours || []).slice(0, cur + 1));
+  $('tdTotal').textContent = wan(d.total);
+  const ch = h[cur];
+  $('tdHour').textContent = ch ? '這小時 ' + wan(ch.views) + '（進行中）' : '';
+  $('tdState').innerHTML = stateHtml(d.total, d.baseToNow, `7 日同時段均值 ${wan(d.baseToNow)} PV（00:00–${now}）`);
+  const m = Math.max(1, ...h.map((x) => Math.max(x.views, x.base || 0))) * 1.08;
+  let bars = '';
+  for (let i = 0; i < 24; i++) {
+    const x = h[i];
+    if (!x) { bars += '<div class="c"><i class="fut"></i></div>'; continue; }
+    const cls = i === cur ? 'now' : x.base && x.views < x.base ? 'lo' : '';
+    bars += `<div class="c" data-i="${i}" title="${i} 點：${num(x.views)} PV${x.base ? '，7 日均值 ' + num(x.base) : ''}"><i class="${cls}" style="height:${(x.views / m * 100).toFixed(1)}%"></i>${x.base ? `<b style="bottom:${(x.base / m * 100).toFixed(1)}%"></b>` : ''}</div>`;
+  }
+  $('tdBars').innerHTML = bars;
+  bindTip($('tdBars'), (i) => {
+    const x = h[i];
+    const cmp = x.base ? `<span class="${x.views < x.base ? 'w' : 'g'}">對比 7 日均值 ${num(x.base)}（${sign(x.views / x.base - 1)}）</span>` : '';
+    return `${h2(i)}:00–${h2(i)}:59${i === cur ? '（進行中）' : ''}<b>${num(x.views)} PV</b>${cmp}`;
+  });
+  $('tdAxis').innerHTML = Array.from({ length: 24 }, (_, i) => `<span>${i % 3 === 0 ? i : ''}</span>`).join('');
+  const fbp = d.fbPages || [], fm = Math.max(1, ...fbp.map((x) => x.views));
+  $('tdFb').innerHTML = fbp.map((x) => `<div><span title="${esc(x.name)}">${esc(x.name)}</span><s style="width:${(x.views / fm * 100).toFixed(1)}%"></s><em>${wan(x.views)}</em></div>`).join('');
+  $('tdFbEmpty').hidden = !!fbp.length;
   $('tdRows').innerHTML = (d.top || []).map((x, i) => {
     const k = 'ga:' + i + ':' + (x.id || x.path);
     const url = 'https://' + x.host + x.path;
@@ -151,7 +243,7 @@ function renderToday() {
 <td>${known ? syncBtn(k, url, x.todo, true) : ''}</td></tr>`;
   }).join('');
   $('tdEmpty').hidden = !!(d.top || []).length;
-  $('trAt').textContent = '今天每 5 分鐘更新・上次 ' + hhmm(d.at);
+  $('trAt').textContent = '同步 ' + hhmm(d.at) + '・每 5 分鐘自動更新';
 }
 
 // ---- 讀取 ----
