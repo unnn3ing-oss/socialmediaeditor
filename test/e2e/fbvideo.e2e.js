@@ -57,7 +57,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/video/chunk') {
       const id = url.searchParams.get('u'), s = Number(url.searchParams.get('start'));
       const len = req.postDataBuffer().length;
-      api.chunk.push([id, s, len]);
+      api.chunk.push([id, s, len, url.searchParams.get('keep') === '1']);
       if (hold) await hold;
       if (failN > 0) { failN--; return json({ ok: false, code: 'fb_error', error: '連線中斷' }, 502); }
       const u = ups.get(id);
@@ -91,6 +91,12 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       if (old && old.state === 'uploading') return json({ jobs: [{ ...old, uploaded: old.next }], next: { start: old.next, end: Math.min(old.next + CH, old.size) } });   // 接著傳
       const j = { uploadId: b.ref, page: 'ig:' + b.page, igPage: b.page, kind: 'ig', name: b.name, size: b.size, state: 'uploading', next: 0, at: b.at ?? null, error: '', permalink: '', cover: 'done', created: Date.now(), sent: true };
       igJobs.set(b.ref + ':' + b.page, j);
+      // 影片只傳一次（opts.igUrl）：臉書每段都帶 keep 且已傳完 → 後端用 file_url，不回 next
+      const kept = api.chunk.filter((c) => c[0] === b.ref);
+      if (opts.igUrl && !b.noUrl && kept.length && kept.every((c) => c[3]) && kept.reduce((m, c) => Math.max(m, c[1] + c[2]), 0) >= b.size) {
+        Object.assign(j, { state: 'processing', via: 'url' });
+        return json({ jobs: [{ ...j, uploaded: j.size }], next: null });
+      }
       return json({ jobs: [{ ...j, uploaded: 0 }], next: { start: 0, end: Math.min(CH, b.size) } });
     }
     if (p === '/fb/ig/chunk') {
@@ -736,6 +742,27 @@ test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有�
   assert.equal(api.start.length, 0, '只選 IG：不開臉書上傳');
   assert.match(api.igStart[0].caption, /【IG 測試】/);
   await until(async () => (await page.textContent(ED + ' .up-list')).includes('已發布'), 15000);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Instagram：影片只傳一次——臉書分段帶 keep，臉書傳完才開始 IG，IG 不再分段、顯示從伺服器取片', async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, igUrl: true });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_IG_一次.mp4', 'tall'));
+  await page.waitForSelector(ED);
+  await pickPage(page, '111');
+  await pickPage(page, 'ig:111');
+  await page.fill(ED + ' .msg', '小編文\n【IG 一次】\n#tag');
+  await until(() => api.start.length >= 1);
+  await page.click('#sendBtn');
+  await until(() => api.igStart.length === 1, 15000);
+  const total = api.chunk.reduce((m, c) => Math.max(m, c[1] + c[2]), 0);
+  assert.ok(api.chunk.length && api.chunk.every((c) => c[3]), '有勾 IG：每段帶 keep=1');
+  assert.equal(total, api.start[0].size, 'IG 開始時臉書已傳完');
+  await until(async () => (await page.textContent(ED + ' .up-list')).includes('從伺服器取片'), 15000);
+  assert.equal(api.igChunk.length, 0, 'IG 不再由瀏覽器分段');
+  assert.match(await page.textContent(ED + ' .up-list'), /新聞 IG：\S+（Instagram 從伺服器取片，不用再傳）/);
   assert.deepEqual(errors, []);
   await page.close();
 });

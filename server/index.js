@@ -17,6 +17,7 @@ import { handleSiteVis, adminSiteVis } from './core/sitevis.js';
 import { adminSelfReg } from './core/selfreg.js';
 import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
+import { handlePubVideo, cleanupVideo } from './core/pubvideo.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
 import { ensureSettings } from './core/once.js';
@@ -57,6 +58,8 @@ export default {
       const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
       const pub = await handlePublic(request, env, path);   // /pub/<名>：給 Threads／IG 抓的暫存圖片，不擋爬蟲（Meta 用 cURL 抓）
       if (pub) return pub;
+      const pubv = await handlePubVideo(request, env, path);   // /pubv/<tok>.mp4：給 Instagram 用 file_url 抓的暫存影片（pubvideo.js）
+      if (pubv) return pubv;
       const bot = blockAiBot(request, path);   // 防 AI 解析：自報身分的 AI 爬蟲一律 403
       if (bot) return bot;
 
@@ -93,7 +96,7 @@ export default {
     // 其他 cron 一律當每日清理（本機 wrangler.toml 拼法可能不同），但一天最多跑一次（防每幾分鐘的 cron 拼錯而一直清理、續期）
     if (!(await dailyOnce(env, Date.now()))) return;
     // 每天 03:17（UTC 19:17）清理日誌與排程發布操作紀錄（90 天）、防重複發文紀錄（7 天）、留言守門紀錄（30 天）
-    ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
+    ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), cleanupVideo(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
   }
 };
 export { FbCommentTimer } from './fb/timer.js';

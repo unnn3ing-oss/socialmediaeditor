@@ -10,6 +10,7 @@ import { parsePostForm, createPosts, MAX_IMAGES_TOTAL } from './post.js';
 import { rundownAdd, rundownDay, adminRundown } from './rundown.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
 import { commentOpts, saveCommentOpts, validOpts, npOpts, saveNpOpts, validNpOpts, npApplies } from './comment.js';
+import { keepChunk } from '../core/pubvideo.js';
 import { videoOpts, saveVideoOpts, validVideoOpts, streamApplies, receiveChunkStream } from './videostream.js';
 import { ensureStaff } from '../core/staff.js';
 import { listBackgrounds, findBackground } from './bgpresets.js';
@@ -162,9 +163,11 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   const q = new URL(request.url).searchParams;
   const u = q.get('u') || '', start = Number(q.get('start'));
   if (!validUploadId(u) || !Number.isInteger(start) || start < 0) return fail(request, env, 'bad_request');
+  // keep=1：這支影片有勾 Instagram → 每段順便存一份到 R2（pubvideo.js），IG 之後用 file_url 自己抓，瀏覽器不用再傳一次（不走串流，串流讀完就沒了）
+  const keep = q.get('keep') === '1';
   // 實驗功能「影片串流上傳」：有開、上傳的人適用、Content-Length 合理才串流；不能串流（回 null）照現行做法
   const len = Number(request.headers.get('content-length'));
-  if (request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid)) {
+  if (!keep && request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid)) {
     const t0 = Date.now();
     const r = await receiveChunkStream(env, request, u, start, len);
     if (r) return vout(request, env, r.error ? r : { ...r, ms: { fwd: Date.now() - t0, stream: true } });
@@ -176,6 +179,7 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   if (!buf.length) return fail(request, env, 'bad_request');
   const t1 = Date.now();
   const r = await receiveChunk(env, u, start, buf);
+  if (keep && !r.error) await keepChunk(env, u, start, buf).catch(() => false);   // 只存有影片工作的段；存失敗不影響臉書，IG 會改回瀏覽器分段
   return vout(request, env, r.error ? r : { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } });
 }, 'vpost');
 route('POST', /^\/fb\/video\/cover$/, async (request, env) => {

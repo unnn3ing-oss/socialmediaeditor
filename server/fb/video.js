@@ -158,17 +158,30 @@ export async function ruploadPart(r, token, start, body, init = {}) {
     res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, offset: String(start), file_size: String(r.size), 'Content-Type': 'application/octet-stream' }, body, ...init });
     data = await res.json().catch(() => null);
   } catch { throw new GraphError(-1, '連不上臉書', 0, undefined, true); }
-  if (!res.ok || !data || data.error || data.success === false) {
-    const err = (data && data.error) || {};
-    const raw = String(err.message || err.description || '');
-    const c = Number(err.code) || -1;
-    throw new GraphError(c, raw || c > 0 ? zhError(c, err.error_subcode, raw) : '臉書上傳失敗（HTTP ' + res.status + '）', res.status, err.error_subcode, false, raw);
+  if (!res.ok || !data || data.error || data.success === false || data.debug_info) throw ruploadError(res.status, data);
+}
+// rupload 的失敗格式（官方文件 Instagram resumable-uploads）：{ debug_info: { retriable, type, message } }，
+//   message 常是再包一層的 JSON 字串（{"success":false,"error":{"message":"…"}}）；也可能是一般 Graph 的 { error }
+export function ruploadError(status, data) {
+  const dbg = data && data.debug_info && typeof data.debug_info === 'object' ? data.debug_info : null;
+  if (dbg) {
+    let msg = String(dbg.message || '');
+    try { const j = JSON.parse(msg); const m = j && j.error && (j.error.message || j.error.description); if (m) msg = String(m); } catch { /* 不是 JSON：原樣 */ }
+    const type = String(dbg.type || '').slice(0, 60);
+    const raw = JSON.stringify(dbg).slice(0, 500);
+    const e = new GraphError(-1, '上傳被拒：' + (msg ? msg.slice(0, 160) : '沒有說明') + (type ? `（${type}）` : '') + `（HTTP ${status}）`, status, undefined, false, raw);
+    e.retriable = dbg.retriable === true;
+    return e;
   }
+  const err = (data && data.error) || {};
+  const raw = String(err.message || err.description || '');
+  const c = Number(err.code) || -1;
+  return new GraphError(c, raw || c > 0 ? zhError(c, err.error_subcode, raw) : '臉書上傳失敗（HTTP ' + status + '）', status, err.error_subcode, false, raw);
 }
 
 // 結果不明（連不上、5xx、錯誤碼 1／2）時同一段再試一次；分段上傳靠 offset，重送同一段不會變成兩份
 //   限制：橫式 transfer 若第一次其實已被臉書收下、只是回應斷了，重送可能回 offset 不符而標失敗（和不重試結果相同）
-const retryable = (e) => e instanceof GraphError && (e.uncertain || e.status >= 500 || e.code === 1 || e.code === 2);
+const retryable = (e) => e instanceof GraphError && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
 async function withRetry(fn) {
   try { return await fn(); } catch (e) { if (!retryable(e)) throw e; return fn(); }
 }

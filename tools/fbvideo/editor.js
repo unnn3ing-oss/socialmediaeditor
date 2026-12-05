@@ -381,7 +381,8 @@ export function createEditor(v, ctx) {
       li.className = ['failed', 'unknown'].includes(j.state) ? 'bad' : '';
       const busy = j.state === 'uploading';
       const igT = j.t && j.t.n ? ['', (busy ? '已花 ' : '耗時 ') + dur((busy ? Date.now() : j.t.t1) - j.t.t0), speed(j.t.bytes, j.t.t1 - j.t.t0)].filter((x, i) => !i || x).join('．') : '';
-      li.textContent = ctx.pageName(j.page) + '：' + jobText(j) + igT
+      const via = j.waiting ? '（等臉書傳完，Instagram 再從伺服器取片）' : j.via === 'url' ? '（Instagram 從伺服器取片，不用再傳）' : j.urlError ? '（' + j.urlError + '）' : '';
+      li.textContent = ctx.pageName(j.page) + '：' + (j.waiting ? '等待中' : jobText(j)) + via + igT
         + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用' + (j.coverError ? '：' + j.coverError : '') + '）' : '');
       if (j.state === 'published' && j.permalink) {
         const a = document.createElement('a'); a.href = j.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '開啟 IG 貼文 ↗'; a.className = 'log-open';

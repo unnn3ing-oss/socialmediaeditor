@@ -11,7 +11,7 @@ import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
 import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt } from './util.js';
 import * as fx from '../../ui/fx.js';
-import { isIg, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy } from './ig.js';
+import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
 import { newTiming, addChunk } from './timing.js';
 
@@ -442,7 +442,10 @@ async function sendChunk(v, id, start, end) {
   for (let i = 0; ; i++) {
     const t0 = performance.now();
     try {
-      const r = await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true });
+      // 這支可能發 Instagram（有 IG 帳號可選、符合 Reels 限制）：請後端順便存一份（keep=1），IG 之後從伺服器取片，不用再傳一次
+      //   不等勾 IG：上傳在勾臉書粉專時就開始，晚勾 IG 前面的段就沒存到；沒發 IG 的暫存 1 天內自動清
+      const keep = S.igPages.length && !igWhy(v) ? '&keep=1' : '';
+      const r = await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}${keep}`, { method: 'POST', body: v.file.slice(start, end), binary: true });
       if (v.timing && v.timing.id === id) addChunk(v.timing, { bytes: end - start, total: performance.now() - t0, ms: r && r.ms, retries: i });
       return r;
     }
@@ -615,7 +618,9 @@ let igChain = Promise.resolve();
 function startIg(v, items, caption) {
   igChain = igChain.then(async () => {
     const draw = () => { v.ed.renderUpload(); renderQueue(); updateBusy(); };
-    await runIg(tb, v, items, { caption, onChange: draw });
+    // 臉書那份還在傳：等它傳完（停止或失敗也結束等待，後端會改回瀏覽器分段）
+    const waitFb = v.jobs.length ? async () => { while (isUploading(v) || v.pumping) await sleep(1000); } : null;
+    await runIg(tb, v, items, { caption, onChange: draw, waitFb });
     await igDone(v, draw);
   }).catch(() => {});
 }

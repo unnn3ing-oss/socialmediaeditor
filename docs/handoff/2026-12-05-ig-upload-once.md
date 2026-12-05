@@ -15,18 +15,24 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `server/fb/video.js` `ruploadPart` | debug_info 解析、retriable、原文 | ⬜ |
-| `server/core/pubvideo.js`（新） | keepChunk／fullVideo／handlePubVideo／dropVideo／cleanupVideo | ⬜ |
-| `server/fb/index.js` | chunk 帶 keep 時另存（不走串流） | ⬜ |
-| `server/index.js` | `/pubv/` 路由、cron 清除 | ⬜ |
-| `server/fb/ig.js` | chunkIg 失敗查 video_status；startIg file_url＋接續；結束刪暫存 | ⬜ |
-| `tools/fbvideo/app.js`、`ig.js` | chunk 帶 keep；IG 等臉書傳完；retry 帶 noUrl；顯示「Instagram 從伺服器取檔」 | ⬜ |
-| 測試 | ig.test.js、新 pubvideo 測試、fbvideo e2e | ⬜ |
+| `server/fb/video.js` `ruploadPart` | debug_info 解析、retriable、原文 | ✅ |
+| `server/core/pubvideo.js`（新） | keepChunk／fullVideo／handlePubVideo／dropVideo／cleanupVideo | ✅ |
+| `server/fb/index.js` | chunk 帶 keep 時另存（不走串流） | ✅ |
+| `server/index.js` | `/pubv/` 路由、cron 清除 | ✅ |
+| `server/fb/ig.js` | chunkIg 失敗查 video_status；startIg file_url＋接續；結束刪暫存 | ✅ |
+| `tools/fbvideo/app.js`、`ig.js` | chunk 帶 keep；IG 等臉書傳完；retry 帶 noUrl；顯示「Instagram 從伺服器取片」（臉書傳完前顯示「等待中」） | ✅ |
+| 測試 | ig.test.js 新增 5 項、fbvideo e2e 新增「影片只傳一次」 | ✅ |
 
 ## 下一步
-- [ ] 上表
-- [ ] npm test、fbvideo e2e、獨立審查
+- [x] 上表（測試：ig.test.js 新增 5 項；e2e 進行中）
+- [x] npm test 979／981（2 項既有）、fbvideo e2e 25、build --check、獨立審查（修 2 Important＋2 Minor）
 - [ ] 使用者確認後「推」；後端部署（正式＋測試）後實測有勾 IG 的影片
 
 ## 注意事項
 - 未實測：IG 抓 Worker 串接網址的速度與是否用 Range；Workers 免費方案每請求子請求上限（R2 get 每段一次，300MB／8MB≈38 次）。
+- 刪暫存只在全部發布或取消時（失敗的留著給重新上傳，但重新上傳一律 noUrl＝瀏覽器傳），cron 1 天後清。
+- 新欄位 `fb_ig_jobs.via`、`url_error`（自動補）；前端顯示 via＝url「Instagram 從伺服器取片，不用再傳」、url_error「改由瀏覽器上傳（網址上傳失敗：…）」。
+- /pubv 不需登入，網址為 HMAC(SESSION_SECRET, ref) 32 hex，猜不到。
+- keep=1 的時機：只要有 IG 帳號可選且影片符合 Reels 限制就帶（上傳在勾臉書粉專時就開始，晚勾 IG 前面的段會漏存）；沒發 IG 的暫存靠 cron 1 天清。
+- 後端只存「有影片工作」的段（防亂塞 R2）；段數 >60 時改回瀏覽器分段（/pubv 每段一次 R2 讀取）。
+- 審查 Minor 未修：全部 IG 發布後才刪暫存，理論上第二個 IG 帳號還沒 start 時第一個就發布完會先刪（前端同一秒內依序 start、發布至少要處理 30 秒，實務上不會發生；萬一發生＝退回瀏覽器分段）。

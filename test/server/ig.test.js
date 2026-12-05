@@ -311,3 +311,125 @@ test('登入檢查讀名單時資料庫出錯：回 busy（503），不是需要
   assert.ok(row, '有記錯誤紀錄');
   assert.match(row.detail, /Network connection lost/);
 });
+
+// ===== 2026-12-05：IG 400 原因、bytes_transferred 接續、影片只傳一次（file_url） =====
+const DBG = (retriable, msg = '{"success":false,"error":{"message":"Partial request (did not match length of file)"}}') =>
+  Response.json({ debug_info: { retriable, type: 'ProcessingFailedError', message: msg } }, { status: 400 });
+
+test('rupload 被拒：解析 debug_info 顯示原因與類型；retriable＝true 自動再試一次', async (t) => {
+  let n = 0;
+  const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => DBG(false) });
+  await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  let r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(4));
+  const e = r.body.data.jobs[0].error;
+  assert.match(e, /Partial request/); assert.match(e, /ProcessingFailedError/); assert.match(e, /HTTP 400/);
+  assert.equal(f.calls.filter((c) => c.path === RU).length, 1, 'retriable false 不重試');
+  const g = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => (++n === 1 ? DBG(true) : { success: true }) });
+  await call(g.env, g.headers, '/fb/ig/start', { ...START, size: 10 });
+  r = await call(g.env, g.headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(4));
+  assert.deepEqual(r.body.data.next, { start: 4, end: 10 }, 'retriable true 再試成功');
+});
+
+test('分段被拒時問 Instagram 收到多少：已收完＝成功、收到一部分＝從那裡接、重新上傳也從那裡接', async (t) => {
+  let bt = 10, fail = true;
+  const { env, headers } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => (fail ? DBG(false) : { success: true }),
+    'GET /5551': () => ({ id: '5551', status_code: 'IN_PROGRESS', video_status: { uploading_phase: { status: 'in_progress', bytes_transferred: bt } } }) });
+  await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  let r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(10));
+  assert.equal(r.body.data.jobs[0].state, 'processing', '已收完當成功');
+  const g = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => (fail ? DBG(false) : { success: true }),
+    'GET /5551': () => ({ id: '5551', video_status: { uploading_phase: { bytes_transferred: bt } } }) });
+  await call(g.env, g.headers, '/fb/ig/start', { ...START, size: 10 });
+  bt = 6;
+  r = await call(g.env, g.headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(10));
+  assert.deepEqual(r.body.data.next, { start: 6, end: 10 }, '收到一部分從那裡接');
+  bt = 6;
+  r = await call(g.env, g.headers, `/fb/ig/chunk?u=${UID}&p=111&start=6`, undefined, bytes(4));
+  assert.equal(r.body.data.jobs[0].state, 'failed');
+  assert.match(r.body.data.jobs[0].error, /已收到 0MB/);
+  bt = 8; fail = false;
+  r = await call(g.env, g.headers, '/fb/ig/start', { ...START, size: 10 });
+  assert.deepEqual(r.body.data.next, { start: 8, end: 10 }, '重新上傳用 bytes_transferred');
+  fail = true; bt = 0;
+  await call(g.env, g.headers, `/fb/ig/chunk?u=${UID}&p=111&start=8`, undefined, bytes(2));
+  r = await call(g.env, g.headers, '/fb/ig/start', { ...START, size: 10 });
+  assert.deepEqual(r.body.data.next, { start: 0, end: 10 }, 'Instagram 收到 0：從 0 接，不用自己記的 8');
+});
+
+test('影片只傳一次：/fb/video/chunk keep=1 存 R2 → IG start 用 file_url 讓 Instagram 抓，不回 next；/pubv 可讀、支援 Range', async (t) => {
+  let fetched = null;
+  const FBRU = 'https://rupload.facebook.com/video-upload/v27.0/R1';
+  const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    'POST /111/video_reels': (c) => (c.body.upload_phase === 'start' ? { video_id: 'R1', upload_url: FBRU } : { success: true }),
+    ['POST ' + FBRU]: () => ({ success: true }),
+    ['POST ' + RU]: async (c) => {
+      const w = await load();
+      const res = await w.fetch(new Request(c.headers.file_url, { headers: { range: 'bytes=2-' } }), env, { waitUntil() {} });
+      fetched = { status: res.status, range: res.headers.get('content-range'), body: [...new Uint8Array(await res.arrayBuffer())] };
+      return { success: true };
+    } });
+  const src = Uint8Array.from({ length: 10 }, (_, i) => i);
+  const igv = () => [...env.FILES.store.keys()].filter((k) => k.startsWith('tmp/igv/')).length;
+  await call(env, headers, `/fb/video/chunk?u=${'c'.repeat(32)}&start=0&keep=1`, undefined, src);
+  assert.equal(igv(), 0, '沒有影片工作的段不存（防亂塞 R2）');
+  let r = await call(env, headers, '/fb/video/start', { uploadId: UID, name: 'Reels_a.mp4', size: 10, kind: 'reel', pages: ['111'] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  r = await call(env, headers, `/fb/video/chunk?u=${UID}&start=0&keep=1`, undefined, src);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(igv(), 1, '臉書分段順便存一份');
+  const { keepChunk } = await import('../../server/core/pubvideo.js');
+  await keepChunk(env, UID, 4, src.slice(4, 10));   // 重疊段：讀的時候跳過已涵蓋的部分
+  r = await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.next, null, '不用瀏覽器再傳');
+  assert.equal(r.body.data.jobs[0].state, 'processing'); assert.equal(r.body.data.jobs[0].via, 'url');
+  const up = f.calls.find((c) => c.path === RU);
+  assert.match(up.headers.file_url, /^https:\/\/api\.test\/pubv\/[0-9a-f]{32}\.mp4$/);
+  assert.equal(up.headers.authorization, 'OAuth PT111');
+  assert.deepEqual(fetched, { status: 206, range: 'bytes 2-9/10', body: [2, 3, 4, 5, 6, 7, 8, 9] });
+  // 發布完成刪暫存
+  await tick(env, JID).catch(() => {});
+});
+
+test('影片只傳一次：暫存不完整、網址上傳失敗、noUrl → 改回瀏覽器分段', async (t) => {
+  const { env, headers } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => DBG(false, 'cannot fetch') });
+  const { keepChunk } = await import('../../server/core/pubvideo.js');
+  await keepChunk(env, UID, 0, bytes(6));
+  let r = await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  assert.deepEqual(r.body.data.next, { start: 0, end: 10 }, '缺段：瀏覽器傳');
+  await call(env, headers, '/fb/ig/cancel', { ref: UID });
+  assert.equal([...env.FILES.store.keys()].filter((k) => k.startsWith('tmp/igv/')).length, 0, '全部取消：刪暫存');
+  await keepChunk(env, UID, 0, bytes(6));
+  await keepChunk(env, UID, 6, bytes(4));
+  r = await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  assert.deepEqual(r.body.data.next, { start: 0, end: 10 }, '網址失敗：瀏覽器傳');
+  assert.match(r.body.data.jobs[0].urlError, /cannot fetch/);
+  await call(env, headers, '/fb/ig/cancel', { ref: UID });
+  await keepChunk(env, UID, 0, bytes(10));
+  r = await call(env, headers, '/fb/ig/start', { ...START, size: 10, noUrl: true });
+  assert.deepEqual(r.body.data.next, { start: 0, end: 10 }, 'noUrl：瀏覽器傳');
+  assert.equal(r.body.data.jobs[0].urlError, '');
+});
+
+test('/pubv：缺段或亂碼 404、HEAD 回長度、cron 清超過 1 天的暫存', async () => {
+  const pv = await import('../../server/core/pubvideo.js');
+  const env = mkEnv();
+  const w = await load();
+  const get = (p, init) => w.fetch(new Request('https://api.test' + p, init), env, { waitUntil() {} });
+  assert.equal((await get('/pubv/' + 'z'.repeat(32) + '.mp4')).status, 404);
+  await pv.keepChunk(env, UID, 4, bytes(4));
+  const tok = await pv.videoToken(env, UID);
+  assert.equal((await get('/pubv/' + tok + '.mp4')).status, 404, '開頭缺段');
+  await pv.keepChunk(env, UID, 0, bytes(4));
+  const h = await get('/pubv/' + tok + '.mp4', { method: 'HEAD' });
+  assert.equal(h.status, 200); assert.equal(h.headers.get('content-length'), '8');
+  assert.ok(await pv.fullVideo(env, UID, 8)); assert.equal(await pv.fullVideo(env, UID, 9), null);
+  const many = 'd'.repeat(32);
+  for (let i = 0; i <= pv.IGV_MAX_PARTS; i++) await pv.keepChunk(env, many, i, bytes(1));
+  assert.equal(await pv.fullVideo(env, many, pv.IGV_MAX_PARTS + 1), null, '段數太多改回瀏覽器分段');
+  for (const e of env.FILES.store.values()) e.uploaded = new Date(Date.now() - 2 * 86400000);
+  await pv.cleanupVideo(env, Date.now());
+  assert.equal(env.FILES.store.size, 0);
+});

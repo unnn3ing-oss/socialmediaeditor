@@ -111,7 +111,7 @@ async function sendWith(pipe, send) {
 }
 
 // 結果不明（連不上、5xx、錯誤碼 1／2）：這段可能沒送到，讓前端重送
-const retryable = (e) => e instanceof GraphError && (e.uncertain || e.status >= 500 || e.code === 1 || e.code === 2);
+const retryable = (e) => e instanceof GraphError && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
 
 // 收到一段 [start, start+len)：能串流就串流轉送，回 result；不能串流回 null（本文沒動）
 export async function receiveChunkStream(env, request, uploadId, start, len) {
