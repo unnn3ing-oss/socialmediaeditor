@@ -45,6 +45,7 @@ export function createRd({ tb }) {
         for (const x of batch) where.push(at(x));
       }
     }
+    if (where.length < entries.length) document.dispatchEvent(new CustomEvent('fbpost:rd-written'));   // 寬版左欄 RD 狀態重讀
     return out(lines, where.length ? { failed: { text: rdText(id, slug, mode), where } } : {});
   }
   // Apps Script 回傳的一筆 → 顯示文字，例：RD 主粉 15:13 → AE255（插入）

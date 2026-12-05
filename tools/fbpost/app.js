@@ -10,6 +10,7 @@ import { createManage } from './manage.js';
 import { initConnPill } from '../../ui/connpill.js';
 import { createSteps } from './steps.js';
 import { createDialog } from './dialog.js';
+import { createWide } from './wide.js';
 import { createDuty } from './duty.js';
 import { createHistory } from './history.js';
 import { createLive } from './live.js';
@@ -17,6 +18,8 @@ import { createQueue } from './queue.js';
 import { createBgqUI } from './bgq.js';
 
 tb.init('fbpost');
+// 網頁版滿版三欄（wide.js）：掛點 window.fbpostWide；有新增發文權限（/fb/me 讀完）才進寬版
+const wide = createWide();
 
 function showTab(name) {
   for (const t of $('tabs').querySelectorAll('[data-tab]')) {
@@ -88,12 +91,14 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     $('npChk').hidden = !me.noPreview || document.documentElement.classList.contains('is-side');
     if (me.tokenWarn && me.tokenWarn.text) { const w = $('tokWarn'); w.textContent = me.tokenWarn.text; w.classList.toggle('bad', me.tokenWarn.level === 'bad'); w.hidden = false; }
   }).catch(() => {}).then(() => {
+    wide.setCanPost(canPost); if ($('fbpostApp').hidden) reveal();
     $('dutyBtn').hidden = !canPost; duty.check();
     // 有檢視權限才自動讀列表；還得先選值班粉專（值班視窗開著）就等選完再讀
     manage.allowView(!$('fbpostApp').classList.contains('no-view'), $('dutyDlg').open);
   });
-  booted(true);
-  $('fbpostApp').hidden = false;
+  // 網頁版（可能進滿版三欄）先等 /fb/me 判斷權限再顯示，不先閃一下舊版面；外掛側邊欄與手機照舊馬上顯示
+  const reveal = () => { booted(true); $('fbpostApp').hidden = false; };
+  if (!wide.maybe()) reveal();
   $('noPreview').addEventListener('change', () => { $('npNote').hidden = !$('noPreview').checked; });
   // 列表頁只載 manage／dialog；做圖、粉專膠囊、送出、素材、活動留言等到第一次按「＋ 新增發文」才載入（只載一次，之後內容保留）
   let currentPages = pages, targets = null, loading = null, composer = null, sender = null, steps = null;
@@ -136,7 +141,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     }
   }
   placeLive();
-  const live = createLive({ tb, onClick: (items) => { if (dialog.isOpen && dialog.isOpen()) dialog.close(); else goFailed(items); },
+  const live = createLive({ tb, onClick: (items) => { if (!wide.isWide() && dialog.isOpen && dialog.isOpen()) dialog.close(); else { wide.openDrawer('r'); goFailed(items); } },
     onQueueClick: () => bgq.toggle($('liveState')) });
   // 背景送出佇列：開頁面先讀回上次沒送完的；送出中／等待中關分頁要提醒
   const queue = createQueue({ onChange: () => {
@@ -155,6 +160,19 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   });
   const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { bgq.close(); placeLive(); if (steps) steps.reset(); live.refresh(); },
     onClose: () => { placeLive(); live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
+  // 寬版：進入＝新增發文常駐中欄（載入時骨架）；離開（變窄、變側邊欄）＝收起來，內容保留
+  wide.onChange((on) => { if (on) dialog.enterWide(); else { dialog.leaveWide(); placeLive(); } });
+  // 寬版左欄 RD 狀態（rdboard.js）：第一次進寬版才建立、讀 RD；預設區段＝值班主要粉專的 RD 區段
+  let rdBoard = null;
+  const ensureRdBoard = async () => {
+    if (rdBoard || !wide.isWide()) return;
+    rdBoard = true;
+    const { createRdBoard } = await import('./rdboard.js');
+    rdBoard = createRdBoard({ tb, root: $('rdBoardBody'), badge: $('rdRailBadge'), targets: () => targets,
+      defaultPage: () => { const id = duty.ids()[0]; const p = currentPages.find((x) => x.id === id); return (p && p.rd) || 'news'; } });
+    manage.setRdBoard(rdBoard);
+  };
+  wide.onChange((on) => { if (on) ensureRdBoard(); });
   // 再發一次：開新增發文、清空後帶回網址／照片／標題（粉專照值班粉專預勾）；正在編輯的內容先問
   async function resend(rec) {
     try { await ensureCompose(); } catch (e) { $('pagesState').textContent = '載入新增發文失敗：' + errText(e); return; }
@@ -162,6 +180,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     if (busy && !(await confirmBox('要用這則貼文覆蓋嗎？', '新增發文裡已經有內容，再發一次會清空它（網址、照片、標題、貼文內容、粉專勾選）。'))) return;
     sender.clearAll();
     await composer.restore(rec);
+    wide.closeDrawers();
     dialog.open();
   }
   // 幫直出：讀這則已發佈貼文的文字、圖片、文章連結（後端去 utm），開新增發文帶入；粉專全部不勾
@@ -187,10 +206,12 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     const miss = [];
     if (!d.link) miss.push('找不到文章連結，請自己貼上');
     if (d.imageFailed || n < photos.length) miss.push('有圖片讀取失敗，請自己補上照片');
+    wide.closeDrawers();
     say('pullHint', '已帶入已發佈貼文的' + ['貼文內容', n ? `${n} 張圖片` : '', d.link ? '連結' : ''].filter(Boolean).join('、') + '；請勾選要發的粉專' + (miss.length ? '（' + miss.join('；') + '）' : ''), miss.length > 0);
     dialog.open();
   }
   const manage = createManage({ tb, history, onResend: resend, onDirect: direct, getDuty: () => duty.ids() });
   const showPages = (list) => { currentPages = list; $('pagesState').textContent = `已連線 ${list.length} 個粉專`; if (targets) targets.setPages(list); manage.setPages(list); duty.paint(); };
   showPages(pages);
+  ensureRdBoard();
 })();

@@ -1,0 +1,235 @@
+// 排程發布網頁版滿版三欄（html.wide）：版面與抽屜。外掛側邊欄、≤820px 維持原本彈窗行為。
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { serve } = require('../helpers/serve.js');
+const { launch } = require('../helpers/browser.js');
+const { fakeAsset, API_BASE, presetDuty } = require('../helpers/tool-page.js');
+
+const ROOT = path.join(__dirname, '..', '..');
+let srv, browser;
+test.before(async () => { srv = await serve(ROOT); browser = await launch(); });
+test.after(async () => { await browser.close(); await srv.close(); });
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+const PAGES = [{ id: '111', short: '新聞', order: 1, rd: 'news', noTextUtm: false }, { id: '222', short: '娛樂', order: 2, rd: 'ent', noTextUtm: true }];
+const SHOT = process.env.WIDE_SHOT_DIR;
+
+// opts.side＝模擬外掛側邊欄（一開始就加 is-side）；opts.me＝/fb/me 回應；opts.mode＝先寫入 localStorage 的版面
+async function open(viewport, opts = {}) {
+  const page = await browser.newPage({ viewport });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await presetDuty(page, []);
+  if (opts.mode) await page.addInitScript((m) => { try { localStorage.setItem('tbx.fbpost.wideMode', m); } catch {} }, opts.mode);
+  if (opts.side) await page.route('**/tools/fbpost/index.html', async (r) => {
+    const res = await r.fetch();
+    r.fulfill({ response: res, body: (await res.text()).replace('<html lang="zh-Hant-TW">', '<html lang="zh-Hant-TW" class="is-side">') });
+  });
+  if (opts.clock) await page.clock.setFixedTime(new Date(opts.clock));
+  const soon = Math.floor(Date.now() / 1000) + 7200;
+  await page.route(API_BASE + '/**', async (r) => {
+    const req = r.request(), p = new URL(req.url()).pathname;
+    const json = (data) => r.fulfill({ status: 200, headers: CORS, json: { ok: true, data } });
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    if (p === '/auth/status') return json({ company: true, exp: soon, admin: true });
+    if (p === '/fb/me') return json(opts.me || { admin: true });
+    if (p === '/fb/pages') return json(PAGES);
+    if (p === '/fb/access') return json({ mode: 'admin' });
+    if (p === '/rundown/day') { (opts.rdCalls || []).push(req.postDataJSON()); return opts.rd ? json(opts.rd) : r.fulfill({ status: 502, headers: CORS, json: { ok: false, code: 'rundown_noread', error: 'RD 讀取尚未設定' } }); }
+    if (p === '/fb/scheduled' && opts.sched) return json(opts.sched);
+    if (p === '/fb/scheduled') return json([{ id: '111_7', message: '排好的貼文'.repeat(8), at: soon, picture: 'data:image/png;base64,' + fakeAsset().toString('base64'), comment: 'pending' }]);
+    if (p === '/fb/published') return json({ items: [{ id: '111_5', message: '已發的貼文', time: new Date().toISOString(), picture: null, url: 'https://www.facebook.com/111/posts/5', comment: 'done' }], next: null });
+    if (p === '/fb/presets') return json([]);
+    return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
+  });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.waitForSelector('#fbpostApp:not([hidden])');
+  return { page, errors };
+}
+const box = (page, sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; });
+const waitPost = (page) => page.waitForFunction(() => !document.documentElement.classList.contains('wide-loading') && !document.getElementById('postDlg').hidden && !!document.querySelector('#pages .chip'));
+
+test('1920：三欄都在，新增發文不用按就看得到，網址欄可輸入', async () => {
+  const { page, errors } = await open({ width: 1920, height: 1000 });
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('wide')), true);
+  await waitPost(page);
+  const l = await box(page, '#rdBoard'), c = await box(page, '#postDlg'), r = await box(page, '#listCard');
+  assert.equal(l.w, 320); assert.equal(r.w, 380);
+  assert.ok(l.x < c.x && c.x < r.x, '左中右');
+  assert.ok(c.w > 1000, '中欄最寬：' + c.w);
+  assert.equal(await page.isVisible('#newBtn'), false, '常駐，不顯示「＋ 新增發文」');
+  assert.equal(await page.isVisible('#dlgClose'), false, '不顯示 ×');
+  assert.equal(await page.isVisible('#wideSeg'), false, '≥1600 不顯示 A／B 切換');
+  assert.equal(await page.locator('#rdBoardBody').count(), 1);
+  await page.fill('#link', 'https://news.tvbs.com.tw/x/1');
+  assert.equal(await page.inputValue('#link'), 'https://news.tvbs.com.tw/x/1');
+  // 頁面本身不捲、列表在欄內
+  assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
+  await page.waitForSelector('#schedList li');
+  // Esc 不關閉；body 沒鎖捲動、背景沒 inert
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#postDlg'), true);
+  assert.equal(await page.evaluate(() => document.querySelector('main.fp').inert), false);
+  assert.equal(await page.evaluate(() => typeof window.fbpostWide.isWide === 'function' && window.fbpostWide.isWide()), true);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-1920.png') });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('1280：預設 B 三欄縮小；切 A 變側邊條，點左側邊條滑出浮層，Esc 收回；重新整理記得 A', async () => {
+  const { page, errors } = await open({ width: 1280, height: 800 });
+  await waitPost(page);
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('wide-b')), true);
+  assert.equal(await page.isVisible('#wideSeg'), true);
+  const l = await box(page, '#rdBoard'), r = await box(page, '#listCard'), c = await box(page, '#postDlg');
+  assert.equal(l.w, 260); assert.equal(r.w, 300);
+  assert.ok(c.w > 600, '中欄：' + c.w);
+  // B：預覽與欄位上下排，預覽最寬 360
+  const cv = await box(page, '#cvWrap'), ln = await box(page, '#link');
+  assert.ok(cv.w <= 361, '預覽寬 ' + cv.w);
+  assert.ok(ln.y > cv.y, '欄位在預覽下方');
+  assert.equal(await page.isVisible('#railL'), false);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-1280-b.png') });
+  await page.click('#wideSeg [data-wm="A"]');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbpost.wideMode')), 'A');
+  await page.waitForSelector('#railL', { state: 'visible' });
+  assert.equal(await page.isVisible('#railR'), true);
+  assert.equal((await box(page, '#railL')).w, 44);
+  await page.waitForSelector('#rdBoard', { state: 'hidden' });   // 收起時（滑出動畫後）看不到左欄
+  await page.waitForSelector('#listCard', { state: 'hidden' });
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.rail-t')).writingMode), 'vertical-rl');
+  assert.ok((await box(page, '#postDlg')).w > 1100, '中欄最寬');
+  await page.click('#railL');
+  await page.waitForSelector('#rdBoard', { state: 'visible' });
+  await page.waitForFunction(() => document.getElementById('rdBoard').getBoundingClientRect().left >= 0);
+  assert.equal((await box(page, '#rdBoard')).w, 340);
+  assert.equal(await page.isVisible('#wideShade'), true);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-1280-a-open.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#rdBoard', { state: 'hidden' });
+  assert.equal(await page.isVisible('#wideShade'), false);
+  // 右側邊條＋點遮罩收回
+  await page.click('#railR');
+  await page.waitForSelector('#listCard', { state: 'visible' });
+  assert.equal((await box(page, '#listCard')).w, 400);
+  await page.mouse.click(300, 400);
+  await page.waitForSelector('#listCard', { state: 'hidden' });
+  assert.equal(await page.isVisible('#postDlg'), true, '中欄一直都在');
+  // 重新整理仍是 A
+  await page.reload();
+  await page.waitForSelector('#fbpostApp:not([hidden])');
+  await page.waitForSelector('#railL', { state: 'visible' });
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('wide-a')), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('寬度跨過 820px：窄版變回彈窗（內容保留、× 可關、按「＋ 新增發文」再開），再拉寬又常駐', async () => {
+  const { page, errors } = await open({ width: 1280, height: 800 });
+  await waitPost(page);
+  await page.fill('#link', 'https://news.tvbs.com.tw/x/2');
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.waitForFunction(() => !document.documentElement.classList.contains('wide'));
+  // 正在編輯的新增發文變回彈窗（背景 inert、鎖捲動），內容還在
+  assert.equal(await page.isVisible('#postDlg'), true);
+  assert.equal(await page.inputValue('#link'), 'https://news.tvbs.com.tw/x/2', '內容保留');
+  assert.equal(await page.isVisible('#rdBoard'), false);
+  assert.equal(await page.isVisible('#dlgClose'), true);
+  assert.equal(await page.evaluate(() => document.querySelector('main.fp').inert), true);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#postDlg', { state: 'hidden' });
+  assert.equal(await page.isVisible('#newBtn'), true);
+  await page.click('#newBtn');
+  await page.waitForSelector('#postDlg', { state: 'visible' });
+  assert.equal(await page.inputValue('#link'), 'https://news.tvbs.com.tw/x/2', '再開內容保留');
+  await page.click('#dlgClose');
+  await page.waitForSelector('#postDlg', { state: 'hidden' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForFunction(() => document.documentElement.classList.contains('wide'));
+  await waitPost(page);
+  assert.equal(await page.inputValue('#link'), 'https://news.tvbs.com.tw/x/2');
+  assert.equal(await page.evaluate(() => document.body.classList.contains('no-scroll')), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('外掛側邊欄（is-side）與沒有新增發文權限：不進寬版，維持原本彈窗', async () => {
+  const s = await open({ width: 1280, height: 800 }, { side: true });
+  await s.page.waitForTimeout(300);
+  assert.equal(await s.page.evaluate(() => document.documentElement.classList.contains('wide')), false);
+  assert.equal(await s.page.isVisible('#postDlg'), false);
+  assert.equal(await s.page.isVisible('#rdBoard'), false);
+  assert.equal(await s.page.isVisible('#wideSeg'), false);
+  await s.page.click('#newBtn');
+  await s.page.waitForSelector('#postDlg', { state: 'visible' });
+  assert.deepEqual(s.errors, []);
+  await s.page.close();
+  const n = await open({ width: 1280, height: 800 }, { me: { perms: ['view'] } });
+  await n.page.waitForTimeout(300);
+  assert.equal(await n.page.evaluate(() => document.documentElement.classList.contains('wide')), false);
+  assert.equal(await n.page.isVisible('#postDlg'), false);
+  assert.deepEqual(n.errors, []);
+  await n.page.close();
+});
+
+test('手機 390px：不進寬版，兩步驟照舊', async () => {
+  const { page, errors } = await open({ width: 390, height: 800 });
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('wide')), false);
+  await page.click('#newBtn');
+  await page.waitForSelector('#postDlg', { state: 'visible' });
+  assert.equal(await page.isVisible('#mNext'), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+// 左欄 RD 狀態（rdboard.js）：時間軸、空檔、排這裡、右欄對帳（固定時間 2026-12-04 10:02 本機）
+test('左欄 RD：每 5 分鐘一列、空檔留空列、排這裡改排程時間、右欄 RD 對帳', async () => {
+  const sec = (hm) => Math.floor(new Date('2026-12-04T' + hm + ':00').getTime() / 1000);
+  const rdCalls = [];
+  const { page, errors } = await open({ width: 1920, height: 1000 }, {
+    clock: '2026-12-04T10:02:00', rdCalls,
+    rd: { rows: [{ t: '10:00', text: '4120001/圖文/甲' }, { t: '10:05', text: '4120002/文字/乙' }, { t: '10:20', text: '/文字/' }, { t: '10:30', text: '4120760/圖文/丙' }, { t: '10:31', text: '熱文/丁' }], range: { from: '10:00', to: '10:59' } },
+    sched: [{ id: '111_7', message: '有在 RD', at: sec('10:30'), aid: '4120760', comment: 'pending' }, { id: '111_8', message: '不在 RD', at: sec('10:45'), aid: '4999999', comment: 'pending' }]
+  });
+  await waitPost(page);
+  await page.waitForSelector('#rdBoardBody .rdb-row');
+  assert.deepEqual(rdCalls[0], { date: '2026-12-04', page: 'news' });
+  // 10:00～10:55 共 12 格：有稿 10:00、10:05、10:30（同格兩則）；10:20 是預留格算空檔 → 空檔 9
+  const gaps = await page.$$eval('#rdBoardBody .rdb-row.gap .rdb-t', (a) => a.map((x) => x.textContent));
+  assert.deepEqual(gaps, ['10:10', '10:15', '10:20', '10:25', '10:35', '10:40', '10:45', '10:50', '10:55']);
+  assert.equal(await page.textContent('#rdBoardBody .rdb-stat.warn b'), '9');
+  assert.equal(await page.$$eval('#rdBoardBody .rdb-row:not(.gap)', (a) => a.length), 4, '有稿 4 則（含熱文），預留格不列');
+  assert.ok(await page.isVisible('#rdBoardBody .rdb-now'), '現在時間線');
+  // 10:10 離現在不到 10 分鐘：沒有「排這裡」；10:15 有
+  const place = (t) => page.locator('#rdBoardBody .rdb-row.gap', { hasText: t }).locator('.rdb-place');
+  assert.equal(await place('10:10').count(), 0);
+  await place('10:15').click();
+  assert.match(await page.textContent('#rdBoardBody .rdb-msg'), /先在下方勾選/);
+  await page.click('#pages .chip[data-page="111"] .chip-l');
+  await place('10:15').click();
+  assert.match(await page.textContent('#pages .chip[data-page="111"] .chip-r'), /排程 10:15/);
+  assert.match(await page.textContent('#rdBoardBody .rdb-msg'), /1 個粉專改成排程 10:15/);
+  // 右欄對帳
+  await page.waitForSelector('#listCard .rd-mark');
+  const marks = await page.$$eval('#listCard li[data-aid]', (a) => a.map((li) => [li.dataset.aid, (li.querySelector('.rd-mark') || {}).textContent]));
+  assert.deepEqual(marks.sort(), [['4120760', 'RD ✓'], ['4999999', 'RD 沒有']]);
+  // 重新讀取帶 fresh
+  await page.click('#rdBoardBody .rdb-reload');
+  await page.waitForFunction((n) => true, rdCalls.length);
+  await page.waitForTimeout(200);
+  assert.equal(rdCalls.at(-1).fresh, true);
+  assert.deepEqual(errors, []);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-rd-1920.png') });
+  await page.close();
+});
+
+test('左欄 RD：Apps Script 補丁還沒貼 → 顯示設定提示，其他照常', async () => {
+  const { page, errors } = await open({ width: 1920, height: 1000 });
+  await waitPost(page);
+  await page.waitForSelector('#rdBoardBody .rdb-err');
+  assert.match(await page.textContent('#rdBoardBody .rdb-err'), /RD 讀取尚未設定/);
+  assert.equal(await page.$$eval('#listCard .rd-mark', (a) => a.length), 0, '讀不到不顯示對帳');
+  assert.deepEqual(errors, []);
+  await page.close();
+});

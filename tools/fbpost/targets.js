@@ -91,6 +91,14 @@ export function createTargets({ timePop, onChange, defaults = () => [] }) {
     // 勾了但排程時間不合法（已過、太近）的粉專
     lateList: () => pages.filter((p) => sel.get(p.id) && !locked.has(p.id) && late(sel.get(p.id))).map((p) => ({ id: p.id, short: p.short, at: sel.get(p.id).at, msg: check(sel.get(p.id).at).msg })),
     lockedIds: () => [...locked],
+    // 寬版左欄「排這裡」：已勾選（未鎖住）的粉專全部改成排程到 ms；回傳改了幾個
+    scheduleChecked(ms) {
+      if (timePop.isOpen()) timePop.close();
+      let n = 0;
+      for (const [id, s] of sel) { if (!s.on || locked.has(id)) continue; s.sched = true; s.at = ms; n++; paint(id); }
+      if (n) onChange();
+      return n;
+    },
     repaint() { for (const id of nodes.keys()) paint(id); },
     // 值班粉專改了：重排（值班排前面）；還沒勾任何粉專時才套用勾選（不蓋掉正在編輯的勾選）
     applyDefaults() {

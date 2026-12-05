@@ -65,7 +65,7 @@ function rowBase(it, whenMs, pageName, preview) {
   body.append(m, meta);
   const when = document.createElement('div'); when.className = 'when'; when.textContent = fmtDay(whenMs);
   li.append(preview || thumb(it.picture), body, when);
-  li._setWhen = (ms) => { when.textContent = t2.textContent = fmtDay(ms); };
+  li._setWhen = (ms) => { when.textContent = t2.textContent = fmtDay(ms); if (li.dataset.aid) { li.dataset.at = String(Math.floor(ms / 1000)); paintRdMark(li); } };
   return li;
 }
 // 「編輯」尚未推出：先放按鈕、不能按（2026-11-18 使用者選 A）
@@ -243,6 +243,21 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex }) {
 // history：送出記錄（只在這個瀏覽器，7 天）；onResend(記錄)：再發一次；getDuty()：值班粉專 id 陣列（第一個＝預設）
 const NO_REC = '沒有記錄：只有這台電腦、這個瀏覽器 7 天內送出的貼文才能再發一次';
 // onDirect(貼文, 粉專, 按鈕)：幫直出（已發佈）
+// 寬版左欄 RD 對帳（rdboard.js）：已排程列加「RD ✓／RD 沒有」；RD 讀不到或沒文章 ID 不顯示
+let rdBoard = null, rdPageOf = () => '';
+function paintRdMark(li) {
+  const old = li.querySelector('.rd-mark'); if (old) old.remove();
+  const aid = li.dataset.aid, at = Number(li.dataset.at), code = rdPageOf(li.dataset.page);
+  if (!rdBoard || !aid || !at || !code) return;
+  const d = new Date(at * 1000), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const ids = rdBoard.idsFor(day, code); if (!ids) return;
+  const m = document.createElement('span'); const has = ids.has(aid);
+  m.className = 'rd-mark ' + (has ? 'ok' : 'miss'); m.textContent = has ? 'RD ✓' : 'RD 沒有';
+  m.title = has ? 'RD 裡有這篇文章 ID' : 'RD 這天沒有這篇文章 ID';
+  const kind = li.querySelector('.meta .kind'); if (kind) kind.after(m);
+}
+document.addEventListener('fbpost:rd-day', () => { for (const li of document.querySelectorAll('li[data-aid]')) paintRdMark(li); });
+
 export function createManage({ tb, history = null, onResend = null, onDirect = null, getDuty = () => [] }) {
   const recIndex = () => (history ? history.index() : Promise.resolve(new Map()));
   function resendBtn(it, idx) {
@@ -283,6 +298,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     sort: (items) => [...items].sort((a, b) => byAt(a.at, b.at, $('schedSort').value)),
     build(it, { page, pageName, idx, L }) {
       const li = rowBase(it, it.at * 1000, pageName); li.dataset.at = String(it.at || '');
+      if (it.aid) { li.dataset.aid = it.aid; li.dataset.page = page; paintRdMark(li); }
       const acts = document.createElement('div'); acts.className = 'acts';
       const edit = document.createElement('div'); edit.className = 'edit'; edit.hidden = true;
       // 改時間：日期（內建選擇器）＋時間（文字框，同新增發文：打 4 碼自動補冒號、↑↓ 每次 10 分、打錯標紅不送出、Enter 送出）
@@ -470,7 +486,9 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       applyDefault();
       if ($('schedPage').value !== before) { sched.show(); pub.show(); }
     },
+    setRdBoard(b) { rdBoard = b; },
     setPages(pages) {
+      rdPageOf = (id) => ((pages.find((p) => p.id === id) || {}).rd || '');
       for (const id of ['schedPage', 'pubPage']) {
         const el = $(id), keep = el.value; el.textContent = '';
         for (const p of pages) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.short; el.append(o); }

@@ -14,10 +14,14 @@ export async function pageToken(env, pageId) {
 }
 
 // sync：順便校正計時器（已排程帶 { at }、已發佈帶 { published: true }），不另打臉書
-async function commentState(env, id, sync = null) {
+// 文章 ID（給排程發布左欄 RD 對帳）：第 1 則留言的文章網址最後一段數字
+const AID_RE = /https?:\/\/[^\s]*?\/(\d{5,})(?:[?#/\s]|$)/;
+export const aidOf = (d) => { const m = d && Array.isArray(d.items) && d.items[0] && AID_RE.exec(String(d.items[0].message || '')); return m ? m[1] : null; };
+async function commentState(env, id, sync = null, out = null) {
   if (!env.FB_TIMER) return 'none';
   try {
     const d = await timerStatus(env, id, sync);
+    if (out) out.aid = aidOf(d);
     // 失敗累計 ≥2 次或已失敗：回物件（前端紅字＋「重新留言」）；其他照舊回狀態字串
     if (d && d.alert) return { status: d.status || 'pending', alert: true, seq: d.alert.seq, error: d.alert.error, failed: d.alert.failed };
     // 第 1 則留言移除預覽（實驗功能）結果：tried｜failed
@@ -51,7 +55,9 @@ export async function listScheduled(env, page, token, after) {
   const out = [];
   for (const p of d.data || []) {
     const at = toSec(p.scheduled_publish_time);
-    out.push({ id: String(p.id), message: p.message || '', at, picture: p.full_picture || null, kind: kindOf(p), comment: await commentState(env, String(p.id), at ? { at } : null) });
+    const x = {};
+    const comment = await commentState(env, String(p.id), at ? { at } : null, x);
+    out.push({ id: String(p.id), message: p.message || '', at, picture: p.full_picture || null, kind: kindOf(p), comment, ...(x.aid ? { aid: x.aid } : {}) });
   }
   return { items: out, next: nextOf(d) };
 }

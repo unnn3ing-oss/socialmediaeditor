@@ -3,16 +3,30 @@
 import { $, errText } from './util.js';
 import { busy as fxBusy, idle as fxIdle } from '../../ui/fx.js';
 
+// 寬版（html.wide，滿版三欄，wide.js）：新增發文是中欄的一般區塊，常駐、不是遮罩彈窗——
+//   不設背景 inert、不鎖捲動、Esc／close() 不關閉；onOpen 只在進入寬版的第一次載入時做；
+//   進出寬版用 enterWide()／leaveWide()（離開寬版＝變回彈窗，內容保留，× 可關）
 export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
-  const veil = $('postDlg'), btn = $('newBtn');
+  const veil = $('postDlg'), btn = $('newBtn'), root = document.documentElement;
+  const wide = () => root.classList.contains('wide');
   const bg = () => document.querySelectorAll('main.fp, main.off');
+  let wideDone = false;   // 這一次寬版的 onOpen 已做過
   const open = () => {
-    veil.hidden = false; document.body.classList.add('no-scroll');
+    veil.hidden = false;
+    const link = $('link');
+    if (wide()) {
+      // 常駐：只有第一次載入做 onOpen（收背景送出清單、擺即時狀態…）；再發一次／幫直出帶入後只把焦點給網址
+      link.focus({ preventScroll: true });
+      if (!wideDone) { wideDone = true; if (onOpen) onOpen(); }
+      return;
+    }
+    document.body.classList.add('no-scroll');
     for (const el of bg()) el.inert = true;
-    const link = $('link'); link.focus(); link.scrollIntoView({ block: 'nearest' });
+    link.focus(); link.scrollIntoView({ block: 'nearest' });
     if (onOpen) onOpen();
   };
   const close = () => {
+    if (wide()) return;   // 寬版常駐，不關
     veil.hidden = true; document.body.classList.remove('no-scroll');
     for (const el of bg()) el.inert = false;
     btn.focus();
@@ -84,11 +98,33 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     }
     open();
   });
+  // 進入寬版：先把彈窗狀態收乾淨（inert、鎖捲動），載入新增發文期間中欄顯示骨架，載完才顯示內容
+  async function enterWide() {
+    document.body.classList.remove('no-scroll');
+    for (const el of bg()) el.inert = false;
+    wideDone = false;
+    veil.hidden = false;
+    root.classList.add('wide-loading');
+    try { if (beforeOpen) await beforeOpen(); }
+    catch (e) { $('pagesState').textContent = '載入新增發文失敗：' + errText(e); }
+    root.classList.remove('wide-loading');
+    if (wide()) open();   // 載入期間又離開寬版就不開
+  }
+  // 離開寬版（變窄、變側邊欄）：正在看的新增發文（內容都在）變回彈窗，× 可關；還在載入就先收起來
+  //   不呼叫 onClose／onOpen：那是「關掉彈窗後回列表刷新」「開窗時收背景清單」，這裡只是版面換了
+  function leaveWide() {
+    const loading = root.classList.contains('wide-loading');
+    root.classList.remove('wide-loading');
+    wideDone = false;
+    if (loading || veil.hidden) { veil.hidden = true; return; }
+    document.body.classList.add('no-scroll');
+    for (const el of bg()) el.inert = true;
+  }
   $('dlgClose').addEventListener('click', close);
   // Esc：排程時間小視窗或確認對話開著時由它們自己處理
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.key !== 'Escape' || veil.hidden || !$('timePop').hidden || !$('tpMenu').hidden || !$('bgqPop').hidden || $('cfDlg').open || $('dutyDlg').open) return;
+    if (e.defaultPrevented || e.key !== 'Escape' || veil.hidden || wide() || !$('timePop').hidden || !$('tpMenu').hidden || !$('bgqPop').hidden || $('cfDlg').open || $('dutyDlg').open) return;
     close();
   });
-  return { open, close, isOpen: () => !veil.hidden };
+  return { open, close, enterWide, leaveWide, isOpen: () => !veil.hidden };
 }

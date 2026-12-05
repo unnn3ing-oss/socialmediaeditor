@@ -84,3 +84,70 @@ test('設定檢查：Workspace 網址可用、前後空白去掉、金鑰不限�
   assert.equal(rundownState({ RUNDOWN_TOKEN: 'k' }), 'url');
   assert.equal(rundownState({ RUNDOWN_URL: U, RUNDOWN_TOKEN: '   ' }), 'token');
 });
+
+// ---- 讀取某天 RD（/rundown/day）與檢查時段設定（/admin/fb/rd-grid）----
+const D = (o = {}) => ({ date: '2026-12-04', page: 'news', ...o });
+
+test('rundown/day：轉送 action day、清洗 rows、回 range（預設 08:00～23:59）', async (t) => {
+  const rows = [{ t: '08:05', text: '4051/圖文/a' }, { t: '8:5', text: 'bad' }, { t: '09:00', text: 'x'.repeat(150) }, { t: '10:00', text: 5 }];
+  const { f, h, call } = await setup(t, () => ({ ok: true, rows }));
+  const r = await call('/rundown/day', await h('company', true), D());
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.data.range, { from: '08:00', to: '23:59' });
+  assert.equal(r.body.data.rows.length, 2);
+  assert.equal(r.body.data.rows[1].text.length, 100);
+  assert.deepEqual(f.calls[0].body, { token: 'rd-token-123456', action: 'day', date: '2026-12-04', page: 'news' });
+});
+
+test('rundown/day：參數驗證（日期、page、fresh 型別、舊憑證 401）', async (t) => {
+  const { f, h, call } = await setup(t, () => ({ ok: true, rows: [] }));
+  const H = await h('company', true);
+  for (const b of [D({ date: '2026/12/04' }), D({ page: 'gkk' }), D({ fresh: 'yes' }), {}]) assert.equal((await call('/rundown/day', H, b)).status, 400, JSON.stringify(b));
+  assert.equal(f.calls.length, 0);
+  assert.equal((await call('/rundown/day', await h('company', false), D())).status, 401);
+});
+
+test('rundown/day：KV 快取 60 秒命中不再打 Apps Script；fresh 略過讀取但會更新', async (t) => {
+  let n = 0;
+  const { f, env, h, call } = await setup(t, () => ({ ok: true, rows: [{ t: '08:00', text: 'v' + ++n }] }));
+  const H = await h('company', true);
+  assert.equal((await call('/rundown/day', H, D())).body.data.rows[0].text, 'v1');
+  assert.equal((await call('/rundown/day', H, D())).body.data.rows[0].text, 'v1');
+  assert.equal(f.calls.length, 1);
+  assert.equal((await call('/rundown/day', H, D({ page: 'ent' }))).body.data.rows[0].text, 'v2');   // 不同粉專各自快取
+  assert.equal((await call('/rundown/day', H, D({ fresh: true }))).body.data.rows[0].text, 'v3');
+  assert.equal((await call('/rundown/day', H, D())).body.data.rows[0].text, 'v3');
+  assert.ok(await env.CACHE.get('rd:day:2026-12-04:news'));
+});
+
+test('rundown/day：沒綁 KV 也能用；未設定 → rundown_off', async (t) => {
+  const a = await setup(t, () => ({ ok: true, rows: [] }));
+  delete a.env.CACHE;
+  assert.equal((await a.call('/rundown/day', await a.h('company', true), D())).status, 200);
+  const b = await setup(t, () => ({ ok: true }), { RUNDOWN_URL: '' });
+  const r = await b.call('/rundown/day', await b.h('company', true), D());
+  assert.equal(r.status, 503); assert.equal(r.body.code, 'rundown_off');
+});
+
+test('rundown/day：Apps Script 還沒貼補丁（不支援的動作）→ rundown_noread；其他錯誤 rundown_failed', async (t) => {
+  const a = await setup(t, () => ({ ok: false, error: '不支援的動作' }));
+  const r = await a.call('/rundown/day', await a.h('company', true), D());
+  assert.equal(r.status, 502); assert.equal(r.body.code, 'rundown_noread'); assert.match(r.body.error, /rdread|rundown-gs-read/);
+  const b = await setup(t, () => ({ ok: false, error: '找不到 2026/12 分頁' }));
+  const r2 = await b.call('/rundown/day', await b.h('company', true), D());
+  assert.equal(r2.body.code, 'rundown_failed'); assert.match(r2.body.error, /分頁/);
+});
+
+test('管理頁 rd-grid：預設、存取、驗證（from<to、HH:MM）、只給管理憑證', async (t) => {
+  const { h, call } = await setup(t, () => ({ ok: true, rows: [] }));
+  const A = await h('admin');
+  assert.deepEqual((await call('/admin/fb/rd-grid', A)).body.data, { from: '08:00', to: '23:59' });
+  for (const b of [{ from: '9:00', to: '23:00' }, { from: '10:00', to: '10:00' }, { from: '12:00', to: '08:00' }, { from: '08:00', to: '24:00' }, { from: 8, to: 9 }, {}]) assert.equal((await call('/admin/fb/rd-grid', A, b)).status, 400, JSON.stringify(b));
+  const s = await call('/admin/fb/rd-grid', A, { from: '07:30', to: '22:00' });
+  assert.deepEqual(s.body.data, { from: '07:30', to: '22:00' });
+  assert.deepEqual((await call('/admin/fb/rd-grid', A)).body.data, { from: '07:30', to: '22:00' });
+  assert.equal((await call('/admin/fb/rd-grid', await h('company', false), { from: '07:30', to: '22:00' })).status, 401);
+  // 之後 /rundown/day 的 range 跟著設定（設定快取 60 秒，同一執行個體存檔已清除）
+  const d = await call('/rundown/day', await h('company', true), D());
+  assert.deepEqual(d.body.data.range, { from: '07:30', to: '22:00' });
+});

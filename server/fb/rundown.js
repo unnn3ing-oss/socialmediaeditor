@@ -1,5 +1,6 @@
 // 排入 Rundown：驗格式後補 RUNDOWN_TOKEN 轉給 FB RUNDOWN 的 Apps Script（gas/rundown.gs，在 -schedulenewnet，不改）
 import { ok, fail } from '../core/http.js';
+import { ensureSettings, cached, forget } from '../core/once.js';
 
 // 個人帳號 …/macros/s/<ID>/exec；Google Workspace 帳號 …/a/macros/<網域>/s/<ID>/exec
 const URL_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[A-Za-z0-9.-]+\/|macros\/)s\/[\w-]+\/exec$/;
@@ -47,6 +48,7 @@ async function forward(env, body) {
     j = await r.json().catch(() => null);
   } catch { j = null; }
   if (!j || typeof j !== 'object') return { code: 'rundown_failed', error: 'Rundown 的 Apps Script 沒有回 JSON（確認部署的「誰可以存取」是「所有人」）。' };
+  if (!j.ok && /不支援的動作/.test(String(j.error || ''))) return { code: 'rundown_noread', error: '' };
   if (!j.ok) return { code: 'rundown_failed', error: 'Rundown：' + String(j.error || '失敗').slice(0, 200) };
   return { ok: true, data: j };
 }
@@ -60,6 +62,53 @@ export async function rundownAdd(request, env, body) {
   return ok(request, env, { results: Array.isArray(r.data.results) ? r.data.results : [] });
 }
 
+// ---- 讀取某天某粉專的 RD（排程發布左欄檢查時段；2026-12-04）----
+// 檢查時段設定：fb_settings k='rd_grid' { from:'HH:MM', to:'HH:MM' }，預設 08:00～23:59；讀不到或壞掉用預設
+const GRID_KEY = 'rd_grid';
+const DEF_RANGE = { from: '08:00', to: '23:59' };
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const validRange = (b) => !!b && typeof b.from === 'string' && typeof b.to === 'string' && HHMM.test(b.from) && HHMM.test(b.to) && b.from < b.to;
+async function readRange(env) {
+  if (!env.DB) return { ...DEF_RANGE };
+  try {
+    await ensureSettings(env);
+    const r = await cached(env.DB, GRID_KEY, 60000, async () => {
+      const row = await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(GRID_KEY).first();
+      return row ? row.v : null;
+    });
+    const v = r ? JSON.parse(r) : null;
+    return validRange(v) ? { from: v.from, to: v.to } : { ...DEF_RANGE };
+  } catch { return { ...DEF_RANGE }; }
+}
+async function saveRange(env, b) {
+  await ensureSettings(env);
+  const v = JSON.stringify({ from: b.from, to: b.to });
+  await env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated').bind(GRID_KEY, v, Date.now()).run();
+  forget(env.DB, GRID_KEY);
+  return { from: b.from, to: b.to };
+}
+// 只留格式正確的列（最多 800、t＝HH:MM、text 截 100 字）
+const cleanRows = (rows) => (Array.isArray(rows) ? rows : []).slice(0, 800)
+  .filter((r) => r && typeof r.t === 'string' && HHMM.test(r.t) && typeof r.text === 'string')
+  .map((r) => ({ t: r.t, text: r.text.slice(0, 100) }));
+const NOREAD = 'RD 讀取尚未設定：請貼上 docs/rundown-gs-read.md 的補丁並重新部署';
+
+// body：{ date:'YYYY-MM-DD', page, fresh? }；KV 快取 60 秒（fresh 略過讀取、仍寫入）
+export async function rundownDay(request, env, body, ctx) {
+  const b = body || {};
+  if (!PAGES.includes(b.page) || typeof b.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || (b.fresh !== undefined && typeof b.fresh !== 'boolean')) return fail(request, env, 'bad_request');
+  if (!rundownReady(env)) return fail(request, env, 'rundown_off');
+  const key = `rd:day:${b.date}:${b.page}`;
+  if (!b.fresh && env.CACHE) {
+    try { const hit = await env.CACHE.get(key); if (hit) { const c = JSON.parse(hit); if (c && Array.isArray(c.rows)) return ok(request, env, { rows: c.rows, range: await readRange(env) }, { 'cache-control': 'no-store' }); } } catch { /* 快取壞掉就重讀 */ }
+  }
+  const r = await forward(env, { action: 'day', date: b.date, page: b.page });
+  if (!r.ok) return fail(request, env, r.code, r.code === 'rundown_noread' ? NOREAD : r.error);
+  const rows = cleanRows(r.data.rows);
+  if (env.CACHE) { try { await env.CACHE.put(key, JSON.stringify({ rows }), { expirationTtl: 60 }); } catch { /* 寫不進去不影響 */ } }
+  return ok(request, env, { rows, range: await readRange(env) }, { 'cache-control': 'no-store' });
+}
+
 // 管理頁（已通過管理憑證）
 export async function adminRundown(request, env, path) {
   if (path === '/admin/rundown' && request.method === 'GET') { const state = rundownState(env); return ok(request, env, { configured: state === 'ok', state }); }
@@ -68,6 +117,15 @@ export async function adminRundown(request, env, path) {
     const r = await forward(env, { action: 'ping' });
     if (!r.ok) return fail(request, env, r.code, r.error);
     return ok(request, env, { title: String(r.data.title || ''), sheets: Array.isArray(r.data.sheets) ? r.data.sheets.slice(0, 6).map(String) : [] });
+  }
+  if (path === '/admin/fb/rd-grid') {
+    if (request.method === 'GET') return ok(request, env, await readRange(env));
+    if (request.method === 'POST') {
+      const b = await request.json().catch(() => null);
+      if (!validRange(b)) return fail(request, env, 'bad_request', '時間要是 HH:MM，而且開始要早於結束。');
+      if (!env.DB) return fail(request, env, 'bad_request', '後端沒有綁定資料庫。');
+      return ok(request, env, await saveRange(env, b));
+    }
   }
   return null;
 }

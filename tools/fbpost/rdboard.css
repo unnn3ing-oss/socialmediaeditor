@@ -1,0 +1,58 @@
+/* 寬版左欄「RD 狀態」（rdboard.js）：由上而下時間軸，每 5 分鐘一列，空檔留空列 */
+#rdBoardBody { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.rdb-head { padding: var(--space-4, 16px) var(--space-4, 16px) var(--space-2, 8px); border-bottom: 1px solid var(--line, #dce2ea); flex: none; }
+.rdb-title { display: flex; align-items: center; gap: var(--space-2, 8px); margin: 0; font-size: 15px; }
+.rdb-title .rdb-reload { margin-left: auto; }
+.rdb-reload, .rdb-nav { height: 30px; min-height: 30px; padding-inline: 10px; font-size: 13px; border-radius: 8px; }
+.rdb-date { display: flex; align-items: center; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
+.rdb-day { flex: 1; text-align: center; font-weight: 600; font-size: 13px; }
+.rdb-seg { margin-top: var(--space-2, 8px); display: flex; }
+.rdb-seg button { flex: 1; min-width: 0; padding-inline: 4px; white-space: nowrap; }
+.rdb-sum { display: flex; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
+.rdb-stat { flex: 1; min-width: 0; border-radius: 10px; padding: 6px 10px; background: #f8fafc; border: 1px solid #eef1f5; }
+.rdb-stat-l { display: block; font-size: 12px; color: #667085; white-space: nowrap; }
+.rdb-stat b { font-size: 17px; }
+.rdb-stat.warn { background: #fff5f4; border-color: #fecdca; }
+.rdb-stat.warn b { color: #b42318; }
+.rdb-meta { margin-top: 6px; font-size: 12px; color: #667085; }
+.rdb-list { flex: 1; min-height: 0; overflow: auto; }
+.rdb-hour { display: flex; justify-content: space-between; padding: 5px var(--space-4, 16px); font-size: 12px; font-weight: 700; color: #475467; background: #f8fafc; border-bottom: 1px solid #eef1f5; }
+.rdb-hour .bad { color: #b42318; }
+.rdb-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--space-2, 8px); align-items: center; min-height: 30px; padding: 2px var(--space-4, 16px); font-size: 12.5px; border-bottom: 1px solid #f5f6f8; }
+.rdb-t { font-weight: 700; font-variant-numeric: tabular-nums; }
+.rdb-tx { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rdb-row.past { opacity: .55; }
+.rdb-row.gap .rdb-tx { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 0 8px; border: 1.5px dashed #f97066; border-radius: 6px; background: #fff8f7; color: #b42318; }
+.rdb-row.gap .rdb-t { color: #b42318; }
+.rdb-row.gap.past .rdb-tx { border-color: #d0d5dd; background: #fff; color: #98a2b3; }
+.rdb-row.gap.past .rdb-t { color: #98a2b3; }
+.rdb-place { margin-left: auto; min-height: 0; height: 20px; padding: 0 8px; border-radius: 6px; border: 1px dashed #84adff; background: #fff; color: var(--accent, #155eef); font: 600 12px/1 inherit; font-family: inherit; cursor: pointer; }
+.rdb-place:hover { background: var(--accent-soft, #eaf1ff); }
+.rdb-now { display: flex; align-items: center; gap: var(--space-2, 8px); padding: 4px var(--space-4, 16px); color: var(--accent, #155eef); font-size: 12px; font-weight: 600; }
+.rdb-now::after { content: ""; flex: 1; height: 2px; border-radius: 2px; background: var(--accent, #155eef); }
+.rdb-fold { display: flex; width: 100%; gap: var(--space-2, 8px); align-items: center; padding: 8px var(--space-4, 16px); border: 0; border-bottom: 1px solid #eef1f5; background: #f8fafc; color: #475467; font: 12.5px/1.4 inherit; font-family: inherit; text-align: left; cursor: pointer; min-height: 0; border-radius: 0; }
+.rdb-fold b { margin-left: auto; color: var(--accent, #155eef); font-weight: 600; }
+.rdb-err, .rdb-empty { padding: var(--space-4, 16px); font-size: 13px; color: #475467; }
+.rdb-err p { margin: 0 0 var(--space-2, 8px); color: #b42318; }
+.rdb-sk-t { width: 36px; height: 14px; border-radius: 4px; }
+.rdb-sk-x { height: 14px; border-radius: 4px; }
+/* 種類標籤 */
+.rdb-row .badge { display: inline-block; font-size: 11px; line-height: 16px; border-radius: 6px; padding: 0 6px; font-weight: 600; }
+.b-blu { background: var(--accent-soft, #eaf1ff); color: var(--accent, #155eef); }
+.b-grn { background: #dcfae6; color: #067647; }
+.b-yel { background: #fef0c7; color: #93370d; }
+.b-gry { background: #f2f4f7; color: #667085; }
+/* 右欄已排程對帳標記（manage.js） */
+.rd-mark { display: inline-block; font-size: 11px; line-height: 16px; border-radius: 6px; padding: 0 6px; font-weight: 600; margin-left: 4px; }
+.rd-mark.ok { background: #dcfae6; color: #067647; }
+.rd-mark.miss { background: #fef0c7; color: #93370d; }
+.rdb-msg { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--accent-soft, #eaf1ff); color: var(--accent, #155eef); font-size: 12.5px; font-weight: 600; }
+/* B 三欄縮小（左欄 260px）：日期、統計縮小不換行 */
+.rdb-day { white-space: nowrap; }
+html.wide-b .rdb-head { padding-inline: 12px; }
+html.wide-b .rdb-day { font-size: 12.5px; }
+html.wide-b .rdb-stat { padding: 5px 8px; }
+html.wide-b .rdb-stat-l { font-size: 11px; }
+html.wide-b .rdb-stat b { font-size: 15px; }
+html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .rdb-fold { padding-inline: 12px; }
+@media (min-width: 1600px) { html.wide-b .rdb-head, html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .rdb-fold { padding-inline: 16px; } html.wide-b .rdb-stat-l { font-size: 12px; } html.wide-b .rdb-stat b { font-size: 17px; } html.wide-b .rdb-day { font-size: 13px; } }
