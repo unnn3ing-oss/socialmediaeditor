@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="../../ui/fx.css">
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
-<link rel="stylesheet" href="fbpost.css?v=wide3">
+<link rel="stylesheet" href="fbpost.css?v=wide4">
 <link rel="stylesheet" href="rdboard.css?v=1">
 <link rel="stylesheet" href="../../ui/compose/fx.css">
 <script>
@@ -78,7 +78,7 @@
     <span class="grow"></span>
     <button type="button" class="btn btn-primary btn-lead new-btn" id="newBtn">＋ 新增發文</button>
     <!-- 滿版三欄（寬版）才出現：版面 A 抽屜／B 三欄縮小，只在視窗 <1600px 顯示 -->
-    <div class="seg wide-seg" id="wideSeg" role="group" aria-label="版面"><button type="button" data-wm="A" aria-pressed="false" title="左右收成側邊條，點了滑出">A 抽屜</button><button type="button" data-wm="B" aria-pressed="true" title="三欄都在，縮小">B 三欄縮小</button></div>
+    <div class="seg wide-seg" id="wideSeg" role="group" aria-label="版面"><button type="button" data-wm="B" aria-pressed="true" title="展開：三欄都顯示" aria-label="展開"><svg viewBox="0 0 20 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1.5" width="18" height="13" rx="2"/><path d="M6.5 1.5v13M13.5 1.5v13"/></svg></button><button type="button" data-wm="A" aria-pressed="false" title="簡潔：左右收成側邊條，點了滑出" aria-label="簡潔"><svg viewBox="0 0 20 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1" y="1.5" width="18" height="13" rx="2"/><path d="M3.5 1.5v13M16.5 1.5v13"/></svg></button></div>
   </header>
   <p class="tok-warn" id="tokWarn" role="alert" hidden></p>
 
@@ -123,6 +123,8 @@
   <button type="button" class="wide-rail rail-l" id="railL" aria-expanded="false" aria-controls="rdBoard"><span class="rail-ar" aria-hidden="true">›</span><span class="rail-t">RD 狀態</span><b class="rail-badge" id="rdRailBadge" hidden></b></button>
   <button type="button" class="wide-rail rail-r" id="railR" aria-expanded="false" aria-controls="listCard"><span class="rail-ar" aria-hidden="true">‹</span><span class="rail-t">已排程／已發佈</span></button>
   <div class="wide-shade" id="wideShade" hidden></div>
+  <button type="button" class="col-grip grip-l" id="gripL" role="separator" aria-orientation="vertical" aria-label="調整 RD 狀態欄寬（左右方向鍵，雙擊恢復）" aria-controls="rdBoard"></button>
+  <button type="button" class="col-grip grip-r" id="gripR" role="separator" aria-orientation="vertical" aria-label="調整已排程／已發佈欄寬（左右方向鍵，雙擊恢復）" aria-controls="listCard"></button>
 </main>
 
 <!-- 新增發文：彈出視窗（隱藏切換，關閉後內容保留）。頂部／中間捲動／底列固定 -->

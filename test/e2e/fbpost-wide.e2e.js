@@ -77,18 +77,20 @@ test('1920：三欄都在，新增發文不用按就看得到，網址欄可輸�
   await page.close();
 });
 
-test('1280：預設 B 三欄縮小；切 A 變側邊條，點左側邊條滑出浮層，Esc 收回；重新整理記得 A', async () => {
+test('1280：預設 B 展開；切 A 簡潔變側邊條，點左側邊條滑出浮層，Esc 收回；重新整理記得 A', async () => {
   const { page, errors } = await open({ width: 1280, height: 800 });
   await waitPost(page);
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains('wide-b')), true);
   assert.equal(await page.isVisible('#wideSeg'), true);
   const l = await box(page, '#rdBoard'), r = await box(page, '#listCard'), c = await box(page, '#postDlg');
-  assert.equal(l.w, 260); assert.equal(r.w, 300);
-  assert.ok(c.w > 600, '中欄：' + c.w);
-  // B：預覽與欄位上下排，預覽最寬 360
-  const cv = await box(page, '#cvWrap'), ln = await box(page, '#link');
-  assert.ok(cv.w <= 361, '預覽寬 ' + cv.w);
-  assert.ok(ln.y > cv.y, '欄位在預覽下方');
+  // 預設 320／380 放不下，兩側按比例縮（1280 → 254／298），中欄留 ≥680
+  assert.equal(l.w, 254); assert.equal(r.w, 298);
+  assert.ok(c.w >= 680, '中欄：' + c.w);
+  // 預覽與欄位一律左右排；套版切換跟著預覽寬
+  const cv = await box(page, '#cvWrap'), ln = await box(page, '#link'), fr = await box(page, '#frameRow');
+  assert.ok(cv.w >= 259 && cv.w <= 401, '預覽寬 ' + cv.w);
+  assert.ok(ln.x > cv.x + cv.w, '欄位在預覽右邊');
+  assert.ok(Math.abs(fr.w - cv.w) <= 2, `套版切換 ${fr.w} 跟預覽 ${cv.w} 同寬`);
   assert.equal(await page.isVisible('#railL'), false);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-1280-b.png') });
   await page.click('#wideSeg [data-wm="A"]');
@@ -103,7 +105,7 @@ test('1280：預設 B 三欄縮小；切 A 變側邊條，點左側邊條滑出�
   await page.click('#railL');
   await page.waitForSelector('#rdBoard', { state: 'visible' });
   await page.waitForFunction(() => document.getElementById('rdBoard').getBoundingClientRect().left >= 0);
-  assert.equal((await box(page, '#rdBoard')).w, 340);
+  assert.equal((await box(page, '#rdBoard')).w, 320);
   assert.equal(await page.isVisible('#wideShade'), true);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-1280-a-open.png') });
   await page.keyboard.press('Escape');
@@ -112,7 +114,7 @@ test('1280：預設 B 三欄縮小；切 A 變側邊條，點左側邊條滑出�
   // 右側邊條＋點遮罩收回
   await page.click('#railR');
   await page.waitForSelector('#listCard', { state: 'visible' });
-  assert.equal((await box(page, '#listCard')).w, 400);
+  assert.equal((await box(page, '#listCard')).w, 380);
   await page.mouse.click(300, 400);
   await page.waitForSelector('#listCard', { state: 'hidden' });
   assert.equal(await page.isVisible('#postDlg'), true, '中欄一直都在');
@@ -230,6 +232,46 @@ test('左欄 RD：Apps Script 補丁還沒貼 → 顯示設定提示，其他照
   await page.waitForSelector('#rdBoardBody .rdb-err');
   assert.match(await page.textContent('#rdBoardBody .rdb-err'), /RD 讀取尚未設定/);
   assert.equal(await page.$$eval('#listCard .rd-mark', (a) => a.length), 0, '讀不到不顯示對帳');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('兩側欄寬可拖曳、記住、雙擊恢復；發文形式切換與右欄分頁同高；中欄先縮輸入框', async () => {
+  const { page, errors } = await open({ width: 1920, height: 1000 });
+  await waitPost(page);
+  // 發文形式切換 34px＝右欄「已排程｜已發佈」
+  const mh = await page.$eval('#modeSeg button', (e) => e.getBoundingClientRect().height);
+  const th = await page.$eval('#listCard .tabs button', (e) => e.getBoundingClientRect().height);
+  assert.equal(mh, th);
+  const cv0 = await box(page, '#cvWrap');
+  assert.equal(cv0.w, 400, '寬螢幕預覽 400');
+  // 拖左欄 +100
+  const g = await box(page, '#gripL');
+  await page.mouse.move(g.x + g.w / 2, g.y + 200); await page.mouse.down();
+  await page.mouse.move(g.x + g.w / 2 + 100, g.y + 200, { steps: 5 }); await page.mouse.up();
+  assert.equal((await box(page, '#rdBoard')).w, 420);
+  assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('tbx.fbpost.colw'))), { l: 420, r: 380 });
+  // 拖右欄到最大：中欄縮，先縮輸入框、預覽維持 400
+  await page.focus('#gripR');
+  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
+  assert.equal((await box(page, '#listCard')).w, 560, '右欄最大 560');
+  assert.equal((await box(page, '#cvWrap')).w, 400, '中欄還夠：預覽不縮');
+  // 重新整理記得
+  await page.reload(); await waitPost(page);
+  assert.equal((await box(page, '#rdBoard')).w, 420);
+  assert.equal((await box(page, '#listCard')).w, 560);
+  // 視窗變窄：中欄最少 640，預覽縮到不低於 260
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await page.waitForTimeout(100);
+  const c = await box(page, '#postDlg'), cv = await box(page, '#cvWrap'), ln = await box(page, '#link');
+  assert.ok(c.w >= 680, '中欄 ' + c.w);
+  assert.ok(cv.w >= 259, '預覽 ' + cv.w);
+  assert.ok(ln.w >= 298, '輸入框 ' + ln.w);
+  // 雙擊恢復預設
+  await page.setViewportSize({ width: 1920, height: 1000 }); await page.waitForTimeout(100);
+  await page.dblclick('#gripL'); await page.dblclick('#gripR');
+  assert.equal((await box(page, '#rdBoard')).w, 320);
+  assert.equal((await box(page, '#listCard')).w, 380);
   assert.deepEqual(errors, []);
   await page.close();
 });
