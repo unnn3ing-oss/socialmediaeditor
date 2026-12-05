@@ -13,17 +13,18 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `server/fb/index.js` | video chunk 量 read／fwd，回 `ms` | ⬜ |
-| `server/fb/ig.js` | ig chunk 同上 | ⬜ |
-| `tools/fbvideo/timing.js`（新） | 純函式 newTiming／addChunk／timingText | ⬜ |
-| `tools/fbvideo/app.js` | sendChunk 計時累計到 `v.timing`，重新上傳歸零 | ⬜ |
-| `tools/fbvideo/ig.js` | 每個 IG 工作 `j.t` 計時 | ⬜ |
-| `tools/fbvideo/editor.js`、`fbvideo.css` | `.up-time` 一行、IG 列耗時 | ⬜ |
-| 測試 | `test/fbvideo-timing.test.js`、server 回 ms、fbvideo e2e | ⬜ |
+| `server/fb/index.js` | video chunk 量 read／fwd，回 `ms` | ✅ |
+| `server/fb/ig.js` | ig chunk 同上 | ✅ |
+| `tools/fbvideo/timing.js`（新） | 純函式 newTiming／addChunk／timingText | ✅ |
+| `tools/fbvideo/app.js` | sendChunk 計時累計到 `v.timing`，重新上傳歸零 | ✅ |
+| `tools/fbvideo/ig.js` | 每個 IG 工作 `j.t` 計時 | ✅ |
+| `tools/fbvideo/editor.js`、`fbvideo.css` | `.up-time` 一行、IG 列耗時 | ✅ |
+| 測試 | `test/fbvideo-timing.test.js`、server 回 ms、fbvideo e2e | ✅ |
 
 ## 下一步
-- [ ] 上表全部
-- [ ] npm test、fbvideo e2e、截圖給使用者
+- [x] 上表全部
+- [x] npm test 974／976（既有：sidepanel opens site、ig「管理頁粉專列表」main 就失敗）、fbvideo e2e 24、build --check、獨立審查通過
+- [ ] 使用者確認畫面後說「推」才併入 main（同 commit 更新 CLAUDE.md 目前進度）
 - [ ] 使用者部署後端（正式＋測試）實測，回報兩段秒數 → 決定 B／C／D
 
 ## 測試
@@ -31,3 +32,8 @@
 
 ## 注意事項
 - 不改上傳流程與分段大小；外掛不升版號；後端需重新部署。
+
+## 審查 Minor（未改）
+- 串流時「轉給臉書」≈總耗時（文案已標同時）。
+- IG 上傳中「已花」要等重畫（每段一次）才更新。
+- 速度 <0.1 MB/秒改顯示 KB/秒。

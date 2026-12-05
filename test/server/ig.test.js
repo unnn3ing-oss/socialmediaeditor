@@ -123,6 +123,7 @@ test('start → chunk（offset、file_size、OAuth）→ 傳完自動排工作 �
   assert.deepEqual(r.body.data.next, { start: 0, end: 8 }, JSON.stringify(r.body));
   r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(8));
   assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(Number.isInteger(r.body.data.ms.read) && Number.isInteger(r.body.data.ms.fwd), '計時：回 ms');
   const up = f.calls.find((c) => c.path === RU);
   assert.equal(up.headers.offset, '0'); assert.equal(up.headers.file_size, '8'); assert.equal(up.headers.authorization, 'OAuth PT111');
   assert.equal(r.body.data.jobs[0].state, 'processing');

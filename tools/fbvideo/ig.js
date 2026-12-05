@@ -1,6 +1,8 @@
 // Instagram（Reels）：和臉書粉專同一份「發布粉專」清單，多一列「〇〇 IG」（粉專有連結 IG 專業帳號才出現）。
 //   送出臉書之後，瀏覽器再把同一支影片分段傳給後端的 IG 流程（/fb/ig/*，說明要在建立 Instagram 影片容器時就帶，所以要等內文確定）。
 //   IG 只支援立即／排程（最多 23 小時內）；草稿、多文、放待排 2359、留言、RD 都沒有。封面沿用影片發布選的那張（只收 JPG）。
+import { newTiming, addChunk } from './timing.js';
+
 export const IG_PREFIX = 'ig:';
 export const isIg = (id) => String(id).startsWith(IG_PREFIX);
 export const IG_MIN_SEC = 3, IG_MAX_SEC = 15 * 60, IG_MAX_SIZE = 300 * 1024 * 1024;
@@ -52,7 +54,7 @@ export async function runIg(tb, v, items, { caption, onChange }) {
 export async function retryIg(tb, v, onChange) {
   const list = (v.ig || []).filter((j) => j.state === 'failed');
   for (const j of list) {
-    Object.assign(j, { state: 'uploading', error: '' });
+    Object.assign(j, { state: 'uploading', error: '', t: null });   // 計時重新算
     // 排程時間已經過了：改成立即發布（後端不收過去的時間）
     if (j.at && j.at * 1000 < Date.now() + IG_MIN_LEAD * 1000) j.at = null;
     onChange();
@@ -63,10 +65,11 @@ export const igRetryable = (v) => !!(v.ig && v.igCaption && v.ig.some((j) => j.s
 
 // 暫時性錯誤（伺服器忙碌、網路斷、5xx）重試；權限／內容錯誤不重試
 const hardErr = (e) => e && /^(bad_request|forbidden|unauthorized|fb_no_perm|fb_forbidden|fb_need_staff|fb_self_pending|fb_bad_time|too_large|not_found)$/.test(e.code || '');
-async function withRetry(fn) {
+async function withRetry(fn, onOk) {
   let err = null;
   for (let k = 0; k <= RETRY; k++) {
-    try { return await fn(); }
+    const t0 = performance.now();
+    try { const r = await fn(); if (onOk) onOk(r, performance.now() - t0, k); return r; }
     catch (e) { err = e; if (hardErr(e)) break; if (k < RETRY) await new Promise((res) => setTimeout(res, (e && e.code === 'busy' ? 3000 : 2000) * (k + 1))); }
   }
   throw err;
@@ -80,7 +83,9 @@ async function uploadOne(tb, v, j, onChange) {
     while (r.next && j.state === 'uploading') {
       if (++guard > 5000) throw new Error('上傳段數太多');
       const { start, end } = r.next;
-      r = set(await withRetry(() => tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true })));
+      if (!j.t) j.t = newTiming();   // 計時：從第一段開始（重新上傳 IG 會重算）
+      r = set(await withRetry(() => tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true }),
+        (res, total, k) => addChunk(j.t, { bytes: end - start, total, ms: res && res.ms, retries: k })));
     }
   } catch (e) { j.state = 'failed'; j.error = (e && e.message) || '上傳失敗'; onChange(); }
 }

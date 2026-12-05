@@ -362,10 +362,13 @@ export function registerIg(route) {
     const q = new URL(request.url).searchParams;
     const ref = q.get('u') || '', page = q.get('p') || '', start = Number(q.get('start'));
     if (!validUploadId(ref) || !/^\d{1,30}$/.test(page) || !Number.isInteger(start) || start < 0) return fail(request, env, 'bad_request');
+    const t0 = Date.now();
     const buf = await readBody(request, IG_CHUNK);
     if (!buf) return fail(request, env, 'too_large');
     if (!buf.length) return fail(request, env, 'bad_request');
-    return out(request, env, await chunkIg(env, ref, page, start, buf));
+    const t1 = Date.now();
+    const r = await chunkIg(env, ref, page, start, buf);
+    return out(request, env, r && !r.error ? { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } } : r);
   }), 'vpost');
   route('GET', /^\/fb\/ig\/status$/, guarded(async (request, env) => {
     const u = new URL(request.url).searchParams.get('ids') || '';

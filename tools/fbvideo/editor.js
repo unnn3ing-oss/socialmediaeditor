@@ -5,6 +5,7 @@ import { createWarnPicker } from '../../ui/warnings.js';
 import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, stripLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
 import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators } from './ig.js';
 import { segmented, sizeText, fmt, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
+import { timingText, dur, speed } from './timing.js';
 
 const MAX_COMMENTS = 3;
 const FIRST_DELAYS = [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 720, 1440];
@@ -338,7 +339,7 @@ export function createEditor(v, ctx) {
 
   // ===== 上傳進度與各粉專狀態：畫在底部工具列（只畫目前選中的影片） =====
   // 這支影片的上傳狀態（編輯區「發布粉專」下方）：一行總結＋每個粉專一行
-  const upBox = q('.up-box'), upMsg = q('.up-msg'), upList = q('.up-list'), upRestart = q('.up-restart');
+  const upBox = q('.up-box'), upMsg = q('.up-msg'), upList = q('.up-list'), upRestart = q('.up-restart'), upTime = q('.up-time');
   upRestart.addEventListener('click', async () => {
     fx.busy(upRestart, '重新上傳中');
     try { await ctx.restart(v); } finally { if (v.upload === 'error') fx.fail(upRestart, '重新上傳'); else fx.idle(upRestart, '重新上傳'); }
@@ -362,6 +363,9 @@ export function createEditor(v, ctx) {
     else if (up.length) text = `上傳中 ${pct}%（${sizeText(done)}／${sizeText(v.size)}）`;
     else text = '上傳完成';
     upMsg.textContent = text;
+    // 計時（找瓶頸用）：這次上傳（同一個 uploadId）的累計
+    const tm = v.timing && v.timing.id === v.uploadId && jobs.length ? timingText(v.timing, { done: !up.length }) : '';
+    upTime.textContent = tm; upTime.hidden = !tm;
     const bad = v.upload === 'error' || jobs.some((j) => ['failed', 'unknown'].includes(j.state) || (j.cross || []).some((c) => ['failed', 'unknown'].includes(c.status)));
     upMsg.classList.toggle('bad', bad);
     upList.textContent = '';
@@ -375,7 +379,9 @@ export function createEditor(v, ctx) {
     for (const j of igJobs) {
       const li = document.createElement('li');
       li.className = ['failed', 'unknown'].includes(j.state) ? 'bad' : '';
-      li.textContent = ctx.pageName(j.page) + '：' + jobText(j)
+      const busy = j.state === 'uploading';
+      const igT = j.t && j.t.n ? ['', (busy ? '已花 ' : '耗時 ') + dur((busy ? Date.now() : j.t.t1) - j.t.t0), speed(j.t.bytes, j.t.t1 - j.t.t0)].filter((x, i) => !i || x).join('．') : '';
+      li.textContent = ctx.pageName(j.page) + '：' + jobText(j) + igT
         + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用' + (j.coverError ? '：' + j.coverError : '') + '）' : '');
       if (j.state === 'published' && j.permalink) {
         const a = document.createElement('a'); a.href = j.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '開啟 IG 貼文 ↗'; a.className = 'log-open';
