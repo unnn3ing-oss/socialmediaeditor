@@ -63,6 +63,8 @@
 
 ## 目前進度
 
+- **RD 時間碼改 12 級 Arial 已併入 main**：`docs/rundown-gs/rdread.js` `rdTimeMark` 分鐘碼＝#3c78d8、12 級、粗體、Arial、置中（排程發布＋影片發布共用）；右邊格被別天稿子佔用維持註記（使用者選 C）。**使用者要重貼 Apps Script 並重新部署**，後端與外掛不動。下一步：影片「僅限台灣」事後設定先做探測（方案 A）＋排程發布列表類型篩選（文字／相片／影片／Reels 分開）。交接：`docs/handoff/2026-12-05-rd-timecode-style.md`。
+
 - **影片發布上傳計時已併入 main**（優化上傳速度方案 A：先量瓶頸）。上傳狀態框多一行「已花／上傳耗時、平均速度、傳到伺服器｜轉給臉書（N 段，重試 N 次）」，IG 列尾加耗時與速度；後端 `/fb/video/chunk`、`/fb/ig/chunk` 回 `ms:{read,fwd}`（串流 `stream:true`），前端 `tools/fbvideo/timing.js`。**後端待部署（正式＋測試）**，外掛不升版號。部署後使用者回報實測數字 → 決定 B（IG 與臉書同時傳）／C（串流轉送改預設）／D（R2 直傳），比較見交接 `docs/handoff/2026-12-05-fbvideo-upload-timing.md`。既有失敗：`test/server/ig.test.js`「管理頁粉專列表…」main 就失敗、待查。
 
 - **影片發布可逐支設定 Facebook 僅限台灣觀看**。每支影片預設關閉，可自行勾選。更新後的 Worker 會在一般影片及 Reels 的發布請求帶入台灣地區限制，並替排程及重新上傳保留設定。這個選項需新版 Worker 才會顯示；已發布影片的地區設定待 Meta 支援確認。
