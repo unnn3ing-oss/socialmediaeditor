@@ -242,13 +242,14 @@ const edCtx = {
   },
   applyAll(v) {
     const list = v.ed.getPages();
+    const collab = v.ed.getIgCollab();
     const want = new Set(list.map((x) => x.page));
     const skipped = [];
     for (const o of S.videos) {
       if (o === v || o.sent) continue;
       const removing = o.ed.selected().filter((p) => !want.has(p));
       if (removing.length && isUploading(o)) { skipped.push(o.ed.titleText() || o.name); continue; }
-      o.ed.setPages(list);
+      o.ed.setPages(list, collab);
       for (const p of removing) dropPage(o, p);
     }
     toast(skipped.length ? `已套用；上傳中沒套用：${skipped.join('、')}` : '已套用發布方式到全部影片');

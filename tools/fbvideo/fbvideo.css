@@ -76,6 +76,12 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
 .caret { margin-left: auto; flex: none; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); }
 .pg-dd[open] .caret { transform: rotate(-135deg); }
 .pg-list { list-style: none; margin: 0; padding: 0; }
+.ig-collab { border-top: 1px solid var(--line); padding: 10px 14px; }
+.ig-merge { width: 20px; height: 20px; vertical-align: middle; accent-color: var(--accent); }
+.ig-collab-fields { display: grid; gap: 8px; margin-top: 8px; }
+.ig-collab-fields label { display: grid; gap: 4px; }
+.ig-collab-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ig-collab-fields p { margin: 0; }
 .pg { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; border-top: 1px solid var(--line); min-height: 48px; }
 .pg-nm { display: flex; align-items: center; gap: 10px; font-weight: 500; min-width: 6em; cursor: pointer; }
 .pg-nm input { width: 20px; height: 20px; accent-color: var(--accent); }

@@ -60,6 +60,53 @@ test('GET /fb/ig/accounts：只列有 IG 的粉專、不回權杖；沒權限時
   assert.match(r.body.data[0].error, /instagram_basic/);
 });
 
+test('管理頁粉專列表：手動略過 IG 快取，含隱藏粉專與個別錯誤，依指定組別查詢', async (t) => {
+  let linked = false;
+  const { env, headers, f } = await setup(t, {
+    'GET /111': () => linked ? IGACCT['GET /111']() : { id: '111' },
+    'GET /222': () => gErr(10, 400, '(#10) requires instagram_basic PT222')
+  });
+  const { savePages } = await import('../../server/fb/pages.js');
+  await savePages(env, [{ id: '222', short: '少康', utm: '', utmText: '', rd: '', order: 0, show: false }]);
+  await call(env, headers, '/fb/ig/accounts');
+  linked = true;
+  const path = '/admin/fb/pagelist';
+  assert.equal((await call(env, headers, path)).status, 403, '系統管理者尚未解鎖');
+  const admin = { authorization: 'Bearer ' + await tokenMod.signToken(env.SESSION_SECRET, 'admin', nowSec() + 600) };
+  const r = await call(env, admin, path);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const [hidden, news] = r.body.data;
+  assert.deepEqual(hidden, { id: '222', name: '少康', shown: false, ig: null, error: hidden.error });
+  assert.match(hidden.error, /instagram_basic/);
+  assert.deepEqual(news, { id: '111', name: '新聞', shown: true, ig: { id: '9001', username: 'tvbs_news' } });
+  assert.doesNotMatch(JSON.stringify(r.body), /PT111|PT222/);
+  assert.equal(f.calls.filter((c) => c.path === '/111').length, 2);
+  const { createProfile, forProfile, savePageTokens } = await import('../../server/fb/tokenstore.js');
+  const { id } = await createProfile(env, '另一組');
+  await savePageTokens(forProfile(env, id), { pages: [{ id: '111', name: '另一組的新聞', token: 'OTHER' }] });
+  linked = false;
+  assert.deepEqual((await call(env, admin, path + '?p=' + id)).body.data, [{ id: '111', name: '另一組的新聞', shown: true, ig: null }]);
+  assert.deepEqual((await call(env, headers, '/fb/ig/accounts')).body.data, [{ page: '111', igId: '9001', username: 'tvbs_news' }], '手動查詢會更新原組別的快取，另一組查不到也不會覆寫');
+});
+
+test('IG 協作者：驗證格式、禁止主帳號自己、建立容器及重建皆沿用同一份名單', async (t) => {
+  const { env, headers, f } = await setup(t, {
+    ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => gErr(100, 400, 'bad chunk')
+  });
+  for (const collaborators of [null, 'abc', ['a', 'b', 'c', 'd'], ['@abc'], ['a-b'], ['TVBS_NEWS']]) {
+    const r = await call(env, headers, '/fb/ig/start', { ...START, collaborators });
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+  }
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 0);
+  assert.equal((await call(env, headers, '/fb/ig/start', { ...START, collaborators: ['TVBS_Ent', 'tvbs_ent', 'news.extra'] })).status, 200);
+  await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(8));
+  assert.equal((await call(env, headers, '/fb/ig/start', START)).status, 200);
+  assert.deepEqual(f.calls.filter((c) => c.path === '/9001/media').map((c) => JSON.parse(c.body.collaborators)),
+    [['tvbs_ent', 'news.extra'], ['tvbs_ent', 'news.extra']]);
+});
+
 test('start → chunk（offset、file_size、OAuth）→ 傳完自動排工作 → 輪詢 FINISHED → media_publish → permalink', async (t) => {
   const { env, headers, f } = await setup(t, { ...IGACCT,
     'POST /9001/media': () => ({ id: '5551', uri: RU }),
@@ -72,6 +119,7 @@ test('start → chunk（offset、file_size、OAuth）→ 傳完自動排工作 �
   const mk = f.calls.find((c) => c.path === '/9001/media');
   assert.equal(mk.body.media_type, 'REELS'); assert.equal(mk.body.upload_type, 'resumable'); assert.equal(mk.body.caption, '內文 #tag'); assert.equal(mk.body.access_token, 'PT111');
   assert.equal(mk.body.cover_url, undefined, '沒選封面不帶');
+  assert.equal(mk.body.collaborators, undefined, '一般發布不帶協作者');
   assert.deepEqual(r.body.data.next, { start: 0, end: 8 }, JSON.stringify(r.body));
   r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(8));
   assert.equal(r.status, 200, JSON.stringify(r.body));

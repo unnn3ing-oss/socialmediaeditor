@@ -25,7 +25,7 @@ import { registerReports } from './reports.js';
 import { registerTrends } from './trends.js';
 import { trendAdminState, saveTrendCfg, cleanTrendCfg } from './sweep.js';
 import { registerThreads } from './threads.js';
-import { registerIg, cachedIgNames } from './ig.js';
+import { registerIg, cachedIgNames, adminPageList } from './ig.js';
 
 // 把例外轉成回應：設定錯誤（fb_off／fb_token）、臉書錯誤（fb_error 附原因）
 export function fbFail(request, env, e) {
@@ -236,6 +236,7 @@ adminRoute('POST', /^\/admin\/fb\/trend$/, async (request, env) => {
   return ok(request, env, await trendAdminState(env));
 });
 adminRoute('GET', /^\/admin\/fb\/status$/, async (request, env) => ok(request, env, await tokenStatus(env)));
+adminRoute('GET', /^\/admin\/fb\/pagelist$/, async (request, env) => ok(request, env, await adminPageList(env), { 'cache-control': 'no-store' }));
 adminRoute('GET', /^\/admin\/fb\/pages$/, async (request, env) => ok(request, env, await listPages(env, { all: true })));
 adminRoute('POST', /^\/admin\/fb\/pages$/, async (request, env) => {
   const pages = validPages(await readJsonBody(request));
@@ -398,14 +399,13 @@ adminRoute('POST', /^\/admin\/fb\/refresh$/, async (request, env) => ok(request,
 // 速率限制：只讀存好的用量（臉書沒有查用量的 API）；粉專名稱用各組存好的粉專對應
 async function usageState(env) {
   const u = await readUsage(env);
-  const names = new Map();
-  try { for (const p of (await pageTokens(env)).values()) names.set(p.id, p.name); } catch { /* 沒權杖也照樣回用量 */ }
+  const tokens = await pageTokens(env).catch(() => new Map());
   // 粉專清單對不到的，再用 IG 帳號快取對（只讀快取、不打臉書；2026-12-04）
   let ig = new Map();
-  try { ig = await cachedIgNames(env, names.keys()); } catch { /* 對不到就算了 */ }
+  try { ig = await cachedIgNames(env, tokens.keys(), tokens); } catch { /* 對不到就算了 */ }
   const pages = Object.entries(u.pages).map(([id, p]) => {
-    const g = !names.has(id) && ig.get(id);
-    return { id, ...p, name: names.get(id) || (g ? '@' + (g.username || id) + '（' + (names.get(g.page) || g.page) + ' 的 IG）' : ''), ...(g ? { ig: true } : {}) };
+    const g = !tokens.has(id) && ig.get(id);
+    return { id, ...p, name: tokens.get(id)?.name || (g ? '@' + (g.username || id) + '（' + (tokens.get(g.page)?.name || g.page) + ' 的 IG）' : ''), ...(g ? { ig: true } : {}) };
   }).sort((a, b) => (b.at || 0) - (a.at || 0));
   return { app: u.app, pages, throttle: u.throttle };
 }
@@ -476,7 +476,7 @@ export async function adminFb(request, env, path, who) {
     try {
       // ?p=<組別>：臉書連線／App 密鑰／重新讀取粉專改作用在指定的權杖組別（預設＝使用中）；只有系統管理者能指定，其他人一律使用中組別
       let e = env;
-      const pid = who && who.role === 'sys' && /^\/admin\/fb\/(status|token|app|refresh)$/.test(path) ? new URL(request.url).searchParams.get('p') : null;
+      const pid = who && who.role === 'sys' && /^\/admin\/fb\/(status|pagelist|token|app|refresh)$/.test(path) ? new URL(request.url).searchParams.get('p') : null;
       if (pid) {
         if (!PROFILE_ID_RE.test(pid) || !(await readProfiles(env)).list.some((x) => x.id === pid)) return fail(request, env, 'bad_request', '找不到這個組別。');
         e = forProfile(env, pid);

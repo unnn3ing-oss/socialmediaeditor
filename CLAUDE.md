@@ -63,6 +63,8 @@
 
 ## 目前進度
 
+- **臉書連線粉專列表與 IG 影片協作 B 已併入 main**。進階設定點「讀取粉專與 IG」，會查指定權杖組別的粉專名稱、ID、工具顯示狀態與 IG 連結。影片發布可「合併成一則 IG 協作」，由主帳號立即發布或排程一則 Reel，最多邀請 3 位，受邀者在 IG App 接受。正式與測試後端待部署，D1 欄位自動補齊。部署後用新聞與娛樂帳號驗證連結及邀請。交接 `docs/handoff/2026-12-05-ig-pagelist-collab.md`。
+
 - **排程發布三欄第二輪（欄寬拖曳＋預覽左右排＋展開／簡潔圖示）已併入 main**：兩側欄寬可拖曳（`#gripL`／`#gripR` 在欄間隙、←→ 16px、雙擊恢復，`wide.js` `fitCols`／`setCol`，localStorage `tbx.fbpost.colw`；左 240～480 預設 320、右 280～560 預設 380，中欄至少 680，放不下時兩側按比例縮、不改存的值；簡潔抽屜寬沿用 `--dl`／`--dr`）；中欄預覽｜輸入框一律左右排（`.compose` `minmax(292px,432px) minmax(332px,1fr)`，先縮輸入框到 300 再縮預覽到 260），套版切換與 T寶列跟預覽同寬；發文形式切換 34px／14px（同右欄分頁）；A／B 改圖示「展開（B）｜簡潔（A）」（文字在 title／aria-label）。fbpost-wide e2e 8、fbpost 相關 118／122（4 項既有）、npm test 925／926（既有）。純網站，不需部署後端、外掛不升版號。交接：`docs/handoff/2026-12-04-fbpost-wide-rd.md`（第二輪段）。
 
 - **總站流量改版＋巡檢 insights 100 修正已併入 main**：數據報表「趨勢 → 總站流量」照使用者給的參考畫面重做。即時＝五張來源卡片（全部／社群／搜尋／LINE／直接‧其他，占比＋細項＋小走勢，來源數字加「~」＝今天各來源占比 × 即時 PV 的估算，GA4 即時報表沒有來源維度為推論）、上一分鐘 PV／分大數字＋線上約（近 5 分鐘活躍）＋近 30 分 PV、對 7 日此時均值（過去 7 天同小時 PV ÷7 ÷60）的狀態膠囊（整數 % 在 ±15% 內＝符合常態）、30 分鐘長條（低於均值淡色、這分鐘綠色、滑鼠提示）；今天＝同樣卡片（實數）、累計瀏覽對 7 日同時段、24 小時長條＋每小時均值虛線、新卡片「臉書導流．哪個粉專帶來流量」（FB 來源的 utm_medium 去尾巴 pic／comments／link／text… 對各粉專 `utm`／`utm_text`）、熱門新聞照舊。分組規則 `server/core/ga4src.js`（純函式：FB／Threads／IG／其他社群、Google（含 news.google.com）／Yahoo／Bing／organic、LINE 新聞／娛樂（medium `enewsline`）、其餘直接／其他）。`server/fb/trends.js`：GA4 改執行個體記憶體快取（不寫 KV；即時 60 秒、今天 120 秒、來源 5 分鐘、7 日基準 1 小時，key 帶台北日期），來源一次查 hour×source×medium 後先聚合，輔助查詢失敗不擋整頁。巡檢：整批讀 insights 遇臉書 100 → 這輪逐篇讀，單篇也 100 的貼文記 `noInsAt`、6 小時內不讀（`trendcalc.js` `NO_INS_MS`）。npm test 967／968（既有 sidepanel opens site）、fbreports e2e 11、獨立審查修正後通過。**尚未用真實 GA4 驗證來源分組與粉專對照**。**後端需重新部署（先測試再正式）**，`wrangler.toml` 不用改，外掛不升版號。交接：`docs/handoff/2026-12-05-site-traffic-redesign.md`。

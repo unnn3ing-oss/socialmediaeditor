@@ -14,6 +14,16 @@ export function igWhy(v) {
   return '';
 }
 export const igRangeText = 'Instagram 排程最多 23 小時內（至少 5 分鐘後）';
+export const igUsernames = (value) => value.split(/[\s,，、]+/).filter(Boolean).map((s) => s.replace(/^@/, '').toLowerCase());
+
+export function igCollaborators(host, guests, input) {
+  if (!host.username || guests.some((p) => !p.username)) return { error: '有勾選的 IG 未取得帳號名稱，請到進階設定重新讀取粉專與 IG。' };
+  const names = [...new Set(guests.map((p) => p.username.toLowerCase()).concat(igUsernames(input)))];
+  if (names.some((s) => !/^[a-z0-9_.]{1,30}$/.test(s))) return { error: 'IG 協作者帳號限 1～30 個英數字、底線或句點。' };
+  if (names.includes(host.username.toLowerCase()) || guests.some((p) => p.igId === host.igId)) return { error: 'IG 發布主帳號不能邀請自己協作。' };
+  if (names.length < 1 || names.length > 3) return { error: '請指定 1～3 位 IG 協作者。' };
+  return { collaborators: names };
+}
 
 // 讀有 IG 的粉專：回 { list: [{ id:'ig:111', short:'新聞 IG', page, igId, username, ig:true }], problems: [原因] }
 export async function loadIgPages(tb, pages) {
@@ -34,7 +44,7 @@ export async function loadIgPages(tb, pages) {
 //   結果：v.ig 每筆 { page, state, uploaded, size, error, permalink, cover, coverError, ... }
 export async function runIg(tb, v, items, { caption, onChange }) {
   v.igCaption = caption;
-  v.ig = items.map((x) => ({ page: x.page, igPage: x.page.slice(IG_PREFIX.length), kind: 'ig', state: 'uploading', uploaded: 0, size: v.size, error: '', permalink: '', at: x.at || null, sent: true }));
+  v.ig = items.map((x) => ({ page: x.page, igPage: x.page.slice(IG_PREFIX.length), kind: 'ig', state: 'uploading', uploaded: 0, size: v.size, error: '', permalink: '', at: x.at || null, collaborators: x.collaborators, sent: true }));
   onChange();
   for (const j of v.ig) await uploadOne(tb, v, j, onChange);
 }
@@ -65,7 +75,7 @@ async function uploadOne(tb, v, j, onChange) {
   const ref = v.sentRef || v.uploadId;
   const set = (r) => { const n = (r && r.jobs && r.jobs[0]) || null; if (n) Object.assign(j, n, { page: j.page }); onChange(); return r; };
   try {
-    let r = set(await withRetry(() => tb.api.call('/fb/ig/start', { method: 'POST', body: { ref, page: j.igPage, name: v.name, size: v.size, caption: v.igCaption, at: j.at || null, duration: Number.isFinite(v.duration) ? v.duration : undefined } })));
+    let r = set(await withRetry(() => tb.api.call('/fb/ig/start', { method: 'POST', body: { ref, page: j.igPage, name: v.name, size: v.size, caption: v.igCaption, at: j.at || null, collaborators: j.collaborators, duration: Number.isFinite(v.duration) ? v.duration : undefined } })));
     let guard = 0;
     while (r.next && j.state === 'uploading') {
       if (++guard > 5000) throw new Error('上傳段數太多');

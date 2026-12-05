@@ -640,6 +640,35 @@ test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點�
 
 // ===== Instagram =====
 const IGA = [{ page: '111', igId: '9001', username: 'tvbs_news' }, { page: '222', igId: '', username: '', error: '缺少 Instagram 權限' }];
+test('Instagram 合併協作：主帳號發布一則，勾選的其他帳號只受邀', async () => {
+  const ig = [IGA[0], { page: '222', igId: '9002', username: 'tvbs_ent' }];
+  const { page, errors, api } = await newPage('admin', undefined, { ig });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_協作.mp4', 'tall'));
+  await page.waitForSelector(ED);
+  await pickPage(page, 'ig:111');
+  await page.locator(ED + ' .ig-merge').check();
+  await page.getByRole('button', { name: '@tvbs_ent' }).click();
+  assert.equal(await page.inputValue(ED + ' .ig-collab-input'), '@tvbs_ent');
+  await pickPage(page, 'ig:222');
+  await page.selectOption(ED + ' .ig-main', 'ig:222');
+  assert.equal(await page.locator(ED + ' .pg-ig').first().locator('.pg-mode').isVisible(), false);
+  assert.match(await page.textContent(ED + ' .ig-collab-auto'), /@tvbs_news/);
+  await page.fill(ED + ' .msg', '小編文\n【協作測試】');
+  await page.click('#sendBtn');
+  await page.getByText(/主帳號不能邀請自己協作/).waitFor();
+  assert.equal(api.igStart.length, 0);
+  await page.fill(ED + ' .ig-collab-input', '@news.extra, @TVBS_NEWS');
+  if (SHOT) await page.locator(ED + ' .pg-dd').screenshot({ path: path.join(SHOT, 'fbvideo-ig-collab.png') });
+  await page.click('#sendBtn');
+  assert.ok(await until(() => api.igStart.length === 1 && api.igChunk.length >= 3, 8000));
+  assert.equal(api.igStart[0].page, '222');
+  assert.deepEqual(api.igStart[0].collaborators, ['tvbs_news', 'news.extra']);
+  assert.equal(api.publish.length, 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有）；發布方式只有立即／排程；只勾 IG 也能送（不呼叫臉書）', async () => {
   const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
   await page.waitForSelector('#app:not([hidden])');

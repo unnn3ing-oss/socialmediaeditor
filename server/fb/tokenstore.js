@@ -221,7 +221,7 @@ export function notePageTokens(env, list, pid = null) {
   for (const p of list) if (p && p.token) m.set(p.token, pid || m.get(p.token) || null);
 }
 export const isPageToken = (env, t) => { const r = rootEnv(env); return !!(r && typeof r === 'object' && handed.has(r) && handed.get(r).has(t)); };
-const tokenProfile = (env, t) => { const r = rootEnv(env); return (r && handed.has(r) && handed.get(r).get(t)) || null; };
+export const tokenProfile = (env, t) => { const r = rootEnv(env); return (r && handed.has(r) && handed.get(r).get(t)) || null; };
 
 // App 密鑰：管理頁存的優先，否則 Secrets FB_APP_ID／FB_APP_SECRET；都沒有或格式不對回 null
 // 回 { appId, secret, source:'admin'|'secret', savedAt }（secret 只給後端用，不能回傳前端）
