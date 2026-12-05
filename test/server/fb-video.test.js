@@ -37,6 +37,45 @@ async function call(env, headers, path, body, raw) {
 const bytes = (n, v = 7) => new Uint8Array(n).fill(v);
 const states = (r) => r.body.data.jobs.map((j) => [j.page, j.state]);
 
+test('台灣區域限制：一般影片和 Reels 的 finish 都帶 TW；一般發文維持原本受眾', async (t) => {
+  const ru = 'https://rupload.facebook.com/video-upload/v27.0/R1';
+  const { env, headers, f } = await setup(t, {
+    'POST video:/111/videos': (c) => c.body.upload_phase === 'start'
+      ? { upload_session_id: 'S1', video_id: 'V1', start_offset: '0', end_offset: '4' }
+      : c.body.upload_phase === 'transfer' ? { start_offset: '4', end_offset: '4' } : { success: true },
+    'POST /111/video_reels': (c) => c.body.upload_phase === 'start' ? { video_id: 'R1', upload_url: ru } : { success: true },
+    ['POST ' + ru]: () => ({ success: true })
+  });
+  assert.equal((await call(env, headers, '/fb/video/settings')).body.data.taiwanOnly, true);
+  const variants = [
+    { uploadId: '1'.repeat(32), kind: 'video', taiwanOnly: true, at: null },
+    { uploadId: '2'.repeat(32), kind: 'reel', taiwanOnly: true, at: nowSec() + 3600 },
+    { uploadId: '3'.repeat(32), kind: 'video', taiwanOnly: false, at: null }
+  ];
+  for (const { uploadId, kind, taiwanOnly, at } of variants) {
+    const form = { uploadId, title: '標題', description: '影片說明', pages: [{ page: '111', at }] };
+    assert.equal((await call(env, headers, '/fb/video/start', { uploadId, kind, size: 4, pages: ['111'] })).status, 200);
+    if (taiwanOnly && kind === 'video') {
+      const cross = await call(env, headers, '/fb/video/publish/tw', { ...form, pages: [{ page: '111', at: null, cross: ['222'] }] });
+      assert.equal(cross.status, 400);
+      assert.match(cross.body.error, /多文/);
+    }
+    const r = await call(env, headers, taiwanOnly ? '/fb/video/publish/tw' : '/fb/video/publish', form);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(states(r), [['111', 'uploading']]);
+    if (taiwanOnly) assert.equal((await call(env, headers, '/fb/video/publish', form)).status, 400, '同一次送出不可清掉已存的限制');
+    assert.equal((await call(env, headers, `/fb/video/chunk?u=${uploadId}&start=0`, undefined, bytes(4))).status, 200);
+  }
+  const finished = f.calls.filter((x) => x.body?.upload_phase === 'finish');
+  assert.equal(finished.length, 3);
+  for (const call of finished.slice(0, 2)) {
+    assert.deepEqual(JSON.parse(call.body.targeting), { geo_locations: { countries: ['TW'] } });
+    assert.equal(call.body.feed_targeting, undefined);
+  }
+  assert.equal(finished[1].body.video_state, 'SCHEDULED');
+  assert.equal(finished[2].body.targeting, undefined);
+});
+
 test('nextRange：取最小 start；同 start 取最大 end；上限 32MB 與檔案大小', async () => {
   const { nextRange, MAX_CHUNK, REEL_CHUNK } = await vm();
   assert.equal(nextRange([], 10), null);

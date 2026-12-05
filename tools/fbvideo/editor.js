@@ -35,6 +35,9 @@ export function createEditor(v, ctx) {
   const el = document.getElementById('edTpl').content.firstElementChild.cloneNode(true);
   const q = (s) => el.querySelector(s);
   const title = q('.title'), msg = q('.msg'), lic = q('.lic'), slug = q('.slug');
+  const taiwanOnly = q('.fb-taiwan-only');
+  function renderTaiwanOption() { taiwanOnly.parentElement.hidden = ctx.settings().taiwanOnly !== true && !taiwanOnly.checked; }
+  renderTaiwanOption();
 
   const st = ctx.settings();
   const t0 = titleFromName(v.name, st);
@@ -415,7 +418,7 @@ export function createEditor(v, ctx) {
 
   return {
     el,
-    kindInfo() { kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover,
+    kindInfo() { kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover, renderTaiwanOption,
     setMeta() { renderCover(); },
     refreshPresets() { cmList.querySelectorAll('select.preset').forEach(presetOptions); },
     titleText: () => title.value.trim(),
@@ -469,6 +472,7 @@ export function createEditor(v, ctx) {
         }
         if (r.mode.value === 'draft') { out.push({ page, at: null, draft: true }); continue; }
         if (r.mode.value === 'cross') {
+          if (taiwanOnly.checked) return { error: '僅限台灣觀看的影片請逐一發布到粉專，不能使用多文發佈。' };
           if (v.kind === 'reel') return { error: 'Reels 不能多文發佈' };
           const cross = r.cross.filter((c) => !(rows.get(c) && rows.get(c).cb.checked));
           if (!cross.length) return { error: `${ctx.pageName(page)} 請選要多文到哪些粉專` };
@@ -491,7 +495,8 @@ export function createEditor(v, ctx) {
         out.push({ page, at });
       }
       if (!out.length) return { error: '請勾選發布粉專' };
-      return { pages: out };
+      if (taiwanOnly.checked && out.every((x) => isIg(x.page))) return { error: '僅限台灣觀看適用於 Facebook，請勾選 Facebook 粉專。' };
+      return { pages: out, taiwanOnly: taiwanOnly.checked };
     },
     // 送出前收集；不合法回 { error }
     collect() {

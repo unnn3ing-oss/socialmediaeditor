@@ -152,7 +152,7 @@ route('POST', /^\/fb\/comment\/retry$/, async (request, env, ctx, m, me) => {
 
 // 影片發布（tools/fbvideo，見 video.js）
 const vout = (request, env, r) => (r.error ? fail(request, env, r.error, r.message) : ok(request, env, r));
-route('GET', /^\/fb\/video\/settings$/, async (request, env) => ok(request, env, await getVideoSettings(env)), 'vview');
+route('GET', /^\/fb\/video\/settings$/, async (request, env) => ok(request, env, { ...await getVideoSettings(env), taiwanOnly: true }), 'vview');
 route('POST', /^\/fb\/video\/start$/, async (request, env, ctx, m, me) => {
   const form = parseStart(await readJsonBody(request, 8192));
   if (!form) return fail(request, env, 'bad_request');
@@ -181,10 +181,11 @@ route('POST', /^\/fb\/video\/cover$/, async (request, env) => {
   if (buf.length < 4) return fail(request, env, 'bad_request');
   return vout(request, env, await saveCover(env, u, buf));
 }, 'vpost');
-route('POST', /^\/fb\/video\/publish$/, async (request, env, ctx, m, me) => {
+// 獨立路徑讓尚未更新的 Worker 拒絕請求，避免把地區限制當成沒看過的欄位忽略。
+route('POST', /^\/fb\/video\/publish(?:\/(tw))?$/, async (request, env, ctx, m, me) => {
   const form = parsePublish(await readJsonBody(request, 300000));
   if (!form) return fail(request, env, 'bad_request');
-  return vout(request, env, await publish(env, form, me.who));
+  return vout(request, env, await publish(env, { ...form, taiwanOnly: m[1] === 'tw' }, me.who));
 }, 'vpost');
 route('POST', /^\/fb\/video\/(stop|drop)$/, async (request, env, ctx, m) => {
   const b = await readJsonBody(request, 4096);

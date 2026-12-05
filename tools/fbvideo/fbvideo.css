@@ -76,6 +76,8 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
 .caret { margin-left: auto; flex: none; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); }
 .pg-dd[open] .caret { transform: rotate(-135deg); }
 .pg-list { list-style: none; margin: 0; padding: 0; }
+.fb-taiwan-option:not([hidden]) { display: flex; align-items: center; gap: 8px; margin-top: 10px; min-height: 32px; }
+.fb-taiwan-only { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .ig-collab { border-top: 1px solid var(--line); padding: 10px 14px; }
 .ig-merge { width: 20px; height: 20px; vertical-align: middle; accent-color: var(--accent); }
 .ig-collab-fields { display: grid; gap: 8px; margin-top: 8px; }

@@ -40,6 +40,8 @@ async function ensure(env) {
   for (const col of ["cover TEXT NOT NULL DEFAULT ''", 'cover_tries INTEGER NOT NULL DEFAULT 0', "cover_error TEXT NOT NULL DEFAULT ''", 'cover_at INTEGER NOT NULL DEFAULT 0', 'draft INTEGER NOT NULL DEFAULT 0', "xpost TEXT NOT NULL DEFAULT '[]'"]) {
     try { await env.DB.prepare('ALTER TABLE fb_video_jobs ADD COLUMN ' + col).run(); } catch { /* 已有 */ }
   }
+  try { await env.DB.prepare('ALTER TABLE fb_video_jobs ADD COLUMN taiwan_only INTEGER NOT NULL DEFAULT 0').run(); }
+  catch (e) { if (!/duplicate column name/i.test(String(e?.message))) throw e; }
   ready.add(env.DB);
 }
 
@@ -261,18 +263,22 @@ export const timeOkFor = (kind, at, now = nowSec()) => at === null || (Number.is
 export async function publish(env, form, who) {
   const list = await rows(env, form.uploadId);
   if (!list.length) return { error: 'not_found' };
+  const taiwanOnly = form.taiwanOnly === true;
   const by = new Map(form.pages.map((x) => [x.page, x]));
+  if (taiwanOnly && form.pages.some((x) => x.cross.length)) return { error: 'bad_request', message: '僅限台灣觀看的影片請逐一發布到粉專，不能使用多文發佈。' };
+  if (list.some((r) => by.has(r.page) && r.sent && Boolean(r.taiwan_only) !== taiwanOnly)) return { error: 'bad_request', message: '影片已送出，無法在同一次上傳變更觀看地區。' };
   if (form.pages.some((x) => !timeOkFor(list[0].kind, x.at))) return { error: 'fb_bad_time', message: list[0].kind === 'reel' ? 'Reels 排程時間必須在 10 分鐘到 29 天之間。' : '影片排程時間必須在 10 分鐘到 6 個月之間。' };
   if (list[0].kind === 'reel' && form.pages.some((x) => x.cross.length)) return { error: 'bad_request' };   // Reels 不能用 API 多文
   for (const r of list) {
     const x = by.get(r.page);
     if (r.sent || !x || !['uploading', 'uploaded'].includes(r.state)) continue;
-    await update(env, r, {
-      sent: 1, title: form.title, description: form.description, at: x.at, draft: x.draft ? 1 : 0,
-      comments: JSON.stringify(x.draft ? [] : form.comments),   // 草稿沒有發布時間，不排留言
-      xpost: JSON.stringify(x.cross.map((page) => ({ page, status: 'pending' }))),
-      who: String(who && who.uid || r.who)
-    });
+    const save = await env.DB.prepare("UPDATE fb_video_jobs SET sent = 1, title = ?, description = ?, at = ?, draft = ?, taiwan_only = ?, comments = ?, xpost = ?, who = ?, updated = ? WHERE upload_id = ? AND page = ? AND sent = 0 AND state IN ('uploading', 'uploaded')")
+      .bind(form.title, form.description, x.at, Number(x.draft), Number(taiwanOnly), JSON.stringify(x.draft ? [] : form.comments),
+        JSON.stringify(x.cross.map((page) => ({ page, status: 'pending' }))), String(who && who.uid || r.who), Date.now(), r.upload_id, r.page).run();
+    if (!save.meta?.changes) {
+      const current = await env.DB.prepare('SELECT sent, taiwan_only FROM fb_video_jobs WHERE upload_id = ? AND page = ?').bind(r.upload_id, r.page).first();
+      if (current?.sent && Boolean(current.taiwan_only) !== taiwanOnly) return { error: 'bad_request', message: '影片已送出，無法在同一次上傳變更觀看地區。' };
+    }
   }
   await finishReady(env, form.uploadId, who);
   return result(env, form.uploadId);
@@ -293,15 +299,16 @@ export async function finishReady(env, uploadId, who) {
     const at = r.at ?? null, draft = !!r.draft;
     if (at !== null && !timeOkFor(r.kind, at)) { await update(env, r, { state: 'failed', error: '排程時間已太近或超過範圍，請重新上傳' }); continue; }
     try {
+      const audience = r.taiwan_only ? { targeting: { geo_locations: { countries: ['TW'] } } } : {};
       if (r.kind === 'video') {
         await graphVideo(env, 'POST', '/' + r.page + '/videos', {
-          upload_phase: 'finish', upload_session_id: r.session_id, title: r.title, description: r.description,
+          upload_phase: 'finish', upload_session_id: r.session_id, title: r.title, description: r.description, ...audience,
           ...(draft ? { published: 'false', unpublished_content_type: 'DRAFT' }
             : at !== null ? { published: 'false', scheduled_publish_time: at, unpublished_content_type: 'SCHEDULED' } : {})
         }, t.token);
       } else {
         await graph(env, 'POST', '/' + r.page + '/video_reels', {
-          upload_phase: 'finish', video_id: r.video_id, title: r.title, description: r.description,
+          upload_phase: 'finish', video_id: r.video_id, title: r.title, description: r.description, ...audience,
           video_state: draft ? 'DRAFT' : at !== null ? 'SCHEDULED' : 'PUBLISHED', ...(at !== null ? { scheduled_publish_time: at } : {})
         }, t.token);
       }

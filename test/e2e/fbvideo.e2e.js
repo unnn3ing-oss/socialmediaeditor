@@ -21,7 +21,7 @@ const file = (name, src = 'wide') => ({ name, mimeType: 'video/mp4', buffer: fs.
 
 async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, opts = {}) {
   const page = await browser.newPage({ viewport });
-  const errors = [], api = { start: [], chunk: [], publish: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [] };
+  const errors = [], api = { start: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [] };
   const igJobs = new Map();   // Instagram 替身：ref:page -> 工作
   const ups = new Map();
   let hold = null;   // 設成 Promise 時，分段請求等它（測試上傳中）
@@ -46,7 +46,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/access') return json({ mode: 'admin' });
     if (p === '/fb/me') return json(opts.me || { admin: true, perms: ['view', 'post', 'edit', 'delete'] });
     if (p === '/fb/presets') return json([{ name: '抽獎', body: '留言抽獎！' }]);
-    if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'] });
+    if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], ...(opts.taiwanOnly ? { taiwanOnly: true } : {}) });
     if (p === '/fb/video/start') {
       const b = JSON.parse(req.postData()); api.start.push(b);
       if (!ups.has(b.uploadId)) ups.set(b.uploadId, { size: b.size, kind: b.kind, name: b.name, pages: {} });
@@ -66,8 +66,9 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       return json(view(id));
     }
     if (p === '/fb/video/cover') { const b = req.postDataBuffer(); api.cover.push([url.searchParams.get('u'), b.length, b[0] === 0xff && b[1] === 0xd8]); return json(view(url.searchParams.get('u'))); }
-    if (p === '/fb/video/publish') {
+    if (p === '/fb/video/publish' || (p === '/fb/video/publish/tw' && opts.taiwanOnly)) {
       const b = JSON.parse(req.postData()); api.publish.push(b);
+      api.publishPaths.push(p);
       const u = ups.get(b.uploadId); u.at = b.pages.find((x) => x.at)?.at ?? null; u.title = b.title; u.drafts = b.pages.filter((x) => x.draft).map((x) => x.page);
       for (const [pg, j] of Object.entries(u.pages)) if (b.pages.some((x) => x.page === pg) && ['uploading', 'uploaded'].includes(j.state)) j.sent = true;
       finish(u);
@@ -123,6 +124,32 @@ test('沒權限：顯示停用頁與原因', async () => {
 });
 
 const ED = '.ed:not([hidden])';
+
+test('每支影片可獨立開關台灣地區限制，預設關閉；舊後端沒有這個選項', async () => {
+  const { page: legacy } = await newPage();
+  const { page, api } = await newPage('admin', undefined, { taiwanOnly: true });
+  try {
+    await legacy.setInputFiles('#fileIn', file('原有影片.mp4'));
+    await legacy.waitForSelector(ED);
+    assert.equal(await legacy.locator(ED + ' .fb-taiwan-option').isHidden(), true);
+    await page.setInputFiles('#fileIn', [file('選台灣.mp4'), file('不限地區.mp4')]);
+    await page.locator('.vq-pick').first().click();
+    const checkbox = page.getByRole('checkbox', { name: 'Facebook 僅限台灣觀看' });
+    assert.equal(await checkbox.isChecked(), false);
+    await checkbox.check();
+    await pickPage(page, '111');
+    await page.locator('.vq-pick').last().click();
+    assert.equal(await checkbox.isChecked(), false);
+    await checkbox.check();
+    await checkbox.uncheck();
+    await pickPage(page, '111');
+    await page.locator('.vq-pick').first().click();
+    assert.equal(await checkbox.isChecked(), true);
+    await page.click('#sendBtn');
+    assert.ok(await until(() => api.publish.length === 2));
+    assert.deepEqual(api.publishPaths, ['/fb/video/publish/tw', '/fb/video/publish']);
+  } finally { await Promise.all([legacy.close(), page.close()]); }
+});
 // 打開右欄「發布粉專」下拉（還沒選粉專時會自動展開，已開就不再點）
 async function openDd(page) {
   const dd = page.locator(ED + ' .pg-dd');

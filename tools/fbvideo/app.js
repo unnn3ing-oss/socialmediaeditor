@@ -105,7 +105,11 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     if (who) { $('whoAmI').textContent = who; $('whoAmI').hidden = false; }
     if (me.tokenWarn && me.tokenWarn.text) { const w = $('tokWarn'); w.textContent = me.tokenWarn.text; w.classList.toggle('bad', me.tokenWarn.level === 'bad'); w.hidden = false; }
   }).catch(() => {});
-  tb.api.call('/fb/video/settings').then((s) => { if (s) { S.settings = s; S.videos.forEach((v) => v.ed.renderTags()); } }).catch(() => {});
+  tb.api.call('/fb/video/settings').then((s) => {
+    if (!s) return;
+    S.settings = s;
+    for (const v of S.videos) { v.ed.renderTags(); v.ed.renderTaiwanOption(); }
+  }).catch(() => {});
   tb.api.call('/fb/presets').then((l) => { S.presets = Array.isArray(l) ? l : []; S.videos.forEach((v) => v.ed.refreshPresets()); }).catch(() => {});
 })();
 
@@ -266,6 +270,7 @@ async function dropPage(v, page) {
   try { apply(v, await tb.api.call('/fb/video/drop', { method: 'POST', body: { uploadId: v.uploadId, page } })); } catch { /* 沒送出就不會發布 */ }
 }
 // 重新上傳：停掉舊的、換新的 uploadId；已送出的，開好工作階段後自動用已送出的內容發布
+const publishVideo = (body, taiwanOnly) => tb.api.call(taiwanOnly ? '/fb/video/publish/tw' : '/fb/video/publish', { method: 'POST', body });
 async function restartUpload(v, quiet) {
   if (v.jobs.length) { try { await tb.api.call('/fb/video/stop', { method: 'POST', body: { uploadId: v.uploadId } }); } catch { /* 沒 finish 就不會發布 */ } }
   v.uploadId = newId(); v.jobs = []; v.upload = 'idle'; v.err = ''; v.stopReq = false; v.next = null;
@@ -278,7 +283,7 @@ async function restartUpload(v, quiet) {
     v.next = r.next;
     apply(v, r);
     await sendCover(v);
-    apply(v, await tb.api.call('/fb/video/publish', { method: 'POST', body }));
+    apply(v, await publishVideo(body, v.sentTaiwanOnly));
     v.sentBody = body; v.rdDone = false;
     pump(); poll();
   } catch (e) { v.upload = 'error'; v.err = errText(e); v.next = null; v.ed.renderUpload(); renderQueue(); }
@@ -545,7 +550,7 @@ $('sendBtn').addEventListener('click', async () => {
     if (p.error) { select(v); v.ed.el.querySelector('.pg-dd').open = true; toast(label + '：' + p.error); return; }
     if (v.upload === 'stopped' || v.upload === 'error') { select(v); toast(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
     const fbPages = p.pages.filter((x) => !isIg(x.page));   // 只勾 Instagram 時 fbPages 空：不呼叫臉書，直接走 IG 流程
-    forms.push({ v, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });
+    forms.push({ v, taiwanOnly: p.taiwanOnly, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });
   }
   sending = true;
   const btn = $('sendBtn');
@@ -554,7 +559,7 @@ $('sendBtn').addEventListener('click', async () => {
   let okN = 0, waitN = 0;
   try {
     await sync();   // 確保每支都開好工作階段
-    for (const [i, { v, body, ig }] of forms.entries()) {
+    for (const [i, { v, body, ig, taiwanOnly }] of forms.entries()) {
       fx.busy(btn, forms.length > 1 ? `送出中（第 ${i + 1}／${forms.length} 支）` : '送出中');
       const name = v.ed.titleText() || v.name;
       if (!body.pages.length) {   // 只發 Instagram：不送臉書、不寫 RD
@@ -570,8 +575,9 @@ $('sendBtn').addEventListener('click', async () => {
       body.uploadId = v.uploadId;
       await sendCover(v);
       try {
-        const r = await tb.api.call('/fb/video/publish', { method: 'POST', body });
+        const r = await publishVideo(body, taiwanOnly);
         v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId;
+        v.sentTaiwanOnly = taiwanOnly;
         v.ed.lock();
         apply(v, r);
         okN++;
