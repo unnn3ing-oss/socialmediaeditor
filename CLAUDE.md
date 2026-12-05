@@ -41,6 +41,12 @@
 - 產生檔（`shell/catalog.json`、`extension/manifest.json`、`extension/routes.gen.js`、`extension/tools/`、`server/routes.gen.js`）**不要手改**，改來源後跑 `node build.js`。
 - 工具內切換功能（分頁、模式）一律用「隱藏」切換，不重建畫面，內容才不會消失。重新整理可以清除內容。
 
+## 設計規範（改畫面時才讀）
+- 先讀 `docs/design/README.md`（索引、優先順序、共用元件、C 批進度），再依範圍讀 `docs/design/UI_UX_DESIGN_RULES.md` 相關 Rule ID。
+- 優先順序：`ui/tokens.css` → `UI_UX_DESIGN_RULES.md` → 11-18 UI 改版規格 → S5／S6 設計稿。
+- 違反規則要依 AI-01 記錄原因、影響、替代方案；交付前看實際渲染（REVIEW-01）。
+- 完成一批 Token 替換就更新 `docs/design/README.md` 的進度表。
+
 ## 公司素材
 - TVBS Logo、粉框藍框、角落緞帶、LINE 黃色標題條、娛樂四格版型、T 寶貼圖等**公司素材絕不能進 repo**（repo 與網站都公開）。只存在後端 R2，輸入公司密碼才拿得到。
 - `tool.json` 的 `assets.<key>.company` 只寫後端的素材代號，不寫檔案路徑。

@@ -1,5 +1,5 @@
 # 設計規範交接入口（方案 A）
-- 狀態：進行中　- 分支：claude/zealous-gates-owwjqj　- 最後更新：2026-12-05
+- 狀態：已完成（待使用者說「推」）　- 分支：claude/zealous-gates-owwjqj　- 最後更新：2026-12-05
 - 使用者原始需求：「目前專案的設計規範可以一樣交接給其他ai繼續開發的嗎」→ 選方案 A。
 
 ## 已定案的決定
@@ -13,12 +13,12 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `CLAUDE.md` | 「設計規範」小節 | ⬜ |
-| `docs/design/README.md` | 索引＋優先順序＋C 批進度 | ⬜ |
-| `AGENTS.md` | 指向 CLAUDE.md | ⬜ |
+| `CLAUDE.md` | 「設計規範」小節 | ✅ |
+| `docs/design/README.md` | 索引＋優先順序＋C 批進度 | ✅ |
+| `AGENTS.md` | 指向 CLAUDE.md | ✅ |
 
 ## 下一步
-- [ ] 寫上述三檔 → `node build.js --check` → commit、推開發分支 → 等使用者說「推」
+- [x] 寫上述三檔 → `node build.js --check` → commit、推開發分支 → 等使用者說「推」
 
 ## 測試
 純文件，只跑 `node build.js --check`。

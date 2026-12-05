@@ -1,0 +1,43 @@
+# 設計規範索引（給接手的 AI）
+
+改畫面（HTML／CSS／互動）前讀這份，再依變更範圍讀下列檔案的相關章節，不必全讀。
+
+## 優先順序（衝突時上面的為準）
+| 順序 | 檔案 | 用途 |
+|---|---|---|
+| 1 | `ui/tokens.css` | 實際的 Token 值（色彩、圓角、`--space-*`、`--fs-*`、`.btn` 變體、骨架 `.sk`） |
+| 2 | `UI_UX_DESIGN_RULES.md` | 規則（Rule ID、MUST／SHOULD、例外、驗收方式）。本專案已記錄的例外寫在各 Rule ID 段落內（例：SPACE-01 的 `--space-snug: 12px`） |
+| 3 | `2026-11-18-ui-refresh-spec.md`、`2026-11-18-ui-refresh-mobile-spec.md` | 全站版面方向：單列 64px 頁首、分類下拉、首頁卡片、工作頁左設定右預覽、手機規範 |
+| 4 | `S5-*.dc.html`、`S6-Buttons.dc.html` | 視覺參考稿，數值以 1～3 為準 |
+| — | `review-2026-12-01.md` | 實測驗收紀錄（REVIEW-01），列出未通過項目與 C 批優先順序 |
+
+## 必用的共用元件（不要另寫一份）
+| 元件 | 檔案 |
+|---|---|
+| 確認框（危險操作紅鈕） | `ui/confirm.js`（`askConfirm`） |
+| 按鈕回饋（轉圈、打勾、抖動、收合） | `ui/fx.js`、`ui/fx.css` |
+| 切換鈕滑塊 | `ui/segslide.*` |
+| 做圖工具底部工具列 | `ui/dock.css` |
+| 連線膠囊 | `ui/connpill.*` |
+| 拼圖／尺寸／浮水印共用 | `ui/imgtool/` |
+| 畫圖核心（canvas 成品） | `ui/compose/` |
+
+## 必守重點（細節查規則原文）
+- 間距只用 4／8／16／24／32／48（`var(--space-*)`），例外 12＝`--space-snug`；2／3／5 光學補償要有理由（SPACE-01／03）。
+- 巢狀圓角：內層 ≤ 外層 − 距離（RADIUS-01／02）。
+- 控制項高度 32／36／40／44／48；手機可按範圍 ≥ 44。
+- 危險操作用 `ui/confirm.js`，預設焦點在「先不要」（IA 5.4）。
+- 工具內切換用「隱藏」，不重建畫面（CLAUDE.md 積木規則）。
+- UI 改動不得改變 canvas 成品（框、字型、尺寸、色彩）。
+- 交付前用 Playwright 看實際渲染，依 AI-01／REVIEW-01 回報；要給使用者確認才截圖。
+
+## C 批進度（間距換 Token、字級換 `--fs-*`）
+2026-12-05 依 `var(--space-` 用量盤點：
+
+| 範圍 | 狀態 |
+|---|---|
+| `admin/admin.css`、`tools/fbpost/fbpost.css` | ✅ 間距已換（C2），字級未換 |
+| `tools/fbpost/rdboard.css`、`tools/fbreports/fbreports.css` | 🚧 部分使用 Token |
+| `tools/design`、`tools/pattern`、`tools/linepush`、`tools/fbvideo`、`tools/ytdl`、`tools/livereq`、`tools/collage`、`tools/resize`、`tools/watermark`、`ui/imgtool/base.css`、`shell/*.css` | ⬜ 未換（C3） |
+
+做完一批就更新這張表。
