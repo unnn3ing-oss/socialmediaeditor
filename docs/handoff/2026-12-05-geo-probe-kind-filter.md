@@ -22,7 +22,7 @@
 - [x] 探測路由（`server/fb/geoprobe.js`，`registerGeoProbe(route, readJsonBody)`）
 - [x] 前端篩選＋探測按鈕（`manage.setAdmin`；側邊欄不顯示探測、控制列分兩行）
 - [x] 測試
-- [ ] 獨立審查
+- [x] 獨立審查（通過；Minor 側邊欄篩選後載入更多已修：`e.vis`）
 - [ ] 使用者部署後端實測（探測結果截圖、VPN 確認、Reels 標記是否正確）
 
 ## 注意事項

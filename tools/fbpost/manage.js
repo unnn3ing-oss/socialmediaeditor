@@ -205,10 +205,12 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
   $(ids.next).onclick = () => { const e = L.entry(); if (e) { e.pageNo++; L.render(); } };
   // ===== 外掛側邊欄：載入更多＋背景先讀 =====
   const pending = new Map();   // 粉專 → 背景先讀中的 Promise
+  const vis = (e) => (e.vis ?? e.items.length);
   function renderSide(page, e, all, ul, ph) {
     const pageName = $(ids.page).selectedOptions[0]?.textContent || '';
     const ctx = { page, pageName, idx, L };
     e.shown = Math.max(SIDE_STEP, e.shown || SIDE_STEP);
+    e.vis = all.length;   // 篩選後看得到的則數（載入更多／背景先讀用這個判斷）
     for (const it of all.slice(0, e.shown)) ul.append(build(it, ctx));
     const rest = all.length > e.shown || !!e.next, b = $(ids.more);
     if (b.getAttribute('aria-busy') !== 'true') b.textContent = '載入更多';
@@ -220,7 +222,7 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
   function prefetch(page) {
     if (!isSide() || document.hidden || pending.has(page) || loading.get(page)) return;
     const e = cache.get(page);
-    if (!e || !e.next || e.items.length - (e.shown || SIDE_STEP) >= SIDE_STEP) return;
+    if (!e || !e.next || vis(e) - (e.shown || SIDE_STEP) >= SIDE_STEP) return;
     // 成功才接著判斷要不要再讀（失敗不連續重打，等使用者按「載入更多」）
     const p = L.more(page, undefined, true).then((ok) => { pending.delete(page); if (ok === true) prefetch(page); return ok; }, () => { pending.delete(page); return false; });
     pending.set(page, p);
@@ -228,16 +230,16 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
   async function sideMore() {
     const page = cur(), b = $(ids.more);
     let e = cache.get(page); if (!e) return;
-    if (e.items.length <= e.shown) {
+    if (vis(e) <= e.shown) {
       if (!e.next) return;
       const want = e.shown;
       fx.busy(b, '載入中');
       if (pending.has(page)) await pending.get(page);   // 背景已在讀：等它
       e = cache.get(page);
-      if (e && e.items.length <= want && e.next) await L.more(page);   // 沒先讀到（或背景失敗）：這次照一般方式讀，失敗會顯示原因
+      if (e && vis(e) <= want && e.next) await L.more(page);   // 沒先讀到（或背景失敗）：這次照一般方式讀，失敗會顯示原因
       fx.idle(b, '載入更多');
       e = cache.get(page);
-      if (!e || e.items.length <= want) return;
+      if (!e || vis(e) <= want) return;
     }
     e.shown = (e.shown || SIDE_STEP) + SIDE_STEP;
     if (cur() === page) L.render();
