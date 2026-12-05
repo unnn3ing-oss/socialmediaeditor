@@ -2168,3 +2168,26 @@ test('外掛側邊欄標題列：排程發布｜值班｜已連線｜即時狀�
   assert.deepEqual(t.errors, []);
   await t.page.close();
 });
+
+test('同步發文：從數據報表帶網址與粉專，開新增發文只勾指定粉專（不套值班）、讀完就刪；過期不帶', async () => {
+  for (const [age, expectOpen] of [[60e3, true], [11 * 60e3, false]]) {
+    const { page, errors } = await newPage('admin', undefined, { duty: ['111'] });
+    await page.addInitScript((at) => {
+      if (!sessionStorage.getItem('test.synced')) { sessionStorage.setItem('tbx.fbpost.sync', JSON.stringify({ url: 'https://example.com/news/1', pages: ['222', '333'], at })); sessionStorage.setItem('test.synced', '1'); }
+    }, Date.now() - age);
+    await page.goto(srv.url + 'tools/fbpost/index.html');
+    await page.waitForSelector('#fbpostApp:not([hidden])');
+    if (expectOpen) {
+      await page.waitForSelector('#postDlg:not([hidden])');
+      assert.equal(await page.inputValue('#link'), 'https://example.com/news/1');
+      await page.waitForFunction(() => document.querySelectorAll('#pages .chip.on').length === 2);
+      assert.deepEqual(await page.$$eval('#pages .chip.on', (els) => els.map((e) => e.dataset.page)), ['222', '333']);
+    } else {
+      await page.waitForTimeout(500);
+      assert.equal(await page.isHidden('#postDlg'), true, '超過 10 分鐘不帶');
+    }
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('tbx.fbpost.sync')), null, '讀完就刪');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
