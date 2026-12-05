@@ -165,13 +165,18 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   // 實驗功能「影片串流上傳」：有開、上傳的人適用、Content-Length 合理才串流；不能串流（回 null）照現行做法
   const len = Number(request.headers.get('content-length'));
   if (request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid)) {
+    const t0 = Date.now();
     const r = await receiveChunkStream(env, request, u, start, len);
-    if (r) return vout(request, env, r);
+    if (r) return vout(request, env, r.error ? r : { ...r, ms: { fwd: Date.now() - t0, stream: true } });
   }
+  // 計時（前端顯示「傳到伺服器／轉給臉書」）：read＝讀完這段本文、fwd＝轉給臉書與更新狀態
+  const t0 = Date.now();
   const buf = await readBody(request, MAX_CHUNK);
   if (!buf) return fail(request, env, 'too_large');
   if (!buf.length) return fail(request, env, 'bad_request');
-  return vout(request, env, await receiveChunk(env, u, start, buf));
+  const t1 = Date.now();
+  const r = await receiveChunk(env, u, start, buf);
+  return vout(request, env, r.error ? r : { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } });
 }, 'vpost');
 route('POST', /^\/fb\/video\/cover$/, async (request, env) => {
   const u = new URL(request.url).searchParams.get('u') || '';

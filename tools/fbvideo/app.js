@@ -13,6 +13,7 @@ import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeS
 import * as fx from '../../ui/fx.js';
 import { isIg, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
+import { newTiming, addChunk } from './timing.js';
 
 tb.init('fbvideo');
 
@@ -436,9 +437,15 @@ let pumpers = 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 已要求停止的不再撿（停止請求還在路上時，最後一段剛好傳完會帶回 next；不擋會在 pump 裡無限撿起又立刻結束，整頁卡死）
 const pumpable = (x) => x.next && !x.pumping && !x.stopReq && x.upload !== 'stopped' && x.upload !== 'error' && isUploading(x);
+// 計時：v.timing 跟著 uploadId（重新上傳＝新的計時）；只算成功的那次請求，重試次數另計
 async function sendChunk(v, id, start, end) {
   for (let i = 0; ; i++) {
-    try { return await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true }); }
+    const t0 = performance.now();
+    try {
+      const r = await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true });
+      if (v.timing && v.timing.id === id) addChunk(v.timing, { bytes: end - start, total: performance.now() - t0, ms: r && r.ms, retries: i });
+      return r;
+    }
     catch (e) {
       // 權限／驗證類錯誤重試也沒用
       if (i >= CHUNK_RETRY || id !== v.uploadId || v.stopReq || (e && ['unauthorized', 'forbidden', 'bad_request', 'not_found', 'too_large', 'unsupported'].includes(e.code))) throw e;
@@ -452,6 +459,7 @@ async function pumpOne(v) {
     while (v.next && !v.stopReq) {
       const { start, end } = v.next;
       const id = v.uploadId;
+      if (!v.timing || v.timing.id !== id) v.timing = { ...newTiming(), id };
       try {
         const r = await sendChunk(v, id, start, end);
         if (id !== v.uploadId) break;   // 途中重新上傳了

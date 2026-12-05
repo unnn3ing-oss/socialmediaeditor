@@ -174,6 +174,7 @@ test('Workers 路徑：用內建 FixedLengthStream（Reels＝分段長度、橫�
   await call(env, headers, '/fb/video/start', { uploadId: U2, name: 'a.mp4', size: 40, kind: 'video', pages: ['222'] });
   r = await call(env, headers, `/fb/video/chunk?u=${U2}&start=0`, seq(40, 5));
   assert.deepEqual(r.body.data.jobs.map((j) => [j.page, j.state]), [['222', 'uploaded']]);
+  assert.equal(r.body.data.ms.stream, true, '串流：計時標 stream');
   assert.equal(made.length, 2);
   assert.ok(made[1] > 40, '橫式：表單開頭＋40＋結尾');
   assert.deepEqual(recv, [['reel', seq(30)], ['video', seq(40, 5)]]);

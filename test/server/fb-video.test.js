@@ -107,6 +107,8 @@ test('橫式兩個粉專：一次上傳、後端轉給兩個粉專 → 先送出
   assert.equal(st.body.access_token, 'PT111');
   r = await call(env, headers, '/fb/video/chunk?u=' + UID + '&start=0', undefined, bytes(4));
   assert.deepEqual(r.body.data.next, { start: 4, end: 8 });
+  // 計時：回 ms.read／ms.fwd（前端顯示傳到伺服器／轉給臉書）
+  assert.ok(Number.isInteger(r.body.data.ms.read) && Number.isInteger(r.body.data.ms.fwd), JSON.stringify(r.body.data.ms));
   // 中途就按送出：存文案，還不 finish
   r = await call(env, headers, '/fb/video/publish', { uploadId: UID, title: '標題', description: '\n【標題】\n#tag', pages: [{ page: '111', at: null }, { page: '222', at: nowSec() + 7200 }], comments: [{ message: '第一則', delay: 0 }, { message: '第二則', delay: 5 }] });
   assert.equal(r.status, 200, JSON.stringify(r.body));

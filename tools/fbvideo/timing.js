@@ -1,0 +1,41 @@
+// 上傳計時（找出慢在哪一段）：每段記「前端量到的總時間」與後端回的 ms（read＝讀完這段、fwd＝轉給臉書）
+//   傳到伺服器 ≈ 總時間 − fwd（含網路來回與讀資料，估算）；串流時兩段同時進行，只記總時間
+//   舊後端沒有 ms → 只有總時間與平均速度
+export const newTiming = (now = Date.now()) => ({ t0: now, t1: 0, bytes: 0, up: 0, fb: 0, n: 0, retry: 0, split: false, stream: false });
+
+// 一段傳完：bytes＝這段大小、total＝前端量到的毫秒、ms＝後端回的 { read, fwd, stream }、retries＝這段重試次數
+export function addChunk(t, { bytes, total, ms, retries = 0, now = Date.now() }) {
+  t.bytes += bytes; t.n++; t.retry += retries; t.t1 = now;
+  const fwd = ms && Number(ms.fwd);
+  if (Number.isFinite(fwd) && fwd >= 0) {
+    if (ms.stream) { t.stream = true; t.fb += total; }
+    else { t.split = true; t.fb += Math.min(fwd, total); t.up += Math.max(0, total - fwd); }
+  }
+  return t;
+}
+
+export function dur(ms) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return s + ' 秒';
+  return Math.floor(s / 60) + ' 分 ' + String(s % 60).padStart(2, '0') + ' 秒';
+}
+export function speed(bytes, ms) {
+  if (!(ms > 0)) return '';
+  const v = bytes / 1048576 / (ms / 1000);
+  if (v < 0.1) return Math.round(v * 1024) + ' KB/秒';
+  return v.toFixed(v < 1 ? 2 : 1) + ' MB/秒';
+}
+
+// 一行文字：done＝已傳完（「上傳耗時」）否則「已花」
+export function timingText(t, { done = false, now = Date.now() } = {}) {
+  if (!t || !t.n) return '';
+  const total = (done ? t.t1 : now) - t.t0;
+  const parts = [(done ? '上傳耗時 ' : '已花 ') + dur(total)];
+  const sp = speed(t.bytes, (t.t1 || now) - t.t0);
+  if (sp) parts.push('平均 ' + sp);
+  const tail = `（${t.n} 段${t.retry ? `，重試 ${t.retry} 次` : ''}）`;
+  if (t.stream) parts.push('轉給臉書（串流，與上傳同時）' + dur(t.fb) + tail);
+  else if (t.split) parts.push(`傳到伺服器 ${dur(t.up)}｜轉給臉書 ${dur(t.fb)}` + tail);
+  else parts[parts.length - 1] += tail;
+  return parts.join('．');
+}

@@ -63,7 +63,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       const u = ups.get(id);
       for (const j of Object.values(u.pages)) if (j.state === 'uploading' && j.next === s) { j.next = s + len; if (j.next >= u.size) j.state = 'uploaded'; }
       finish(u);
-      return json(view(id));
+      return json(opts.noMs ? view(id) : { ...view(id), ms: { read: 0, fwd: 0 } });
     }
     if (p === '/fb/video/cover') { const b = req.postDataBuffer(); api.cover.push([url.searchParams.get('u'), b.length, b[0] === 0xff && b[1] === 0xd8]); return json(view(url.searchParams.get('u'))); }
     if (p === '/fb/video/publish' || (p === '/fb/video/publish/tw' && opts.taiwanOnly)) {
@@ -223,6 +223,24 @@ test('Reels_ 檔名：去前後綴當標題、自動 hashtag、按鈕與自訂�
   assert.equal(await page.isDisabled(ED + ' .title'), true, '送出後鎖住');
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('上傳計時：上傳狀態下顯示耗時、平均速度與兩段時間；舊後端沒有 ms 只顯示總時間', async () => {
+  for (const noMs of [false, true]) {
+    const { page, errors, api } = await newPage('admin', undefined, { noMs });
+    await page.waitForSelector('#app:not([hidden])');
+    await page.setInputFiles('#fileIn', file('計時.mp4'));
+    await page.waitForSelector(ED);
+    await pickPage(page, '111');
+    await page.waitForSelector('#stText:has-text("上傳完成")');
+    const tm = page.locator(ED + ' .up-time');
+    await tm.waitFor();
+    const text = await tm.textContent();
+    assert.match(text, new RegExp(`^上傳耗時 \\d+ 秒．平均 [\\d.]+ [MK]B/秒.*（${api.chunk.length} 段）$`), text);
+    assert.equal(/傳到伺服器 \d+ 秒｜轉給臉書 \d+ 秒/.test(text), !noMs, text);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
 });
 
 test('類型判斷；每支各自粉專與排程；套用到全部影片；RD 用各粉專時間', async () => {
@@ -742,7 +760,7 @@ test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、
   assert.deepEqual(api.igChunk.map((c) => c[2]), api.igChunk.map((c, i) => i * 400), '依序分段（每段 400 bytes）');
   await until(async () => (await page.textContent(ED + ' .up-list')).includes('已發布') && (await page.locator(ED + ' .up-list a.log-open').count()) === 1, 15000);
   const txt = await page.textContent(ED + ' .up-list');
-  assert.match(txt, /新聞 IG：已發布（封面已套用）/);
+  assert.match(txt, /新聞 IG：已發布．耗時 \d+ 秒．[\d.]+ [MK]B\/秒（封面已套用）/, 'IG 列有耗時與速度');
   assert.equal(await page.getAttribute(ED + ' .up-list a.log-open', 'href'), 'https://www.instagram.com/reel/abc/');
   if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-sent.png' });
   await page.click('[data-tab="log"]'); await page.click('#logReload');
