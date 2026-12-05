@@ -54,25 +54,58 @@ export function groupSources(rows) {
 const mediumOf = (utm) => { try { return new URLSearchParams(String(utm || '').replace(/^[?&]+/, '')).get('utm_medium') || ''; } catch { return ''; } };
 export const mediumBase = (m) => String(m || '').trim().toLowerCase().replace(/(pic|photo|comments?|link|text|post|video|reels?)$/, '');
 
-// 臉書導流依粉專：rows 只算 FB 來源；pages：[{ id, short, utm, utmText }]
-//   回 [{ name, views, page }]（對不到粉專的 medium 用原名、page 空白），由多到少
-export function fbByPage(rows, pages) {
+function pageFamilies(pages) {
   const fam = new Map();
   for (const p of pages || []) for (const u of [p.utm, p.utmText]) {
     const b = mediumBase(mediumOf(u));
     if (b && !fam.has(b)) fam.set(b, p);
   }
+  return fam;
+}
+
+// 臉書導流依粉專：rows 只算 FB 來源；pages：[{ id, short, utm, utmText }]
+//   回 [{ name, views, page }]（對不到粉專的 medium 用原名、page 空白），由多到少
+export function fbByPage(rows, pages) {
+  return groupFbPages(rows, pageFamilies(pages));
+}
+
+function groupFbPages(rows, families) {
   const out = new Map();
   for (const r of rows || []) {
     const c = r.c || classify(r.source, r.medium);
     if (c.sub !== 'fb') continue;
     const m = String(r.medium || '').trim();
     if (!m || m === '(none)' || m === 'referral' || m === '(not set)') continue;   // 沒帶 UTM（臉書自己轉址）不知道是哪個粉專
-    const p = fam.get(mediumBase(m));
+    const p = families.get(mediumBase(m));
     const key = p ? 'p:' + p.id : 'm:' + m.toLowerCase();
     const cur = out.get(key) || { name: p ? p.short : m, page: p ? p.id : '', views: 0 };
     cur.views += Number(r.views) || 0;
     out.set(key, cur);
   }
   return [...out.values()].sort((a, b) => b.views - a.views);
+}
+
+// 同網址下改過標題的流量合計。所有出現過的標題都可比對即時報表。
+export function articleShares(rows, pages) {
+  const articles = new Map();
+  for (const row of rows) {
+    if (!row.host || !row.path.startsWith('/') || row.path === '/') continue;
+    const key = row.host.toLowerCase() + row.path.replace(/\/+$/, '');
+    const article = articles.get(key) || { host: row.host, path: row.path, titles: new Map(), rows: [] };
+    const views = Number(row.views) || 0;
+    if (row.title && row.title !== '(not set)') article.titles.set(row.title, (article.titles.get(row.title) || 0) + views);
+    article.rows.push({ ...row, c: classify(row.source, row.medium) });
+    articles.set(key, article);
+  }
+  const families = pageFamilies(pages);
+  return [...articles.values()].map(({ host, path, titles, rows }) => {
+    const aliases = [...titles.keys()].sort((a, b) => titles.get(b) - titles.get(a));
+    const { total, groups } = groupSources(rows);
+    const fb = groups.find((g) => g.key === 'social').subs.find((s) => s.key === 'fb')?.views || 0;
+    const byPage = fb ? groupFbPages(rows, families).filter((page) => page.page) : [];
+    const unmarked = fb - byPage.reduce((sum, page) => sum + page.views, 0);
+    if (unmarked > 0) byPage.push({ name: '未標示粉專', page: '', views: unmarked });
+    const fbPages = byPage.sort((a, b) => b.views - a.views).map((page) => ({ ...page, share: page.views / fb }));
+    return { host, path, title: aliases[0] || path, aliases, total, groups, fbPages };
+  });
 }

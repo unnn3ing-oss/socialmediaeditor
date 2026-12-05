@@ -104,39 +104,57 @@
         <button type="button" data-site="today" aria-pressed="false">今天</button>
       </div>
       <p class="tr-msg" id="trSiteMsg" role="status" hidden></p>
+      <template id="siteDrillTemplate">
+        <section class="st-drill" hidden>
+          <div class="c-head">
+            <h3 class="st-drill-title" tabindex="-1"></h3>
+            <div class="seg seg-sm st-drill-ranges" role="group" aria-label="流量時段">
+              <button type="button" data-range="1">每分鐘</button>
+              <button type="button" data-range="5">近 5 分</button>
+              <button type="button" data-range="30">近 30 分</button>
+            </div>
+          </div>
+          <p class="hint st-drill-hint"></p>
+          <p class="tr-msg st-drill-status" role="status" hidden></p>
+          <div class="sk st-drill-sk" aria-hidden="true" hidden></div>
+          <div class="st-drill-results"></div>
+        </section>
+      </template>
       <div id="siteRt" class="tr-col" hidden>
         <div class="box st-box">
           <div class="c-head"><h2>總站流量｜即時</h2></div>
           <div class="st-src st-src-rt" id="rtSrc"></div>
-          <p class="hint st-note">「~」為估算，用今天的來源占比乘以上一分鐘總 PV。</p>
-          <div class="st-hero">
-            <div><div class="st-ht">上一分鐘瀏覽量</div>
-              <div class="st-hn"><span class="st-n" id="rtPv">—</span><span class="st-u">PV／分</span><span class="st-chip" id="rtOn"></span></div></div>
-            <div class="st-state" id="rtState"></div>
+          <div class="st-overview" id="rtOverview">
+            <p class="hint st-note">「~」為估算，用今天的來源占比乘以上一分鐘總 PV。</p>
+            <div class="st-hero">
+              <div><div class="st-ht">上一分鐘瀏覽量</div>
+                <div class="st-hn"><span class="st-n" id="rtPv">—</span><span class="st-u">PV／分</span><span class="st-chip" id="rtOn"></span></div></div>
+              <div class="st-state" id="rtState"></div>
+            </div>
+            <section aria-labelledby="rtChartTitle">
+              <div class="st-chart-head">
+                <h3 id="rtChartTitle">近 30 分鐘流量</h3>
+                <div class="seg seg-sm st-chart-mode" id="rtChartMode" role="group" aria-label="每分鐘流量圖表類型">
+                  <button type="button" class="is-on" data-chart="line" aria-pressed="true" aria-controls="rtPlot">折線</button>
+                  <button type="button" data-chart="bars" aria-pressed="false" aria-controls="rtPlot">直條</button>
+                </div>
+                <div class="st-legend" aria-hidden="true"><span>每分鐘 PV</span><span id="rtBaseline" hidden>7 日此時均值</span></div>
+              </div>
+              <div class="st-chart">
+                <div class="st-y-axis" id="rtScale" aria-hidden="true"></div>
+                <div class="st-plot" id="rtPlot">
+                  <svg viewBox="0 0 100 100" preserveAspectRatio="none" id="rtGraph" aria-hidden="true"></svg>
+                  <div class="st-cursor" id="rtCursor" aria-hidden="true"><i></i></div>
+                  <input type="range" id="rtPoint" min="0" max="29" value="28" aria-label="查看每分鐘流量">
+                </div>
+                <div class="st-ax" id="rtAxis" aria-hidden="true"></div>
+              </div>
+              <p class="st-foot" id="rtFoot"></p>
+            </section>
+            <p class="hint st-note" id="rtGaps" hidden>圖中的空白代表 GA4 尚無該分鐘回傳值。</p>
           </div>
-          <section aria-labelledby="rtChartTitle">
-            <div class="st-chart-head">
-              <h3 id="rtChartTitle">近 30 分鐘流量</h3>
-              <div class="seg seg-sm st-chart-mode" id="rtChartMode" role="group" aria-label="每分鐘流量圖表類型">
-                <button type="button" class="is-on" data-chart="line" aria-pressed="true" aria-controls="rtPlot">折線</button>
-                <button type="button" data-chart="bars" aria-pressed="false" aria-controls="rtPlot">直條</button>
-              </div>
-              <div class="st-legend" aria-hidden="true"><span>每分鐘 PV</span><span id="rtBaseline" hidden>7 日此時均值</span></div>
-            </div>
-            <div class="st-chart">
-              <div class="st-y-axis" id="rtScale" aria-hidden="true"></div>
-              <div class="st-plot" id="rtPlot">
-                <svg viewBox="0 0 100 100" preserveAspectRatio="none" id="rtGraph" aria-hidden="true"></svg>
-                <div class="st-cursor" id="rtCursor" aria-hidden="true"><i></i></div>
-                <input type="range" id="rtPoint" min="0" max="29" value="28" aria-label="查看每分鐘流量">
-              </div>
-              <div class="st-ax" id="rtAxis" aria-hidden="true"></div>
-            </div>
-            <p class="st-foot" id="rtFoot"></p>
-          </section>
-          <p class="hint st-note" id="rtGaps" hidden>圖中的空白代表 GA4 尚無該分鐘回傳值。</p>
         </div>
-        <div class="box">
+        <div class="box" id="rtOverviewRank">
           <div class="c-head"><h2>即時熱門頁面</h2><span class="hint">依頁面標題彙總的近 30 分鐘 PV，最多 20 筆</span></div>
           <div class="st-rank-controls">
             <label for="rtSearch" class="sr">搜尋熱門頁面標題</label>
@@ -155,20 +173,22 @@
         <div class="box st-box">
           <div class="c-head"><h2>總站流量｜今天</h2><span class="hint" id="tdRange"></span></div>
           <div class="st-src" id="tdSrc"></div>
-          <div class="st-hero">
-            <div><div class="st-ht">今天累計瀏覽</div>
-              <div class="st-hn"><span class="st-n" id="tdTotal">—</span><span class="st-u">PV</span><span class="st-chip" id="tdHour"></span></div></div>
-            <div class="st-state" id="tdState"></div>
+          <div class="st-overview" id="tdOverview">
+            <div class="st-hero">
+              <div><div class="st-ht">今天累計瀏覽</div>
+                <div class="st-hn"><span class="st-n" id="tdTotal">—</span><span class="st-u">PV</span><span class="st-chip" id="tdHour"></span></div></div>
+              <div class="st-state" id="tdState"></div>
+            </div>
+            <div class="st-bars st-hb" id="tdBars"></div>
+            <div class="st-ax2" id="tdAxis"></div>
+            <p class="hint st-note">長條＝每小時瀏覽（顏色淡＝低於 7 日均值）、虛線＝7 日同時段均值；綠色＝這小時，還在累計中。</p>
           </div>
-          <div class="st-bars st-hb" id="tdBars"></div>
-          <div class="st-ax2" id="tdAxis"></div>
-          <p class="hint st-note">長條＝每小時瀏覽（顏色淡＝低於 7 日均值）、虛線＝7 日同時段均值；綠色＝這小時，還在累計中。</p>
         </div>
         <div class="box"><div class="c-head"><h2>臉書導流．哪個粉專帶來流量</h2><span class="hint">依各粉專 UTM 對照（今天），沒帶 UTM 的不算</span></div>
           <div class="st-fbr" id="tdFb"></div>
           <p class="hint tr-empty" id="tdFbEmpty" hidden>今天還沒有對得到粉專 UTM 的臉書流量。</p>
         </div>
-        <div class="box"><div class="c-head"><h2>今天熱門新聞</h2><span class="hint">依 GA4 已處理的資料更新</span></div>
+        <div class="box" id="tdOverviewRank"><div class="c-head"><h2>今天熱門新聞</h2><span class="hint">依 GA4 已處理的資料更新</span></div>
           <div class="tbl-wrap"><table class="tbl tr-tbl">
             <thead><tr><th class="l">新聞</th><th>瀏覽</th><th>臉書導流</th><th class="l">還沒發（點選取消）</th><th><span class="sr">操作</span></th></tr></thead>
             <tbody id="tdRows"></tbody>

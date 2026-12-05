@@ -56,6 +56,15 @@ export async function activePageTokens(env) {
   return new Map(list.map((p) => [p.id, p]));
 }
 
+// 巡檢明細只讀已存的粉專資訊，快取過期時也不向臉書補查。
+export async function cachedPageNames(env) {
+  const st = await storedPageTokens(env);
+  if (st) return st.pages.map(({ id, name }) => ({ id, name }));
+  const [key] = cacheKeys(await profileId(env));
+  const list = env.CACHE && await env.CACHE.get(key, 'json');
+  return Array.isArray(list) ? list.map(({ id, name }) => ({ id, name })) : [];
+}
+
 // 發文／留言／改時間／刪除／影片用：使用中那組優先，沒有的粉專再從其他組補（方案 A）
 //   使用中那組讀不到（沒權杖、沒粉專、權杖壞）但其他組有存好的粉專時，就只用其他組；都沒有才丟原本的錯
 export async function pageTokens(env) {

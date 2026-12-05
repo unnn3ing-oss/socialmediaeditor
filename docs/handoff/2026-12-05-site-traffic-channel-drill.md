@@ -1,5 +1,5 @@
 # 總站流量：點渠道看該渠道的新聞（社群／搜尋／LINE）
-- 狀態：**進行中**（使用者交給 Codex 接手）　- 分支：claude/busy-turing-dv5p9a　- 最後更新：2026-12-05
+- 狀態：**已實作，待測試環境實測與使用者確認**（使用者交給 Codex 接手）　- 分支：claude/busy-turing-dv5p9a　- 最後更新：2026-12-05
 - 使用者原始需求：「我想要數據報表可以有這樣，個別可以點入『社群/搜索/LINE』，去看僅有該渠道的流量，以社群來說可以進去看到個別粉專表現。」並提供參考畫面（點進社群後顯示「社群即時流量來源新聞（推估）」文章卡片列表）。
 
 ## 參考畫面（使用者提供，文字描述）
@@ -47,26 +47,28 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `server/core/ga4src.js` | 新純函式：`articleShares(rows, pages)` → 依標題（及 host+path）彙總每篇的渠道占比、FB 依粉專 PV、搜尋／LINE 細項；共用現有 `classify`、`mediumBase` | ⬜ |
-| `server/fb/trends.js` | `GET /fb/trends/site?view=realtime&ch=<social\|search\|line\|direct>&r=<1\|5\|30>` 與 `?view=today&ch=…`（`registerTrends` 的 route 同一條，加參數驗證）：① Realtime 依 `unifiedScreenName` 查 PV（`minuteRanges` 一次帶 0–0 與 4–0 兩個時段；30 分沿用現有 `top` 查詢但 limit 提高到 100）② 今天報表 dims `hostName,pagePath,pageTitle,sessionSource,sessionMedium`、metric `screenPageViews`、limit 10000、依 PV 排序（快取 5 分鐘，key 帶台北日期）③ 用 `readSnaps` 算每篇各粉專「N 則」與貼文清單、`pic` | ⬜ |
-| `tools/fbreports/trends.js` | 來源卡片可點（`button` 或 `role=button`＋Enter/Space、`aria-pressed`）；渠道明細區：文章卡片列表、時段切換（隱藏切換、不重建）、粉專膠囊與「+N 粉專」下拉、「N 則 ▾」貼文清單、載入更多；在即時與今天兩個模式都能用 | ⬜ |
-| `tools/fbreports/index.html`、`fbreports.css` | 明細區容器、卡片樣式（沿用 `ui/tokens.css` Token、`.sk` 骨架）；≤820px 卡片改上下排、膠囊可左右滑 | ⬜ |
-| `test/server/…`（找現有 trends／ga4src 測試檔） | `articleShares` 單元測試；trends 替身 GA4 測試（標題對不到、FB 無 UTM、快照 N 則） | ⬜ |
-| `test/e2e/fbreports*.e2e.js` | 點社群卡片出現列表、切時段、展開「+N 粉專」與「N 則」、再點回全部、搜尋／LINE 導流列、手機寬度不超出 | ⬜ |
+| `server/core/ga4src.js` | 新純函式：`articleShares(rows, pages)` → 依標題（及 host+path）彙總每篇的渠道占比、FB 依粉專 PV、搜尋／LINE 細項；共用現有 `classify`、`mediumBase` | ✅ |
+| `server/fb/pages.js` | 唯讀取得已存粉專名稱，未有名稱快取時以本地粉專設定為準；渠道明細不打臉書 API | ✅ |
+| `server/fb/trends.js` | `GET /fb/trends/site?view=realtime&ch=<social\|search\|line\|direct>&r=<1\|5\|30>` 與 `?view=today&ch=…`（`registerTrends` 的 route 同一條，加參數驗證）：① Realtime 依 `unifiedScreenName` 查 PV（`minuteRanges` 一次帶 1–1 與 4–0 兩個時段；每分鐘採上一個完整分鐘，與原來源卡片的分母一致；30 分沿用現有 `top` 查詢但 limit 提高到 100）② 今天報表 dims `hostName,pagePath,pageTitle,sessionSource,sessionMedium`、metric `screenPageViews`、limit 10000、依 PV 排序（快取 5 分鐘，key 帶台北日期）③ 用 `readSnaps` 算每篇各粉專「N 則」與貼文清單、`pic` | ✅ |
+| `tools/fbreports/trends.js` | 來源卡片可點（`button` 或 `role=button`＋Enter/Space、`aria-pressed`）；渠道明細區：文章卡片列表、時段切換（隱藏切換、不重建）、粉專膠囊與「+N 粉專」下拉、「N 則 ▾」貼文清單、載入更多；在即時與今天兩個模式都能用 | ✅ |
+| `tools/fbreports/index.html`、`fbreports.css` | 明細區容器、卡片樣式（沿用 `ui/tokens.css` Token、`.sk` 骨架）；≤820px 卡片改上下排、膠囊可左右滑 | ✅ |
+| `test/server/…`（找現有 trends／ga4src 測試檔） | `articleShares` 單元測試；trends 替身 GA4 測試（標題對不到、FB 無 UTM、快照 N 則） | ✅ |
+| `test/e2e/fbreports*.e2e.js` | 點社群卡片出現列表、切時段、展開「+N 粉專」與「N 則」、再點回全部、搜尋／LINE 導流列、手機寬度不超出 | ✅ |
 
 ## 下一步
 - [x] 使用者說「開始」後才動手（CLAUDE.md 流程第 1 條）；第 1～4 項待確認先照建議
-- [ ] `ga4src.js` 純函式＋單元測試
-- [ ] `trends.js` 新參數＋替身測試（GA4 回應格式看現有 `realtime()`／`today()`）
-- [ ] 前端卡片可點＋明細列表＋樣式
-- [ ] e2e、`npm test`、`node build.js --check`
-- [ ] 截圖（電腦＋手機，存 scratchpad）給使用者確認 → 獨立審查
+- [x] `ga4src.js` 純函式＋單元測試
+- [x] `trends.js` 新參數＋替身測試（GA4 回應格式看現有 `realtime()`／`today()`）
+- [x] 前端卡片可點＋明細列表＋樣式
+- [x] e2e、`npm test`、`node build.js --check`
+- [x] 電腦、手機截圖（替身資料，見本次 Codex 交付）
+- [ ] 獨立審查、用測試 Worker 及實際 GA4 資料確認來源與粉專貼文
 - [ ] 使用者說「推」才併入 main，同 commit 更新 CLAUDE.md「目前進度」
 
 ## 測試
-- `npm test`（現況 977／979，2 項既有失敗）
-- `npx playwright test test/e2e/fbreports*.e2e.js --trace off`（沙盒 chromium：`/opt/pw-browsers/chromium`，不要 `playwright install`）
-- `node build.js --check`
+- `npm test` 979／981；原始分支的兩項外掛側邊欄測試也受 Cloud Chromium 本機檔案政策阻擋（`ERR_BLOCKED_BY_ADMINISTRATOR`）。
+- `node --test test/e2e/fbreports.e2e.js` 14／14。Cloud 測試用既有 `/usr/bin/chromium`，兩項新增案例也單獨重跑通過。
+- `node build.js --check` 通過。
 
 ## 注意事項／不能做的事
 - **只讀需要的檔**：`server/fb/trends.js`、`server/core/ga4src.js`、`server/core/ga4.js`（`ga4Run`）、`server/fb/sweep.js`（`readSnaps` 快照欄位：`id,title,pic,url,views,…`）、`tools/fbreports/trends.js`（`srcCards`、`renderRt`、`renderToday`、`initTrends`）。
@@ -76,4 +78,4 @@
 - 權限沿用 `report`。
 - 後端改完需**重新部署（測試→正式）**；只改網站與後端、沒動 `extension/`，**外掛不升版號**。
 - 現有「臉書導流．哪個粉專帶來流量」卡片（今天模式）保留，不要拿掉。
-- 已知限制要寫進交付說明：標題改過的文章對不到；沒帶 UTM 的 FB 流量無法歸粉專；GA4 今天報表超過 10000 列時長尾被截掉。
+- 已知限制要寫進交付說明：標題未出現在今天報表或同名對到多篇時顯示「無法推估」；沒有 UTM 或 UTM 對不到設定的 FB PV 歸「未標示粉專」；GA4 今天報表超過 10000 列時長尾被截掉。
