@@ -1,5 +1,5 @@
 # 趨勢（數據報表）＋留言管理改排程巡檢
-- 狀態：進行中　- 分支：claude/lucid-hopper-jhq90z　- 最後更新：2026-12-04
+- 狀態：進行中　- 分支：claude/lucid-hopper-jhq90z　- 最後更新：2026-12-05
 - 使用者原始需求：「做一份與他 newscard-hstool.pages.dev/trends 類似的『趨勢』功能，做在我目前的數據分析裡，讓我可以發文時判斷哪些可以即時優先發送」「需要總站流量和臉書即時飆升，這樣才能知道哪個粉專發了有流量的東西，可以在其他粉專也跟進發佈」；留言管理改照對方 scam-guard 的排程巡檢（方案 A），避免 Webhook 吃光 Workers 免費額度。
 
 ## 已定案的決定
@@ -25,7 +25,11 @@
 | Task 3 GA4 連線 `server/core/ga4.js`＋進階設定卡片 | | ✅ |
 | 檢查點審查（10 項全修） | | ✅ |
 | 檢查點：使用者部署量測（關卡 F、G） | | 🚧 等使用者 |
-| `server/fb/sweep.js`、`server/fb/trends.js`、`server/core/ga4.js`、`tools/fbreports/`、`server/fb/guard.js`、`admin/` | 見計畫 | ⬜ |
+| Task 4 趨勢唯讀 API `server/fb/trends.js` | | ✅ |
+| Task 5 留言管理改巡檢 `server/fb/guard.js`（webhook 不再處理留言、條件改名、立即巡檢） | | ✅ |
+| Task 7 數據報表「趨勢｜成效報表」切換、`tools/fbreports/trends.js` | | ✅ |
+| Task 8 同步發文交接（`sessionStorage tbx.fbpost.sync`，fbpost 讀） | | ✅ |
+| Task 9 部署文件 6-4、隱私權政策；整體審查 | | 🚧 |
 
 ## 下一步
 - [x] 寫實作計畫
@@ -36,7 +40,8 @@
   3. 部署正式：`npx wrangler deploy`（趨勢設定預設關，部署本身不會打臉書）→ 打開採樣 → 2 小時後看「瀏覽數入帳延遲」回報
   4. GA4：Google Cloud 建專案 → 開 Google Analytics Data API → OAuth 同意畫面（優先「內部」）→ 建「網頁應用程式」OAuth 用戶端，重新導向 URI 填管理頁「進階設定 → GA4 連線」顯示的回呼網址 → 填用戶端 ID／密鑰／資源 ID →「連結 Google 帳號」→ 回報結果頁文字
 - [ ] 依量測結果：延遲 ≤12 分＝飆升全改瀏覽速度；GA4 失敗＝總站流量顯示未連結
-- [ ] Task 4 → 5 → 7 → 8 → 9
+- [x] Task 4 → 5 → 7 → 8
+- [ ] Task 9：全部測試＋整體審查修正（進行中）→ 等使用者說「推」併入 main、更新 CLAUDE.md 目前進度
 
 ## 測試
 `npm test`、`node build.js --check`、相關 e2e（fbreports、admin）；全部 e2e 只在整合時跑一次。
