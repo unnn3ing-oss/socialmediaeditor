@@ -9,7 +9,7 @@ import { initConnPill } from '../../ui/connpill.js';
 import { autoKind, rdText, rdTextQ, routeOf } from './rules.js';
 import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
-import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt } from './util.js';
+import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt, failureTime } from './util.js';
 import * as fx from '../../ui/fx.js';
 import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
@@ -288,7 +288,7 @@ async function restartUpload(v, quiet) {
       if (unsent.length) r = await publishVideo({ ...v.sentBody, pages: unsent }, v.sentTaiwanOnly);
       v.upload = 'idle'; v.err = ''; v.stopReq = false; v.next = r.next;
       apply(v, r); pump(); poll();
-    } catch (e) { v.upload = 'error'; v.err = errText(e); v.ed.renderUpload(); renderQueue(); }
+    } catch (e) { v.upload = 'error'; v.errorAt = Date.now(); v.err = errText(e); v.ed.renderUpload(); renderQueue(); }
     return;
   }
   if (v.jobs.length) { try { await tb.api.call('/fb/video/stop', { method: 'POST', body: { uploadId: v.uploadId } }); } catch { /* 沒 finish 就不會發布 */ } }
@@ -435,7 +435,7 @@ async function ensureStarted(v) {
     apply(v, r);
     v.next = r.next;
   } catch (e) {
-    v.upload = 'error'; v.err = errText(e); v.ed.renderUpload(); renderQueue();
+    v.upload = 'error'; v.errorAt = Date.now(); v.err = errText(e); v.ed.renderUpload(); renderQueue();
   } finally { v.starting = false; }
 }
 // 一次上傳 PARALLEL 支影片（2026-11-27 改 1：兩支長影片同時傳容易失敗）；每支一段一段傳（臉書要依 offset 順序）
@@ -480,7 +480,7 @@ async function pumpOne(v) {
         apply(v, r);
       } catch (e) {
         if (id !== v.uploadId) break;   // 舊上傳的錯誤（已重新上傳），不要蓋掉新的狀態
-        v.upload = 'error'; v.err = `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}`; v.next = null; v.ed.renderUpload(); renderQueue();
+        v.upload = 'error'; v.errorAt = Date.now(); v.err = `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}`; v.next = null; v.ed.renderUpload(); renderQueue();
       }
     }
   } finally {
@@ -778,7 +778,7 @@ function logCard(list) {
     tr.append(a, b, c, d); tbody.append(tr);
   };
   for (const j of list.filter((x) => x.kind !== 'ig')) {
-    row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : ''), pubTime(j),
+    row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : '') + (j.state === 'failed' ? failureTime(j.failedAt) : ''), pubTime(j),
       LINK_STATES.includes(j.state) ? openLink(j.videoId, j.state === 'published' ? '' : '草稿、排程或處理中的影片只有粉專管理員看得到') : null);
     for (const c of j.cross || []) {
       row(`${pageName(c.page)}（多文自 ${pageName(j.page)}）`, c.status === 'done' ? 'published' : c.status,
@@ -787,7 +787,7 @@ function logCard(list) {
     }
   }
   for (const j of list.filter((x) => x.kind === 'ig')) {
-    row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : '') + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用）' : ''), pubTime(j),
+    row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : '') + (j.state === 'failed' ? failureTime(j.failedAt) : '') + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用）' : ''), pubTime(j),
       j.state === 'published' && j.permalink ? igLink(j.permalink) : null);
   }
   tb.append(thead, tbody); body.append(tb);

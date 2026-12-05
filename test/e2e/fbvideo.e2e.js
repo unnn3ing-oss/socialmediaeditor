@@ -28,10 +28,11 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
   let stopHold = null;   // 設成 Promise 時，停止請求等它（測試停止途中分段剛好傳完）
   let failN = 0;   // 接下來 N 個分段回 502（前端每段會自動重試 2 次，所以 3＝這段真的失敗）
   let failPage = opts.failPage;
+  const failedAt = Date.parse('2026-12-05T15:00:36.534Z');
   page.on('pageerror', (e) => errors.push(String(e)));
   const view = (id) => {
     const u = ups.get(id);
-    const jobs = Object.entries(u.pages).map(([p, j]) => ({ uploadId: id, page: p, kind: u.kind, name: u.name, size: u.size, state: j.state, uploaded: j.state === 'uploading' ? j.next : u.size, videoId: 'V' + p, sent: !!j.sent, at: u.at ?? null, title: u.title || '', error: '', created: Date.now() }));
+    const jobs = Object.entries(u.pages).map(([p, j]) => ({ uploadId: id, page: p, kind: u.kind, name: u.name, size: u.size, state: j.state, uploaded: j.state === 'uploading' ? j.next : u.size, videoId: 'V' + p, sent: !!j.sent, at: u.at ?? null, title: u.title || '', error: '', created: Date.now(), failedAt: j.state === 'failed' ? failedAt : null }));
     const up = Object.values(u.pages).filter((j) => j.state === 'uploading');
     const s = up.length ? Math.min(...up.map((j) => j.next)) : null;
     return { next: s === null ? null : { start: s, end: Math.min(s + CH, u.size) }, jobs };
@@ -344,7 +345,7 @@ test('送出後上傳請求失敗：重新上傳以原工作續傳', async () =>
   await until(() => api.publish.length === 1);
   failChunk(); setHold(null); release();
   await page.waitForSelector(ED + ' .up-restart:not([hidden])', { timeout: 20000 });
-  assert.match(await page.textContent(ED + ' .up-msg'), /上傳失敗/);
+  assert.match(await page.textContent(ED + ' .up-msg'), /上傳失敗.*失敗時間.*台灣時間/);
   assert.match(await page.textContent('#stText'), /1 支失敗或停止/);
   assert.match(await page.textContent('.vq-err'), /上傳失敗/);
   await page.click(ED + ' .up-restart');
@@ -367,6 +368,8 @@ test('某粉專上傳失敗：顯示重新上傳，只重傳該粉專', async ()
     await page.click('#sendBtn');
     assert.ok(await until(() => api.publish.length === 1));
     setHold(null); release();
+    await page.waitForSelector(ED + ' .up-msg:has-text("1 個粉專上傳失敗")');
+    assert.match(await page.textContent(ED + ' .up-list'), /失敗時間 12\/05\s+23:00:36（台灣時間）/);
     await page.locator(ED + ' .up-restart').click();
     await page.waitForSelector('#stText:has-text("上傳完成")');
     assert.deepEqual(api.retry.map((r) => r.pages), [['222']]);
@@ -684,7 +687,7 @@ test('停止上傳：停止請求還沒回來時分段剛好傳完，網頁不�
 test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點開列粉專／狀態／發布時間／開啟貼文（失敗不附）；刷新維持展開', async () => {
   const jobs = [
     { uploadId: 'u1', page: '111', kind: 'video', name: 'a.mp4', size: 4, state: 'published', videoId: '9001', sent: true, at: null, title: 'A', error: '', created: Date.now(), cross: [{ page: '222', status: 'done', error: '', videoId: '9002' }, { page: '333', status: 'failed', error: '不行' }] },
-    { uploadId: 'u1', page: '444', kind: 'video', name: 'a.mp4', size: 4, state: 'failed', videoId: '9003', sent: true, at: null, title: 'A', error: '錯', created: Date.now(), cross: [] },
+    { uploadId: 'u1', page: '444', kind: 'video', name: 'a.mp4', size: 4, state: 'failed', videoId: '9003', sent: true, at: null, title: 'A', error: '錯', failedAt: Date.parse('2026-12-05T15:00:36.534Z'), created: Date.now(), cross: [] },
     { uploadId: 'u2', page: '111', kind: 'reel', name: 'b.mp4', size: 4, state: 'scheduled', videoId: '9004', sent: true, at: Math.floor(Date.now() / 1000) + 3600, title: 'B', error: '', created: Date.now(), cross: [] }
   ];
   const { page, errors } = await newPage('admin', undefined, { jobs });
@@ -701,6 +704,7 @@ test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點�
   const rows = await page.$$eval('#logList .log-card:first-child tbody tr', (t) => t.map((r) => [...r.cells].map((c) => c.textContent)));
   assert.equal(rows.length, 4);
   assert.deepEqual(rows[1].slice(0, 3), ['娛樂（多文自 新聞）', '已多文', '同原粉專']);
+  assert.match(rows[3][1], /失敗時間 12\/05\s+23:00:36（台灣時間）/);
   assert.equal(rows[3][2], '—', '失敗沒有發布時間');
   const links = await page.$$eval('#logList .log-open', (as) => as.map((a) => [a.href, a.target, a.title !== '']));
   if (SHOT) await page.locator('#tab-log').screenshot({ path: SHOT + '/fbvideo-log-open.png' });

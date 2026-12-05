@@ -76,14 +76,23 @@ test('Reels offset 412：重複回退有上限，手動重傳只重開失敗粉�
   await call(env, headers, '/fb/video/start', form);
   const at = nowSec() + 3600;
   await call(env, headers, '/fb/video/publish/tw', { uploadId: UID, title: '標題', description: '影片說明', pages: form.pages.map((page) => ({ page, at })) });
+  const beforeFailure = Date.now();
   for (let i = 0; i < 3; i++) {
     await chunk(env, headers, 0, seq(4));
     const r = await chunk(env, headers, 4, seq(4, 4));
     assert.deepEqual(states(r), [['111', 'scheduled'], ['222', i === 2 ? 'failed' : 'uploading']]);
   }
+  const status = await call(env, headers, '/fb/video/status?u=' + UID);
+  const failure = status.body.data.jobs.find((j) => j.page === '222');
+  assert.ok(failure.failedAt >= beforeFailure && failure.failedAt <= Date.now());
+  const failures = await env.DB.prepare("SELECT code, page, detail FROM logs WHERE code = 'reel_offset_412'").all();
+  assert.equal(failures.results.length, 1);
+  assert.equal(failures.results[0].page, '222');
+  assert.equal(JSON.parse(failures.results[0].detail).outcome, 'exhausted');
   rejected = false;
   const r = await call(env, headers, '/fb/video/retry', form);
   assert.deepEqual(states(r), [['111', 'scheduled'], ['222', 'uploading']]);
+  assert.equal(r.body.data.jobs.find((j) => j.page === '222').failedAt, null);
   assert.deepEqual(states(await chunk(env, headers, 0, seq(8))), [['111', 'scheduled'], ['222', 'scheduled']]);
   const phases = (page, phase) => f.calls.filter((c) => c.path === `/${page}/video_reels` && c.body.upload_phase === phase);
   assert.equal(phases('111', 'start').length, 1);
@@ -92,6 +101,30 @@ test('Reels offset 412：重複回退有上限，手動重傳只重開失敗粉�
   const [finish] = phases('222', 'finish');
   assert.equal(finish.body.scheduled_publish_time, String(at));
   assert.deepEqual(JSON.parse(finish.body.targeting), { geo_locations: { countries: ['TW'] } });
+});
+
+test('Reels 412：跨過原本被拒位置後，各後續分段可再次回退', async (t) => {
+  const rejected = new Set();
+  const { f, env, headers } = await setup(t, {
+    'POST /111/video_reels': () => ({ video_id: 'R1', upload_url: REEL('R1') }),
+    [`POST ${REEL('R1')}`]: (c) => {
+      const start = Number(c.headers.offset);
+      if (start === 0 || rejected.has(start)) return { success: true };
+      rejected.add(start);
+      return Response.json({ debug_info: { type: 'OffsetInvalidError', message: `Maximum accepted offset: ${start - 4}, offset received: ${start}` } }, { status: 412 });
+    }
+  });
+  await call(env, headers, '/fb/video/start', { uploadId: UID, size: 16, kind: 'reel', pages: ['111'] });
+  await chunk(env, headers, 0, seq(4));
+  for (const start of [4, 8, 12]) {
+    const r = await chunk(env, headers, start, seq(4, start));
+    assert.equal(r.body.data.next.start, start - 4);
+    await chunk(env, headers, start - 4, seq(4, start - 4));
+    const resumed = await chunk(env, headers, start, seq(4, start));
+    assert.deepEqual(states(resumed), [['111', start === 12 ? 'uploaded' : 'uploading']]);
+  }
+  assert.equal(f.calls.filter((c) => c.path === REEL('R1')).length, 10);
+  assert.equal((await env.DB.prepare("SELECT code FROM logs WHERE code = 'reel_offset_412'").all()).results.length, 0);
 });
 
 test('管理頁 video-opts：預設關；只有已解鎖系統管理者；格式檢查；指定員工', async (t) => {

@@ -7,7 +7,7 @@
 import { GRAPH_VIDEO, GraphError, graphFetch } from './graph.js';
 import { pageTokens } from './pages.js';
 import { normOpts, STAFF_RE, MAX_LAB_STAFF } from './comment.js';
-import { rows, update, updateIf, finishReady, result, errText, ruploadPart, rewindReel } from './video.js';
+import { rows, update, updateIf, finishReady, result, errText, ruploadPart, recoverReelOffset } from './video.js';
 import { ensureSettings, cached, forget } from '../core/once.js';
 
 // ---- 設定 ----
@@ -111,7 +111,7 @@ async function sendWith(pipe, send) {
 }
 
 // 結果不明（連不上、5xx、錯誤碼 1／2）：這段可能沒送到，讓前端重送
-const retryable = (e) => e instanceof GraphError && e.maxOffset === undefined && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
+const retryable = (e) => e instanceof GraphError && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
 
 // 收到一段 [start, start+len)：能串流就串流轉送，回 result；不能串流回 null（本文沒動）
 export async function receiveChunkStream(env, request, uploadId, start, len) {
@@ -154,7 +154,7 @@ export async function receiveChunkStream(env, request, uploadId, start, len) {
     } catch (e) {
       console.warn('video stream fail', r.kind, r.page, start, len, Date.now() - t0 + 'ms', String((e && e.message) || e).slice(0, 200));
       if (!(e instanceof GraphError)) throw e;
-      if (await rewindReel(env, r, start, e)) return;
+      if (await recoverReelOffset(env, r, start, e)) return;
       if (retryable(e)) { retryMsg = retryMsg || errText(e); return; }   // 維持上傳中、位置不動，等前端重送
       await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', r.kind === 'reel' ? start : undefined);
     }

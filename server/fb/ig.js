@@ -115,7 +115,7 @@ async function ensure(env) {
     env.DB.prepare('CREATE INDEX IF NOT EXISTS fb_ig_jobs_updated ON fb_ig_jobs(updated)')
   ]);
   // 舊表補欄位：collab（協作者）、via（url＝Instagram 從網址抓）、url_error（網址上傳失敗、改瀏覽器分段的原因）
-  for (const col of ["collab TEXT NOT NULL DEFAULT '[]'", "via TEXT NOT NULL DEFAULT ''", "url_error TEXT NOT NULL DEFAULT ''"]) {
+  for (const col of ["collab TEXT NOT NULL DEFAULT '[]'", "via TEXT NOT NULL DEFAULT ''", "url_error TEXT NOT NULL DEFAULT ''", 'failed_at INTEGER NOT NULL DEFAULT 0']) {
     try { await env.DB.prepare('ALTER TABLE fb_ig_jobs ADD COLUMN ' + col).run(); }
     catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
@@ -128,8 +128,10 @@ async function rows(env, ref, page = null) {
   return (await q.all()).results || [];
 }
 async function upd(env, r, fields) {
+  const updated = Date.now();
+  if (fields.state === 'failed') fields = { ...fields, failed_at: updated };
   const keys = Object.keys(fields);
-  Object.assign(r, fields, { updated: Date.now() });
+  Object.assign(r, fields, { updated });
   await env.DB.prepare(`UPDATE fb_ig_jobs SET ${keys.map((k) => k + ' = ?').join(', ')}, updated = ? WHERE ref = ? AND page = ?`)
     .bind(...keys.map((k) => fields[k]), r.updated, r.ref, r.page).run();
 }
@@ -137,7 +139,7 @@ const whoOf = (r) => { try { const w = JSON.parse(r.who); return { uid: String(w
 // 給前端的樣子：和影片工作（video.js view）同欄位，page 加 'ig:' 前綴
 export const view = (r) => ({
   uploadId: r.ref, page: 'ig:' + r.page, igPage: r.page, kind: 'ig', username: r.username, name: r.name, size: r.size,
-  state: r.state, uploaded: r.state === 'uploading' ? r.next_start : r.size, at: r.at ?? null, error: r.error || '',
+  state: r.state, uploaded: r.state === 'uploading' ? r.next_start : r.size, at: r.at ?? null, error: r.error || '', failedAt: r.state === 'failed' ? r.failed_at || null : null,
   cover: r.cover || '', coverError: r.cover_error || '', permalink: /^https:\/\/(www\.)?instagram\.com\//.test(r.permalink || '') ? r.permalink : '', created: r.created, sent: true, via: r.via || '', urlError: r.url_error || ''
 });
 const jobId = (r) => 'ig:' + r.ref + ':' + r.page;
@@ -203,7 +205,7 @@ export async function startIg(env, form, who, origin = '') {
   if (collaborators.length && !acct.username) return { error: 'bad_request', message: '未取得 Instagram 發布主帳號名稱，請到進階設定重新讀取粉專與 IG。' };
   if (collaborators.includes(acct.username.toLowerCase())) return { error: 'bad_request', message: 'Instagram 發布主帳號不能邀請自己協作。' };
   const now = Date.now();
-  const row = { ref: form.ref, page: form.page, ig_id: acct.id, username: acct.username, container: '', upload_url: '', name: form.name, size: form.size, next_start: 0, state: 'uploading', at: form.at, error: '', permalink: '', media_id: '', via: '', url_error: '', collab: JSON.stringify(collaborators), who: JSON.stringify({ uid: String(who && who.uid || ''), name: String(who && who.name || '') }), created: now, updated: now };
+  const row = { ref: form.ref, page: form.page, ig_id: acct.id, username: acct.username, container: '', upload_url: '', name: form.name, size: form.size, next_start: 0, state: 'uploading', at: form.at, error: '', failed_at: 0, permalink: '', media_id: '', via: '', url_error: '', collab: JSON.stringify(collaborators), who: JSON.stringify({ uid: String(who && who.uid || ''), name: String(who && who.name || '') }), created: now, updated: now };
   const cv = await prepareCover(env, form.ref, origin);
   if (cv.note) { row.cover = 'failed'; row.cover_error = cv.note; }
   const create = (cover) => graph(env, 'POST', '/' + acct.id + '/media', { media_type: 'REELS', upload_type: 'resumable', caption: form.caption, share_to_feed: 'true', ...(cover ? { cover_url: cover } : {}), ...(collaborators.length ? { collaborators } : {}) }, t.token);
@@ -224,7 +226,7 @@ export async function startIg(env, form, who, origin = '') {
     row.upload_url = /^https:\/\/rupload\.facebook\.com\//.test(String(d.uri || '')) ? String(d.uri) : `https://rupload.facebook.com/ig-api-upload/v27.0/${row.container}`;
   } catch (e) {
     if (!(e instanceof GraphError)) throw e;
-    row.state = 'failed'; row.error = permReason(e);
+    row.state = 'failed'; row.error = permReason(e); row.failed_at = Date.now();
     await dropCover(env, row); row.cover_name = '';
   }
   const cols = Object.keys(row);

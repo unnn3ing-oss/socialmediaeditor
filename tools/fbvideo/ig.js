@@ -57,7 +57,7 @@ export async function runIg(tb, v, items, { caption, onChange, waitFb }) {
 export async function retryIg(tb, v, onChange) {
   const list = (v.ig || []).filter((j) => j.state === 'failed');
   for (const j of list) {
-    Object.assign(j, { state: 'uploading', error: '', t: null, via: '', urlError: '' });   // 計時重新算
+    Object.assign(j, { state: 'uploading', error: '', failedAt: null, t: null, via: '', urlError: '' });   // 計時重新算
     // 排程時間已經過了：改成立即發布（後端不收過去的時間）
     if (j.at && j.at * 1000 < Date.now() + IG_MIN_LEAD * 1000) j.at = null;
     onChange();
@@ -90,7 +90,7 @@ async function uploadOne(tb, v, j, onChange, { noUrl = false } = {}) {
       r = set(await withRetry(() => tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true }),
         (res, total, k) => addChunk(j.t, { bytes: end - start, total, ms: res && res.ms, retries: k })));
     }
-  } catch (e) { j.state = 'failed'; j.error = (e && e.message) || '上傳失敗'; onChange(); }
+  } catch (e) { j.state = 'failed'; j.failedAt = Date.now(); j.error = (e && e.message) || '上傳失敗'; onChange(); }
 }
 // 送出後追蹤：還在處理／排程的每 8 秒問一次（排程的只問到確定進入「已排程」為止，不一直等到發布）
 export async function pollIg(tb, v, onChange) {

@@ -4,7 +4,7 @@ import * as fx from '../../ui/fx.js';
 import { createWarnPicker } from '../../ui/warnings.js';
 import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, stripLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
 import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators } from './ig.js';
-import { segmented, sizeText, fmt, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
+import { segmented, sizeText, fmt, failureTime, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
 import { timingText, dur, speed } from './timing.js';
 
 const MAX_COMMENTS = 3;
@@ -22,6 +22,7 @@ export const jobText = (j) => {
   if (j.state === 'uploading') t += ' ' + Math.floor((j.uploaded / Math.max(1, j.size)) * 100) + '%' + (j.sent ? '（已送出，傳完自動發布）' : '');
   if (j.state === 'scheduled' && j.at) t += ' ' + fmt(j.at * 1000);
   if (j.error) t += '：' + j.error;
+  if (j.state === 'failed') t += failureTime(j.failedAt);
   return t;
 };
 export const CROSS_TEXT = { pending: '等待多文', posting: '多文中', done: '已多文', failed: '多文失敗', unknown: '多文結果不明（請到臉書確認）', canceled: '多文已取消' };
@@ -354,19 +355,24 @@ export function createEditor(v, ctx) {
     const igJobs = (v.ig || []).filter((j) => j.state !== 'canceled');
     const jobs = v.jobs.filter((j) => j.state !== 'canceled');
     const up = jobs.filter((j) => j.state === 'uploading');
+    const failed = jobs.filter((j) => j.state === 'failed').length;
+    const unknown = jobs.filter((j) => j.state === 'unknown').length;
+    const stopped = jobs.filter((j) => j.state === 'stopped').length;
     const done = jobs.length ? Math.min(...jobs.map((j) => (j.state === 'uploading' ? j.uploaded : j.size))) : 0;
     const pct = jobs.length ? Math.floor((done / Math.max(1, v.size)) * 100) : 0;
     let text;
     if (v.upload === 'stopped') text = '已停止上傳' + (v.sent ? '（已送出的不會發布，可按「重新上傳」）' : '');
-    else if (v.upload === 'error') text = '上傳失敗：' + (v.err || '') + (v.sent ? '（按「重新上傳」，傳完會用已送出的內容自動發布）' : '');
+    else if (v.upload === 'error') text = '上傳失敗：' + (v.err || '') + failureTime(v.errorAt) + (v.sent ? '（按「重新上傳」，傳完會用已送出的內容自動發布）' : '');
     else if (!jobs.length) text = '';
-    else if (up.length) text = `上傳中 ${pct}%（${sizeText(done)}／${sizeText(v.size)}）`;
+    else if (up.length) text = `上傳中 ${pct}%（${sizeText(done)}／${sizeText(v.size)}）` + (failed ? `・${failed} 個粉專上傳失敗` : '');
+    else if (failed === jobs.length) text = 'Facebook 上傳失敗';
+    else if (failed || unknown || stopped) text = [failed && `${failed} 個粉專上傳失敗`, unknown && `${unknown} 個粉專結果待確認`, stopped && `${stopped} 個粉專已停止`].filter(Boolean).join('・');
     else text = '上傳完成';
     upMsg.textContent = text;
     // 計時（找瓶頸用）：這次上傳（同一個 uploadId）的累計
     const tm = v.timing && v.timing.id === v.uploadId && jobs.length ? timingText(v.timing, { done: !up.length }) : '';
     upTime.textContent = tm; upTime.hidden = !tm;
-    const bad = v.upload === 'error' || jobs.some((j) => ['failed', 'unknown'].includes(j.state) || (j.cross || []).some((c) => ['failed', 'unknown'].includes(c.status)));
+    const bad = v.upload === 'error' || failed || unknown || jobs.some((j) => (j.cross || []).some((c) => ['failed', 'unknown'].includes(c.status)));
     upMsg.classList.toggle('bad', bad);
     upList.textContent = '';
     for (const j of jobs) {
@@ -390,8 +396,14 @@ export function createEditor(v, ctx) {
       }
       upList.append(li);
     }
-    if (igJobs.some((j) => ['failed', 'unknown'].includes(j.state))) upMsg.classList.add('bad');
-    if (!text && igJobs.length) { upMsg.textContent = igJobs.some((j) => j.state === 'uploading') ? 'Instagram 上傳中' : 'Instagram 已送出'; }
+    if (igJobs.length) {
+      const igFailed = igJobs.filter((j) => j.state === 'failed').length;
+      const igUnknown = igJobs.filter((j) => j.state === 'unknown').length;
+      if (igFailed || igUnknown) {
+        upMsg.classList.add('bad');
+        upMsg.textContent = [text === '上傳完成' ? 'Facebook 上傳完成' : text, igFailed && `Instagram ${igFailed} 個帳號失敗`, igUnknown && `Instagram ${igUnknown} 個帳號結果待確認`].filter(Boolean).join('・');
+      } else if (!text) upMsg.textContent = igJobs.some((j) => j.state === 'uploading') ? 'Instagram 上傳中' : 'Instagram 已送出';
+    }
     upBox.hidden = !upMsg.textContent && !jobs.length && !igJobs.length;
     upRestart.hidden = !ctx.canRestart(v) && upRestart.getAttribute('aria-busy') !== 'true';
     if (!upIgRetry.classList.contains('fx-busy') && upIgRetry.getAttribute('aria-busy') !== 'true') upIgRetry.hidden = !ctx.igRetryable(v);
