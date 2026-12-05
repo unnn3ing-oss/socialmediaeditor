@@ -8,7 +8,7 @@ import { buildGrid } from './rdgrid.js';
 
 const PAGES = [['news', '主粉'], ['shaokang', '少康'], ['ent', '娛樂'], ['intl', '國際'], ['threads', '脆']];
 const AUTO_MS = 5 * 60000;
-const KIND = [[/^\d{5,}\/圖文\//, '圖文', 'blu'], [/^\d{5,}\/文字\//, '文字', 'blu'], [/^\d{5,}\/SEO\//i, 'SEO', 'blu'],
+const KIND = [[/^\d{5,}\/(?:圖文|文字)\//, '', ''], [/^\d{5,}\/SEO\//i, 'SEO', 'blu'],
   [/^reels\//i, 'Reels', 'grn'], [/^shorts\//i, 'Shorts', 'grn'], [/純影/, '純影', 'grn'], [/^熱文\//, '熱文', 'yel'], [/^業配\//, '業配', 'yel']];
 const kindOf = (text) => { for (const [re, label, c] of KIND) if (re.test(text)) return [label, c]; return ['其他', 'gry']; };
 const pad = (n) => String(n).padStart(2, '0');
@@ -25,8 +25,8 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   reload.setAttribute('aria-label', '重新讀取 RD');
   h2.append(reload);
   const dateBar = el('div', 'rdb-date');
-  const prev = el('button', 'btn btn-secondary rdb-nav', '❮'); prev.type = 'button'; prev.setAttribute('aria-label', '前一天');
-  const next = el('button', 'btn btn-secondary rdb-nav', '❯'); next.type = 'button'; next.setAttribute('aria-label', '後一天');
+  const prev = el('button', 'btn btn-secondary rdb-nav'); prev.type = 'button'; prev.setAttribute('aria-label', '前一天');
+  const next = el('button', 'btn btn-secondary rdb-nav'); next.type = 'button'; next.setAttribute('aria-label', '後一天');
   const dateLbl = el('span', 'rdb-day');
   dateBar.append(prev, dateLbl, next);
   const seg = el('div', 'seg rdb-seg'); seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'RD 區段');
@@ -39,7 +39,11 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   let msgTimer = 0;
   const toast = (text) => { msg.textContent = text; msg.hidden = false; clearTimeout(msgTimer); msgTimer = setTimeout(() => { msg.hidden = true; }, 4000); };
   head.append(h2, dateBar, seg, sum, meta, msg);
-  const list = el('div', 'rdb-list'); list.setAttribute('aria-live', 'polite');
+  const list = el('div', 'rdb-list');
+  list.tabIndex = 0;
+  list.setAttribute('role', 'region');
+  list.setAttribute('aria-label', 'RD 時間區塊');
+  list.setAttribute('aria-live', 'polite');
   root.append(head, list);
 
   const stat = (box, label, value) => { box.replaceChildren(el('span', 'rdb-stat-l', label), el('b', '', value)); };
@@ -94,7 +98,8 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
     if (item) {
       const [label, c] = kindOf(item.text);
       const tx = el('span', 'rdb-tx');
-      tx.append(el('span', 'badge b-' + c, label), document.createTextNode(' ' + item.text));
+      if (label) tx.append(el('span', 'badge b-' + c, label), ' ');
+      tx.append(item.text);
       tx.title = item.text;
       r.append(tx);
       return r;
@@ -168,6 +173,7 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
       const gapsLeft = h.slots.filter((s) => s.gap && !s.past).length;
       hh.append(el('span', '', `${pad(h.h)}:00`), el('span', gapsLeft ? 'bad' : '', h.past ? `${h.count} 則` : gapsLeft ? `空檔 ${gapsLeft}` : '滿'));
       const block = el('section', 'rdb-hour-block');
+      block.classList.toggle('is-current', h.slots.some((slot) => slot.isNow));
       block.append(hh);
       nodes.push(block);
       for (const s of h.slots) {
