@@ -116,12 +116,17 @@ async function realtime(env, now) {
   ]);
   const by = new Map(rows(mins).map((r) => [num(dv(r, 0)), { views: mv(r, 0), users: mv(r, 1) }]));
   const series = [];
-  for (let m = 29; m >= 0; m--) series.push({ min: m, ...(by.get(m) || { views: 0, users: 0 }) });   // 由舊到新、補滿 30 分鐘
+  for (let m = 29; m >= 0; m--) series.push({ min: m, ...(by.get(m) || { views: null, users: null }) });
   const a0 = rows(act)[0], last = series[28];
   const t = tpe(now);
   return {
     view: 'realtime', at: now,
-    kpi: { pv: last.views, users: last.users, active5: a0 ? mv(a0, 0) : 0, views30: series.reduce((s, x) => s + x.views, 0) },
+    kpi: {
+      pv: last.views,
+      users: last.users,
+      active5: a0 ? mv(a0, 0) : null,
+      views30: series.some((x) => x.views != null) ? series.reduce((s, x) => s + (x.views ?? 0), 0) : null
+    },
     series,
     base: base ? { pvMin: Math.round(base[t.hour] / 60), hour: t.hour } : null,
     groups: src && src.rows.length ? groupsOf(src.rows, false) : null,

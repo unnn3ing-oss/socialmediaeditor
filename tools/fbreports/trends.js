@@ -18,7 +18,7 @@ const T = {
   fb: null, rt: null, today: null, loadedAt: { fb: 0, realtime: 0, today: 0 },
   lab: '', page: '', onlyTodo: true, sortSpeed: false,
   off: new Map(),        // 列 key → 取消勾選的粉專 id
-  timer: 0, seq: 0
+  timer: 0, pending: {}, siteErrors: {}, rtChart: 'line', rtMinute: 1, rtMax: 1, rtRows: ''
 };
 
 function ago(ms) {
@@ -133,6 +133,7 @@ const sign = (d) => (d >= 0 ? '+' : '−') + Math.abs(Math.round(d * 100)) + '%'
 const h2 = (h) => String(h).padStart(2, '0');
 // 和 7 日均值比：差 15% 以內＝符合常態
 function stateHtml(val, base, small) {
+  if (val == null) return '<span class="st-p p-ok">目前無法比較</span>';
   if (!base) return `<span class="st-p p-ok">還沒有 7 日均值</span>`;
   const d = val / base - 1, p = Math.round(d * 100);   // 用顯示的整數 % 判斷，避免「−15% 卻符合常態」
   const [cls, txt] = p >= 15 ? ['p-up', '▲ 高於常態'] : p <= -15 ? ['p-down', '▼ 低於常態'] : ['p-ok', '符合常態'];
@@ -141,6 +142,10 @@ function stateHtml(val, base, small) {
 function sparkSvg(pts, c) {
   const n = pts.length, m = Math.max(1, ...pts);
   if (n < 2) return '';
+  if (pts.some((v) => v == null)) {
+    const d = linePath(pts, (i) => i / (n - 1) * 100, (v) => 100 - v / m * 100);
+    return d ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="${c}" vector-effect="non-scaling-stroke"/></svg>` : '';
+  }
   const d = pts.map((p, i) => `${(i / (n - 1) * 100).toFixed(1)},${(34 - p / m * 28).toFixed(1)}`).join(' ');
   return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,34 ${d} 100,34" fill="${c}" opacity=".14"/><polyline points="${d}" fill="none" stroke="${c}" stroke-width="1.2" opacity=".7" vector-effect="non-scaling-stroke"/></svg>`;
 }
@@ -175,33 +180,110 @@ function bindTip(box, html) {
   box.onmouseleave = () => { const t = box.querySelector('.st-tip'); if (t) { t.hidden = true; t.dataset.i = ''; } };
 }
 
+function linePath(views, x, y) {
+  return views.map((pv, i) => pv == null ? '' :
+    `${views[i - 1] == null ? 'M' : 'L'}${x(i)},${y(pv)}`).join(' ');
+}
+
+// 每分鐘占一等寬區間，兩種圖的點選位置相同。
+const minuteCenter = (i, count) => (i + .5) * 100 / count;
+
+function rtLines(views, x, y) {
+  const path = linePath(views.slice(0, -1), x, y);
+  const last = views.at(-1), prev = views.at(-2), end = views.length - 1;
+  const partial = last != null && prev != null ? `<path class="st-partial" d="M${x(end - 1)},${y(prev)} L${x(end)},${y(last)}"/>` : '';
+  const dots = views.map((pv, i) => pv == null ? '' : `M${x(i)},${y(pv)}h.001`).join(' ');
+  return `<path class="st-pv-line" d="${path}"/>${partial}<path class="st-pv-dots" d="${dots}"/>`;
+}
+
+function rtBars(series, x, y) {
+  const width = 68 / Math.max(1, series.length);
+  return series.map(({ min, views }, i) => {
+    if (views == null) return '';
+    const left = x(i) - width / 2;
+    if (views === 0) return `<line class="st-pv-zero" x1="${left}" x2="${left + width}" y1="100" y2="100"/>`;
+    return `<rect class="st-pv-bar${min === 0 ? ' is-current' : ''}" x="${left}" y="${y(views)}" width="${width}" height="${100 - y(views)}"/>`;
+  }).join('');
+}
+
+function showRtPoint(index) {
+  const d = T.rt;
+  const x = d.series[index];
+  if (!x) return;
+  const cursor = $('rtCursor');
+  const point = $('rtPoint');
+  const detail = [
+    hhmm(d.at - x.min * 60000) + (x.min === 0 ? '（本分鐘累計中）' : ''),
+    x.views == null ? '尚無回傳值' : num(x.views) + ' PV',
+    x.users == null ? '' : num(x.users) + ' 位活躍使用者'
+  ].filter(Boolean).join(' · ');
+  point.value = index;
+  point.setAttribute('aria-valuetext', detail);
+  cursor.style.left = minuteCenter(index, d.series.length) + '%';
+  cursor.style.setProperty('--pv-y', ((1 - (x.views ?? 0) / T.rtMax) * 100) + '%');
+  cursor.classList.toggle('no-value', x.views == null);
+  $('rtFoot').textContent = detail;
+  T.rtMinute = x.min;
+}
+
+function renderRtChart(d) {
+  const s = d.series || [];
+  const base = d.base?.pvMin;
+  const views = s.map((x) => x.views);
+  const max = Math.max(1, base || 0, ...views);
+  const stepSize = 10 ** Math.floor(Math.log10(max / 2));
+  const step = Math.max(1, Math.ceil(max * .55 / stepSize) * stepSize);
+  T.rtMax = step * 2;
+  const y = (pv) => 100 - pv / T.rtMax * 100;
+  const x = (i) => minuteCenter(i, s.length);
+  const grid = [0, 50, 100].map((v) => `<line class="st-grid-line" x1="0" x2="100" y1="${v}" y2="${v}"/>`).join('');
+  $('rtGraph').innerHTML = grid
+    + (T.rtChart === 'bars' ? rtBars(s, x, y) : rtLines(views, x, y))
+    + (base == null ? '' : `<line class="st-base-line" x1="0" x2="100" y1="${y(base)}" y2="${y(base)}"/>`);
+  $('rtScale').innerHTML = [T.rtMax, step, 0].map((v) => `<span>${num(v)}</span>`).join('');
+  const at = (i) => hhmm(d.at - s[i].min * 60000);
+  $('rtAxis').innerHTML = s.length ? `<span>${at(0)}</span><span>${at(Math.floor((s.length - 1) / 2))}</span><span>${at(s.length - 1)}</span>` : '';
+  $('rtBaseline').hidden = base == null;
+  $('rtPoint').max = Math.max(0, s.length - 1);
+  $('rtPoint').disabled = s.length < 2;
+  $('rtCursor').hidden = !s.length;
+  if (s.length) {
+    const index = s.findIndex((x) => x.min === T.rtMinute);
+    showRtPoint(index < 0 ? s.length - 1 : index);
+  } else $('rtFoot').textContent = '目前沒有每分鐘資料';
+}
+
+function renderRtTop() {
+  const all = T.rt?.top || [];
+  const query = $('rtSearch').value.trim().normalize('NFKC').toLowerCase();
+  const order = $('rtSort').value === 'asc' ? 1 : -1;
+  const list = all.filter((x) => x.title.normalize('NFKC').toLowerCase().includes(query))
+    .sort((a, b) => order * (a.views - b.views));
+  const rows = list.map((x) => `<li><div class="r-line"><span class="r-text">${esc(x.title)}</span><span class="r-val">${num(x.views)}</span></div></li>`).join('');
+  if (T.rtRows !== rows) {
+    $('rtTop').innerHTML = rows;
+    T.rtRows = rows;
+  }
+  const empty = $('rtTopEmpty');
+  empty.hidden = !!list.length;
+  if (!list.length) empty.textContent = all.length ? '沒有符合搜尋的頁面' : '目前沒有熱門頁面資料';
+}
+
 function renderRt() {
   const d = T.rt;
   if (!d) return;
   const s = d.series || [], k = d.kpi || {}, base = d.base && d.base.pvMin;
-  const at = (m) => hhmm(d.at - m * 60000);
   const views = s.map((x) => x.views);
-  $('rtSrc').innerHTML = srcCards({ head: 'PV／分', value: num(k.pv), spark: views, sub: '全站．線上約 ' + num(k.active5) + ' 人' },
-    d.groups, (g) => '~' + num(Math.round(g.share * k.pv)), (g) => views.map((v) => v * g.share));
+  const hasGaps = views.some((v) => v == null);
+  $('rtSrc').innerHTML = srcCards({ head: '近 30 分鐘', value: num(k.views30), spark: views, sub: hasGaps && k.views30 != null ? 'PV（已回傳）' : 'PV' },
+    d.groups, (g) => k.pv == null ? '—' : '~' + num(Math.round(g.share * k.pv)), () => []);
   $('rtPv').textContent = num(k.pv);
-  $('rtOn').textContent = '線上約 ' + num(k.active5) + ' 人';
-  $('rtV30').textContent = '近 30 分 ' + wan(k.views30) + ' PV';
+  $('rtOn').textContent = '近 5 分鐘活躍 ' + num(k.active5) + ' 人';
+  $('rtGaps').hidden = !hasGaps;
   $('rtState').innerHTML = stateHtml(k.pv, base, base ? `7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）` : '');
-  const m = Math.max(1, base || 0, ...views) * 1.1;
-  $('rtBars').innerHTML = s.map((x, i) => {
-    const cls = i === s.length - 1 ? 'now' : base && x.views < base ? 'lo' : '';
-    return `<i data-i="${i}" class="${cls}" style="height:${(x.views / m * 100).toFixed(1)}%" title="${at(x.min)}：${num(x.views)} PV"></i>`;
-  }).join('') + (base ? `<div class="st-base" style="bottom:${(base / m * 100).toFixed(1)}%"><em>7 日均值</em></div>` : '');
-  bindTip($('rtBars'), (i) => {
-    const x = s[i];
-    const cmp = base ? `<span class="${x.views < base ? 'w' : 'g'}">對比 7 日均值 ${num(base)}（${sign(x.views / base - 1)}）</span>` : '';
-    return `${at(x.min)}${x.min === 0 ? '（這分鐘還在累計）' : ''}<b>${num(x.views)} PV／分</b>這分鐘 ${num(x.users)} 人<br>${cmp}`;
-  });
-  $('rtAxis').innerHTML = s.length ? `<span>${at(s[0].min)}</span><span>${at(s[Math.floor(s.length / 2)].min)}</span><span>${at(0)} 現在</span>` : '';
-  const last = s[s.length - 2];
-  $('rtFoot').innerHTML = last ? `<b>${at(last.min)}．${num(last.views)} PV／分．線上約 ${num(k.active5)} 人${base ? '．對比 7 日此時 ' + sign(last.views / base - 1) : ''}</b>` : '';
-  $('rtTop').innerHTML = (d.top || []).map((x) => `<li><div class="r-line"><span class="r-text">${esc(x.title)}</span><span class="r-val">${num(x.views)}</span></div></li>`).join('') || '<li class="u">目前沒有資料</li>';
-  $('trAt').textContent = '同步 ' + hhmm(d.at) + '・每 75 秒自動更新';
+  renderRtChart(d);
+  renderRtTop();
+  $('trAt').textContent = '上次讀取 ' + hhmm(d.at) + '・每 75 秒重查';
 }
 function renderToday() {
   const d = T.today;
@@ -235,8 +317,8 @@ function renderToday() {
   const fbp = d.fbPages || [], fm = Math.max(1, ...fbp.map((x) => x.views));
   $('tdFb').innerHTML = fbp.map((x) => `<div><span title="${esc(x.name)}">${esc(x.name)}</span><s style="width:${(x.views / fm * 100).toFixed(1)}%"></s><em>${wan(x.views)}</em></div>`).join('');
   $('tdFbEmpty').hidden = !!fbp.length;
-  $('tdRows').innerHTML = (d.top || []).map((x, i) => {
-    const k = 'ga:' + i + ':' + (x.id || x.path);
+  $('tdRows').innerHTML = (d.top || []).map((x) => {
+    const k = 'ga:' + (x.id || x.host + x.path);
     const url = 'https://' + x.host + x.path;
     const known = !!x.id;
     return `<tr data-key="${esc(k)}"><td class="l tr-ttl"><a href="${esc(url)}" target="_blank" rel="noopener">${esc(x.title || x.path)}</a><small>${esc(x.host + x.path)}</small></td>
@@ -245,37 +327,69 @@ function renderToday() {
 <td>${known ? syncBtn(k, url, x.todo, true) : ''}</td></tr>`;
   }).join('');
   $('tdEmpty').hidden = !!(d.top || []).length;
-  $('trAt').textContent = '同步 ' + hhmm(d.at) + '・每 5 分鐘自動更新（GA4 資料最多晚幾分鐘）';
+  $('trAt').textContent = '上次讀取 ' + hhmm(d.at) + '・每 5 分鐘重查';
 }
 
 // ---- 讀取 ----
 const curKey = () => (T.view === 'fb' ? 'fb' : T.site);
-async function load(force = false) {
-  const key = curKey();
-  const my = ++T.seq;
-  const msgEl = key === 'fb' ? $('trFbMsg') : $('trSiteMsg');
+function renderSite() {
+  const s = T.site;
+  const data = s === 'realtime' ? T.rt : T.today;
+  $('siteRt').hidden = s !== 'realtime' || !data;
+  $('siteToday').hidden = s !== 'today' || !data;
+  const msg = $('trSiteMsg');
+  const error = T.siteErrors[s];
+  const status = error ? (data ? '更新失敗，顯示 ' + hhmm(data.at) + ' 的上次結果。' : '') + error :
+    (!data && T.pending[s] ? '正在讀取 GA4 資料…' : '');
+  if (msg.textContent !== status) msg.textContent = status;
+  msg.hidden = !status;
+  if (!data) $('trAt').textContent = '';
+  else if (s === 'realtime') renderRt();
+  else renderToday();
+}
+
+async function readTrend(key) {
   try {
     const d = key === 'fb' ? await tb.api.call('/fb/trends/fb') : await tb.api.call('/fb/trends/site?view=' + key);
-    if (my !== T.seq) return;
-    T.loadedAt[key] = Date.now();
-    if (key === 'fb') { T.fb = d; renderFb(); }
+    if (key === 'fb') T.fb = d;
     else {
-      msgEl.hidden = true;
-      if (key === 'realtime') { T.rt = d; $('siteRt').hidden = false; renderRt(); } else { T.today = d; $('siteToday').hidden = false; renderToday(); }
+      if (key === 'realtime') T.rt = d;
+      else T.today = d;
+      delete T.siteErrors[key];
     }
   } catch (e) {
-    if (my !== T.seq) return;
-    msgEl.textContent = errMsg(e); msgEl.hidden = false;
-    if (key !== 'fb') { $('siteRt').hidden = true; $('siteToday').hidden = true; }
-    if (!force) T.loadedAt[key] = Date.now();   // 失敗也等下一輪，不連續重打
+    if (key !== 'fb') T.siteErrors[key] = errMsg(e);
+    else if (T.on && curKey() === key) {
+      $('trFbMsg').textContent = errMsg(e);
+      $('trFbMsg').hidden = false;
+    }
+    return false;
   }
+  return true;
 }
+
+function load() {
+  const key = curKey();
+  if (T.pending[key]) return T.pending[key];
+  T.pending[key] = readTrend(key).then((ok) => {
+    delete T.pending[key];
+    T.loadedAt[key] = Date.now();
+    if (!T.on || curKey() !== key) return;
+    if (key !== 'fb') renderSite();
+    else if (ok) renderFb();
+  }).finally(schedule);
+  if (key !== 'fb' && !(key === 'realtime' ? T.rt : T.today)) renderSite();
+  return T.pending[key];
+}
+
 function schedule() {
   clearTimeout(T.timer); T.timer = 0;
   if (!T.on || document.visibilityState !== 'visible') return;
-  const key = curKey(), wait = POLL_MS[key] - (Date.now() - T.loadedAt[key]);
-  if (wait <= 0) { load().then(schedule); return; }
-  T.timer = setTimeout(() => { load().then(schedule); }, wait);
+  const key = curKey();
+  if (T.pending[key]) return;
+  const wait = POLL_MS[key] - (Date.now() - T.loadedAt[key]);
+  if (wait <= 0) { load(); return; }
+  T.timer = setTimeout(load, wait);
 }
 
 // ---- 切換（hidden，不重建）----
@@ -292,9 +406,7 @@ function showView(v) {
 function showSite(s, noSched) {
   T.site = s;
   for (const b of $('siteTabs').querySelectorAll('[data-site]')) { const on = b.dataset.site === s; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); }
-  $('siteRt').hidden = s !== 'realtime' || !T.rt; $('siteToday').hidden = s !== 'today' || !T.today;
-  $('trSiteMsg').hidden = true;
-  if (s === 'realtime') renderRt(); else renderToday();
+  renderSite();
   if (!noSched) schedule();
 }
 // 外部（app.js）切到／切離趨勢
@@ -329,6 +441,30 @@ export function initTrends({ canPost }) {
     e.preventDefault(); const v = T.view === 'fb' ? 'site' : 'fb'; showView(v); $('tv-' + v).focus();
   });
   $('siteTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-site]'); if (b) showSite(b.dataset.site); });
+  $('rtSearch').addEventListener('input', renderRtTop);
+  $('rtSort').addEventListener('change', renderRtTop);
+  const chartMode = $('rtChartMode');
+  chartMode.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-chart]');
+    if (!b || T.rtChart === b.dataset.chart) return;
+    T.rtChart = b.dataset.chart;
+    for (const button of chartMode.querySelectorAll('[data-chart]')) {
+      const selected = button === b;
+      button.classList.toggle('is-on', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    renderRtChart(T.rt);
+  });
+  const point = $('rtPoint'), plot = $('rtPlot');
+  const pickPoint = (e) => {
+    const bounds = plot.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (e.clientX - bounds.left) / bounds.width));
+    const last = Number(point.max);
+    showRtPoint(Math.min(last, Math.floor(ratio * (last + 1))));
+  };
+  point.addEventListener('input', () => showRtPoint(Number(point.value)));
+  plot.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') pickPoint(e); });
+  plot.addEventListener('click', (e) => { pickPoint(e); point.focus({ preventScroll: true }); });
   $('trLab').addEventListener('click', (e) => { const b = e.target.closest('[data-lab]'); if (b) { T.lab = b.dataset.lab; renderFb(); } });
   $('trPage').addEventListener('change', () => { T.page = $('trPage').value; renderFb(); });
   $('trTodo').addEventListener('change', () => { T.onlyTodo = $('trTodo').checked; renderFb(); });
@@ -337,8 +473,8 @@ export function initTrends({ canPost }) {
   $('siteToday').addEventListener('click', onChip);
   $('trReload').addEventListener('click', async () => {
     const b = $('trReload'); fx.busy(b, '讀取中');
-    await load(true); fx.idle(b); schedule();
+    try { await load(); } finally { fx.idle(b, '重新整理'); }
   });
   document.addEventListener('visibilitychange', schedule);
-  window.tbxTrends = { refresh: () => load(true), state: T };
+  window.tbxTrends = { refresh: load, state: T };
 }

@@ -20,7 +20,7 @@ async function setup(t, handlers = {}) {
     'GET /me/accounts': () => ACCOUNTS,
     'https://oauth2.googleapis.com/token': () => ({ access_token: 'AT', expires_in: 3600 }),
     [DATA + ':runRealtimeReport']: (c) => { ga++; const d = (c.body.dimensions || []).map((x) => x.name).join(',');
-      if (d === 'minutesAgo') return { rows: [{ dimensionValues: [{ value: '01' }], metricValues: [{ value: '2299' }, { value: '50' }] }, { dimensionValues: [{ value: '00' }], metricValues: [{ value: '800' }, { value: '60' }] }] };
+      if (d === 'minutesAgo') return { rows: [{ dimensionValues: [{ value: '02' }], metricValues: [{ value: '0' }, { value: '0' }] }, { dimensionValues: [{ value: '01' }], metricValues: [{ value: '2299' }, { value: '50' }] }, { dimensionValues: [{ value: '00' }], metricValues: [{ value: '800' }, { value: '60' }] }] };
       if (d === 'unifiedScreenName') return { rows: [{ dimensionValues: [{ value: '台北耶誕季開跑' }], metricValues: [{ value: '300' }] }] };
       return { rows: [{ metricValues: [{ value: '1512' }] }] }; },
     [DATA + ':runReport']: (c) => { ga++; const d = c.body.dimensions.map((x) => x.name).join(',');
@@ -92,6 +92,8 @@ test('trends/site 即時：每分鐘 PV、7 日此時均值、來源占比；60 
   assert.equal(r.status, 200);
   const d = r.body.data;
   assert.equal(d.series.length, 30, '補滿 30 分鐘');
+  assert.deepEqual(d.series[0], { min: 29, views: null, users: null }, '未回傳的分鐘保留空值');
+  assert.deepEqual(d.series[27], { min: 2, views: 0, users: 0 }, '實際回傳的零保留為零');
   assert.deepEqual(d.series.slice(-2).map((x) => x.views), [2299, 800], '由舊到新');
   assert.equal(d.kpi.pv, 2299, '取上一分鐘（完整）');
   assert.equal(d.kpi.active5, 1512);
@@ -105,6 +107,19 @@ test('trends/site 即時：每分鐘 PV、7 日此時均值、來源占比；60 
   await call('/fb/trends/site?view=realtime');
   assert.equal(ga(), n, '快取');
   assert.equal(await env.CACHE.get('ga4:rt'), null, '不寫 KV');
+});
+
+test('trends/site 即時：沒有分鐘資料時，不回傳 0 PV', async (t) => {
+  const { env, call } = await setup(t, {
+    [DATA + ':runRealtimeReport']: () => ({ rows: [] })
+  });
+  await linkGa4(env);
+  const r = await call('/fb/trends/site?view=realtime');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.kpi.pv, null);
+  assert.equal(r.body.data.kpi.active5, null);
+  assert.equal(r.body.data.kpi.views30, null);
+  assert.ok(r.body.data.series.every((x) => x.views === null));
 });
 
 test('trends/site 今天：每小時對 7 日均值、來源實數、粉專導流、熱門新聞帶已發／未發', async (t) => {

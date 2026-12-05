@@ -33,8 +33,8 @@ function dataset() {
   };
 }
 
-async function newPage({ viewport = { width: 1280, height: 900 }, handler, me = { admin: true, perms: [] }, off = false, init } = {}) {
-  const page = await browser.newPage({ viewport });
+async function newPage({ viewport = { width: 1280, height: 900 }, hasTouch = false, handler, me = { admin: true, perms: [] }, off = false, init } = {}) {
+  const page = await browser.newPage({ viewport, hasTouch });
   if (init) await init(page);
   const errors = [], calls = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -52,6 +52,7 @@ async function newPage({ viewport = { width: 1280, height: 900 }, handler, me = 
     if (p === '/fb/trends/site') {
       const v = url.searchParams.get('view'); st.trend.push(v);
       if (!st.site) return json({ ok: false, code: 'ga4_off', error: 'GA4 還沒連結。' }, 503);
+      if (st.siteError) return json({ ok: false, code: 'ga4_error', error: 'GA4 暫時無法讀取。' }, 503);
       return json(st.site[v]);
     }
     if (p === '/fb/reports/posts') {
@@ -299,8 +300,9 @@ test('趨勢：手機顯示卡片；沒有發文權限不顯示同步發文；�
 
 // 總站流量假資料（照樣張數字）
 function siteFixture() {
+  const at = Date.parse('2026-12-05T14:03:00+08:00');
   const RT = [34, 33, 34, 34, 33, 31, 31, 32, 32, 36, 32, 34, 31, 30, 32, 36, 32, 29, 29, 31, 30, 30, 32, 29, 28, 26, 27, 27, 25, 8];
-  const series = RT.map((x, i) => ({ min: 29 - i, views: i === 28 ? 2299 : x * 80, users: 1500 }));
+  const series = RT.map((x, i) => ({ min: 29 - i, views: i === 10 ? null : i === 28 ? 2299 : x * 80, users: i === 10 ? null : 1500 }));
   const groups = [
     { key: 'social', name: '社群', share: 0.69, subs: [{ name: 'FB', share: 0.61 }, { name: 'Threads', share: 0.07 }, { name: 'IG', share: 0.003 }] },
     { key: 'search', name: '搜尋', share: 0.06, subs: [{ name: 'Google', share: 0.05 }, { name: 'Yahoo', share: 0.01 }] },
@@ -311,9 +313,9 @@ function siteFixture() {
   const B = [48, 29, 20, 13, 11, 15, 33, 70, 112, 131, 139, 146, 160, 150, 148, 140, 130, 128, 135, 140, 120, 100, 80, 60].map((x) => x * 600);
   const total = 1386000;
   return {
-    realtime: { view: 'realtime', at: Date.now(), kpi: { pv: 2299, users: 1512, active5: 1662, views30: 82000 }, series, base: { pvMin: 2704, hour: 14 }, groups, top: [{ title: '台北耶誕季開跑', views: 300 }] },
+    realtime: { view: 'realtime', at, kpi: { pv: 2299, users: 1512, active5: 1662, views30: series.reduce((sum, x) => sum + (x.views ?? 0), 0) }, series, base: { pvMin: 2704, hour: 14 }, groups, top: [{ title: '台北耶誕季開跑', views: 300 }, { title: '台北交通消息', views: 180 }, { title: '高雄活動', views: 120 }] },
     today: {
-      view: 'today', at: Date.now(), hour: 14, min: 3, total, baseToNow: 1307000, hours: H.map((v, h) => ({ h, views: v, base: B[h] })),
+      view: 'today', at, hour: 14, min: 3, total, baseToNow: 1307000, hours: H.map((v, h) => ({ h, views: v, base: B[h] })),
       groups: groups.map((g) => ({ ...g, views: Math.round(total * g.share), hours: H.map((v) => v * g.share) })),
       fbPages: [['新聞', 412000], ['少康', 98000], ['茶水間', 41000], ['TVBS+', 23000]].map(([name, views], i) => ({ name, views, page: String(i) })),
       pages: PG3,
@@ -327,21 +329,50 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   await openTrend(page);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbreports-trend.png'), fullPage: true });
   await page.click('#tv-site');
-  await page.waitForSelector('#trSiteMsg:not([hidden])');
+  await page.locator('#trSiteMsg').filter({ hasText: 'GA4 還沒連結' }).waitFor();
   assert.match(await page.textContent('#trSiteMsg'), /GA4 還沒連結（到管理頁進階設定連結）/);
   st.site = siteFixture();
   await page.click('#trReload');
   await page.waitForSelector('#siteRt:not([hidden])');
+  await page.getByRole('button', { name: '重新整理', exact: true }).waitFor();
   assert.equal(await page.textContent('#rtPv'), '2,299');
   assert.equal(await page.locator('#rtSrc .st-sc').count(), 5);
   assert.match(await page.textContent('#rtSrc .c-social'), /~1,586.*FB 61%/s);
   assert.match(await page.textContent('#rtState'), /低於常態 −15%.*7 日此時均值 2,704 PV／分/s);
-  assert.equal(await page.locator('#rtBars > i').count(), 30);
-  assert.equal(await page.locator('#rtBars > i.now').count(), 1);
-  await page.hover('#rtBars > i:nth-child(29)');
-  assert.match(await page.textContent('#rtBars .st-tip'), /2,299 PV／分.*對比 7 日均值 2,704（−15%）/s);
+  assert.equal(await page.locator('#rtSrc .c-social svg').count(), 0, '估算來源不顯示微型圖');
+  assert.equal(await page.locator('#rtGraph .st-base-line').count(), 1);
+  assert.equal((await page.locator('#rtGraph .st-pv-line').getAttribute('d')).match(/M/g).length, 2);
+  const point = page.locator('#rtPoint');
+  await point.focus();
+  assert.match(await point.getAttribute('aria-valuetext'), /2,299 PV/);
+  await point.press('ArrowRight');
+  assert.match(await page.textContent('#rtFoot'), /本分鐘累計中.*640 PV/);
+  const plot = page.locator('#rtPlot'), bounds = await plot.boundingBox();
+  await plot.click({ position: { x: Math.round(bounds.width * 10 / 29), y: 35 } });
+  assert.match(await page.textContent('#rtFoot'), /尚無回傳值/);
   assert.match(await page.textContent('#rtTop'), /台北耶誕季開跑/);
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt.png'), fullPage: true });
+  if (SHOT) {
+    await point.press('End');
+    await point.press('ArrowLeft');
+    await point.blur();
+    await page.screenshot({ path: path.join(SHOT, 'site-rt.png'), fullPage: true, animations: 'disabled' });
+  }
+  const barMode = page.getByRole('button', { name: '直條', exact: true });
+  const lineMode = page.getByRole('button', { name: '折線', exact: true });
+  const minute = await point.getAttribute('aria-valuetext');
+  const callCount = st.trend.length;
+  await barMode.click();
+  assert.equal(await barMode.getAttribute('aria-pressed'), 'true');
+  assert.equal(await point.getAttribute('aria-valuetext'), minute, '切圖保留選到的分鐘');
+  assert.equal(st.trend.length, callCount, '切圖不用重查');
+  assert.equal(await page.locator('#rtGraph rect.st-pv-bar').count(), 29, '未回傳的分鐘不畫柱');
+  assert.equal(await page.locator('#rtGraph .st-pv-bar.is-current').count(), 1);
+  assert.equal(await page.locator('#rtGraph .st-base-line').count(), 1);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt-bars.png'), fullPage: true, animations: 'disabled' });
+  await plot.click({ position: { x: Math.round(bounds.width * 10.5 / 30), y: 35 } });
+  assert.match(await page.textContent('#rtFoot'), /尚無回傳值/);
+  await point.press('End');
+  assert.match(await page.textContent('#rtFoot'), /本分鐘累計中.*640 PV/);
   await page.click('#siteTabs [data-site="today"]');
   await page.waitForSelector('#siteToday:not([hidden])');
   assert.equal(await page.textContent('#tdTotal'), '138.6 萬');
@@ -352,11 +383,57 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   if (SHOT) {
     await page.screenshot({ path: path.join(SHOT, 'site-td.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.click('#siteTabs [data-site="realtime"]');
-    await page.screenshot({ path: path.join(SHOT, 'site-rt-m.png'), fullPage: true });
-    await page.click('#siteTabs [data-site="today"]');
   }
   assert.equal(await page.locator('#tdRows .tr-sync').innerText(), '同步發文（2）');
+  await page.click('#siteTabs [data-site="realtime"]');
+  assert.equal(await barMode.getAttribute('aria-pressed'), 'true', '切回即時保留圖型');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt-bars-m.png'), fullPage: true, animations: 'disabled' });
+  await lineMode.click();
+  assert.equal(await lineMode.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#rtGraph .st-pv-line').count(), 1);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt-m.png'), fullPage: true, animations: 'disabled' });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('趨勢：即時排行搜尋與排序保留，更新失敗保留上次資料，成功後清除提示', async () => {
+  const { page, errors, st } = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  st.site = siteFixture();
+  st.site.realtime.series[5] = { min: 24, views: 0, users: 0 };
+  await openTrend(page);
+  await page.click('#tv-site');
+  const search = page.locator('#rtSearch'), sort = page.locator('#rtSort');
+  await search.fill('無結果');
+  assert.equal(await page.locator('#rtTopEmpty').innerText(), '沒有符合搜尋的頁面');
+  await search.fill('台北');
+  await sort.selectOption('asc');
+  assert.deepEqual(await page.locator('#rtTop .r-text').allTextContents(), ['台北交通消息', '台北耶誕季開跑']);
+  const barMode = page.getByRole('button', { name: '直條', exact: true });
+  await barMode.click();
+  assert.equal(await page.locator('#rtGraph .st-pv-zero').count(), 1, '實際零值仍有基線記號');
+  const plot = page.locator('#rtPlot');
+  const bounds = await plot.boundingBox();
+  await plot.tap({ position: { x: Math.round(bounds.width * 5.5 / 30), y: 30 } });
+  assert.match(await page.textContent('#rtFoot'), / · 0 PV/);
+  await search.focus();
+
+  st.siteError = true;
+  await page.evaluate(() => window.tbxTrends.refresh());
+  assert.match(await page.locator('#trSiteMsg').innerText(), /更新失敗.*上次結果/);
+  assert.equal(await page.locator('#rtPv').innerText(), '2,299');
+  assert.equal(await page.locator('#rtTop li').count(), 2);
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'rtSearch');
+
+  st.siteError = false;
+  st.site.realtime.top[1].views = 500;
+  await page.evaluate(() => window.tbxTrends.refresh());
+  assert.equal(await page.locator('#trSiteMsg').isHidden(), true);
+  assert.equal(await search.inputValue(), '台北');
+  assert.equal(await sort.inputValue(), 'asc');
+  assert.equal(await barMode.getAttribute('aria-pressed'), 'true', '重查後保留直條圖');
+  assert.deepEqual(await page.locator('#rtTop .r-text').allTextContents(), ['台北耶誕季開跑', '台北交通消息']);
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'rtSearch');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   await page.close();
 });
