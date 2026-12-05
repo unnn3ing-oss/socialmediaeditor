@@ -867,7 +867,7 @@ html:not(.is-side) .fp-head .conn-tip { left: auto; right: 0; }
 
 /* ==== 網頁版滿版三欄（html.wide，wide.js）：左 RD 狀態｜中 新增發文常駐｜右 已排程／已發佈 ====
    外掛側邊欄、≤820px 不加 html.wide，下面全部不生效。頁面本身不捲，每欄自己捲。 */
-.rd-board, .wide-rail, .wide-shade, .wide-seg, .post-sk { display: none; }
+.rd-board, .wide-rail, .wide-shade, .wide-seg, .post-sk, .col-grip { display: none; }
 html.wide, html.wide body { height: 100%; }
 html.wide body {
   --wl: 320px; --wr: 380px; --wgap: 16px;
@@ -881,7 +881,21 @@ html.wide .tok-warn { grid-column: 1 / -1; grid-row: 2; }
 html.wide .noview { grid-column: 3; grid-row: 3; align-self: start; }
 html.wide #newBtn { display: none; }
 html.wide .wide-seg { display: inline-flex; }
-html.wide .wide-seg button { height: 32px; min-height: 32px; padding: 0 var(--space-snug); font-size: 13px; }
+html.wide .wide-seg button { height: 32px; min-height: 32px; padding: 0 10px; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+html.wide .wide-seg svg { width: 20px; height: 16px; display: block; }
+/* 中欄：預覽與輸入框一律左右排；空間不夠先縮輸入框（到 300px），再縮預覽（到 260px）；套版切換、T寶列跟著預覽寬 */
+html.wide .post-body > .compose { grid-template-columns: minmax(292px, 432px) minmax(332px, 1fr); }   /* 兩欄各含內距 32：預覽 260～400、輸入框至少 300 */
+/* 發文形式切換：和右欄「已排程｜已發佈」同高（34px、14px 字） */
+html.wide .post-head #modeSeg button { height: 34px; min-height: 34px; font-size: 14px; }
+/* 兩側欄寬拖曳線（wide.js）：在欄與欄的間隙上；A 抽屜版面不顯示 */
+html.wide .col-grip { display: block; grid-row: 3; z-index: 6; width: var(--wgap); align-self: stretch; cursor: col-resize; position: relative; touch-action: none; background: none; border: 0; padding: 0; margin: 0; min-height: 0; border-radius: 0; }
+html.wide .col-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; border-radius: 2px; background: transparent; transition: background .15s; }
+html.wide .col-grip:hover::after, html.wide .col-grip:focus-visible::after, html.wide .col-grip.dragging::after { background: var(--accent); }
+html.wide .col-grip:focus-visible { outline: none; }
+html.wide .grip-l { grid-column: 1; justify-self: end; margin-right: calc(-1 * var(--wgap)); }
+html.wide .grip-r { grid-column: 3; justify-self: start; margin-left: calc(-1 * var(--wgap)); }
+html.wide.wide-a .col-grip { display: none; }
+html.col-resizing, html.col-resizing * { cursor: col-resize !important; user-select: none !important; }
 html.wide .rd-board { display: block; grid-column: 1; grid-row: 3; min-height: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-snug); }
 /* 中欄：新增發文不是遮罩彈窗，是一般區塊 */
 html.wide #postDlg { position: static; z-index: auto; grid-column: 2; grid-row: 3; display: block; min-width: 0; min-height: 0; padding: 0; overflow: hidden; background: none; }
@@ -915,11 +929,6 @@ html.wide #listCard .pager { flex-wrap: wrap; gap: var(--space-snug); }
 @media (max-width: 1599px) {
   html.wide.wide-b body { --wl: 260px; --wr: 300px; --wgap: 12px; }
   html.wide.wide-b .fp-head { padding-block: var(--space-tight); }
-  /* B：中欄預覽與欄位改上下排（整個 compose 一起捲），預覽最寬 360px */
-  html.wide.wide-b .post-body > .compose { display: block; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-default); }
-  html.wide.wide-b .compose > .left, html.wide.wide-b .compose > .right { overflow: visible; padding: 0; }
-  html.wide.wide-b .compose > .right { margin-top: var(--space-default); }
-  html.wide.wide-b .canvas-wrap { width: min(100%, 360px); }
   html.wide.wide-b .post-head, html.wide.wide-b .post-foot { padding-inline: var(--space-snug); }
   html.wide.wide-b .post-foot .sendrow { flex-wrap: wrap; }
   html.wide.wide-b .send-wrap { flex: 1 1 220px; min-width: 0; display: flex; }
@@ -943,8 +952,8 @@ html.wide #listCard .pager { flex-wrap: wrap; gap: var(--space-snug); }
     grid-area: auto; position: absolute; z-index: 30; top: var(--wide-top, 0px); bottom: var(--wgap);
     box-shadow: var(--shadow-menu); visibility: hidden; pointer-events: none; transition: transform .2s ease, visibility 0s linear .2s;
   }
-  html.wide.wide-a .rd-board { left: var(--wgap); width: 340px; transform: translateX(calc(-100% - var(--wgap))); }
-  html.wide.wide-a #listCard { right: var(--wgap); width: 400px; transform: translateX(calc(100% + var(--wgap))); }
+  html.wide.wide-a .rd-board { left: var(--wgap); width: var(--dl, 340px); transform: translateX(calc(-100% - var(--wgap))); }
+  html.wide.wide-a #listCard { right: var(--wgap); width: var(--dr, 400px); transform: translateX(calc(100% + var(--wgap))); }
   html.wide.wide-a.drawer-l .rd-board, html.wide.wide-a.drawer-r #listCard { transform: none; visibility: visible; pointer-events: auto; transition: transform .2s ease, visibility 0s; }
 }
 @media (prefers-reduced-motion: reduce) { html.wide.wide-a .rd-board, html.wide.wide-a #listCard { transition: none !important; } }
