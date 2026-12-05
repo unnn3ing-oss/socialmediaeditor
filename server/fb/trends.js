@@ -37,7 +37,7 @@ export async function trendsFb(env, now = Date.now()) {
       items.push({
         id: p.id, page: pg.id, pageName: pg.short, title: p.title, pic: p.pic || '', type: p.type, created: p.created,
         views: p.views, eng: p.eng, clicks: p.clicks, speed: p.speed, basis: p.basis, hist: p.hist || [],
-        acc: p.speed != null && p.prevSpeed > 0 ? r1(p.speed / p.prevSpeed) : null, label: lab, url: p.url || '',
+        acc: p.speed != null && p.prevSpeed > 0 ? r1(p.speed / p.prevSpeed) : null, label: lab, url: p.url || '', href: p.href || '',
         ...split(pages, p.url ? posted.get(p.url) : null)
       });
     }

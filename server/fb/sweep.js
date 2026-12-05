@@ -6,7 +6,7 @@ import { listPages, FbSetupError } from './pages.js';
 import { readUsage, liveUsage, busyFrom, flushUsage } from './usage.js';
 import { linkFromTimer, linkFromComments } from './source.js';
 import { ensureOnce, ensureSettings } from '../core/once.js';
-import { TREND_DEFAULTS, mergeSnap, pickInsightIds, articleId, recordBase, Budget } from './trendcalc.js';
+import { TREND_DEFAULTS, mergeSnap, pickInsightIds, articleId, cleanHref, recordBase, Budget } from './trendcalc.js';
 
 export const SWEEP_CRON = '*/4 * * * *';
 const MIN = 60000;
@@ -78,14 +78,14 @@ async function resolveLinks(env, page, posts, budget, cap) {
   const todo = posts.filter((p) => !p.url && (p.linkTry || 0) < LINK_TRIES).sort((a, b) => b.created - a.created);
   for (const p of todo) {
     const free = articleId(p.link);
-    if (free) { p.url = free; continue; }
+    if (free) { p.url = free; p.href = cleanHref(p.link); continue; }
     if (n >= cap) continue;
     let link = '', tried = false;
     if (env.FB_TIMER && budget.take()) { n++; tried = true; link = await linkFromTimer(env, p.id); }
     if (!link && n < cap && budget.take()) { n++; tried = true; link = await linkFromComments(env, p.id, page.id, page.token); }
     if (!tried) continue;   // 預算不夠：這輪沒查，不消耗次數
     p.linkTry = (p.linkTry || 0) + 1;
-    if (link) p.url = articleId(link);
+    if (link) { p.url = articleId(link); p.href = cleanHref(link); }
   }
   return n;
 }

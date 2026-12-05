@@ -132,3 +132,15 @@ test('mergeSnap：這輪沒讀瀏覽時速度退回互動速度，不沿用舊�
   assert.equal(s[0].basis, 'eng');
   assert.equal(s[0].speed, 10);
 });
+
+test('cleanHref：解轉址、去 utm／fbclid、保留其他參數；不是 http(s) 回空', async () => {
+  const c = await import('../../server/fb/trendcalc.js');
+  assert.equal(c.cleanHref('https://l.facebook.com/l.php?u=https%3A%2F%2Fnews.tvbs.com.tw%2Fworld%2F4053093%3Futm_medium%3Dx%26fbclid%3Dabc'), 'https://news.tvbs.com.tw/world/4053093');
+  assert.equal(c.cleanHref('https://supertaste.tvbs.com.tw/food/123?a=1&utm_source=fb'), 'https://supertaste.tvbs.com.tw/food/123?a=1');
+  assert.equal(c.cleanHref('javascript:alert(1)'), '');
+  const t0 = Date.now();
+  const g = { id: '1_1', created_time: new Date(t0 - 60000).toISOString().replace(/\.\d{3}Z$/, '+0000'), message: 'x' };
+  const a = c.mergeSnap([], [g], new Map(), t0);
+  a[0].href = 'https://news.tvbs.com.tw/world/1';
+  assert.equal(c.mergeSnap(a, [g], new Map(), t0 + 240000)[0].href, 'https://news.tvbs.com.tw/world/1', '下一輪保留');
+});

@@ -56,6 +56,7 @@ test('一輪：每粉專快照 1 列、呼叫數在預算內、文章網址先�
   assert.deepEqual(rows, ['111', '222']);
   const snaps = await s.readSnaps(env);
   assert.equal(snaps.get('111').find((p) => p.id === '111_1').url, '401111');
+  assert.equal(snaps.get('111').find((p) => p.id === '111_1').href, 'https://news.tvbs.com.tw/politics/401111');
   assert.equal(graphCalls(f).filter((c) => /comments$/.test(c.path)).length, 0, '有 unshimmed_url 就不讀留言找網址');
   assert.ok(st.calls <= 45);
   assert.ok(graphCalls(f).length <= st.calls);

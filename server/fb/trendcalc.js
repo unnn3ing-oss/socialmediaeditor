@@ -32,6 +32,16 @@ export function articleId(url) {
   return (host + u.pathname.replace(/\/+$/, '')).toLowerCase();
 }
 
+// 同步發文用的完整網址：解轉址、去 utm_*／fbclid（排程發布會自己加粉專的 UTM）；不是 http(s) 回空
+export function cleanHref(url) {
+  let u;
+  try { u = new URL(unwrapFb(url)); } catch { return ''; }
+  if (!/^https?:$/.test(u.protocol)) return '';
+  for (const k of [...u.searchParams.keys()]) if (/^utm_/i.test(k) || k === 'fbclid') u.searchParams.delete(k);
+  u.hash = '';
+  return u.toString();
+}
+
 // ---- 貼文 ----
 const num = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
 export function engOf(p) {
@@ -82,7 +92,7 @@ export function mergeSnap(prev, list, ins, now) {
       vv: early ? Math.max(o && o.vv || 0, vspeed || 0) : (o ? o.vv : 0),
       based: o ? !!o.based : false,
       firstView: o && o.firstView ? o.firstView : (views > 0 ? now : 0),
-      url: o ? o.url : '', linkTry: o ? o.linkTry : 0, gc: o ? o.gc : 0, gcCount: o ? o.gcCount : 0, viral: o ? o.viral : null,
+      url: o ? o.url : '', href: o ? o.href || '' : '', linkTry: o ? o.linkTry : 0, gc: o ? o.gc : 0, gcCount: o ? o.gcCount : 0, viral: o ? o.viral : null,
       link: g.attachments && g.attachments.data && g.attachments.data[0] && g.attachments.data[0].unshimmed_url ? String(g.attachments.data[0].unshimmed_url) : ''
     };
     out.set(p.id, p);

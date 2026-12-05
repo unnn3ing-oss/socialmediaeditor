@@ -48,7 +48,7 @@ async function linkGa4(env) {
 
 test('trends/fb：同一文章在哪些粉專已發、還沒發；飆升排前面；加速倍數', async (t) => {
   const { env, call } = await setup(t);
-  await seedSnap(env, '111', [P('111_1', { url: '4046330', speed: 50, prevSpeed: 10 }), P('111_2', { url: '999', speed: 1, prevSpeed: 1, eng: 1 })]);
+  await seedSnap(env, '111', [P('111_1', { url: '4046330', href: 'https://news.tvbs.com.tw/politics/4046330', speed: 50, prevSpeed: 10 }), P('111_2', { url: '999', speed: 1, prevSpeed: 1, eng: 1 })]);
   await seedSnap(env, '222', [P('222_1', { url: '4046330', speed: 2, prevSpeed: 2 })]);
   const r = await call('/fb/trends/fb');
   assert.equal(r.status, 200);
@@ -60,6 +60,7 @@ test('trends/fb：同一文章在哪些粉專已發、還沒發；飆升排前�
   assert.deepEqual(a.todo, ['333']);
   assert.equal(a.acc, 5);
   assert.equal(a.pageName, '新聞');
+  assert.equal(a.href, 'https://news.tvbs.com.tw/politics/4046330');
   assert.equal(d.counts.surge, 1);
   const noUrl = d.items.find((x) => x.id === '111_2');
   assert.ok(noUrl);
