@@ -43,6 +43,31 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     if (hadFocus && document.activeElement !== $('link')) $('link').focus();
   };
   placeLink(); mq.addEventListener('change', placeLink);
+  // Move only the toolbar into the preview header, leaving its editor in the existing DOM.
+  function useWideImageToolbar() {
+    if (root.classList.contains('is-side')) return;
+    const bar = $('sideImageBar');
+    bar.hidden = false;
+    bar.insertBefore($('fxBtn'), $('sideAddPhoto'));
+  }
+  function useCommentPreview() {
+    if (root.classList.contains('comment-bubbles')) return;
+    root.classList.add('comment-bubbles');
+    $('leadBubbleHead').hidden = false;
+    $('leadAvatar').hidden = false;
+    $('leadPreviewMeta').hidden = false;
+    const actions = $('leadPreviewActions');
+    actions.hidden = false;
+    $('leadPreviewMeta').closest('.lead-preview-row').after($('extras'), $('warnBox'), $('npNote'), actions);
+    actions.append($('addComment'), $('warnBtn').closest('.warn-anchor'));
+    $('lead').placeholder = '看更多新聞內容';
+    $('leadLabel').textContent = '留言預覽';
+    const editHint = document.createElement('small');
+    editHint.textContent = '可直接編輯';
+    $('leadLabel').append(editHint);
+    $('warnBtn').textContent = '警語';
+    $('addComment').textContent = '＋ 新增留言';
+  }
   // 外掛側邊欄：「＋ 新增發文」搬到「已排程／已發佈」右邊；不能檢視列表（卡片隱藏）時放回標題列
   if (document.documentElement.classList.contains('is-side')) {
     const post = document.querySelector('.post-body');
@@ -65,20 +90,7 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
         $('fxBtn').focus();
       }
     });
-    $('leadBubbleHead').hidden = false;
-    $('leadAvatar').hidden = false;
-    $('leadPreviewMeta').hidden = false;
-    const actions = $('leadPreviewActions');
-    actions.hidden = false;
-    $('leadPreviewMeta').closest('.lead-preview-row').after($('extras'), $('warnBox'), $('npNote'), actions);
-    actions.append($('addComment'), $('warnBtn').closest('.warn-anchor'));
-    $('lead').placeholder = '看更多新聞內容';
-    $('leadLabel').textContent = '留言預覽';
-    const editHint = document.createElement('small');
-    editHint.textContent = '可直接編輯';
-    $('leadLabel').append(editHint);
-    $('warnBtn').textContent = '警語';
-    $('addComment').textContent = '＋ 新增留言';
+    useCommentPreview();
     const app = $('fbpostApp'), row = $('tabsRow'), head = document.querySelector('.fp-head');
     const placeNew = () => {
       const want = app.classList.contains('no-view') ? head : row;
@@ -126,5 +138,5 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     if (e.defaultPrevented || e.key !== 'Escape' || veil.hidden || wide() || !$('timePop').hidden || !$('tpMenu').hidden || !$('bgqPop').hidden || $('cfDlg').open || $('dutyDlg').open) return;
     close();
   });
-  return { open, close, enterWide, leaveWide, isOpen: () => !veil.hidden };
+  return { open, close, enterWide, leaveWide, useCommentPreview, useWideImageToolbar, isOpen: () => !veil.hidden };
 }

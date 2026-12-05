@@ -10,7 +10,7 @@ const delayLabel = (m) => (m === 0 ? '同時發布' : m < 60 ? `${m} 分鐘` : m
 export const agoLabel = (m) => (m <= 0 ? '剛剛' : m < 60 ? `${m} 分鐘` : m % 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分鐘` : `${m / 60} 小時`);
 
 export function createComments({ tb }) {
-  const side = document.documentElement.classList.contains('is-side');
+  const side = document.documentElement.classList.contains('comment-bubbles');
   let presets = [];
   const box = $('extras');
   const addBtn = $('addComment');

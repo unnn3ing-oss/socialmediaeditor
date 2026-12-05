@@ -20,7 +20,11 @@ async function open(viewport, opts = {}) {
   const page = await browser.newPage({ viewport });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await presetDuty(page, []);
+  if (opts.clock) {
+    const [day, time] = opts.clock.split('T');
+    await page.addInitScript((shift) => localStorage.setItem('tbx.fbpost.duty', JSON.stringify({ shift, pages: [] })),
+      day + (time < '14:30:00' ? '-am' : '-pm'));
+  } else await presetDuty(page, []);
   if (opts.mode) await page.addInitScript((m) => { try { localStorage.setItem('tbx.fbpost.wideMode', m); } catch {} }, opts.mode);
   if (opts.side) await page.route('**/tools/fbpost/index.html', async (r) => {
     const res = await r.fetch();
@@ -60,6 +64,14 @@ test('1920：三欄都在，新增發文不用按就看得到，網址欄可輸�
   assert.ok(c.w > 1000, '中欄最寬：' + c.w);
   assert.equal(await page.isVisible('#newBtn'), false, '常駐，不顯示「＋ 新增發文」');
   assert.equal(await page.isVisible('#dlgClose'), false, '不顯示 ×');
+  assert.equal(await page.isVisible('#leadPreviewActions #presetPick'), true);
+  assert.equal(await page.isVisible('#frameRow .raw-btn'), false);
+  await page.click('#modeSeg [data-mode=text]');
+  await page.click('#sideRawMode');
+  assert.equal(await page.getAttribute('#sideRawMode', 'aria-pressed'), 'true');
+  assert.equal(await page.isVisible('#imgArea'), true);
+  await page.click('#modeSeg [data-mode=image]');
+  assert.equal(await page.getAttribute('#sideRawMode', 'aria-pressed'), 'false');
   assert.equal(await page.isVisible('#wideSeg'), false, '≥1600 不顯示 A／B 切換');
   assert.equal(await page.locator('#rdBoardBody').count(), 1);
   await page.fill('#link', 'https://news.tvbs.com.tw/x/1');
@@ -212,6 +224,13 @@ test('左欄 RD：每 5 分鐘一列、空檔留空列、排這裡改排程時�
   await place('10:15').click();
   assert.match(await page.textContent('#pages .chip[data-page="111"] .chip-r'), /排程 10:15/);
   assert.match(await page.textContent('#rdBoardBody .rdb-msg'), /1 個粉專改成排程 10:15/);
+  await page.fill('#link', 'https://news.tvbs.com.tw/life/482716');
+  await page.click('#modeSeg [data-mode=text]');
+  await page.click('.rd-switch');
+  await page.fill('#rdSlug', '週末天氣');
+  assert.match(await page.textContent('.rdb-draft-text'), /482716\/文字\/週末天氣/);
+  await page.click('#modeSeg [data-mode=color]');
+  await page.waitForFunction(() => document.querySelector('.rdb-draft-text')?.textContent.includes('482716/圖文/週末天氣'));
   // 右欄對帳
   await page.waitForSelector('#listCard .rd-mark');
   const marks = await page.$$eval('#listCard li[data-aid]', (a) => a.map((li) => [li.dataset.aid, (li.querySelector('.rd-mark') || {}).textContent]));

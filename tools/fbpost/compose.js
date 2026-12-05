@@ -289,12 +289,14 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     $('frameRow').hidden = st.mode !== 'image' || (side && isRaw());
     $('swatchBox').hidden = st.mode !== 'color';
     const text = st.mode === 'text';
-    if (side) {
-      const raw = isRaw();
-      $('sideRawMode').setAttribute('aria-pressed', String(raw));
-      $('sideRawMode').classList.toggle('is-on', raw);
+    const raw = isRaw();
+    $('sideRawMode').setAttribute('aria-pressed', String(raw));
+    $('sideRawMode').classList.toggle('is-on', raw);
+    if (side || document.documentElement.classList.contains('wide')) {
       if (raw) $('modeSeg').querySelector('[data-mode=image]').setAttribute('aria-pressed', 'false');
       $('modeSeg').querySelector('[data-mode=image]').classList.toggle('is-on', st.mode === 'image' && !raw);
+    }
+    if (side) {
       $('imgArea').classList.toggle('side-raw', raw);
       $('sideAddPhoto').hidden = !raw;
       $('msg').placeholder = raw ? '小編文（第一行）\n【標題】\n#hashtag' : '小編文（第一行）\n【標題】\n（圖說）\n#hashtag';
@@ -339,7 +341,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   const setMode = segmented($('modeSeg'), 'mode', (v) => {
     if (titleEd) titleEd.end();
     st.mode = v;
-    if (side && v === 'image' && st.frame === 'photo') pickFrame(defaultFrame());
+    if ((side || document.documentElement.classList.contains('wide')) && v === 'image' && st.frame === 'photo') pickFrame(defaultFrame());
     showMode();
   });
   const applyFrame = (v) => {
@@ -357,13 +359,13 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   });
   const setFrame = segmented($('frameRow'), 'frame', applyFrame);
   const pickFrame = (frame) => { setFrame(frame); applyFrame(frame); };
+  $('sideRawMode').onclick = () => {
+    st.mode = 'image';
+    setMode('image');
+    pickFrame('photo');
+    showMode();
+  };
   if (side) {
-    $('sideRawMode').onclick = () => {
-      st.mode = 'image';
-      setMode('image');
-      pickFrame('photo');
-      showMode();
-    };
     $('sideAddPhoto').onclick = () => $('photoFile').click();
     $('sidePrevPhoto').onclick = () => browseRaw(-1);
     $('sideNextPhoto').onclick = () => browseRaw(1);

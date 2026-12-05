@@ -112,10 +112,15 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     const [{ loadComposeAssets }, { createComposer }, { createTargets }, { createSender }, { createTimePop }, { createRd }, { createComments }] =
       await Promise.all([import('../../ui/compose/assets.js'), import('./compose.js'), import('./targets.js'), import('./send.js'),
         import('./timepop.js'), import('./rd.js'), import('./comments.js')]);
-    composer = createComposer({ tb, assets: await loadComposeAssets(tb), onState: () => sender && sender.updateButton() });
+    if (wide.isWide()) dialog.useCommentPreview();
+    composer = createComposer({ tb, assets: await loadComposeAssets(tb), onState: () => {
+      if (sender) sender.updateButton();
+      document.dispatchEvent(new Event('fbpost:draft-change'));
+    } });
     targets = createTargets({ timePop: createTimePop(), onChange: () => {
       if (sender) sender.updateButton();
-      if (!document.documentElement.classList.contains('is-side')) return;
+      document.dispatchEvent(new Event('fbpost:targets-change'));
+      if (!document.documentElement.classList.contains('comment-bubbles')) return;
       const selected = $('pages').querySelector('.chip.on:not([data-page^="th:"])') || $('pages').querySelector('.chip:not([data-page^="th:"])');
       const short = selected && targets.shortOf(selected.dataset.page);
       $('leadBubbleHead').textContent = short ? (short.endsWith('粉專') ? short : short + '粉專') : '第一則留言';
@@ -165,14 +170,14 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { bgq.close(); placeLive(); if (steps) steps.reset(); live.refresh(); },
     onClose: () => { placeLive(); live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
   // 寬版：進入＝新增發文常駐中欄（載入時骨架）；離開（變窄、變側邊欄）＝收起來，內容保留
-  wide.onChange((on) => { if (on) dialog.enterWide(); else { dialog.leaveWide(); placeLive(); } });
+  wide.onChange((on) => { if (on) { dialog.useWideImageToolbar(); dialog.enterWide(); } else { dialog.leaveWide(); placeLive(); } });
   // 寬版左欄 RD 狀態（rdboard.js）：第一次進寬版才建立、讀 RD；預設區段＝值班主要粉專的 RD 區段
   let rdBoard = null;
   const ensureRdBoard = async () => {
     if (rdBoard || !wide.isWide()) return;
     rdBoard = true;
     const { createRdBoard } = await import('./rdboard.js');
-    rdBoard = createRdBoard({ tb, root: $('rdBoardBody'), badge: $('rdRailBadge'), targets: () => targets,
+    rdBoard = createRdBoard({ tb, root: $('rdBoardBody'), badge: $('rdRailBadge'), targets: () => targets, mode: () => composer?.mode(),
       defaultPage: () => { const id = duty.ids()[0]; const p = currentPages.find((x) => x.id === id); return (p && p.rd) || 'news'; } });
     manage.setRdBoard(rdBoard);
   };

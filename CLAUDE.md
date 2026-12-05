@@ -69,6 +69,9 @@
 
 ## 目前進度
 
+- **排程發布三欄新增發文與 RD 已完成**：保留標題列模式，增加「純照片」並移除下方重複入口，T寶／馬賽克移至圖片預覽列並縮高。中欄共用外掛留言泡泡及活動留言下拉。RD 重讀顯示倒數，可手動立即更新；日期白底黑箭頭、小時區塊與灰底空白。加入排程以正式 RD 格式預覽佔位，只在相符粉專區段顯示。純前端，外掛不升版，後端不需部署。交接：`docs/handoff/2026-12-06-fbpost-composer-rd.md`。
+
+
 - **設計規範交接入口已併入 main**：`CLAUDE.md` 加「設計規範（改畫面時才讀）」小節（不用 `@` 匯入，省 token）；新增 `docs/design/README.md`（優先順序 tokens.css → UI_UX_DESIGN_RULES → 11-18 規格 → S5／S6 稿、必用共用元件、必守重點、C 批進度表）與 `AGENTS.md`（指向 CLAUDE.md，給非 Claude 的 AI）。純文件，不需部署、外掛不升版號。下一步 C3 照進度表做，做完更新表。交接：`docs/handoff/2026-12-05-design-rules-handoff.md`。
 
 - **Facebook Reels 412 分段回退與按粉專重傳**。Meta 回報 `OffsetInvalidError` 時，系統依 Meta 回報的位置只回退遭拒的粉專，每個上傳工作最多兩次。仍失敗時可以手動重傳該粉專，沿用既有排程及台灣觀看限制。需部署新版 Worker，並等待網站前端更新。

@@ -56,3 +56,25 @@ html.wide-b .rdb-stat-l { font-size: 11px; }
 html.wide-b .rdb-stat b { font-size: 15px; }
 html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .rdb-fold { padding-inline: 12px; }
 @media (min-width: 1600px) { html.wide-b .rdb-head, html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .rdb-fold { padding-inline: 16px; } html.wide-b .rdb-stat-l { font-size: 12px; } html.wide-b .rdb-stat b { font-size: 17px; } html.wide-b .rdb-day { font-size: 13px; } }
+
+/* RD 重讀、時段與草稿佔位 */
+#rdBoard .rdb-reload{background:linear-gradient(to right,var(--accent-soft) 0 var(--rd-progress,100%),var(--surface) var(--rd-progress,100%));font-variant-numeric:tabular-nums;min-width:124px}
+#rdBoard{--rd-inset:var(--space-default)}
+#rdBoard .rdb-head{padding-inline:var(--rd-inset)}
+#rdBoard .rdb-nav{font-size:0;display:grid;place-items:center;width:36px;min-width:36px;height:36px;min-height:36px;padding:0;border:1px solid var(--line-strong);border-radius:50%;background:var(--surface);color:#000}
+#rdBoard .rdb-nav::before{content:"";display:block;width:12px;height:16px;background:currentColor;clip-path:polygon(15% 13%,39% 0,85% 50%,39% 100%,15% 87%,50% 50%)}
+#rdBoard .rdb-nav[aria-label="前一天"]::before{transform:scaleX(-1)}
+#rdBoard .rdb-nav:hover{background:var(--fill);color:#000}
+#rdBoard .rdb-seg button{height:28px;min-height:28px;font-size:var(--fs-sm)}
+#rdBoard .rdb-seg{padding:var(--space-micro);gap:var(--space-micro)}
+#rdBoard .rdb-hour-block{border:1px solid var(--line);border-radius:var(--radius-control);overflow:hidden;margin:var(--space-tight) var(--rd-inset)}
+#rdBoard .rdb-stat.warn{background:var(--fill);border-color:var(--line)}
+#rdBoard .rdb-stat.warn b{color:var(--text)}
+#rdBoard .rdb-hour-block .rdb-hour{background:var(--fill)}
+#rdBoard .rdb-hour-block .rdb-hour .bad{color:var(--muted)}
+#rdBoard .rdb-row.gap :is(.rdb-t,.rdb-tx){color:var(--muted)}
+#rdBoard .rdb-row.gap .rdb-tx{background:var(--fill);border:0;min-height:28px}
+#rdBoard .rdb-place{height:24px;border-style:solid}
+#rdBoard .rdb-row.draft{background:var(--accent-soft);align-items:start;padding-block:var(--space-tight)}
+#rdBoard .rdb-draft-text{display:grid;gap:var(--space-micro);min-width:0;overflow-wrap:anywhere}
+#rdBoard .rdb-draft-text small{color:var(--accent-strong);font-weight:700}
