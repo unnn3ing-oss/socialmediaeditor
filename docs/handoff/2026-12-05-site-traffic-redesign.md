@@ -16,20 +16,27 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `server/fb/sweep.js`、`server/fb/trendcalc.js` | insights 100 逐篇退路、`noIns` | ⬜ |
-| `server/core/ga4src.js`（新） | 來源分組、粉專 medium 對照（純函式） | ⬜ |
-| `server/fb/trends.js` | 即時：每分鐘 PV＋人數、近 5 分鐘人數、7 日此時均值、來源估算；今天：每小時＋7 日同時段均值、來源實數、粉專導流；記憶體快取 | ⬜ |
-| `tools/fbreports/trends.js`、`index.html`、`fbreports.css` | 照樣張重做即時／今天 | ⬜ |
-| 測試 | `test/server/ga4src.test.js`、`fb-trends.test.js`、`fb-sweep.test.js`、`test/e2e/fbreports.e2e.js` | ⬜ |
+| `server/fb/sweep.js`、`server/fb/trendcalc.js` | insights 100 逐篇退路、`noIns` | ✅ 4aadf8d |
+| `server/core/ga4src.js`（新） | 來源分組、粉專 medium 對照（純函式） | ✅ b241293 |
+| `server/fb/trends.js` | 即時：每分鐘 PV＋人數、近 5 分鐘人數、7 日此時均值、來源估算；今天：每小時＋7 日同時段均值、來源實數、粉專導流；記憶體快取 | ✅ b241293 |
+| `tools/fbreports/trends.js`、`index.html`、`fbreports.css` | 照樣張重做即時／今天 | ✅ b1836ee |
+| 測試 | `test/server/ga4src.test.js`、`fb-trends.test.js`、`fb-sweep.test.js`、`test/e2e/fbreports.e2e.js` | ✅ |
 
 ## 下一步
-- [ ] 巡檢 insights 100 修正（先寫測試）
-- [ ] 後端 GA4 資料（先寫測試）
-- [ ] 前端版面＋e2e＋截圖
+- [x] 巡檢 insights 100 修正（先寫測試）
+- [x] 後端 GA4 資料（先寫測試）
+- [x] 前端版面＋e2e＋截圖（npm test 967／968 既有 sidepanel、fbreports e2e 11）
 - [ ] 獨立審查 → 給使用者看 → 說「推」才併 main
 
 ## 測試
 `npm test`、`node --test test/e2e/fbreports.e2e.js`、`node build.js --check`。
+
+## 實作備註
+- 常態判斷：用顯示的整數 % 判斷，±15% 以內＝符合常態（即時與今天同一規則）。
+- 即時大數字＝上一分鐘（完整），綠色長條＝這一分鐘（還在累計）。
+- 來源讀不到（GA4 輔助查詢失敗）→ 卡片顯示「—／來源讀不到」，不擋整頁；7 日均值讀不到→「還沒有 7 日均值」。
+- 粉專導流只算 FB 來源且 medium 有帶 UTM；medium 去掉尾巴（pic／comments／link／text…）對各粉專 `utm`／`utm_text` 的 utm_medium。
+- GA4 呼叫：即時 3 次＋來源（5 分鐘共用）＋基準（1 小時）；今天 2 次＋共用兩份。
 
 ## 注意事項
 - 不推 main，使用者說「推」才併入；併入時同一 commit 更新 CLAUDE.md 目前進度。
