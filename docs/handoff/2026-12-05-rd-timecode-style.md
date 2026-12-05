@@ -12,14 +12,18 @@
 ## 做法（改哪裡）
 | 檔案 | 內容 | 狀態 |
 |---|---|---|
-| `docs/rundown-gs/rdread.js` `rdTimeMark` | 加 `.setFontSize(12).setFontFamily('Arial')`、檔頭註解 | ⬜ |
-| `docs/rundown-gs-read.md` 規則表 | 樣式說明同步 | ⬜ |
-| `test/rdread.test.js` | 假 Range 加 setFontSize／setFontFamily，斷言新樣式 | ⬜ |
+| `docs/rundown-gs/rdread.js` `rdTimeMark` | 加 `.setFontSize(12).setFontFamily('Arial')`、檔頭註解 | ✅ |
+| `docs/rundown-gs-read.md` 規則表 | 樣式說明同步 | ✅ |
+| `test/rdread.test.js` | 假 Range 加 setFontSize／setFontFamily，斷言新樣式 | ✅ |
 
 ## 下一步
-- [ ] 先改測試（失敗）→ 改 rdread.js → `node --test test/rdread.test.js`、`npm test`
+- [x] 先改測試（失敗）→ 改 rdread.js → `node --test test/rdread.test.js`、`npm test`
 - [ ] 使用者重貼 `rdread.js` 進 Apps Script 並重新部署
 
 ## 注意事項
 - 只改 Apps Script 補丁；後端、外掛不動。
 - 「僅限台灣事後設定」「列表類型篩選」使用者尚未回答方案，不在本次範圍。
+
+## 測試結果
+- `test/rdread.test.js` 6／6（先改測試確認失敗再修）
+- `npm test` 970／972：2 項既有失敗（`ig.test.js` 管理頁粉專列表 SQLite 參數、`updater.test.js` sidepanel opens site），未改前同樣失敗

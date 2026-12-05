@@ -97,15 +97,16 @@ function fakeSheet(right) {
   const cell = (r, c) => ({
     getDisplayValue: () => (r === 6 && c === 4 ? right : ''),
     setValue(v) { log.push(['value', r, c, v]); return this; }, setFontColor(v) { log.push(['color', v]); return this; },
-    setFontWeight(v) { log.push(['weight', v]); return this; }, setHorizontalAlignment(v) { log.push(['align', v]); return this; },
+    setFontWeight(v) { log.push(['weight', v]); return this; }, setFontSize(v) { log.push(['size', v]); return this; },
+    setFontFamily(v) { log.push(['font', v]); return this; }, setHorizontalAlignment(v) { log.push(['align', v]); return this; },
     setNote(v) { log.push(['note', r, c, v]); return this; }
   });
   return { log, getMaxColumns: () => 5, getRange: (r, c) => cell(r, c) };
 }
-test('rdTimeMark：右邊空白寫藍色粗體置中碼；別天稿子改在稿子格加註記', () => {
+test('rdTimeMark：右邊空白寫藍色 12 級 Arial 粗體置中碼；別天稿子改在稿子格加註記', () => {
   const a = fakeSheet('');
   assert.equal(ctx.rdTimeMark(a, 5, 2, '08:11'), 'code');   // 稿子在 (row 5, x 2) → 右邊是 (6, 4)，稿子格是 (6, 3)（1 起算）
-  assert.deepEqual(a.log, [['value', 6, 4, '11'], ['color', '#3c78d8'], ['weight', 'bold'], ['align', 'center']]);
+  assert.deepEqual(a.log, [['value', 6, 4, '11'], ['color', '#3c78d8'], ['weight', 'bold'], ['size', 12], ['font', 'Arial'], ['align', 'center']]);
   const b = fakeSheet('別天稿子');
   assert.equal(ctx.rdTimeMark(b, 5, 2, '08:11'), 'note');
   assert.deepEqual(b.log, [['note', 6, 3, '0811']]);

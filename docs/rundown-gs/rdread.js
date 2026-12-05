@@ -2,7 +2,7 @@
 // 這段貼在 rundown.gs 最後面；只用 rundown.gs 原有的 rdStr、rdIsCode、rdMinCode、rdFindSheetName、rdFindDateCol、rdFindSection、rdBlocks、rdRowTimes、rdFmt。
 //
 // 讀取規則：每列的時間＝x 欄（今天欄）那格的註記（4 碼 HHMM）→ 沒有註記就用 rdRowTimes（分鐘碼 → A 欄時段 → 沿用上一列）。
-// 寫入規則：稿子寫完後，右邊一格（隔天欄）是空白或分鐘碼 → 寫上這則的分鐘碼（#3c78d8、粗體、置中）；
+// 寫入規則：稿子寫完後，右邊一格（隔天欄）是空白或分鐘碼 → 寫上這則的分鐘碼（#3c78d8、12 級、粗體、Arial、置中）；
 //   右邊已是別天的稿子 → 不動右邊，改在稿子那格加註記 HHMM（例 0811）。
 
 function rdrNoteTime(note) {
@@ -59,7 +59,7 @@ function rdTimeMark(sh, row, x, hhmm) {
   var right = x + 1 < sh.getMaxColumns() ? sh.getRange(row + 1, x + 2) : null;
   var plan = rdTimeMarkPlan(right ? right.getDisplayValue() : 'x', hhmm);   // 沒有右邊欄當作被佔用 → 改寫註記
   if (plan.kind === 'code') {
-    right.setValue(plan.code).setFontColor('#3c78d8').setFontWeight('bold').setHorizontalAlignment('center');
+    right.setValue(plan.code).setFontColor('#3c78d8').setFontWeight('bold').setFontSize(12).setFontFamily('Arial').setHorizontalAlignment('center');
     return 'code';
   }
   sh.getRange(row + 1, x + 1).setNote(plan.note);
