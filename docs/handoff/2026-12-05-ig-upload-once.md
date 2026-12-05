@@ -37,3 +37,10 @@
 - keep=1 的時機：只要有 IG 帳號可選且影片符合 Reels 限制就帶（上傳在勾臉書粉專時就開始，晚勾 IG 前面的段會漏存）；沒發 IG 的暫存靠 cron 1 天清。
 - 後端只存「有影片工作」的段（防亂塞 R2）；段數 >60 時改回瀏覽器分段（/pubv 每段一次 R2 讀取）。
 - 審查 Minor 未修：全部 IG 發布後才刪暫存，理論上第二個 IG 帳號還沒 start 時第一個就發布完會先刪（前端同一秒內依序 start、發布至少要處理 30 秒，實務上不會發生；萬一發生＝退回瀏覽器分段）。
+
+## 部署後修正：臉書 Reels 分段全部失敗（HTTP 206）
+- 現象：部署後臉書 Reels 每個粉專「0MB 處上傳失敗：上傳被拒：Partial request (did not match length of file)（PartialRequestError）（HTTP 206）」。
+- 原因（本版造成的回歸）：`ruploadPart` 新加的判斷把「回應有 `debug_info`」一律當失敗；臉書 Reels 分段上傳中間段本來就回 206＋`debug_info` type `PartialRequestError`（＝這段收到、整支還沒收完），是正常回應。
+- 修正：`server/fb/video.js` `ruploadPart`、`server/fb/ig.js` `uploadByUrl` 只在 HTTP 非 2xx、沒回應內容、`error` 或 `success:false` 才算失敗；`ruploadError` 解析 debug_info 不變（真的失敗時仍顯示原因）。
+- 測試：`test/server/fb-video.test.js` 新增「中間段回 206＋PartialRequestError 照常前進」（舊程式重現失敗）；npm test 983／985（2 項既有）、fbvideo e2e 25、build --check。
+- **後端需重新部署（正式＋測試）**。

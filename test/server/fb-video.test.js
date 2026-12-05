@@ -447,3 +447,21 @@ test('多文完成：查狀態時存下目標粉專的影片 ID，送出紀錄�
   assert.deepEqual(r.body.data[0].cross, [{ page: '333', status: 'done', error: '', videoId: '98765' }, { page: '444', status: 'failed', error: '不行' }]);
   assert.equal(r.body.data[0].videoId, 'V222');
 });
+
+test('Reels 分段：臉書中間段回 HTTP 206＋debug_info（PartialRequestError）照常前進，不算失敗', async (t) => {
+  const ru = 'https://rupload.facebook.com/video-upload/v27.0/R1';
+  const partial = () => Response.json({ debug_info: { retriable: false, type: 'PartialRequestError', message: '{"success":false,"error":{"message":"Partial request (did not match length of file)"}}' } }, { status: 206 });
+  let n = 0;
+  const { env, headers } = await setup(t, {
+    'POST /111/video_reels': (c) => (c.body.upload_phase === 'start' ? { video_id: 'R1', upload_url: ru } : { success: true }),
+    ['POST ' + ru]: () => (++n === 1 ? partial() : { success: true })
+  });
+  const id = 'e'.repeat(32);
+  assert.equal((await call(env, headers, '/fb/video/start', { uploadId: id, kind: 'reel', size: 8, pages: ['111'] })).status, 200);
+  let r = await call(env, headers, `/fb/video/chunk?u=${id}&start=0`, undefined, bytes(4));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const j = r.body.data.jobs[0];
+  assert.equal(j.state, 'uploading', JSON.stringify(j)); assert.equal(j.uploaded, 4);
+  r = await call(env, headers, `/fb/video/chunk?u=${id}&start=4`, undefined, bytes(4));
+  assert.equal(r.body.data.jobs[0].state, 'uploaded', JSON.stringify(r.body.data.jobs[0]));
+});

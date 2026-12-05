@@ -256,7 +256,7 @@ async function uploadByUrl(env, r, token, origin) {
     res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, file_url: videoUrl(origin, got.tok) } });
     data = await res.json().catch(() => null);
   } catch { data = null; res = null; }
-  if (!res || !res.ok || !data || data.error || data.success === false || data.debug_info) {
+  if (!res || !res.ok || !data || data.error || data.success === false) {
     const why = res ? ruploadError(res.status, data).message : '連不上臉書';
     await upd(env, r, { error: '', url_error: ('改由瀏覽器上傳（網址上傳失敗：' + why + '）').slice(0, 300) });
     return null;
