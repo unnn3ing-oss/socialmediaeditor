@@ -1,5 +1,5 @@
 # 趨勢（數據報表）＋留言管理改排程巡檢
-- 狀態：進行中　- 分支：claude/lucid-hopper-jhq90z　- 最後更新：2026-12-05
+- 狀態：已併入 main（2026-12-05），待使用者部署量測　- 分支：claude/lucid-hopper-jhq90z　- 最後更新：2026-12-05
 - 使用者原始需求：「做一份與他 newscard-hstool.pages.dev/trends 類似的『趨勢』功能，做在我目前的數據分析裡，讓我可以發文時判斷哪些可以即時優先發送」「需要總站流量和臉書即時飆升，這樣才能知道哪個粉專發了有流量的東西，可以在其他粉專也跟進發佈」；留言管理改照對方 scam-guard 的排程巡檢（方案 A），避免 Webhook 吃光 Workers 免費額度。
 
 ## 已定案的決定
@@ -29,7 +29,7 @@
 | Task 5 留言管理改巡檢 `server/fb/guard.js`（webhook 不再處理留言、條件改名、立即巡檢） | | ✅ |
 | Task 7 數據報表「趨勢｜成效報表」切換、`tools/fbreports/trends.js` | | ✅ |
 | Task 8 同步發文交接（`sessionStorage tbx.fbpost.sync`，fbpost 讀） | | ✅ |
-| Task 9 部署文件 6-4、隱私權政策；整體審查 | | 🚧 |
+| Task 9 部署文件 6-4、隱私權政策；整體審查 | | ✅ |
 
 ## 下一步
 - [x] 寫實作計畫
