@@ -30,7 +30,7 @@ export function say(id, text, bad) { $(id).textContent = text; $(id).classList.t
 export function confirmBox(title, body, opts = {}) {
   return new Promise((res) => {
     const d = $('cfDlg');
-    $('cfTitle').textContent = title; $('cfBody').textContent = body;
+    $('cfTitle').textContent = title; $('cfBody').textContent = body; $('cfBody').classList.toggle('pre', !!opts.pre);
     $('cfYes').textContent = opts.yes || '確定'; $('cfNo').textContent = opts.no || '返回';
     $('cfYes').classList.toggle('btn-danger', !!opts.danger); $('cfYes').classList.toggle('btn-primary', !opts.danger);
     const done = (v) => { d.close(); res(v); };

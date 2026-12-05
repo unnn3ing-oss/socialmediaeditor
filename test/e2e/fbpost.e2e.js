@@ -35,6 +35,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
     }
     if (mode === 'needStaff' && p.startsWith('/fb/')) return json({ ok: false, code: 'fb_need_staff', error: '排程發布需要用員工編號登入。' }, 403);
     if (p === '/fb/me' && opts.me) return json(opts.me);
+    if (p === '/fb/video/geo-probe' && opts.geo) { api.geo = [...(api.geo || []), JSON.parse(req.postData() || '{}')]; return json(opts.geo); }
     // 開放範圍：company＝只開放管理員時的公司帳號（403）；companyOpen＝已開放給公司帳號
     if ((mode === 'company' || mode === 'closedReason') && p.startsWith('/fb/')) return json({ ok: false, code: 'fb_forbidden', error: '排程發布目前關閉。', detail: { reason: mode === 'closedReason' ? '臉書權杖更換中' : '' } }, 403);
     if (p === '/fb/access') return json({ mode: mode === 'companyOpen' ? 'company' : 'admin' });
@@ -1333,6 +1334,66 @@ test('列表類型：後端 kind＝video 顯示影片（有縮圖也不算相片
   assert.deepEqual(k, ['影片', '相片', '文字', '相片']);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('列表類型篩選：全部／文字／相片／影片／Reels，只篩不重查、記住選擇；Reels 標籤', async () => {
+  const soon = Math.floor(Date.now() / 1000) + 7200;
+  const { page, errors, fbCalls } = await newPage('admin', { width: 1280, height: 900 }, { duty: ['111'], sched: [
+    { id: '111_1', message: '影片', at: soon, picture: null, kind: 'video', comment: 'none' },
+    { id: '111_2', message: 'Reels', at: soon + 60, picture: null, kind: 'reel', comment: 'none' },
+    { id: '111_3', message: '文字', at: soon + 120, picture: null, kind: 'text', comment: 'none' },
+    { id: '111_4', message: '相片', at: soon + 180, picture: null, kind: 'photo', comment: 'none' }
+  ] });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.waitForFunction(() => document.querySelectorAll('#schedList li .kind').length === 4);
+  assert.equal(await page.textContent('#schedList li[data-id="111_2"] .kind').then((t) => t.split('．')[0]), 'Reels');
+  const nList = () => fbCalls.filter((x) => x === '/fb/scheduled' || x === '/fb/published').length;
+  const calls = nList();
+  const ids = () => page.$$eval('#schedList li[data-id]', (els) => els.map((e) => e.dataset.id));
+  await page.selectOption('#schedKind', 'reel');
+  assert.deepEqual(await ids(), ['111_2']);
+  await page.selectOption('#schedKind', 'video');
+  assert.deepEqual(await ids(), ['111_1']);
+  await page.click('#tabs [data-tab=pub]');
+  await page.waitForSelector('#pubList li[data-id]');
+  await page.selectOption('#pubKind', 'photo');
+  assert.match(await page.textContent('#pubHint'), /沒有這個類型/);
+  assert.equal(nList(), calls);   // 不重查
+  await page.reload();
+  await page.waitForSelector('#schedList li[data-id]');
+  assert.equal(await page.inputValue('#schedKind'), 'video');
+  assert.deepEqual(await ids(), ['111_1']);
+  assert.equal(await page.inputValue('#pubKind'), 'photo');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('探測限台灣：只有系統管理者在影片／Reels 列看得到；確認後送出並顯示結果', async () => {
+  const soon = Math.floor(Date.now() / 1000) + 7200;
+  const sched = [
+    { id: '111_1', message: '影片', at: soon, picture: null, kind: 'video', comment: 'none' },
+    { id: '111_2', message: 'Reels', at: soon + 60, picture: null, kind: 'reel', comment: 'none' },
+    { id: '111_3', message: '文字', at: soon + 120, picture: null, kind: 'text', comment: 'none' }
+  ];
+  const geo = { videoId: '777', steps: { find: { ok: true, data: {} }, before: { ok: true, data: { id: '777' } }, set: { ok: false, error: { code: 100, message: '參數不正確' } }, after: { ok: true, data: { id: '777' } } } };
+  const a = await newPage('admin', { width: 1280, height: 900 }, { duty: ['111'], sched, geo, me: { admin: true, perms: [], name: '管理員' } });
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await a.page.waitForSelector('#schedList li[data-id="111_1"] .act-geo');
+  assert.equal(await a.page.$$eval('#schedList .act-geo', (els) => els.length), 2);
+  await a.page.click('#schedList li[data-id="111_2"] .act-geo');
+  await a.page.waitForSelector('#cfDlg[open]');
+  await a.page.click('#cfYes');
+  await a.page.waitForFunction(() => /探測結果/.test(document.querySelector('#cfTitle').textContent) && document.querySelector('#cfDlg').open);
+  assert.match(await a.page.textContent('#cfBody'), /臉書不接受[\s\S]*臉書碼 100/);
+  assert.deepEqual(a.api.geo, [{ page: '111', postId: '111_2' }]);
+  await a.page.click('#cfNo');
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+  const b = await newPage('admin', { width: 1280, height: 900 }, { duty: ['111'], sched, me: { admin: false, perms: ['view', 'post', 'edit', 'delete'], name: '乙' } });
+  await b.page.goto(srv.url + 'tools/fbpost/index.html');
+  await b.page.waitForSelector('#schedList li[data-id="111_1"] .acts');
+  assert.equal(await b.page.$$eval('#schedList .act-geo', (els) => els.length), 0);
+  await b.page.close();
 });
 
 test('再發一次：純文字帶回模式與標題框', async () => {

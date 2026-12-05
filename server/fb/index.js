@@ -23,6 +23,7 @@ import { getVideoSettings, validVideoSettings, saveVideoSettings } from './video
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
 import { registerReports } from './reports.js';
+import { registerGeoProbe } from './geoprobe.js';
 import { registerTrends } from './trends.js';
 import { trendAdminState, saveTrendCfg, cleanTrendCfg } from './sweep.js';
 import { registerThreads } from './threads.js';
@@ -210,6 +211,7 @@ route('GET', /^\/fb\/video\/jobs$/, async (request, env) => ok(request, env, awa
 
 // 數據報表（tools/fbreports，見 reports.js）：唯讀
 registerReports(route);
+registerGeoProbe(route, readJsonBody);
 registerTrends(route);
 
 // Threads 發文（threads.js）、Instagram 影片（ig.js），2026-12-04

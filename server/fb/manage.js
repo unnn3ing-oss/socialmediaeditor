@@ -35,19 +35,41 @@ const nextOf = (d) => (d.paging && d.paging.next && d.paging.cursors ? d.paging.
 
 // 類型（2026-12-01）：影片也有縮圖，只看 full_picture 會把影片標成相片 → 多讀 attachments 的 media_type。
 // 臉書不接受這個欄位（錯誤碼 100）就用原本的欄位再讀一次，類型退回看縮圖。
-const KIND_FIELD = 'attachments{media_type,type}';
+const KIND_FIELD = 'attachments{media_type,type,target{id}}';
 async function readList(env, path, fields, after, token) {
   const q = { limit: 50, after: after || undefined };
   try { return await graph(env, 'GET', path, { ...q, fields: fields + ',' + KIND_FIELD }, token); }
   catch (e) { if (!e || e.code !== 100) throw e; return graph(env, 'GET', path, { ...q, fields }, token); }
 }
+// Reels（2026-12-05，推論：文件沒寫 Reels 的 attachments 樣子）：type 含 reel，或 permalink 含 /reel/ → reel；
+// 其他影片再用本工具上傳紀錄（fb_video_jobs.kind）補判（refineReels）
 export function kindOf(p) {
   const a = p && p.attachments && Array.isArray(p.attachments.data) ? p.attachments.data[0] : null;
-  const t = a ? String(a.media_type || a.type || '').toLowerCase() : '';
+  const t = a ? String(a.media_type || '').toLowerCase() + ' ' + String(a.type || '').toLowerCase() : '';
+  const reelUrl = p && typeof p.permalink_url === 'string' && /\/reels?\//.test(p.permalink_url);
+  if (t.includes('reel') || (reelUrl && (t.includes('video') || !a))) return 'reel';
   if (t.includes('video')) return 'video';
   if (t.includes('photo') || t.includes('album')) return 'photo';
   return p && p.full_picture ? 'photo' : 'text';
 }
+// 影片 ID（attachments.target.id）；不是影片或讀不到回 null
+export function videoIdOf(p) {
+  const a = p && p.attachments && Array.isArray(p.attachments.data) ? p.attachments.data[0] : null;
+  const id = a && a.target && a.target.id != null ? String(a.target.id) : '';
+  return /^\d{1,30}$/.test(id) ? id : null;
+}
+// 本工具上傳過的直式影片：fb_video_jobs.kind='reel' → 標 Reels（一次查一批；表不存在或出錯就照原判斷）
+export async function refineReels(env, items) {
+  const ids = [...new Set(items.filter((x) => x.kind === 'video' && x.videoId).map((x) => x.videoId))];
+  if (!ids.length || !env.DB) return items;
+  try {
+    const r = await env.DB.prepare(`SELECT video_id FROM fb_video_jobs WHERE kind = 'reel' AND video_id IN (${ids.map(() => '?').join(', ')})`).bind(...ids).all();
+    const reels = new Set(((r && r.results) || []).map((x) => String(x.video_id)));
+    for (const x of items) if (x.kind === 'video' && reels.has(x.videoId)) x.kind = 'reel';
+  } catch { /* 沒有影片表＝沒用過影片發布 */ }
+  return items;
+}
+const vidOf = (p, kind) => { const v = kind === 'video' || kind === 'reel' ? videoIdOf(p) : null; return v ? { videoId: v } : {}; };
 
 // after：翻頁游標；回 { items, next }（路由依 v=2 決定要不要包起來，舊前端收陣列）
 export async function listScheduled(env, page, token, after) {
@@ -57,18 +79,20 @@ export async function listScheduled(env, page, token, after) {
     const at = toSec(p.scheduled_publish_time);
     const x = {};
     const comment = await commentState(env, String(p.id), at ? { at } : null, x);
-    out.push({ id: String(p.id), message: p.message || '', at, picture: p.full_picture || null, kind: kindOf(p), comment, ...(x.aid ? { aid: x.aid } : {}) });
+    const kind = kindOf(p);
+    out.push({ id: String(p.id), message: p.message || '', at, picture: p.full_picture || null, kind, ...vidOf(p, kind), comment, ...(x.aid ? { aid: x.aid } : {}) });
   }
-  return { items: out, next: nextOf(d) };
+  return { items: await refineReels(env, out), next: nextOf(d) };
 }
 
 export async function listPublished(env, page, token, after) {
   const d = await readList(env, '/' + page + '/published_posts', 'id,message,created_time,full_picture,permalink_url', after, token);
   const items = [];
   for (const p of d.data || []) {
-    items.push({ id: String(p.id), message: p.message || '', time: p.created_time || null, picture: p.full_picture || null, kind: kindOf(p), url: p.permalink_url || null, comment: await commentState(env, String(p.id), { published: true }) });
+    const kind = kindOf(p);
+    items.push({ id: String(p.id), message: p.message || '', time: p.created_time || null, picture: p.full_picture || null, kind, ...vidOf(p, kind), url: p.permalink_url || null, comment: await commentState(env, String(p.id), { published: true }) });
   }
-  return { items, next: nextOf(d) };
+  return { items: await refineReels(env, items), next: nextOf(d) };
 }
 
 export async function reschedule(env, id, token, at) {

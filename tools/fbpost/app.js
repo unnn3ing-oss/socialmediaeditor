@@ -80,6 +80,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   }).catch(() => {});
   // 依權限顯示：讀不到 /fb/me 就當全部都有（後端仍會擋）；之後才問值班粉專（沒有發文權限不問）
   let canPost = true;
+  let fbAdmin = false, setAdminHook = null;   // 系統管理者：列表影片多「探測：限台灣」（manage 建好前先記著）
   tb.api.call('/fb/me').then((me) => {
     if (!me) return;
     const perms = me.admin ? ['view', 'post', 'edit', 'delete'] : (me.perms || []);
@@ -87,6 +88,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     const app = $('fbpostApp');
     for (const k of ['view', 'post', 'edit', 'delete']) app.classList.toggle('no-' + k, !perms.includes(k));
     $('noView').hidden = perms.includes('view');
+    fbAdmin = me.admin === true; if (setAdminHook) setAdminHook(fbAdmin);
     const who = me.admin ? '管理員' : [me.name, me.group].filter(Boolean).join('．');
     if (who) { $('whoAmI').textContent = who; $('whoAmI').hidden = false; }
     // 實驗功能「第一則留言移除連結預覽」：管理頁開啟且這個人適用才顯示（勾選只對這一次送出有效）
@@ -213,6 +215,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     dialog.open();
   }
   const manage = createManage({ tb, history, onResend: resend, onDirect: direct, getDuty: () => duty.ids() });
+  setAdminHook = (v) => manage.setAdmin(v); manage.setAdmin(fbAdmin);
   const showPages = (list) => { currentPages = list; $('pagesState').textContent = `已連線 ${list.length} 個粉專`; if (targets) targets.setPages(list); manage.setPages(list); duty.paint(); };
   showPages(pages);
 
