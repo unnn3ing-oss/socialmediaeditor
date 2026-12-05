@@ -181,7 +181,7 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
         }
       }
       posts = mergeSnap(prevPosts, list, ins, now);
-      for (const p of posts) if (noIns.has(p.id)) p.noIns = true;
+      for (const p of posts) if (noIns.has(p.id)) p.noInsAt = now;   // 6 小時後再試（可能是剛發還沒有數據、權杖暫缺權限）
       const was = new Map(prevPosts.map((p) => [p.id, p]));
       for (const p of posts) {
         const o = was.get(p.id);

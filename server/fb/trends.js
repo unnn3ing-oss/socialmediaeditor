@@ -72,11 +72,23 @@ function cached(env, key, ttl, now, load) {
 }
 const soft = (p) => p.then((v) => v, (e) => { if (e instanceof Ga4Error && e.code === 'ga4_off') throw e; return null; });   // 輔助資料讀不到不擋整頁
 
-// 今天每小時 × 來源（卡片、占比、粉專導流都從這份算）
-const sourcesToday = (env, now) => cached(env, 'src', 300, now, async () => rows(await ga4Run(env, 'report', {
-  dateRanges: [{ startDate: 'today', endDate: 'today' }], dimensions: [{ name: 'hour' }, { name: 'sessionSource' }, { name: 'sessionMedium' }],
-  metrics: [{ name: 'screenPageViews' }], limit: 10000
-})).map((r) => ({ h: num(dv(r, 0)), source: dv(r, 1), medium: dv(r, 2), views: mv(r, 0) })));
+// 今天每小時 × 來源：分組只算一次、先聚合（卡片、占比、粉專導流都從這份算）
+//   回 { rows:[{h,c:{group,sub},views}]（≤24×11 列）, fb:[{medium,c,views}]（只有 FB，依 medium 合計） }
+const sourcesToday = (env, now) => cached(env, 'src:' + tpe(now).day, 300, now, async () => {
+  const d = await ga4Run(env, 'report', {
+    dateRanges: [{ startDate: 'today', endDate: 'today' }], dimensions: [{ name: 'hour' }, { name: 'sessionSource' }, { name: 'sessionMedium' }],
+    metrics: [{ name: 'screenPageViews' }], limit: 10000
+  });
+  if (num(d && d.rowCount) > 10000) console.warn('ga4 sources truncated', d.rowCount);
+  const agg = new Map(), fb = new Map();
+  for (const r of rows(d)) {
+    const h = num(dv(r, 0)), c = classify(dv(r, 1), dv(r, 2)), v = mv(r, 0);
+    const k = h + '|' + c.group + '|' + c.sub;
+    const a = agg.get(k) || { h, c, views: 0 }; a.views += v; agg.set(k, a);
+    if (c.sub === 'fb') { const m = dv(r, 2); const f = fb.get(m) || { medium: m, c, views: 0 }; f.views += v; fb.set(m, f); }
+  }
+  return { rows: [...agg.values()], fb: [...fb.values()] };
+});
 
 // 7 日基準：過去 7 天（不含今天）每小時合計 ÷ 7
 const baseline = (env, now) => cached(env, 'base:' + tpe(now).day, 3600, now, async () => {
@@ -91,7 +103,7 @@ function groupsOf(src, withHours) {
   const g = groupSources(src);
   if (!withHours) return g.groups.map((x) => ({ key: x.key, name: x.name, share: x.share, subs: x.subs.map((s) => ({ name: s.name, share: s.share })) }));
   const hrs = Object.fromEntries(g.groups.map((x) => [x.key, new Array(24).fill(0)]));
-  for (const r of src) { const k = classify(r.source, r.medium).group; if (r.h >= 0 && r.h < 24) hrs[k][r.h] += r.views; }
+  for (const r of src) { const k = r.c.group; if (r.h >= 0 && r.h < 24) hrs[k][r.h] += r.views; }
   return g.groups.map((x) => ({ ...x, hours: hrs[x.key] }));
 }
 
@@ -112,7 +124,7 @@ async function realtime(env, now) {
     kpi: { pv: last.views, users: last.users, active5: a0 ? mv(a0, 0) : 0, views30: series.reduce((s, x) => s + x.views, 0) },
     series,
     base: base ? { pvMin: Math.round(base[t.hour] / 60), hour: t.hour } : null,
-    groups: src && src.length ? groupsOf(src, false) : null,
+    groups: src && src.rows.length ? groupsOf(src.rows, false) : null,
     top: rows(top).map((r) => ({ title: dv(r, 0), views: mv(r, 0) })).filter((x) => x.title && x.title !== '(not set)')
   };
 }
@@ -127,7 +139,7 @@ async function today(env, now) {
   ]);
   const t = tpe(now);
   const hv = new Array(24).fill(0);
-  for (const r of src) if (r.h >= 0 && r.h < 24) hv[r.h] += r.views;
+  for (const r of src.rows) if (r.h >= 0 && r.h < 24) hv[r.h] += r.views;
   const hours = [];
   for (let h = 0; h <= t.hour; h++) hours.push({ h, views: hv[h], base: base ? base[h] : null });
   const total = hv.reduce((a, b) => a + b, 0);
@@ -135,14 +147,14 @@ async function today(env, now) {
   const fbm = new Map(rows(fb).map((r) => [dv(r, 0) + dv(r, 1), mv(r, 0)]));
   return {
     view: 'today', at: now, hour: t.hour, min: t.min, total, baseToNow, hours,
-    groups: groupsOf(src, true),
-    fbSrc: src,
+    groups: groupsOf(src.rows, true),
+    fbSrc: src.fb,
     top: rows(top).map((r) => ({ host: dv(r, 0), path: dv(r, 1), title: dv(r, 2), views: mv(r, 0), fb: fbm.get(dv(r, 0) + dv(r, 1)) || 0, id: articleId('https://' + dv(r, 0) + dv(r, 1)) }))
   };
 }
 
 export async function trendsSite(env, view, now = Date.now()) {
-  const d = view === 'realtime' ? await cached(env, 'rt', 60, now, () => realtime(env, now)) : await cached(env, 'today', 300, now, () => today(env, now));
+  const d = view === 'realtime' ? await cached(env, 'rt', 60, now, () => realtime(env, now)) : await cached(env, 'today:' + tpe(now).day, 120, now, () => today(env, now));
   if (view !== 'today') return d;
   // 已發／未發、粉專導流每次用最新快照與粉專設定算（不進快取）
   const [pages, snaps] = await Promise.all([listPages(env), readSnaps(env)]);

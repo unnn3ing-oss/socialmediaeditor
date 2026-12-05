@@ -222,7 +222,7 @@ test('讀瀏覽整批遇臉書 100：這輪逐篇讀、不支援的貼文標記�
   assert.equal(st.error, '', '逐篇讀到了就不算錯誤');
   let snap = (await s.readSnaps(env)).get('111');
   assert.equal(snap.find((p) => p.id === '111_1').views, 500);
-  assert.equal(snap.find((p) => p.id === '111_2').noIns, true);
+  assert.equal(snap.find((p) => p.id === '111_2').noInsAt, now);
   const before = graphCalls(f).length;
   st = await s.sweep(env, now + 4 * MIN);
   const round2 = graphCalls(f).slice(before);
@@ -230,4 +230,7 @@ test('讀瀏覽整批遇臉書 100：這輪逐篇讀、不支援的貼文標記�
   assert.ok(b && !b.query.ids.split(',').includes('111_2'), '不支援的貼文不再放進整批');
   assert.ok(!round2.some((c) => /\/insights$/.test(c.path)), '整批成功就不逐篇');
   assert.equal(st.error, '');
+  const { pickInsightIds, NO_INS_MS } = await import('../../server/fb/trendcalc.js');
+  snap = (await s.readSnaps(env)).get('111');
+  assert.ok(pickInsightIds(snap, now + NO_INS_MS + MIN).includes('111_2'), '6 小時後再試');
 });

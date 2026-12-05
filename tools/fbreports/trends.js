@@ -162,15 +162,17 @@ function bindTip(box, html) {
   box.onmousemove = (e) => {
     const b = e.target.closest('[data-i]');
     let tip = box.querySelector('.st-tip');
-    if (!b) { if (tip) tip.hidden = true; return; }
+    if (!b) { if (tip) { tip.hidden = true; tip.dataset.i = ''; } return; }
     if (!tip) { tip = document.createElement('div'); tip.className = 'st-tip'; tip.setAttribute('aria-hidden', 'true'); box.appendChild(tip); }
+    if (tip.dataset.i === b.dataset.i && !tip.hidden) return;   // 同一根長條不重畫
+    tip.dataset.i = b.dataset.i;
     tip.innerHTML = html(Number(b.dataset.i));
     tip.hidden = false;
     const r = box.getBoundingClientRect(), x = b.getBoundingClientRect();
     const left = x.left - r.left + x.width / 2;
     tip.style.left = Math.min(Math.max(8, left - tip.offsetWidth / 2), r.width - tip.offsetWidth - 8) + 'px';
   };
-  box.onmouseleave = () => { const t = box.querySelector('.st-tip'); if (t) t.hidden = true; };
+  box.onmouseleave = () => { const t = box.querySelector('.st-tip'); if (t) { t.hidden = true; t.dataset.i = ''; } };
 }
 
 function renderRt() {
@@ -243,7 +245,7 @@ function renderToday() {
 <td>${known ? syncBtn(k, url, x.todo, true) : ''}</td></tr>`;
   }).join('');
   $('tdEmpty').hidden = !!(d.top || []).length;
-  $('trAt').textContent = '同步 ' + hhmm(d.at) + '・每 5 分鐘自動更新';
+  $('trAt').textContent = '同步 ' + hhmm(d.at) + '・每 5 分鐘自動更新（GA4 資料最多晚幾分鐘）';
 }
 
 // ---- 讀取 ----

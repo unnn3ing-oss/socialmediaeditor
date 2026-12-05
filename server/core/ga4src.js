@@ -29,13 +29,13 @@ export function classify(source, medium) {
   return { group: 'direct', sub: '' };
 }
 
-// rows：[{ source, medium, views }] → { total, groups:[{key,name,views,share,subs:[{key,name,views,share}]}] }（share＝占全部的比例）
+// rows：[{ source, medium, views }] 或已分好的 [{ c:{group,sub}, views }] → { total, groups:[{key,name,views,share,subs:[{key,name,views,share}]}] }（share＝占全部的比例）
 export function groupSources(rows) {
   const total = (rows || []).reduce((a, r) => a + (Number(r.views) || 0), 0);
   const g = new Map(GROUPS.map((x) => [x.key, { ...x, views: 0, subs: new Map() }]));
   for (const r of rows || []) {
     const v = Number(r.views) || 0;
-    const c = classify(r.source, r.medium);
+    const c = r.c || classify(r.source, r.medium);
     const x = g.get(c.group);
     x.views += v;
     if (c.sub) x.subs.set(c.sub, (x.subs.get(c.sub) || 0) + v);
@@ -64,7 +64,7 @@ export function fbByPage(rows, pages) {
   }
   const out = new Map();
   for (const r of rows || []) {
-    const c = classify(r.source, r.medium);
+    const c = r.c || classify(r.source, r.medium);
     if (c.sub !== 'fb') continue;
     const m = String(r.medium || '').trim();
     if (!m || m === '(none)' || m === 'referral' || m === '(not set)') continue;   // 沒帶 UTM（臉書自己轉址）不知道是哪個粉專
