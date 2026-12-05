@@ -8,6 +8,8 @@ const ORIGIN = 'https://unnn3ing-oss.github.io';
 const MIN = 60000;
 const DATA = 'https://analyticsdata.googleapis.com/v1beta/properties/123456789';
 const nowSec = () => Math.floor(Date.now() / 1000);
+const HOUR = new Date(Date.now() + 8 * 3600000).getUTCHours();
+const HH = String(HOUR).padStart(2, '0');
 let W;
 const worker = async () => (W = W || (await import('../../server/index.js')).default);
 const ACCOUNTS = { data: [{ id: '111', name: '新聞', access_token: 'PT111' }, { id: '222', name: '少康', access_token: 'PT222' }, { id: '333', name: '娛樂', access_token: 'PT333' }] };
@@ -17,12 +19,15 @@ async function setup(t, handlers = {}) {
   const f = installFetch({
     'GET /me/accounts': () => ACCOUNTS,
     'https://oauth2.googleapis.com/token': () => ({ access_token: 'AT', expires_in: 3600 }),
-    [DATA + ':runRealtimeReport']: (c) => { ga++; return c.body.dimensions && c.body.dimensions[0].name === 'minutesAgo'
-      ? { rows: [{ dimensionValues: [{ value: '01' }], metricValues: [{ value: '50' }] }, { dimensionValues: [{ value: '00' }], metricValues: [{ value: '60' }] }] }
-      : c.body.dimensions ? { rows: [{ dimensionValues: [{ value: '台北耶誕季開跑' }], metricValues: [{ value: '300' }] }] }
-      : { rows: [{ metricValues: [{ value: '1234' }, { value: '5000' }] }] }; },
+    [DATA + ':runRealtimeReport']: (c) => { ga++; const d = (c.body.dimensions || []).map((x) => x.name).join(',');
+      if (d === 'minutesAgo') return { rows: [{ dimensionValues: [{ value: '01' }], metricValues: [{ value: '2299' }, { value: '50' }] }, { dimensionValues: [{ value: '00' }], metricValues: [{ value: '800' }, { value: '60' }] }] };
+      if (d === 'unifiedScreenName') return { rows: [{ dimensionValues: [{ value: '台北耶誕季開跑' }], metricValues: [{ value: '300' }] }] };
+      return { rows: [{ metricValues: [{ value: '1512' }] }] }; },
     [DATA + ':runReport']: (c) => { ga++; const d = c.body.dimensions.map((x) => x.name).join(',');
-      if (d === 'hour') return { rows: [{ dimensionValues: [{ value: '10' }, { value: 'date_range_0' }], metricValues: [{ value: '900' }] }, { dimensionValues: [{ value: '10' }, { value: 'date_range_1' }], metricValues: [{ value: '700' }] }] };
+      if (d === 'hour') return { rows: Array.from({ length: 24 }, (_, h) => ({ dimensionValues: [{ value: String(h).padStart(2, '0') }], metricValues: [{ value: String(7 * 60 * 100) }] })) };
+      if (d === 'hour,sessionSource,sessionMedium') return { rows: [
+        ['00', 'facebook', 'fbarticlepic', 600], [HH, 'facebook', 'fbarticlepic', 0], ['00', 'google', 'organic', 200], [HH, 'LineNewsPush', 'enewsline', 100], [HH, '(direct)', '(none)', 100]
+      ].map(([h, s, m, v]) => ({ dimensionValues: [{ value: h }, { value: s }, { value: m }], metricValues: [{ value: String(v) }] })) };
       if (c.body.dimensionFilter) return { rows: [{ dimensionValues: [{ value: 'news.tvbs.com.tw' }, { value: '/politics/4046330' }], metricValues: [{ value: '400' }] }] };
       return { rows: [{ dimensionValues: [{ value: 'news.tvbs.com.tw' }, { value: '/politics/4046330' }, { value: '台北耶誕季開跑' }], metricValues: [{ value: '1000' }] }] }; },
     ...handlers
@@ -79,28 +84,46 @@ test('trends/fb：沒有網址的貼文不列還沒發（不知道是哪則新�
   assert.deepEqual(d.items.find((x) => x.id === '111_1').todo, []);
 });
 
-test('trends/site 即時：60 秒內第二次不打 GA4；沒連結回 ga4_off', async (t) => {
+test('trends/site 即時：每分鐘 PV、7 日此時均值、來源占比；60 秒內第二次不打 GA4；沒連結回 ga4_off', async (t) => {
   const { env, call, ga } = await setup(t);
   assert.equal((await call('/fb/trends/site?view=realtime')).body.code, 'ga4_off');
   await linkGa4(env);
   const r = await call('/fb/trends/site?view=realtime');
   assert.equal(r.status, 200);
   const d = r.body.data;
-  assert.equal(d.kpi.active, 1234);
-  assert.equal(d.kpi.views30, 5000);
-  assert.deepEqual(d.series.map((x) => x.active), [50, 60], '由舊到新');
+  assert.equal(d.series.length, 30, '補滿 30 分鐘');
+  assert.deepEqual(d.series.slice(-2).map((x) => x.views), [2299, 800], '由舊到新');
+  assert.equal(d.kpi.pv, 2299, '取上一分鐘（完整）');
+  assert.equal(d.kpi.active5, 1512);
+  assert.equal(d.kpi.views30, 3099);
+  assert.deepEqual(d.base, { pvMin: 100, hour: HOUR });
+  const soc = d.groups.find((x) => x.key === 'social');
+  assert.equal(soc.share, 0.6);
+  assert.equal(d.groups.find((x) => x.key === 'line').subs[0].name, '娛樂');
   assert.equal(d.top[0].title, '台北耶誕季開跑');
   const n = ga();
   await call('/fb/trends/site?view=realtime');
   assert.equal(ga(), n, '快取');
+  assert.equal(await env.CACHE.get('ga4:rt'), null, '不寫 KV');
 });
 
-test('trends/site 今天：每小時對上週、熱門新聞帶臉書導流與已發／未發', async (t) => {
+test('trends/site 今天：每小時對 7 日均值、來源實數、粉專導流、熱門新聞帶已發／未發', async (t) => {
   const { env, call } = await setup(t);
   await linkGa4(env);
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS fb_pages (id TEXT PRIMARY KEY, short TEXT NOT NULL DEFAULT '', utm TEXT NOT NULL DEFAULT '', utm_text TEXT NOT NULL DEFAULT '', rd TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 999, show INTEGER NOT NULL DEFAULT 1, updated INTEGER NOT NULL DEFAULT 0)").run();
+  await env.DB.prepare("INSERT INTO fb_pages (id, short, utm, updated) VALUES ('111', '新聞', '?utm_source=facebook&utm_medium=fbarticlepic', 0)").run();
   await seedSnap(env, '111', [P('111_1', { url: '4046330' })]);
   const d = (await call('/fb/trends/site?view=today')).body.data;
-  assert.deepEqual(d.hours, [{ h: 10, views: 900, base: 700 }]);
+  assert.equal(d.total, 1000);
+  assert.equal(d.hours.length, HOUR + 1);
+  assert.equal(d.hours[0].base, 6000);
+  assert.ok(d.baseToNow >= 6000 * HOUR);
+  const g = Object.fromEntries(d.groups.map((x) => [x.key, x]));
+  assert.equal(g.social.views, 600);
+  assert.equal(g.social.hours[0], 600);
+  assert.equal(g.search.views, 200);
+  assert.deepEqual(d.fbPages, [{ name: '新聞', page: '111', views: 600 }]);
+  assert.equal(d.fbSrc, undefined, '原始來源不回前端');
   const a = d.top[0];
   assert.equal(a.id, '4046330');
   assert.equal(a.views, 1000);

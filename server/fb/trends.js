@@ -1,12 +1,13 @@
 // 趨勢唯讀 API（數據報表「趨勢」分頁），權限 report
 //   GET /fb/trends/fb：讀背景巡檢的快照（不打臉書），算標籤、已發／未發
-//   GET /fb/trends/site?view=realtime|today：GA4（KV 快取 60 秒／5 分鐘，只在有人看時讀）
+//   GET /fb/trends/site?view=realtime|today：GA4（記憶體快取 60 秒／5 分鐘，只在有人看時讀）
 //   設計：docs/superpowers/specs/2026-12-04-trends-guard-poll-design.md §5
 import { ok, fail } from '../core/http.js';
 import { listPages, FbSetupError } from './pages.js';
 import { readSnaps, readTrendCfg, readSweepState } from './sweep.js';
 import { baseOf, label, hotIdsOf, articleId } from './trendcalc.js';
 import { ga4Run, Ga4Error } from '../core/ga4.js';
+import { classify, groupSources, fbByPage } from '../core/ga4src.js';
 
 const MAX_ITEMS = 60;
 const RANK = { surge: 0, rise: 1, hot: 2, calc: 3, '': 4 };
@@ -49,62 +50,110 @@ export async function trendsFb(env, now = Date.now()) {
 }
 
 // ---- GA4 ----
+//   快取放執行個體記憶體（KV 免費每天只能寫 1,000 次）：即時 60 秒、今天與來源 5 分鐘、7 日基準 1 小時
+//   時區：GA4 資源設定為台北（推論），小時以台北時間算
 const num = (v) => Number(v) || 0;
 const rows = (d) => (d && Array.isArray(d.rows) ? d.rows : []);
 const dv = (r, i) => String((r.dimensionValues && r.dimensionValues[i] && r.dimensionValues[i].value) || '');
 const mv = (r, i) => num(r.metricValues && r.metricValues[i] && r.metricValues[i].value);
+const TPE = 8 * 3600000;
+const tpe = (now) => { const d = new Date(now + TPE); return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), min: d.getUTCMinutes() }; };
 
-async function cached(env, key, ttl, load) {
-  if (env.CACHE) { try { const c = await env.CACHE.get(key, 'json'); if (c) return c; } catch { /* 讀不到就重抓 */ } }
-  const v = await load();
-  if (env.CACHE) { try { await env.CACHE.put(key, JSON.stringify(v), { expirationTtl: ttl }); } catch { /* 寫不了就算了 */ } }
-  return v;
+const mem = new WeakMap();
+function cached(env, key, ttl, now, load) {
+  const k = env.DB || env;
+  if (!mem.has(k)) mem.set(k, new Map());
+  const m = mem.get(k), c = m.get(key);
+  if (c && c.exp > now) return c.p;
+  const p = load();
+  m.set(key, { exp: now + ttl * 1000, p });
+  p.catch(() => { if (m.get(key) && m.get(key).p === p) m.delete(key); });   // 失敗不留快取
+  return p;
+}
+const soft = (p) => p.then((v) => v, (e) => { if (e instanceof Ga4Error && e.code === 'ga4_off') throw e; return null; });   // 輔助資料讀不到不擋整頁
+
+// 今天每小時 × 來源（卡片、占比、粉專導流都從這份算）
+const sourcesToday = (env, now) => cached(env, 'src', 300, now, async () => rows(await ga4Run(env, 'report', {
+  dateRanges: [{ startDate: 'today', endDate: 'today' }], dimensions: [{ name: 'hour' }, { name: 'sessionSource' }, { name: 'sessionMedium' }],
+  metrics: [{ name: 'screenPageViews' }], limit: 10000
+})).map((r) => ({ h: num(dv(r, 0)), source: dv(r, 1), medium: dv(r, 2), views: mv(r, 0) })));
+
+// 7 日基準：過去 7 天（不含今天）每小時合計 ÷ 7
+const baseline = (env, now) => cached(env, 'base:' + tpe(now).day, 3600, now, async () => {
+  const h = new Array(24).fill(0);
+  for (const r of rows(await ga4Run(env, 'report', { dateRanges: [{ startDate: '7daysAgo', endDate: 'yesterday' }], dimensions: [{ name: 'hour' }], metrics: [{ name: 'screenPageViews' }] }))) {
+    const i = num(dv(r, 0)); if (i >= 0 && i < 24) h[i] += mv(r, 0) / 7;
+  }
+  return h.map((x) => Math.round(x));
+});
+
+function groupsOf(src, withHours) {
+  const g = groupSources(src);
+  if (!withHours) return g.groups.map((x) => ({ key: x.key, name: x.name, share: x.share, subs: x.subs.map((s) => ({ name: s.name, share: s.share })) }));
+  const hrs = Object.fromEntries(g.groups.map((x) => [x.key, new Array(24).fill(0)]));
+  for (const r of src) { const k = classify(r.source, r.medium).group; if (r.h >= 0 && r.h < 24) hrs[k][r.h] += r.views; }
+  return g.groups.map((x) => ({ ...x, hours: hrs[x.key] }));
 }
 
 async function realtime(env, now) {
-  const [tot, mins, top] = await Promise.all([
-    ga4Run(env, 'realtime', { metrics: [{ name: 'activeUsers' }, { name: 'screenPageViews' }] }),
-    ga4Run(env, 'realtime', { dimensions: [{ name: 'minutesAgo' }], metrics: [{ name: 'activeUsers' }] }),
-    ga4Run(env, 'realtime', { dimensions: [{ name: 'unifiedScreenName' }], metrics: [{ name: 'activeUsers' }], limit: 20, orderBys: [{ metric: { metricName: 'activeUsers' }, desc: true }] })
+  const [mins, act, top, src, base] = await Promise.all([
+    ga4Run(env, 'realtime', { dimensions: [{ name: 'minutesAgo' }], metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }] }),
+    ga4Run(env, 'realtime', { metrics: [{ name: 'activeUsers' }], minuteRanges: [{ name: 'm5', startMinutesAgo: 4, endMinutesAgo: 0 }] }),
+    ga4Run(env, 'realtime', { dimensions: [{ name: 'unifiedScreenName' }], metrics: [{ name: 'screenPageViews' }], limit: 20, orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }] }),
+    soft(sourcesToday(env, now)), soft(baseline(env, now))
   ]);
-  const t0 = rows(tot)[0];
+  const by = new Map(rows(mins).map((r) => [num(dv(r, 0)), { views: mv(r, 0), users: mv(r, 1) }]));
+  const series = [];
+  for (let m = 29; m >= 0; m--) series.push({ min: m, ...(by.get(m) || { views: 0, users: 0 }) });   // 由舊到新、補滿 30 分鐘
+  const a0 = rows(act)[0], last = series[28];
+  const t = tpe(now);
   return {
     view: 'realtime', at: now,
-    kpi: { active: t0 ? mv(t0, 0) : 0, views30: t0 ? mv(t0, 1) : 0 },
-    series: rows(mins).map((r) => ({ min: num(dv(r, 0)), active: mv(r, 0) })).sort((a, b) => b.min - a.min),
-    top: rows(top).map((r) => ({ title: dv(r, 0), active: mv(r, 0) })).filter((x) => x.title && x.title !== '(not set)')
+    kpi: { pv: last.views, users: last.users, active5: a0 ? mv(a0, 0) : 0, views30: series.reduce((s, x) => s + x.views, 0) },
+    series,
+    base: base ? { pvMin: Math.round(base[t.hour] / 60), hour: t.hour } : null,
+    groups: src && src.length ? groupsOf(src, false) : null,
+    top: rows(top).map((r) => ({ title: dv(r, 0), views: mv(r, 0) })).filter((x) => x.title && x.title !== '(not set)')
   };
 }
 
 async function today(env, now) {
   const tr = [{ startDate: 'today', endDate: 'today' }];
-  const [hours, top, fb] = await Promise.all([
-    ga4Run(env, 'report', { dateRanges: [{ startDate: 'today', endDate: 'today' }, { startDate: '7daysAgo', endDate: '7daysAgo' }], dimensions: [{ name: 'hour' }], metrics: [{ name: 'screenPageViews' }] }),
+  const [src, base, top, fb] = await Promise.all([
+    sourcesToday(env, now), soft(baseline(env, now)),
     ga4Run(env, 'report', { dateRanges: tr, dimensions: [{ name: 'hostName' }, { name: 'pagePath' }, { name: 'pageTitle' }], metrics: [{ name: 'screenPageViews' }], limit: 30, orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }] }),
-    ga4Run(env, 'report', { dateRanges: tr, dimensions: [{ name: 'hostName' }, { name: 'pagePath' }], metrics: [{ name: 'screenPageViews' }], limit: 200,
-      dimensionFilter: { filter: { fieldName: 'sessionSource', stringFilter: { matchType: 'CONTAINS', value: 'facebook', caseSensitive: false } } } })
+    soft(ga4Run(env, 'report', { dateRanges: tr, dimensions: [{ name: 'hostName' }, { name: 'pagePath' }], metrics: [{ name: 'screenPageViews' }], limit: 200,
+      dimensionFilter: { filter: { fieldName: 'sessionSource', stringFilter: { matchType: 'CONTAINS', value: 'facebook', caseSensitive: false } } } }))
   ]);
-  const hm = new Map();
-  for (const r of rows(hours)) {
-    const h = num(dv(r, 0)), which = dv(r, 1);
-    if (!hm.has(h)) hm.set(h, { h, views: 0, base: 0 });
-    hm.get(h)[which === 'date_range_1' ? 'base' : 'views'] += mv(r, 0);
-  }
+  const t = tpe(now);
+  const hv = new Array(24).fill(0);
+  for (const r of src) if (r.h >= 0 && r.h < 24) hv[r.h] += r.views;
+  const hours = [];
+  for (let h = 0; h <= t.hour; h++) hours.push({ h, views: hv[h], base: base ? base[h] : null });
+  const total = hv.reduce((a, b) => a + b, 0);
+  const baseToNow = base ? Math.round(base.slice(0, t.hour).reduce((a, b) => a + b, 0) + base[t.hour] * (t.min / 60)) : null;
   const fbm = new Map(rows(fb).map((r) => [dv(r, 0) + dv(r, 1), mv(r, 0)]));
   return {
-    view: 'today', at: now,
-    hours: [...hm.values()].sort((a, b) => a.h - b.h),
+    view: 'today', at: now, hour: t.hour, min: t.min, total, baseToNow, hours,
+    groups: groupsOf(src, true),
+    fbSrc: src,
     top: rows(top).map((r) => ({ host: dv(r, 0), path: dv(r, 1), title: dv(r, 2), views: mv(r, 0), fb: fbm.get(dv(r, 0) + dv(r, 1)) || 0, id: articleId('https://' + dv(r, 0) + dv(r, 1)) }))
   };
 }
 
 export async function trendsSite(env, view, now = Date.now()) {
-  const d = view === 'realtime' ? await cached(env, 'ga4:rt', 60, () => realtime(env, now)) : await cached(env, 'ga4:today', 300, () => today(env, now));
+  const d = view === 'realtime' ? await cached(env, 'rt', 60, now, () => realtime(env, now)) : await cached(env, 'today', 300, now, () => today(env, now));
   if (view !== 'today') return d;
-  // 已發／未發每次用最新快照算（不進快取）
+  // 已發／未發、粉專導流每次用最新快照與粉專設定算（不進快取）
   const [pages, snaps] = await Promise.all([listPages(env), readSnaps(env)]);
   const posted = postedMap(pages, snaps);
-  return { ...d, top: d.top.map((x) => ({ ...x, ...split(pages, x.id ? (posted.get(x.id) || new Set()) : null) })), pages: pages.map((p) => ({ id: p.id, name: p.short })) };
+  const { fbSrc, ...rest } = d;
+  return {
+    ...rest,
+    fbPages: fbByPage(fbSrc, pages).slice(0, 12),
+    top: d.top.map((x) => ({ ...x, ...split(pages, x.id ? (posted.get(x.id) || new Set()) : null) })),
+    pages: pages.map((p) => ({ id: p.id, name: p.short }))
+  };
 }
 
 export function registerTrends(route) {
