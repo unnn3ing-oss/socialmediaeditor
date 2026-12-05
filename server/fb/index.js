@@ -22,6 +22,8 @@ import { getVideoSettings, validVideoSettings, saveVideoSettings } from './video
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
 import { registerReports } from './reports.js';
+import { registerTrends } from './trends.js';
+import { trendAdminState, saveTrendCfg, cleanTrendCfg } from './sweep.js';
 import { registerThreads } from './threads.js';
 import { registerIg, cachedIgNames } from './ig.js';
 
@@ -198,6 +200,7 @@ route('GET', /^\/fb\/video\/jobs$/, async (request, env) => ok(request, env, awa
 
 // 數據報表（tools/fbreports，見 reports.js）：唯讀
 registerReports(route);
+registerTrends(route);
 
 // Threads 發文（threads.js）、Instagram 影片（ig.js），2026-12-04
 registerThreads(route);
@@ -224,6 +227,14 @@ export async function handleFb(request, env, ctx, path) {
 const adminRoutes = [];
 export function adminRoute(method, re, handler) { adminRoutes.push([method, re, handler]); }
 
+// 趨勢設定（卡片 trend）：背景採樣開關與門檻；摘要含上次巡檢、瀏覽入帳延遲中位數
+adminRoute('GET', /^\/admin\/fb\/trend$/, async (request, env) => ok(request, env, await trendAdminState(env)));
+adminRoute('POST', /^\/admin\/fb\/trend$/, async (request, env) => {
+  const c = cleanTrendCfg(await readJsonBody(request));
+  if (!c) return fail(request, env, 'bad_request');
+  await saveTrendCfg(env, c);
+  return ok(request, env, await trendAdminState(env));
+});
 adminRoute('GET', /^\/admin\/fb\/status$/, async (request, env) => ok(request, env, await tokenStatus(env)));
 adminRoute('GET', /^\/admin\/fb\/pages$/, async (request, env) => ok(request, env, await listPages(env, { all: true })));
 adminRoute('POST', /^\/admin\/fb\/pages$/, async (request, env) => {

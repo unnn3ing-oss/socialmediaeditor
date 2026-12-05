@@ -10,6 +10,7 @@ import {
   TYPES, TYPE_NAME, METRICS, METRIC_NAME, METRIC_NOTE, summarize, byDate, groupBy, typeRows, sortItems, mergeItems,
   metricValue, fmtAgg, aggParts, fmtCell, fmtNum, fmtRate, presetRange, dayCount, taipeiDate
 } from './calc.js';
+import { initTrends, setTrendsActive } from './trends.js';
 
 tb.init('fbreports');
 
@@ -92,6 +93,8 @@ async function loadPages() {
   }
   booted(true);
   $('app').hidden = false;
+  initTrends({ canPost: !!(me0 && (me0.admin || (me0.perms || []).includes('post'))) });
+  showMode(localStorage.getItem(MODE_KEY) === 'trend' ? 'trend' : 'report');
   tb.api.call('/fb/access').then((a) => { if (a && a.mode === 'company') for (const el of document.querySelectorAll('.test-pill')) el.hidden = true; }).catch(() => {});
   tb.api.call('/fb/me').then((me) => {
     if (!me) return;
@@ -464,6 +467,23 @@ $('tabs').addEventListener('keydown', (e) => {
   const j = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i - 1 + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
   if (j < 0) return;
   e.preventDefault(); showTab(tabs[j].dataset.tab); tabs[j].focus();
+});
+
+// ===== 趨勢｜成效報表（hidden 切換；記住上次） =====
+const MODE_KEY = 'tbx.fbreports.mode';
+function showMode(m) {
+  for (const b of $('modeTabs').querySelectorAll('[data-mode]')) {
+    const on = b.dataset.mode === m;
+    b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+  }
+  $('trendMain').hidden = m !== 'trend'; $('reportMain').hidden = m !== 'report';
+  try { localStorage.setItem(MODE_KEY, m); } catch { /* 存不了就算了 */ }
+  setTrendsActive(m === 'trend');
+}
+$('modeTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) showMode(b.dataset.mode); });
+$('modeTabs').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  e.preventDefault(); const m = $('m-trend').getAttribute('aria-selected') === 'true' ? 'report' : 'trend'; showMode(m); $('m-' + m).focus();
 });
 
 // ===== 欄位檢查（只有系統管理者） =====

@@ -227,3 +227,14 @@ test('canManage 純函式：真子集才行，自己與系統管理者不行', a
   assert.equal(canManage(who, 'SYS1', [], env), false, '系統管理者');
   assert.equal(canManage({ role: 'sys', unlocked: false }, 'SYS1', ['view'], env), true);
 });
+
+test('趨勢設定權限搬移（perms_v4）：有 card:guard 的組補 card:trend 與 dash:sweep，只做一次', async (t) => {
+  const env = await oldEnv(t, JSON.stringify({ mgr: ['guard', 'logs'], user: ['assets'] }));
+  const { findStaff, TREND_MIGRATE_KEY } = await stm();
+  const a1 = await findStaff(env, 'A1');
+  assert.ok(a1.perms.includes('card:trend') && a1.perms.includes('dash:sweep'));
+  assert.ok(!(await findStaff(env, 'B1')).perms.includes('card:trend'));
+  assert.equal((await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(TREND_MIGRATE_KEY).first()).v, '1');
+  await env.DB.prepare('UPDATE staff_groups SET perms = ? WHERE id = 1').bind(JSON.stringify(['view', 'card:guard'])).run();
+  assert.ok(!(await findStaff(env, 'A1')).perms.includes('card:trend'), '只做一次');
+});

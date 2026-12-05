@@ -1,0 +1,176 @@
+// GA4 連線（數據報表「趨勢 → 總站流量」）：使用者自己的 Google 帳號 OAuth 授權一次，後端存 refresh token 以他的身分讀
+//   設計：docs/superpowers/specs/2026-12-04-trends-guard-poll-design.md §2、§7
+//   D1 fb_settings k='ga4'：{ clientId, secret(加密), property, refresh(加密), email, linkedAt, lastOk, error }
+//   管理路由（敏感卡片 ga4conn，只有已解鎖系統管理者）：GET /admin/ga4/conn、POST /admin/ga4/app、GET /admin/ga4/auth、POST /admin/ga4/disconnect
+//   公開路由：GET /ga4/callback（state 簽章 10 分鐘）
+import { ok, fail } from './http.js';
+import { ensureSettings } from './once.js';
+import { encryptToken, decryptToken } from '../fb/tokenstore.js';
+
+const KEY = 'ga4';
+export const GA4_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly openid email';
+const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const DATA_URL = 'https://analyticsdata.googleapis.com/v1beta/properties/';
+const STATE_TTL = 600;
+const OK_GAP = 10 * 60 * 1000;   // lastOk 最多每 10 分鐘寫一次
+export const CLIENT_RE = /^[0-9a-z-]{5,120}\.apps\.googleusercontent\.com$/;
+export const SECRET_RE = /^[A-Za-z0-9_-]{8,100}$/;
+export const PROP_RE = /^\d{5,15}$/;
+
+export class Ga4Error extends Error { constructor(code, message) { super(message || code); this.code = code; } }
+
+async function readRow(env) {
+  try { const r = await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(KEY).first(); return r ? JSON.parse(r.v) : null; } catch { return null; }
+}
+async function writeRow(env, v) {
+  await ensureSettings(env);
+  await env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated').bind(KEY, JSON.stringify(v), Date.now()).run();
+}
+// 給管理頁看的（不含密鑰、權杖）
+export async function readGa4(env) {
+  const r = await readRow(env);
+  if (!r) return null;
+  return { clientId: r.clientId || '', hasSecret: !!r.secret, property: r.property || '', linked: !!r.refresh, email: r.email || '', linkedAt: r.linkedAt || 0, lastOk: r.lastOk || 0, error: r.error || '' };
+}
+
+// ---- state ----
+const enc = new TextEncoder();
+async function hmac(env, s) {
+  const k = await crypto.subtle.importKey('raw', enc.encode('ga4-state\u0000' + env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+}
+// state 只能用一次：nonce 存 KV 10 分鐘，驗過就刪（沒有 KV 時只驗簽章與時間）
+export async function makeState(env, now = Date.now()) {
+  const nonce = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const body = (Math.floor(now / 1000) + STATE_TTL) + '.' + nonce;
+  if (env.CACHE) await env.CACHE.put('ga4st:' + nonce, '1', { expirationTtl: STATE_TTL });
+  return body + '.' + (await hmac(env, body));
+}
+export async function checkState(env, state, now = Date.now()) {
+  const m = /^(\d{9,12})\.([0-9a-f]{16})\.([0-9a-f]{32})$/.exec(String(state || ''));
+  if (!m || Number(m[1]) * 1000 < now) return false;
+  if ((await hmac(env, m[1] + '.' + m[2])) !== m[3]) return false;
+  if (env.CACHE) {
+    if (!(await env.CACHE.get('ga4st:' + m[2]))) return false;
+    await env.CACHE.delete('ga4st:' + m[2]);
+  }
+  return true;
+}
+const callbackUrl = (request) => new URL(request.url).origin + '/ga4/callback';
+
+// ---- access token（記憶體快取，到期前 5 分鐘換）----
+const tok = new WeakMap();
+export function forgetToken(env) { if (env && env.DB) tok.delete(env.DB); }
+async function tokenPost(params) {
+  let r;
+  try { r = await fetch(TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString() }); } catch { throw new Ga4Error('ga4_error', '連不上 Google'); }
+  let d = null; try { d = await r.json(); } catch { d = null; }
+  if (!r.ok || !d || d.error) {
+    if (d && d.error === 'invalid_grant') throw new Ga4Error('ga4_relink');
+    throw new Ga4Error('ga4_error', String((d && (d.error_description || d.error)) || 'HTTP ' + r.status).slice(0, 200));
+  }
+  return d;
+}
+export async function accessToken(env, now = Date.now()) {
+  const c = tok.get(env.DB);
+  if (c && c.exp - 5 * 60 * 1000 > now) return c.token;
+  const r = await readRow(env);
+  const refresh = r && r.refresh ? await decryptToken(env, r.refresh) : null;
+  const secret = r && r.secret ? await decryptToken(env, r.secret) : null;
+  if (!r || !refresh || !secret || !r.property) throw new Ga4Error('ga4_off');
+  let d;
+  try { d = await tokenPost({ grant_type: 'refresh_token', refresh_token: refresh, client_id: r.clientId, client_secret: secret }); } catch (e) {
+    if (e.code === 'ga4_relink') await writeRow(env, { ...r, error: 'relink' });
+    throw e;
+  }
+  tok.set(env.DB, { token: d.access_token, exp: now + (Number(d.expires_in) || 3600) * 1000 });
+  return d.access_token;
+}
+
+// kind：'realtime'（runRealtimeReport）｜'report'（runReport）
+export async function ga4Run(env, kind, body, now = Date.now()) {
+  const r = await readRow(env);
+  if (!r || !r.refresh || !r.property) throw new Ga4Error('ga4_off');
+  const url = DATA_URL + r.property + ':' + (kind === 'realtime' ? 'runRealtimeReport' : 'runReport');
+  for (let i = 0; i < 2; i++) {
+    const t = await accessToken(env, now);
+    let res;
+    try { res = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }); } catch { throw new Ga4Error('ga4_error', '連不上 Google'); }
+    if (res.status === 401 && i === 0) { forgetToken(env); continue; }
+    let d = null; try { d = await res.json(); } catch { d = null; }
+    if (!res.ok) throw new Ga4Error('ga4_error', String((d && d.error && d.error.message) || 'HTTP ' + res.status).slice(0, 200));
+    // 寫前重讀：期間若剛重新連結（新的 refresh）就不要用舊的整列蓋回去
+    if (r.error || !r.lastOk || now - r.lastOk > OK_GAP) { try { const cur = await readRow(env); if (cur && cur.refresh === r.refresh) await writeRow(env, { ...cur, lastOk: now, error: '' }); } catch { /* 記不了就算了 */ } }
+    return d || {};
+  }
+  throw new Ga4Error('ga4_error', '授權被拒');
+}
+
+// ---- 回呼頁 ----
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const page = (title, msg, good) => new Response(
+  '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow, noai, noimageai"><title>' + esc(title) + '</title></head>'
+  + '<body style="font-family:system-ui,sans-serif;max-width:480px;margin:15vh auto;padding:0 16px;color:#1f2328"><h1 style="font-size:20px;color:' + (good ? '#067647' : '#b42318') + '">' + esc(title) + '</h1><p>' + esc(msg) + '</p></body></html>',
+  { status: good ? 200 : 400, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+function emailOf(idToken) {
+  try { const p = String(idToken || '').split('.')[1]; const t = p.replace(/-/g, '+').replace(/_/g, '/'); const o = JSON.parse(atob(t + '='.repeat((4 - (t.length % 4)) % 4))); return String(o.email || '').slice(0, 120); } catch { return ''; }
+}
+export async function handleGa4Callback(request, env, path) {
+  if (path !== '/ga4/callback') return null;
+  if (request.method !== 'GET') return new Response('method not allowed', { status: 405 });
+  const q = new URL(request.url).searchParams;
+  if (q.get('error')) return page('沒有完成連結', q.get('error') === 'access_denied' ? '你在 Google 取消了授權，或公司帳號不允許這個應用程式。' : 'Google 回應：' + q.get('error'), false);
+  if (!q.get('code') || !(await checkState(env, q.get('state')))) return page('連結失敗', '連結已逾時或不正確，請回管理頁重新按「連結 Google 帳號」。', false);
+  const r = await readRow(env);
+  const secret = r && r.secret ? await decryptToken(env, r.secret) : null;
+  if (!r || !secret) return page('連結失敗', '管理頁還沒有設定 OAuth 用戶端。', false);
+  let d;
+  try { d = await tokenPost({ grant_type: 'authorization_code', code: q.get('code'), client_id: r.clientId, client_secret: secret, redirect_uri: callbackUrl(request) }); } catch (e) {
+    return page('連結失敗', 'Google 換權杖失敗：' + (e.message || e.code), false);
+  }
+  if (!d.refresh_token) return page('連結失敗', 'Google 沒有給長期授權（refresh token）。請到 Google 帳號的「第三方存取權」移除這個應用程式後再連結一次。', false);
+  const now = Date.now();
+  await writeRow(env, { ...r, refresh: await encryptToken(env, d.refresh_token), email: emailOf(d.id_token), linkedAt: now, error: '' });
+  tok.set(env.DB, { token: d.access_token, exp: now + (Number(d.expires_in) || 3600) * 1000 });
+  try {
+    const rt = await ga4Run(env, 'realtime', { metrics: [{ name: 'activeUsers' }] }, now);
+    const n = Number(rt && rt.rows && rt.rows[0] && rt.rows[0].metricValues && rt.rows[0].metricValues[0].value) || 0;
+    return page('GA4 已連結', '試讀成功：現在活躍使用者 ' + n.toLocaleString('en-US') + ' 人。可以關閉此頁回管理頁。', true);
+  } catch (e) {
+    return page('已連結，但讀不到資料', '授權成功，但讀 GA4 失敗：' + (e.message || e.code) + '。請確認資源 ID 正確、這個 Google 帳號在 GA4 有檢視權限。', false);
+  }
+}
+
+// ---- 管理路由 ----
+async function readJson(request) { try { return await request.json(); } catch { return null; } }
+export async function adminGa4(request, env, path) {
+  if (!path.startsWith('/admin/ga4/')) return null;
+  const m = request.method;
+  if (path === '/admin/ga4/conn' && m === 'GET') return ok(request, env, { ...((await readGa4(env)) || { clientId: '', hasSecret: false, property: '', linked: false, email: '', linkedAt: 0, lastOk: 0, error: '' }), callback: callbackUrl(request) });
+  if (path === '/admin/ga4/app' && m === 'POST') {
+    const b = await readJson(request);
+    const clientId = String((b && b.clientId) || '').trim(), secret = String((b && b.secret) || '').trim(), property = String((b && b.property) || '').trim();
+    const r = (await readRow(env)) || {};
+    if (!CLIENT_RE.test(clientId) || !PROP_RE.test(property) || (secret ? !SECRET_RE.test(secret) : !r.secret)) return fail(request, env, 'bad_request', '用戶端 ID、密鑰或資源 ID（純數字）格式不正確。');
+    const same = r.clientId === clientId;
+    const next = { ...r, clientId, property, secret: secret ? await encryptToken(env, secret) : r.secret };
+    if (!same) { delete next.refresh; next.email = ''; next.linkedAt = 0; forgetToken(env); }
+    await writeRow(env, next);
+    return ok(request, env, { ...(await readGa4(env)), callback: callbackUrl(request) });
+  }
+  if (path === '/admin/ga4/auth' && m === 'GET') {
+    const r = await readRow(env);
+    if (!r || !r.clientId || !r.secret) return fail(request, env, 'bad_request', '先儲存 OAuth 用戶端 ID 與密鑰。');
+    const u = new URL(AUTH_URL);
+    for (const [k, v] of Object.entries({ client_id: r.clientId, redirect_uri: callbackUrl(request), response_type: 'code', scope: GA4_SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state: await makeState(env) })) u.searchParams.set(k, v);
+    return ok(request, env, { url: u.toString() });
+  }
+  if (path === '/admin/ga4/disconnect' && m === 'POST') {
+    const r = (await readRow(env)) || {};
+    delete r.refresh; r.email = ''; r.linkedAt = 0; r.error = '';
+    await writeRow(env, r); forgetToken(env);
+    return ok(request, env, { ...(await readGa4(env)), callback: callbackUrl(request) });
+  }
+  return null;
+}

@@ -152,6 +152,21 @@
         <label>hashtag 按鈕（每行一個，例：<code>#國際</code>）<textarea id="vsTags" rows="4"></textarea></label>
         <div class="row"><button id="vsSave" class="primary" type="button">儲存</button></div>
       </section>
+      <section class="card" id="trCard" data-card="trend">
+        <h2>趨勢設定（數據報表）</h2>
+        <p>開啟後，後端每 4 分鐘讀一次各粉專近 24 小時的貼文與互動，算出哪些貼文正在衝（數據報表「趨勢」）。剛發的貼文瀏覽數還沒入帳時先看互動（心情＋留言＋分享），入帳後改看瀏覽。</p>
+        <p class="msg" id="trMsg" role="status"></p>
+        <label class="tr-on"><input type="checkbox" id="trOn"> 開啟背景採樣</label>
+        <div class="tr-grid">
+          <label for="trSurge">飆升：每分鐘速度達基準的幾倍</label><input type="number" id="trSurge" min="1.2" max="20" step="0.1">
+          <label for="trRise">上升：達基準的幾倍且比上次快</label><input type="number" id="trRise" min="1.05" max="10" step="0.05">
+          <label for="trMinView">依瀏覽判斷時，每分鐘至少幾次瀏覽</label><input type="number" id="trMinView" min="0" max="100000" step="10">
+          <label for="trMinEng">依互動判斷時，每分鐘至少幾個互動</label><input type="number" id="trMinEng" min="0" max="10000" step="1">
+          <label for="trMinAge">發文至少幾分鐘後才判斷</label><input type="number" id="trMinAge" min="4" max="120" step="1">
+        </div>
+        <p class="fb-hint" id="trState"></p>
+        <div class="row"><button id="trSave" class="primary" type="button">儲存</button></div>
+      </section>
     </div>
 
     <!-- 留言管理 -->
@@ -160,19 +175,35 @@
 
       <section class="card" id="gdCard" data-card="guard">
         <h2>設定</h2>
-        <p>粉專有新留言或留言被編輯時，自動檢查是否為洗版（例：標註「雙寶爸的理財週刊」這類假理財帳號）。先用「觀察」確認沒有誤判，再切「自動隱藏」。被隱藏的留言只有留言者和他的朋友看得到。</p>
-        <p class="fb-hint">要先在 Meta 後台「Webhooks」的 Page 訂閱 <code>feed</code>（設定一次即可），並把下方粉專打開。</p>
+        <p>每 4 分鐘巡一次打開粉專的新留言，檢查是否為洗版（例：標註「雙寶爸的理財週刊」這類假理財帳號）。先用「觀察」確認沒有誤判，再切「自動隱藏」。被隱藏的留言只有留言者和他的朋友看得到。</p>
+        <p class="fb-hint">只巡「發文使用中組別」顯示中、且下方有打開的粉專。巡檢看不到「留言發出後才編輯成詐騙內容」，除非那篇貼文剛好還在巡檢範圍內。</p>
         <div class="gd-grid">
           <label for="gdMode">模式</label>
           <select id="gdMode"><option value="off">關閉</option><option value="observe">觀察（只記錄，不隱藏）</option><option value="hide">自動隱藏</option></select>
           <label for="gdProfile">守門用組別</label>
           <div class="gd-prof"><select id="gdProfile"></select><button id="gdPerm" type="button">檢查權限</button></div>
+          <label for="gdPollOn">排程巡檢</label>
+          <label class="tr-on"><input type="checkbox" id="gdPollOn"> 開啟（每 4 分鐘）</label>
         </div>
-        <p class="fb-hint">守門用組別要有 <code>pages_manage_metadata</code> 權限；換組別後粉專開關會清空，要重新打開。</p>
+        <p class="fb-hint">守門用組別要能隱藏留言（<code>pages_manage_engagement</code>）；換組別後粉專開關會清空，要重新打開。</p>
         <fieldset class="gd-auto">
-          <legend>自動隱藏時，哪些規則要真的隱藏</legend>
-          <label><input type="checkbox" id="gdR1"> 規則 1：標註的帳號名稱含「名稱關鍵字」</label>
-          <label><input type="checkbox" id="gdR2"> 規則 2：有標註帳號，且留言含 2 個以上不同「引導詞」</label>
+          <legend>巡哪些貼文</legend>
+          <div class="tr-grid">
+            <label for="gdFresh">規則 1（新文）：發文幾分鐘內</label><input id="gdFresh" type="number" min="15" max="180" step="5">
+            <label for="gdMain">主粉專</label><select id="gdMain"></select>
+            <label for="gdViewMain">規則 2（爆文）：主粉專瀏覽達</label><input id="gdViewMain" type="number" min="0" step="1000">
+            <label for="gdViewOther">其他粉專瀏覽達</label><input id="gdViewOther" type="number" min="0" step="1000">
+            <label for="gdEngMain">主粉專互動達</label><input id="gdEngMain" type="number" min="0" step="100">
+            <label for="gdEngOther">其他粉專互動達</label><input id="gdEngOther" type="number" min="0" step="100">
+            <label for="gdViral">爆文列入幾小時後移出</label><input id="gdViral" type="number" min="1" max="24">
+            <label for="gdHideMax">每輪最多自動隱藏幾則</label><input id="gdHideMax" type="number" min="1" max="50">
+          </div>
+          <p class="fb-hint">規則 2 也包含趨勢標為「飆升」的貼文。留言數和上次巡時一樣的貼文不讀。</p>
+        </fieldset>
+        <fieldset class="gd-auto">
+          <legend>自動隱藏時，哪些條件要真的隱藏</legend>
+          <label><input type="checkbox" id="gdR1"> 條件 1：標註的帳號名稱含「名稱關鍵字」</label>
+          <label><input type="checkbox" id="gdR2"> 條件 2：有標註帳號，且留言含 2 個以上不同「引導詞」</label>
         </fieldset>
         <label for="gdNames">名稱關鍵字（一行一個，最多 50 個、每個 20 字內）</label>
         <textarea id="gdNames" rows="3" spellcheck="false"></textarea>
@@ -183,24 +214,25 @@
         <div class="row"><button id="gdSave" type="button">儲存設定</button><button id="gdDefault" type="button">填入預設關鍵字</button></div>
         <p class="msg" id="gdMsg" role="status"></p>
         <p class="fb-state" id="gdStats"></p>
+        <p class="fb-state" id="gdSweep"></p>
+        <div class="row"><button id="gdRun" type="button">立即巡檢一次</button></div>
 
         <h3>粉專</h3>
         <ul class="gd-pages" id="gdPages"></ul>
-        <div class="row"><button id="gdCheck" type="button">重新檢查訂閱</button></div>
         <p class="msg" id="gdPgMsg" role="status"></p>
 
       </section>
 
       <section class="card" id="gdLogCard" data-card="guard">
         <h2>紀錄</h2>
-        <p>命中規則的留言，保存 30 天。點一列看全文、標註帳號與留言者 ID。</p>
+        <p>命中條件的留言，保存 30 天。點一列看全文、標註帳號與留言者 ID。</p>
         <div class="row">
           <select id="gdFAct" aria-label="篩選動作"><option value="">全部動作</option><option value="observe">觀察（若開啟會隱藏）</option><option value="hidden">已隱藏</option><option value="failed">隱藏失敗</option><option value="manual">手動隱藏</option><option value="unhidden">已取消隱藏</option></select>
           <select id="gdFPage" aria-label="篩選粉專"><option value="">全部粉專</option></select>
           <button id="gdLogLoad" type="button">重新整理</button>
         </div>
         <div class="gd-wrap" hidden><table class="gd-log">
-          <thead><tr><th>動作</th><th>時間</th><th>粉專</th><th>規則</th><th>留言者</th><th>內容</th><th><span class="vh">操作</span></th></tr></thead>
+          <thead><tr><th>動作</th><th>時間</th><th>粉專</th><th>條件</th><th>留言者</th><th>內容</th><th><span class="vh">操作</span></th></tr></thead>
           <tbody id="gdLog"></tbody>
         </table></div>
         <div class="row"><button id="gdMore" type="button" hidden>載入更多</button></div>
@@ -552,6 +584,24 @@
         <h3>已連結的帳號</h3>
         <ul id="tcList" class="pg-list"></ul>
         <p class="msg" id="tcMsg" role="status"></p>
+      </section>
+
+      <section class="card" id="gaCard" data-card="ga4conn">
+        <h2>GA4 連線（數據報表「總站流量」）</h2>
+        <p>用你自己的 Google 帳號授權一次，後端以你的身分唯讀網站的 GA4（帳號在 GA4 要有檢視權限）。先在 Google Cloud 建 OAuth 用戶端（網頁應用程式），把下方回呼網址加進「已授權的重新導向 URI」，再填用戶端 ID、密鑰與 GA4 資源 ID。</p>
+        <p class="fb-hint">OAuth 同意畫面優先選「內部」（公司帳號，不用 Google 驗證、不會過期）；選不到才用「外部」並維持測試狀態，這時每 7 天要回來按一次「連結 Google 帳號」。</p>
+        <dl class="wh-list">
+          <dt>回呼網址</dt><dd><code id="gaUrl">尚未讀取</code><button id="gaUrlCopy" type="button">複製</button></dd>
+          <dt>狀態</dt><dd id="gaState">尚未讀取</dd>
+        </dl>
+        <label for="gaClient">OAuth 用戶端 ID</label>
+        <input id="gaClient" type="text" autocomplete="off" spellcheck="false" maxlength="140" placeholder="xxxx.apps.googleusercontent.com">
+        <label for="gaSecret">OAuth 用戶端密鑰</label>
+        <input id="gaSecret" type="password" autocomplete="off" spellcheck="false" maxlength="100" placeholder="已存過就不會顯示，要換才輸入">
+        <label for="gaProp">GA4 資源 ID（GA4「管理」的「資源詳細資料」右上角數字）</label>
+        <input id="gaProp" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="15">
+        <div class="row"><button id="gaSave" type="button">儲存設定</button><button id="gaAuth" class="primary" type="button">連結 Google 帳號</button><button id="gaReload" type="button">重新讀取</button><button id="gaOff" type="button">中斷連結</button></div>
+        <p class="msg" id="gaMsg" role="status"></p>
       </section>
 
       <section class="card" id="whCard" data-card="webhook">

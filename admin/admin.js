@@ -478,10 +478,12 @@ if (window.top !== window.self) {
     if (can('pages')) jobs.push(pgLoad());
     if (can('presets')) jobs.push(psLoad(), wnLoad());
     if (can('video')) jobs.push(vsLoad());
+    if (can('trend')) jobs.push(trLoad());
     if (can('bg')) jobs.push(bgLoad());
     if (can('webhook')) jobs.push(whLoad());
     if (can('thacct')) jobs.push(thLoad());
     if (can('thconn')) jobs.push(tcLoad());
+    if (can('ga4conn')) jobs.push(gaLoad());
     if (can('guard')) jobs.push(gdLoad());
     if (can('usage')) jobs.push(usLoad());
     if (can('fbstate')) jobs.push(fsLoad());
@@ -767,6 +769,43 @@ if (window.top !== window.self) {
       say($('tcMsg'), '已開啟 Threads 授權頁，完成後回到這裡按「重新讀取帳號」。');
     });
   };
+  // ---- GA4 連線（/admin/ga4/*）----
+  function gaShow(d) {
+    $('gaUrl').textContent = d.callback; $('gaClient').value = d.clientId || ''; $('gaProp').value = d.property || '';
+    var s = d.error === 'relink' ? '授權已失效，請重新按「連結 Google 帳號」。' : d.linked ? '已連結 ' + (d.email || '') + '（' + fmtTime(d.linkedAt) + '）' + (d.lastOk ? '，上次成功讀取 ' + fmtTime(d.lastOk) : '') : d.hasSecret ? '已存設定，還沒連結 Google 帳號。' : '還沒設定。';
+    $('gaState').textContent = s; $('gaState').className = d.error === 'relink' ? 'err' : d.linked ? 'good' : '';
+  }
+  function gaLoad() {
+    return api('/admin/ga4/conn').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      gaShow(res.data);
+    }).catch(function (e) { say($('gaMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('gaUrlCopy').onclick = function () {
+    if (!navigator.clipboard) return say($('gaMsg'), '這個瀏覽器不能自動複製，請手動選取。', 'err');
+    navigator.clipboard.writeText($('gaUrl').textContent).then(function () { say($('gaMsg'), '已複製回呼網址。', 'good'); }, function () { say($('gaMsg'), '複製失敗，請手動選取。', 'err'); });
+  };
+  $('gaSave').onclick = function () {
+    fxStart($('gaSave'), '儲存中');
+    api('/admin/ga4/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: $('gaClient').value.trim(), secret: $('gaSecret').value.trim(), property: $('gaProp').value.trim() }) }).then(function (res) {
+      if (res.ok) { $('gaSecret').value = ''; gaShow(res.data); say($('gaMsg'), '已儲存設定。', 'good'); return; }
+      if (res.code === 'unauthorized') return expired();
+      say($('gaMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('gaMsg'), '連不上後端，請稍後再試。', 'err'); }).then(function () { fxEnd($('gaSave'), $('gaMsg'), '已儲存'); });
+  };
+  $('gaReload').onclick = function () { say($('gaMsg'), ''); gaLoad(); };
+  $('gaAuth').onclick = function () {
+    api('/admin/ga4/auth').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); return say($('gaMsg'), res.error || '無法產生授權網址。', 'err'); }
+      window.open(res.data.url, '_blank', 'noopener');
+      say($('gaMsg'), '已開啟 Google 授權頁，完成後回到這裡按「重新讀取」。');
+    });
+  };
+  $('gaOff').onclick = function () {
+    api('/admin/ga4/disconnect', { method: 'POST' }).then(function (res) {
+      if (res.ok) { gaShow(res.data); say($('gaMsg'), '已中斷連結。', 'good'); } else say($('gaMsg'), res.error || '中斷失敗。', 'err');
+    });
+  };
   // ---- Webhook（/admin/fb/webhook）：回呼網址、驗證權杖、簽章狀態、最後收到 ----
   function whLoad() {
     return api('/admin/fb/webhook').then(function (res) {
@@ -804,14 +843,36 @@ if (window.top !== window.self) {
   $('fsReload').onclick = function () { fsLoad(); };
   // ---- 留言管理（/admin/fb/guard*）：模式、守門用組別、規則、粉專訂閱、紀錄 ----
   var GD_ACT = { observe: '觀察（若開啟會隱藏）', hidden: '已隱藏', failed: '隱藏失敗', manual: '手動隱藏', unhidden: '已取消隱藏' };
-  var GD_RULE = { r1: '規則 1（標註名稱）', r2: '規則 2（引導詞）' };
+  var GD_RULE = { r1: '條件 1（標註名稱）', r2: '條件 2（引導詞）' };
+  var GD_POLL_IN = { fresh: 'gdFresh', viewMain: 'gdViewMain', viewOther: 'gdViewOther', engMain: 'gdEngMain', engOther: 'gdEngOther', viralHours: 'gdViral', hidePerRun: 'gdHideMax' };
+  var gdPoll = null;
   var gdDefaults = null, gdPageNames = {}, gdBefore = 0;
   function gdLines(id) { return $(id).value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); }
   function gdFill(r) { $('gdNames').value = r.names.join('\n'); $('gdLeads').value = r.leads.join('\n'); $('gdAllow').value = r.allow.join('\n'); $('gdR1').checked = !!r.auto.r1; $('gdR2').checked = !!r.auto.r2; }
   function gdStats(st) {
     if (!st || !st.since) { $('gdStats').textContent = '統計：還沒有處理過留言'; return; }
     $('gdStats').textContent = '自 ' + fmtTime(st.since) + ' 起：檢查 ' + st.checked + ' 則、觀察 ' + st.observe + '、隱藏 ' + st.hidden + '、失敗 ' + st.failed +
-      '、用量高先略過 ' + st.skipped + '、通知沒附文字 ' + st.noText;
+      '（巡檢讀了 ' + st.checked + ' 篇貼文的新留言）';
+  }
+  function gdPollFill(p) {
+    gdPoll = p; $('gdPollOn').checked = !!p.on;
+    Object.keys(GD_POLL_IN).forEach(function (k) { $(GD_POLL_IN[k]).value = p[k]; });
+    gdMainOpts();
+  }
+  function gdMainOpts() {
+    var sel = $('gdMain'), cur = gdPoll ? gdPoll.mainPage : ''; sel.textContent = '';
+    var o0 = document.createElement('option'); o0.value = ''; o0.textContent = '（打開的第一個粉專）'; sel.appendChild(o0);
+    Object.keys(gdPageNames).forEach(function (id) { var o = document.createElement('option'); o.value = id; o.textContent = gdPageNames[id]; sel.appendChild(o); });
+    sel.value = cur in gdPageNames ? cur : '';
+  }
+  function gdPollBody() {
+    var p = { on: $('gdPollOn').checked, mainPage: $('gdMain').value };
+    Object.keys(GD_POLL_IN).forEach(function (k) { p[k] = Number($(GD_POLL_IN[k]).value); });
+    return p;
+  }
+  function gdSweepShow(at, g) {
+    if (!at) { $('gdSweep').textContent = '上次巡檢：還沒跑過'; return; }
+    $('gdSweep').textContent = '上次巡檢：' + fmtTime(at) + (g ? '，讀了 ' + g.posts + ' 篇、' + g.read + ' 則留言，命中 ' + g.matched + '、隱藏 ' + g.hidden + (g.failed ? '、失敗 ' + g.failed : '') + (g.overflow ? '，留到下輪 ' + g.overflow + ' 篇' : '') : '（留言巡檢沒跑）');
   }
   function gdProfiles(list, value) {
     var sel = $('gdProfile'); sel.textContent = '';
@@ -841,14 +902,14 @@ if (window.top !== window.self) {
       var d = res.data; gdDefaults = d.defaults;
       $('gdMode').value = d.mode;
       gdProfiles(d.profiles, d.profile || d.suggest); $('gdProfile').dataset.saved = d.profile;
-      gdFill(d.rules); gdStats(d.stats);
+      gdFill(d.rules); gdStats(d.stats); gdPollFill(d.poll); gdSweepShow(d.sweepAt, d.sweep);
       say($('gdMsg'), d.profile ? '' : '還沒儲存過設定：已預選發文使用中的組別，可按「檢查權限」確認哪一組有 pages_manage_metadata，再按「儲存設定」。');
-      return Promise.all([gdPages(false), gdLog(false)]);
+      return Promise.all([gdPages(), gdLog(false)]);
     }).catch(function (e) { say($('gdMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
   }
-  function gdPages(check) {
-    say($('gdPgMsg'), check ? '向臉書查詢訂閱狀態' : '');
-    return api('/admin/fb/guard/pages' + (check ? '?check=1' : '')).then(function (res) {
+  function gdPages() {
+    say($('gdPgMsg'), '');
+    return api('/admin/fb/guard/pages').then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
       var ul = $('gdPages'); ul.textContent = '';
       var fp = $('gdFPage'), keep = fp.value; fp.length = 1;
@@ -860,20 +921,20 @@ if (window.top !== window.self) {
         var cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = p.on; cb.id = 'gdPg' + p.id;
         var lb = document.createElement('label'); lb.htmlFor = cb.id; lb.className = 'gd-name'; lb.textContent = p.name;
         var sm = document.createElement('small');
-        sm.textContent = p.sub === true ? '已訂閱留言通知' : p.sub === false ? '臉書端未訂閱' : p.on ? '已開啟' : '未開啟';
+        sm.textContent = p.on ? '巡檢中' : '未開啟';
         cb.onchange = function () { gdToggle(p.id, cb, sm); };
         li.appendChild(cb); li.appendChild(lb); li.appendChild(sm); ul.appendChild(li);
       });
       fp.value = keep in gdPageNames ? keep : '';
+      gdMainOpts();
       if (!res.data.pages.length) say($('gdPgMsg'), '守門用組別沒有任何粉專（先在「臉書連線」設定這一組的權杖）。', 'err');
-      else if (check) say($('gdPgMsg'), '已更新訂閱狀態。', 'good');
     }).catch(function (e) { say($('gdPgMsg'), '讀取粉專失敗：' + (e && e.message || ''), 'err'); });
   }
   function gdToggle(id, cb, sm) {
     cb.disabled = true; say($('gdPgMsg'), cb.checked ? '開啟中' : '關閉中');
     api('/admin/fb/guard/pages/' + id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: cb.checked }) }).then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
-      sm.textContent = res.data.on ? '已訂閱留言通知' : '未開啟';
+      sm.textContent = res.data.on ? '巡檢中' : '未開啟';
       say($('gdPgMsg'), (gdPageNames[id] || id) + (res.data.on ? ' 已開啟。' : ' 已關閉。'), 'good');
     }).catch(function (e) { cb.checked = !cb.checked; say($('gdPgMsg'), '失敗：' + (e && e.message || ''), 'err'); })
       .then(function () { cb.disabled = false; });
@@ -881,14 +942,14 @@ if (window.top !== window.self) {
   $('gdSave').onclick = async function () {
     var mode = $('gdMode').value, prof = $('gdProfile').value, saved = $('gdProfile').dataset.saved;
     if (saved && prof !== saved && !(await askConfirm({ title: '確定要換組別嗎？', message: '換守門用組別後，所有粉專開關會清空，要重新打開。', okText: '換組別' }))) return;
-    if (mode === 'hide' && !$('gdR1').checked && !$('gdR2').checked && !(await askConfirm({ title: '仍要儲存嗎？', message: '兩條規則都沒勾自動隱藏，等於只觀察。', okText: '儲存' }))) return;
-    var body = { mode: mode, profile: prof, rules: { names: gdLines('gdNames'), leads: gdLines('gdLeads'), allow: gdLines('gdAllow'), auto: { r1: $('gdR1').checked, r2: $('gdR2').checked } } };
+    if (mode === 'hide' && !$('gdR1').checked && !$('gdR2').checked && !(await askConfirm({ title: '仍要儲存嗎？', message: '兩個條件都沒勾自動隱藏，等於只觀察。', okText: '儲存' }))) return;
+    var body = { mode: mode, profile: prof, rules: { names: gdLines('gdNames'), leads: gdLines('gdLeads'), allow: gdLines('gdAllow'), auto: { r1: $('gdR1').checked, r2: $('gdR2').checked } }, poll: gdPollBody() };
     fxStart($('gdSave'), '儲存中'); say($('gdMsg'), '儲存中');
     api('/admin/fb/guard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
-      $('gdProfile').dataset.saved = res.data.profile; gdFill(res.data.rules); gdStats(res.data.stats);
+      $('gdProfile').dataset.saved = res.data.profile; gdFill(res.data.rules); gdStats(res.data.stats); gdPollFill(res.data.poll);
       say($('gdMsg'), '已儲存。', 'good');
-      if (saved !== res.data.profile) return gdPages(false);
+      if (saved !== res.data.profile) return gdPages();
     }).catch(function (e) { say($('gdMsg'), '儲存失敗：' + (e && e.message || ''), 'err'); })
       .then(function () { fxEnd($('gdSave'), $('gdMsg'), '已儲存'); });
   };
@@ -897,7 +958,19 @@ if (window.top !== window.self) {
     gdFill({ names: gdDefaults.names, leads: gdDefaults.leads, allow: gdLines('gdAllow'), auto: { r1: $('gdR1').checked, r2: $('gdR2').checked } });
     say($('gdMsg'), '已填入預設關鍵字，按「儲存設定」才會生效。');
   };
-  $('gdCheck').onclick = function () { gdPages(true); };
+  $('gdRun').onclick = function () {
+    fxStart($('gdRun'), '巡檢中'); say($('gdMsg'), '巡檢中');
+    api('/admin/fb/guard/run', { method: 'POST' }).then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      var d = res.data;
+      if (d.skipped === 'off') { say($('gdMsg'), '沒有在巡：要模式不是關閉、排程巡檢打開、且至少打開一個粉專，並先儲存。', 'err'); return; }
+      if (d.skipped) { say($('gdMsg'), '這輪略過（' + d.skipped + '），稍後再試。', 'err'); return; }
+      gdSweepShow(d.at, d.guard);
+      say($('gdMsg'), d.error ? '巡檢完成，但有錯誤：' + d.error : '巡檢完成。', d.error ? 'err' : 'good');
+      return gdLog(false);
+    }).catch(function (e) { say($('gdMsg'), '巡檢失敗：' + (e && e.message || ''), 'err'); })
+      .then(function () { fxEnd($('gdRun'), $('gdMsg'), '已巡檢'); });
+  };
   // 紀錄一列＋展開列（點內容展開全文、標註、留言者 ID、連結）
   var GD_DOT = { observe: 'y', hidden: 'g', manual: 'g', failed: 'r', unhidden: 'n' };
   function gdShort(ms) { var t = fmtTime(ms); return t.replace(/^\d{4}-/, '').replace('-', '/'); }
@@ -1007,6 +1080,34 @@ if (window.top !== window.self) {
       else say($('vsMsg'), res.error || '儲存失敗。', 'err');
     }).catch(function () { say($('vsMsg'), '連不上後端，請稍後再試。', 'err'); })
       .then(function () { fxEnd($('vsSave'), $('vsMsg'), '已儲存'); });
+  };
+
+  // ---- 趨勢設定（/admin/fb/trend）----
+  function trAgo(ms) { var d = Math.max(0, Date.now() - ms); return d < 60000 ? '剛剛' : d < 3600000 ? Math.floor(d / 60000) + ' 分鐘前' : Math.floor(d / 3600000) + ' 小時前'; }
+  function trShow(d) {
+    var c = d.cfg, s = d.state;
+    $('trOn').checked = !!c.on; $('trSurge').value = c.surgeX; $('trRise').value = c.riseX; $('trMinView').value = c.minView; $('trMinEng').value = c.minEng; $('trMinAge').value = c.minAgeMin;
+    var t = !s.at ? (c.on ? '已開啟，還沒跑過（確認後端的 wrangler.toml 有每 4 分鐘的 cron）。' : '目前沒有開啟。')
+      : '上次巡檢：' + trAgo(s.at) + '，讀 ' + (s.pages || 0) + ' 個粉專、' + (s.posts || 0) + ' 篇，用了 ' + (s.calls || 0) + ' 次呼叫' + (s.skipped ? '（略過：' + s.skipped + '）' : '') + (s.error ? '，錯誤：' + s.error : '') + '。';
+    t += s.lagN ? ' 瀏覽數入帳延遲：發文後約 ' + s.lagMedian + ' 分鐘（' + s.lagN + ' 篇的中位數）。' : ' 瀏覽數入帳延遲：還沒量到（要有貼文從 0 變成有瀏覽）。';
+    $('trState').textContent = t;
+  }
+  function trLoad() {
+    say($('trMsg'), '讀取中');
+    return api('/admin/fb/trend').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      trShow(res.data); say($('trMsg'), '');
+    }).catch(function (e) { say($('trMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('trSave').onclick = function () {
+    var body = { on: $('trOn').checked, surgeX: Number($('trSurge').value), riseX: Number($('trRise').value), minView: Number($('trMinView').value), minEng: Number($('trMinEng').value), minAgeMin: Number($('trMinAge').value) };
+    fxStart($('trSave'), '儲存中'); say($('trMsg'), '儲存中');
+    api('/admin/fb/trend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      if (res.ok) { trShow(res.data); say($('trMsg'), '已儲存', 'good'); }
+      else if (res.code === 'unauthorized') expired();
+      else say($('trMsg'), res.code === 'bad_request' ? '數字超出範圍，請檢查。' : (res.error || '儲存失敗。'), 'err');
+    }).catch(function () { say($('trMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd($('trSave'), $('trMsg'), '已儲存'); });
   };
 
   // ---- 活動留言（/admin/fb/presets）----
@@ -1917,13 +2018,13 @@ if (window.top !== window.self) {
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
   // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
-    post: [['pages', '粉專設定', 'pgCard', 1], ['threads', 'Threads 帳號', 'thCard', 1], ['presets', '活動留言', 'psCard', 2], ['warnings', '警語', 'wnCard', 2], ['bg', '文字背景', 'bgCard', 3], ['video', '影片設定', 'vsCard', 3]],
+    post: [['pages', '粉專設定', 'pgCard', 1], ['threads', 'Threads 帳號', 'thCard', 1], ['presets', '活動留言', 'psCard', 2], ['warnings', '警語', 'wnCard', 2], ['bg', '文字背景', 'bgCard', 3], ['video', '影片設定', 'vsCard', 3], ['trend', '趨勢設定', 'trCard', 3]],
     guard: [['set', '設定', 'gdCard', 1], ['log', '紀錄', 'gdLogCard', 1]],
     people: [['staff', '授權名單', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
     conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],
     rec: [['audit', '操作紀錄', 'auCard', 1], ['logs', '錯誤紀錄', 'lgCard', 1]],
     adv: [['access', '臉書工具開關', 'acCard', 1], ['toolvis', '未登入隱藏工具', 'tvCard', 1], ['selfreg', '自行註冊', 'srCard', 1], ['dash', '儀表板顯示項目', 'dcCard', 1],
-      ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['webhook', 'Webhook', 'whCard', 2],
+      ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['ga4', 'GA4 連線', 'gaCard', 2], ['webhook', 'Webhook', 'whCard', 2],
       ['groups', '權限組', 'sgCard', 3], ['labs', '實驗功能', 'labCard', 4]]
   };
   var curSub = {};   // 每個分類目前的功能

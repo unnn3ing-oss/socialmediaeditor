@@ -24,6 +24,14 @@ export function ago(ms, now = Date.now()) {
   if (d < DAY) return Math.floor(d / 3600000) + ' 小時前';
   return Math.floor(d / DAY) + ' 天前';
 }
+// 背景巡檢：cfg＝趨勢設定（on）；guardOn＝留言巡檢開著（Task 5）
+export function sweepItem(cfg, st, now = Date.now(), guardOn = false) {
+  if (!cfg.on && !guardOn) return { level: 'info', text: '未開啟' };
+  if (!st.at) return { level: 'warn', text: '已開啟，還沒跑過（確認 wrangler.toml 有每 4 分鐘的 cron）' };
+  if (st.error) return { level: 'bad', text: ago(st.at, now) + '・' + cut(st.error, 30) };
+  if (now - st.at > 15 * 60000) return { level: 'warn', text: '上次 ' + ago(st.at, now) };
+  return { level: 'ok', text: ago(st.at, now) + '・讀 ' + (Number(st.posts) || 0) + ' 篇' };
+}
 export function accessItem(st) {
   if (st.mode === 'company') return { level: 'ok', text: '開放中' };
   return { level: 'info', text: '關閉中（只有管理員可用）' + (st.reason ? '：' + cut(st.reason, 30) : '') };
@@ -99,6 +107,7 @@ async function read(env, now) {
       const r = await first(env, 'SELECT COUNT(*) AS n FROM staff WHERE grp = 0 AND enabled = 1 AND id != ?', sysId(env) || '');
       return selfregItem(Number(r && r.n) || 0);
     },
+    sweep: async () => { const s = await import('../fb/sweep.js'); const [c, st] = await Promise.all([s.readTrendCfg(env), s.readSweepState(env)]); return sweepItem(c, st, now, await s.guardPollOn(env)); },
     bg: async () => {
       const { urlExpiry } = await import('../fb/bgstore.js');
       let rows;

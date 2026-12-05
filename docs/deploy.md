@@ -194,7 +194,7 @@ npx wrangler deploy
    new_sqlite_classes = ["FbCommentTimer"]
    ```
 
-   `crons` 維持 `["17 19 * * *"]`（留言靠計時器，不需要每分鐘的 cron）。
+   `crons` 改成 `["17 19 * * *", "*/4 * * * *"]`（2026-12-04 起：每 4 分鐘的背景巡檢給「趨勢」與「留言管理」用，見步驟 6-4；留言靠計時器，不需要每分鐘的 cron）。
 
 4. `npx wrangler deploy`，到管理頁「臉書發文」：看 token 狀態 → 粉專設定填簡稱、UTM、RD 區段、順序、顯示 → 儲存；需要的話在「活動留言」存好第 2、3 則留言要用的內容；「Rundown」按「測試連線」。
 
@@ -257,6 +257,24 @@ npx wrangler deploy
 
 ---
 
+## 步驟 6-4：趨勢與留言巡檢（2026-12-04）
+
+### 背景巡檢（cron 每 4 分鐘）
+1. 本機 `server/wrangler.toml` 正式與 `[env.dev]` 的 `crons` 都改成 `["17 19 * * *", "*/4 * * * *"]`（Workers 免費版每個帳號最多 5 個 cron，正式＋測試共 4 個）。
+2. 先 `npx wrangler deploy --env dev`，管理頁（切到測試後端）「發文設定 → 趨勢設定」打開背景採樣 → 等 10 分鐘，看卡片「上次巡檢」有數字、Cloudflare 紀錄沒有 `exceeded CPU`。
+3. 沒問題再 `npx wrangler deploy`（正式）→ 同樣打開背景採樣。兩個開關（趨勢設定的背景採樣、留言管理的排程巡檢）都關時，巡檢不打臉書。
+4. 留言管理：「留言管理 → 設定」模式選觀察、勾「排程巡檢」、打開要巡的粉專 → 儲存 → 按「立即巡檢一次」確認有讀到留言。舊的 Webhook 不再用來處理留言（Meta 後台的 Page `feed` 訂閱可以取消）。
+
+### GA4（總站流量）
+使用者在 GA4 只有檢視權限也可以：用自己的公司 Google 帳號授權。
+1. Google Cloud Console 建專案 →「API 和服務 → 程式庫」啟用 **Google Analytics Data API**。
+2. 「OAuth 同意畫面」：使用者類型**優先選「內部」**（公司 Workspace 帳號才有；授權不會過期）。選不到才用「外部」並維持「測試」狀態、把自己加成測試使用者——**這種情況每 7 天要到管理頁重新連結一次**。範圍加 `analytics.readonly`。
+3. 「憑證 → 建立憑證 → OAuth 用戶端 ID」：類型「網頁應用程式」，「已授權的重新導向 URI」填管理頁「進階設定 → GA4 連線」顯示的回呼網址（正式、測試後端各一個，形如 `https://<後端網址>/ga4/callback`）。
+4. 管理頁「進階設定 → GA4 連線」填用戶端 ID、用戶端密鑰、GA4 資源 ID（GA4「管理 → 資源設定」的純數字）→ 儲存 →「連結 Google 帳號」→ 登入並同意 → 結果頁顯示「連結成功、現在活躍使用者 N」。
+5. 之後數據報表「趨勢 → 總站流量」就有資料；看到「GA4 授權已失效」就回第 4 步重新連結。
+
+---
+
 ## 步驟 7：開啟網站（併入 main 之後才做）
 
 這一步等程式併入 `main` 之後再做：
@@ -275,7 +293,7 @@ npx wrangler deploy
 |---|---|
 | 換 Logo、版型 | 管理後台「素材設定」上傳同名檔案 |
 | 看有沒有人回報錯誤 | 登入管理後台，點「錯誤日誌」按「查看最近 7 天」（日誌只保留 30 天，不含任何內容） |
-| 更新後端程式 | 先 `git pull --autostash origin main` 抓最新程式（做法見根目錄 `README.md`），再在 `server` 資料夾執行 `npx wrangler deploy`。`server/wrangler.toml` 的 `crons` 只要 `"17 19 * * *"`（每日清理）；要有 `FB_TIMER` 綁定與 migration `v3`（步驟 6-2） |
+| 更新後端程式 | 先 `git pull --autostash origin main` 抓最新程式（做法見根目錄 `README.md`），再在 `server` 資料夾執行 `npx wrangler deploy`。`server/wrangler.toml` 的 `crons` 要 `["17 19 * * *", "*/4 * * * *"]`（每日清理＋背景巡檢，步驟 6-4）；要有 `FB_TIMER` 綁定與 migration `v3`（步驟 6-2） |
 | 網站網址改了 | 修改 `wrangler.toml` 的 `ALLOWED_ORIGIN`，再部署一次 |
 
 每天台灣時間 03:17 後端會自動清掉 30 天前的日誌，不用管。

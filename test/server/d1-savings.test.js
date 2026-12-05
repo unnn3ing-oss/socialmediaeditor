@@ -1,4 +1,4 @@
-// 省 D1 讀寫：建表只跑一次、設定快取、Webhook 最後收到時間節流、新留言預篩沒中不讀紀錄表
+// 省 D1 讀寫：建表只跑一次、設定快取、Webhook 最後收到時間節流、巡檢沒命中不讀紀錄表
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -62,21 +62,27 @@ test('POST /fbhook 連續 20 則：最後收到時間只寫 1 次、建表 1 次
   assert.ok(row && JSON.parse(row.v).at > 0);
 });
 
-test('留言管理：新留言預篩沒中不讀紀錄表；存設定立即生效（不用等快取）', async () => {
+test('留言管理巡檢：沒命中的留言不碰紀錄表；存設定立即生效（不用等快取）', async (t) => {
   const g = await import('../../server/fb/guard.js');
+  const { sweep } = await import('../../server/fb/sweep.js');
+  const { installFetch } = require('../helpers/fake-fb.js');
+  const now = Date.now();
+  const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, '+0000');
+  const f = installFetch({
+    'GET /me/accounts': () => ({ data: [{ id: '111', name: '新聞', access_token: 'PT' }] }), 'GET /': () => ({}),
+    'GET /111/published_posts': () => ({ data: [{ id: '111_1', created_time: iso(now - 600000), message: 'x', comments: { summary: { total_count: 1 } } }] }),
+    'GET /111_1/comments': () => ({ data: [{ id: '9_1', created_time: iso(now - 60000), message: '今天天氣很好', from: { id: '777' }, message_tags: [] }] })
+  }); t.after(f.restore);
   const env = mkEnv({ FB_USER_TOKEN: 'USERTOKEN', FB_APP_ID: '555', FB_APP_SECRET: SECRET });
-  await g.saveGuard(env, { mode: 'observe', profile: 'p1', pages: ['111'], rules: structuredClone(g.DEFAULT_RULES) });
+  const poll = { ...g.GUARD_POLL, on: true };
+  await g.saveGuard(env, { mode: 'observe', profile: 'p1', pages: ['111'], rules: structuredClone(g.DEFAULT_RULES), poll });
   const c = countSql(env);
-  const ev = (verb) => ({ object: 'page', entry: [{ id: '111', time: 1, changes: [{ field: 'feed', value: { item: 'comment', verb, comment_id: '9_1', post_id: '111_9', message: '今天天氣很好', from: { id: '777' } } }] }] });
-  await g.guardEvent(env, ev('add'));
-  assert.equal(c.count(/fb_guard_log/), 0, '新留言沒命中：不碰紀錄表');
-  await g.guardEvent(env, ev('edited'));
-  assert.ok(c.count(/SELECT \* FROM fb_guard_log/) >= 1, '編輯仍會查紀錄表（標編輯過）');
+  const st = await sweep(env, now);
+  assert.equal(st.guard.read, 1);
+  assert.equal(c.count(/fb_guard_log/), 0, '沒命中：不碰紀錄表');
   // 改成關閉：同一執行個體立即生效
-  await g.saveGuard(env, { mode: 'off', profile: 'p1', pages: ['111'], rules: structuredClone(g.DEFAULT_RULES) });
-  c.reset();
-  await g.guardEvent(env, ev('edited'));
-  assert.equal(c.count(/fb_guard_log/), 0, '關閉後不處理');
+  await g.saveGuard(env, { mode: 'off', profile: 'p1', pages: ['111'], rules: structuredClone(g.DEFAULT_RULES), poll });
+  assert.equal(await g.guardPollEnabled(env), false, '關閉後不巡');
 });
 
 test('ensureStaff／touchSeen：同時進來的請求共用同一次建表與同一次最後使用時間寫入', async () => {

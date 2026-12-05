@@ -104,18 +104,25 @@ const DATA = {
   'POST /admin/fb/presets': (b) => { PS_SAVED = b; return b.presets; },
   'GET /admin/fb/video-settings': { prefixes: ['1118_'], suffixes: [], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際'] },
   'POST /admin/fb/video-settings': (b) => { VS_SAVED = b; return b; },
+  'GET /admin/ga4/conn': () => GA,
+  'POST /admin/ga4/app': (b) => { GA = { ...GA, clientId: b.clientId, property: b.property, hasSecret: true }; return GA; },
+  'GET /admin/ga4/auth': { url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' },
+  'GET /admin/fb/trend': () => ({ cfg: TR.cfg, state: { at: Date.now() - 3 * 60000, pages: 6, posts: 120, calls: 30, lagMedian: 18, lagN: 12 } }),
+  'POST /admin/fb/trend': (b) => { TR.posts.push(b); TR.cfg = b; return { cfg: b, state: { at: 0, lagN: 0 } }; },
   'POST /admin/fb/refresh': {},
   'GET /admin/fb/access': () => AC,
   'POST /admin/fb/access': (b) => { AC = { mode: b.mode, reason: b.reason.trim() }; return AC; },
   'POST /admin/fb/token': (b) => { TOK_SAVED = b; return { configured: true, valid: true, expires: 0, missing: [], pages: 6, source: 'admin', app: 'NEW-APP', extended: true }; },
   // 打開卡片不查權限（meta:null、預選使用中組別）；?check=1 才回 meta
   'GET /admin/fb/guard': (b, u) => { const chk = u.searchParams.get('check') === '1'; GD_CHECKS.push(chk);
-    return { mode: 'off', profile: '', pages: [], suggest: 'p1', stats: { since: 0 },
+    return { mode: 'off', profile: '', pages: [], suggest: 'p1', stats: { since: 0 }, sweepAt: 0, sweep: null,
+      poll: { on: false, fresh: 60, viewMain: 30000, viewOther: 10000, engMain: 2000, engOther: 500, mainPage: '', viralHours: 8, hidePerRun: 20 },
       rules: { names: ['寶爸', '寳爸'], leads: ['老師', '進群'], allow: [], auto: { r1: true, r2: false } }, defaults: { names: ['寶爸', '寳爸'], leads: ['老師', '進群'], allow: [], auto: { r1: true, r2: false } },
       profiles: [{ id: 'p1', name: '主管權杖', active: true, meta: chk ? false : null }, { id: 'pabcdef12', name: '鈞評測試', active: false, meta: chk ? true : null }] }; },
   'POST /admin/fb/guard': (b) => { GD_SAVED = b; return { ...b, pages: [], stats: { since: 0 } }; },
-  'GET /admin/fb/guard/pages': { profile: 'pabcdef12', pages: [{ id: '111', name: 'TVBS 新聞', on: false, sub: null }] },
-  'POST /admin/fb/guard/pages/111': (b) => ({ id: '111', on: b.on, sub: b.on }),
+  'GET /admin/fb/guard/pages': { profile: 'pabcdef12', pages: [{ id: '111', name: 'TVBS 新聞', on: false }] },
+  'POST /admin/fb/guard/pages/111': (b) => ({ id: '111', on: b.on }),
+  'POST /admin/fb/guard/run': { at: Date.now(), skipped: '', error: '', guard: { posts: 2, read: 7, matched: 1, hidden: 1, observed: 0, failed: 0, overflow: 0 } },
   'GET /admin/fb/guard/log': { more: false, items: [{ cid: '9_1', page: '111', post: '111_9', uid: '777', uname: 'Eliza Paredes', msg: '幸好一直看 雙寶爸的財經新報 超讚！', tags: ['雙寶爸的財經新報'], rule: 'r1', action: 'observe', edited: true, exempt: false, at: Date.UTC(2026, 10, 20, 5, 8), link: 'https://www.facebook.com/x' }] },
   'POST /admin/fb/guard/log/9_1/hide': { cid: '9_1', page: '111', post: '111_9', uid: '777', uname: 'Eliza Paredes', msg: '幸好一直看 雙寶爸的財經新報 超讚！', tags: ['雙寶爸的財經新報'], rule: 'r1', action: 'manual', edited: true, exempt: false, at: Date.UTC(2026, 10, 20, 5, 8), link: 'https://www.facebook.com/x' },
   'GET /admin/fb/conn': { profile: '主管權杖', pages: [{ id: '111', name: 'TVBS 新聞' }, { id: '222', name: 'TVBS 少康戰情室' }], broken: false, warn: null, error: '' },
@@ -185,7 +192,7 @@ function resetStaff() {
     { id: 'A003', name: '林主管', group: 'lead', enabled: false, created: 1, lastLogin: null, pw: 'set', locked: true }];
 }
 
-const ALL_CARDS = ['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'thacct', 'labs', 'toolvis', 'selfreg', 'guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'staff', 'groups', 'audit', 'rundown', 'assets', 'logs'];
+const ALL_CARDS = ['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'ga4conn', 'thacct', 'labs', 'toolvis', 'selfreg', 'guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'trend', 'staff', 'groups', 'audit', 'rundown', 'assets', 'logs'];
 const SYS = { role: 'sys', roleName: '系統管理者', unlocked: true, cards: ALL_CARDS, name: '系統管理者' };
 // front：首頁登入存在 localStorage 的憑證（{ token, me }），/admin/me 依 Authorization 回身分；'T'＝管理頁密碼登入（系統管理者已解鎖）
 async function open(viewport, hash = '', front = null) {
@@ -303,6 +310,33 @@ test('網址帶分類時登入後直接打開；手機版分類不超出畫面',
   assert.equal(await page.isVisible('#panel-rec'), true);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 0, '頁面不能橫向捲動：' + overflow);
+});
+
+let GA = { clientId: '', hasSecret: false, property: '', linked: false, email: '', linkedAt: 0, lastOk: 0, error: '', callback: 'https://api.test/ga4/callback' };
+test('進階設定 GA4 連線：顯示回呼網址、儲存設定後狀態改變', async () => {
+  const { page } = await open({ width: 1280, height: 860 }, '#adv/ga4');
+  await login(page);
+  await page.waitForFunction(() => document.getElementById('gaUrl').textContent.includes('/ga4/callback'));
+  await page.fill('#gaClient', '1-a.apps.googleusercontent.com');
+  await page.fill('#gaSecret', 'GOCSPX-abcdef');
+  await page.fill('#gaProp', '123456789');
+  await page.click('#gaSave');
+  await page.waitForFunction(() => /已存設定/.test(document.getElementById('gaState').textContent));
+  assert.equal(await page.inputValue('#gaSecret'), '', '密鑰欄清空');
+});
+
+let TR = { cfg: { on: false, surgeX: 3, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8 }, posts: [] };
+test('趨勢設定：讀摘要（入帳延遲）、開啟並改倍數後儲存', async () => {
+  const { page } = await open({ width: 1280, height: 860 }, '#post/trend');
+  await login(page);
+  await page.waitForSelector('#trCard:not(.sub-off)');
+  await page.waitForFunction(() => /約 18 分鐘/.test(document.getElementById('trState').textContent));
+  assert.equal(await page.inputValue('#trSurge'), '3');
+  await page.check('#trOn');
+  await page.fill('#trSurge', '4');
+  await page.click('#trSave');
+  await page.waitForFunction(() => document.getElementById('trMsg').textContent === '已儲存');
+  assert.deepEqual(TR.posts.at(-1), { on: true, surgeX: 4, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8 });
 });
 
 test('頁面不用 emoji 或箭頭', async () => {
@@ -866,7 +900,7 @@ test('首頁員工沒有任何卡片：顯示密碼登入與原因', async () =>
 });
 
 test('首頁管理員登入（未解鎖）：敏感卡片隱藏、顯示解鎖區；輸入密碼解鎖後出現，按「鎖定」回到未解鎖', async () => {
-  const locked = { ...SYS, unlocked: false, cards: ALL_CARDS.filter((k) => !['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'groups', 'labs', 'toolvis', 'selfreg'].includes(k)) };
+  const locked = { ...SYS, unlocked: false, cards: ALL_CARDS.filter((k) => !['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'ga4conn', 'groups', 'labs', 'toolvis', 'selfreg'].includes(k)) };
   const { page } = await open({ width: 1280, height: 860 }, '', { token: 'F3', me: locked });
   await page.waitForSelector('#app:not([hidden])');
   assert.equal(await page.isVisible('#unlockBar'), false, '其他分類不顯示解鎖區');
@@ -977,11 +1011,18 @@ test('留言守門卡片：打開不查權限、按了才查、儲存規則、�
   assert.equal(await page.isChecked('#gdR1'), true); assert.equal(await page.isChecked('#gdR2'), false);
   await page.selectOption('#gdMode', 'observe');
   await page.fill('#gdLeads', '老師\n進群\n 帶單 \n');
+  assert.match(await page.textContent('#gdSweep'), /還沒跑過/);
+  await page.check('#gdPollOn'); await page.fill('#gdFresh', '90');
   await page.click('#gdSave');
   await page.waitForFunction(() => /已儲存/.test(document.getElementById('gdMsg').textContent));
-  assert.deepEqual(GD_SAVED, { mode: 'observe', profile: 'pabcdef12', rules: { names: ['寶爸', '寳爸'], leads: ['老師', '進群', '帶單'], allow: [], auto: { r1: true, r2: false } } });
+  assert.deepEqual(GD_SAVED, { mode: 'observe', profile: 'pabcdef12', rules: { names: ['寶爸', '寳爸'], leads: ['老師', '進群', '帶單'], allow: [], auto: { r1: true, r2: false } },
+    poll: { on: true, mainPage: '', fresh: 90, viewMain: 30000, viewOther: 10000, engMain: 2000, engOther: 500, viralHours: 8, hidePerRun: 20 } });
   await page.check('#gdPg111');
   await page.waitForFunction(() => /已開啟/.test(document.getElementById('gdPgMsg').textContent));
+  assert.ok(!(await page.textContent('#gdCard')).includes('Webhook'), '不再提 Webhook');
+  assert.match(await page.textContent('#gdCard'), /條件 1：標註/);
+  await page.click('#gdRun');
+  await page.waitForFunction(() => /讀了 2 篇、7 則留言，命中 1、隱藏 1/.test(document.getElementById('gdSweep').textContent));
   await show(page, 'gdLogCard');
   // 單行表格：一列一則，內容截一行；點內容展開全文、標註、留言者 ID
   assert.match(await page.textContent('#gdLog tr.gd-row'), /觀察.*Eliza Paredes.*幸好一直看/);
@@ -1270,7 +1311,7 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#pgCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', 'Threads 帳號', '活動留言', '警語', '文字背景', '影片設定']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', 'Threads 帳號', '活動留言', '警語', '文字背景', '影片設定', '趨勢設定']);
   // 依功能分群：換群組的第一個前面有分隔線（帳號｜留言｜素材）
   assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['活動留言', '文字背景']);
   // 目前分類一直展開，標出目前功能

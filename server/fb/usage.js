@@ -105,12 +105,24 @@ export async function readUsage(env) {
 // 用量 ≥90% 或 10 分鐘內被限流＝先別打臉書（留言管理、數據報表共用）；page 可省略（只看 App 與限流）
 export const BUSY_PCT = 90;
 export const RECENT_MS = 10 * 60 * 1000;
-export async function usageBusy(env, page, now = Date.now()) {
-  const u = await readUsage(env);
+// 純判斷：u＝readUsage 的結果（可再用 liveUsage 疊上這個執行個體剛收到的用量）
+export function busyFrom(u, page, now = Date.now(), pct = BUSY_PCT) {
   const fresh = (x) => x && now - (Number(x.at) || 0) < RECENT_MS;
   const peak = (x) => Math.max(x.callCount || 0, x.totalTime || 0, x.totalCputime || 0);
   if (fresh(u.throttle)) return 'throttle';
-  if (fresh(u.app) && peak(u.app) >= BUSY_PCT) return 'app';
+  if (fresh(u.app) && peak(u.app) >= pct) return 'app';
   const p = page && u.pages && u.pages[page];
-  return fresh(p) && peak(p) >= BUSY_PCT ? 'page' : '';
+  return fresh(p) && peak(p) >= pct ? 'page' : '';
 }
+// 不讀 D1：把這個執行個體還沒寫進去的用量疊到 base 上（背景巡檢每個粉專打之前用，省 D1 讀取）
+export function liveUsage(env, base) {
+  const out = { app: base.app, pages: { ...(base.pages || {}) }, throttle: base.throttle };
+  const s = env && env.DB ? state.get(env.DB) : null;
+  if (s && s.dirty) { if (s.app) out.app = s.app; Object.assign(out.pages, s.pages); if (s.throttle) out.throttle = s.throttle; }
+  return out;
+}
+export async function usageBusy(env, page, now = Date.now()) {
+  return busyFrom(await readUsage(env), page, now);
+}
+// 背景巡檢結束時寫一次（不管距上次多久）
+export async function flushUsage(env, now = Date.now()) { if (env && env.DB) await flush(env, now); }

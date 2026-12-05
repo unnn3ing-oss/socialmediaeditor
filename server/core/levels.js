@@ -8,6 +8,7 @@ export const CARDS = [
   { key: 'fbconn', name: '臉書連線（含 App 密鑰、重新讀取粉專）', sensitive: true },
   { key: 'webhook', name: 'Webhook', sensitive: true },
   { key: 'thconn', name: 'Threads 連線（App 密鑰、連結帳號）', sensitive: true },
+  { key: 'ga4conn', name: 'GA4 連線', sensitive: true },
   { key: 'guard', name: '留言管理' },
   { key: 'fbstate', name: '臉書粉專連線狀態' },
   { key: 'usage', name: '速率限制' },
@@ -15,6 +16,7 @@ export const CARDS = [
   { key: 'presets', name: '活動留言' },
   { key: 'video', name: '影片設定' },
   { key: 'bg', name: '文字背景' },
+  { key: 'trend', name: '趨勢設定' },
   { key: 'thacct', name: 'Threads 帳號' },
   { key: 'staff', name: '授權名單' },
   { key: 'groups', name: '權限組', sensitive: true },
@@ -41,7 +43,8 @@ export const DASH_ITEMS = [
   { key: 'usage', name: '速率用量', tab: 'conn' },
   { key: 'online', name: '目前在線', tab: 'people' },
   { key: 'selfreg', name: '自行註冊', tab: 'people' },
-  { key: 'bg', name: '文字背景圖樣', tab: 'post' }
+  { key: 'bg', name: '文字背景圖樣', tab: 'post' },
+  { key: 'sweep', name: '背景巡檢', tab: 'post' }
 ];
 export const DASH_KEYS = DASH_ITEMS.map((d) => d.key);
 export const SENSITIVE = CARDS.filter((c) => c.sensitive).map((c) => c.key);

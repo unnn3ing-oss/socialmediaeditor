@@ -18,8 +18,21 @@ import { adminSelfReg } from './core/selfreg.js';
 import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
+import { sweep, SWEEP_CRON } from './fb/sweep.js';
+import { ensureSettings } from './core/once.js';
+import { adminGa4, handleGa4Callback } from './core/ga4.js';
 
-adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads);
+// 每日清理一天最多一次：fb_settings k='daily_run' 記 UTC 日期，先寫再跑
+async function dailyOnce(env, now) {
+  const day = new Date(now).toISOString().slice(0, 10);
+  try {
+    await ensureSettings(env);
+    const r = await env.DB.prepare("INSERT INTO fb_settings (k, v, updated) VALUES ('daily_run', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated WHERE fb_settings.v != excluded.v").bind(day, now).run();
+    return !!(r && r.meta && r.meta.changes);
+  } catch { return true; }   // 記不了就照跑（清理本身可重複執行）
+}
+
+adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads, adminGa4);
 
 const TOOL_PREFIX = /^\/t\/([a-z][a-z0-9-]{1,30})(\/.*)?$/;
 
@@ -32,6 +45,7 @@ const modules = [
   (req, env, ctx, path) => handleFetch(req, env, path),
   (req, env, ctx, path) => handleFbHook(req, env, path, ctx),
   (req, env, ctx, path) => handleThreadsCallback(req, env, path),
+  (req, env, ctx, path) => handleGa4Callback(req, env, path),
   (req, env, ctx, path) => handleFb(req, env, ctx, path),
   (req, env, ctx, path) => handleAdmin(req, env, path)
 ];
@@ -70,6 +84,14 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    const cron = event && event.cron;
+    // 每 4 分鐘：背景巡檢（趨勢採樣＋留言巡檢）
+    if (cron === SWEEP_CRON) {
+      ctx.waitUntil(sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})));
+      return;
+    }
+    // 其他 cron 一律當每日清理（本機 wrangler.toml 拼法可能不同），但一天最多跑一次（防每幾分鐘的 cron 拼錯而一直清理、續期）
+    if (!(await dailyOnce(env, Date.now()))) return;
     // 每天 03:17（UTC 19:17）清理日誌與排程發布操作紀錄（90 天）、防重複發文紀錄（7 天）、留言守門紀錄（30 天）
     ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
   }

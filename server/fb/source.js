@@ -49,7 +49,7 @@ async function readImage(url, fetchImpl) {
   return { type: ct, data: btoa(bin) };
 }
 
-async function linkFromTimer(env, id) {
+export async function linkFromTimer(env, id) {
   if (!env.FB_TIMER) return '';
   try {
     const d = await timerStatus(env, id);
@@ -57,7 +57,7 @@ async function linkFromTimer(env, id) {
   } catch { /* 沒有紀錄 */ }
   return '';
 }
-async function linkFromComments(env, id, page, token) {
+export async function linkFromComments(env, id, page, token) {
   try {
     const d = await graph(env, 'GET', '/' + id + '/comments', { fields: 'from{id},message', filter: 'toplevel', order: 'chronological', limit: 25 }, token);
     for (const c of (d && d.data) || []) if (c.from && String(c.from.id) === page) { const l = linkIn(c.message); if (l) return l; }

@@ -16,7 +16,7 @@ import { ensureSettings } from './once.js';
 export const BASE_PERMS = ['view', 'post', 'edit', 'delete', 'vview', 'vpost', 'report', 'bypass', 'notify'];
 export const CARD_PREFIX = 'card:';
 // 卡片權限依管理頁分類順序排列（和 PERM_SECTIONS 一致）
-const CARD_ORDER = ['pages', 'presets', 'video', 'bg', 'thacct', 'guard', 'staff', 'fbstate', 'rundown', 'usage', 'assets', 'audit', 'logs'];
+const CARD_ORDER = ['pages', 'presets', 'video', 'bg', 'trend', 'thacct', 'guard', 'staff', 'fbstate', 'rundown', 'usage', 'assets', 'audit', 'logs'];
 export const CARD_PERMS = CARD_ORDER.filter((k) => GRANTABLE.includes(k)).map((k) => CARD_PREFIX + k);
 // 首頁儀表板項目 dash:<key>（2026-11-23）
 export const DASH_PREFIX = 'dash:';
@@ -35,7 +35,7 @@ export const PERM_SECTIONS = [
   { name: '影片發布', keys: ['vview', 'vpost'] },
   { name: '數據報表', keys: ['report'] },
   { name: '共用', keys: ['bypass', 'notify'] },
-  { name: '管理頁：發文設定', keys: ['card:pages', 'card:presets', 'card:video', 'card:bg', 'card:thacct'] },
+  { name: '管理頁：發文設定', keys: ['card:pages', 'card:presets', 'card:video', 'card:bg', 'card:trend', 'card:thacct'] },
   { name: '管理頁：留言管理', keys: ['card:guard'] },
   { name: '管理頁：人員與權限', keys: ['card:staff'] },
   { name: '管理頁：連接狀態', keys: ['card:fbstate', 'card:rundown', 'card:usage'] },
@@ -109,6 +109,7 @@ async function setupStaff(env) {
   }
   try { await migratePerms(env, seeded); } catch { /* 搬移失敗不擋登入；下次重啟再試 */ }
   try { await migrateDash(env, seeded); } catch { /* 同上 */ }
+  try { await migrateTrend(env, seeded); } catch { /* 同上 */ }
   ready.add(env.DB);
 }
 
@@ -154,6 +155,24 @@ async function migrateDash(env, seeded) {
     if (stmts.length) await env.DB.batch(stmts);
   }
   await run(env, 'INSERT OR IGNORE INTO fb_settings (k, v, updated) VALUES (?, ?, ?)', DASH_MIGRATE_KEY, '1', Date.now());
+}
+
+// 趨勢設定權限補發（2026-12-04，標記 k='perms_v4'，只跑一次）：已有 card:guard 的權限組補 card:trend、dash:sweep
+export const TREND_MIGRATE_KEY = 'perms_v4';
+async function migrateTrend(env, seeded) {
+  await ensureSettings(env);
+  if (await first(env, 'SELECT k FROM fb_settings WHERE k = ?', TREND_MIGRATE_KEY)) return;
+  if (!seeded) {
+    const now = Date.now();
+    const stmts = (await all(env, 'SELECT id, perms FROM staff_groups')).flatMap((g) => {
+      const set = new Set(parsePerms(g.perms));
+      if (!set.has(CARD_PREFIX + 'guard')) return [];
+      set.add(CARD_PREFIX + 'trend'); set.add(DASH_PREFIX + 'sweep');
+      return [env.DB.prepare('UPDATE staff_groups SET perms = ?, updated = ? WHERE id = ?').bind(JSON.stringify(PERMS.filter((p) => set.has(p))), now, g.id)];
+    });
+    if (stmts.length) await env.DB.batch(stmts);
+  }
+  await run(env, 'INSERT OR IGNORE INTO fb_settings (k, v, updated) VALUES (?, ?, ?)', TREND_MIGRATE_KEY, '1', Date.now());
 }
 
 // 密碼相關欄位：雜湊、鹽、密碼版本、設定碼（HMAC）與到期、連錯次數、鎖到何時

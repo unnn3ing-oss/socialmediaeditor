@@ -75,6 +75,8 @@ export function createTargets({ timePop, onChange, defaults = () => [] }) {
       return { targets };
     },
     reset() { locked.clear(); const d = defaults(); for (const [id, s] of sel) { s.on = d.includes(id); s.sched = false; s.at = defaultAt(); } for (const id of nodes.keys()) paint(id); onChange(); },
+    // 同步發文（數據報表趨勢）：只勾指定的粉專（不套值班預設）
+    only(ids) { locked.clear(); for (const [id, s] of sel) { s.on = ids.includes(id); s.sched = false; s.at = defaultAt(); } for (const id of nodes.keys()) paint(id); onChange(); },
     // 幫直出：全部不勾（不套值班預設）
     none() { locked.clear(); for (const s of sel.values()) { s.on = false; s.sched = false; s.at = defaultAt(); } for (const id of nodes.keys()) paint(id); onChange(); },
     // 背景送出／重新編輯：各粉專勾選與時間

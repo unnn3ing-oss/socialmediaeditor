@@ -60,6 +60,72 @@
   </header>
   <p class="tok-warn" id="tokWarn" role="alert" hidden></p>
 
+  <div class="seg" role="tablist" aria-label="檢視" id="modeTabs">
+    <button type="button" role="tab" data-mode="trend" id="m-trend" aria-controls="trendMain" aria-selected="false" tabindex="-1">趨勢</button>
+    <button type="button" role="tab" data-mode="report" id="m-report" aria-controls="reportMain" aria-selected="true" class="is-on">成效報表</button>
+  </div>
+
+  <!-- 趨勢（trends.js） -->
+  <section id="trendMain" class="tr" role="tabpanel" aria-labelledby="m-trend" hidden>
+    <div class="tr-bar">
+      <div class="seg seg-sm" role="tablist" aria-label="趨勢" id="trTabs">
+        <button type="button" role="tab" data-tv="site" id="tv-site" aria-controls="tp-site" aria-selected="false" tabindex="-1">總站流量</button>
+        <button type="button" role="tab" data-tv="fb" id="tv-fb" aria-controls="tp-fb" aria-selected="true" class="is-on">臉書即時飆升</button>
+      </div>
+      <span class="grow"></span>
+      <span class="hint tr-at" id="trAt"></span>
+      <button type="button" class="btn btn-secondary btn-sm" id="trReload">重新整理</button>
+    </div>
+    <section id="tp-fb" role="tabpanel" aria-labelledby="tv-fb" class="box">
+      <div class="c-head">
+        <h2>正在衝的貼文</h2>
+        <div class="seg seg-sm" role="group" aria-label="標籤" id="trLab">
+          <button type="button" data-lab="" class="is-on" aria-pressed="true">全部</button>
+          <button type="button" data-lab="surge" aria-pressed="false">飆升</button>
+          <button type="button" data-lab="rise" aria-pressed="false">上升</button>
+          <button type="button" data-lab="hot" aria-pressed="false">熱門</button>
+        </div>
+        <span class="grow"></span>
+        <label class="f-inline"><span class="sr">粉專</span><select id="trPage" aria-label="粉專"><option value="">全部粉專</option></select></label>
+        <label class="f-inline tr-chk"><input type="checkbox" id="trTodo" checked> 只看還有粉專沒發的</label>
+      </div>
+      <p class="tr-msg" id="trFbMsg" role="status" hidden></p>
+      <div class="tbl-wrap tr-desk"><table class="tbl tr-tbl">
+        <thead><tr><th class="l">狀態</th><th class="l">貼文</th><th>累計瀏覽</th><th><button type="button" id="trSortSpeed" title="依每分鐘速度排序">每分鐘</button></th><th>近 20 分鐘</th><th>加速</th><th class="l">還沒發（點選取消）</th><th><span class="sr">操作</span></th></tr></thead>
+        <tbody id="trRows"></tbody>
+      </table></div>
+      <div class="tr-cards" id="trCards"></div>
+      <p class="hint tr-note">「還沒發」只比對各粉專 24 小時內已發佈的貼文；排程中、還沒發佈的不算。</p>
+      <p class="hint tr-empty" id="trEmpty" hidden></p>
+    </section>
+    <section id="tp-site" role="tabpanel" aria-labelledby="tv-site" class="tr-col" hidden>
+      <div class="seg seg-sm" role="group" aria-label="總站流量" id="siteTabs">
+        <button type="button" data-site="realtime" class="is-on" aria-pressed="true">即時</button>
+        <button type="button" data-site="today" aria-pressed="false">今天</button>
+      </div>
+      <p class="tr-msg" id="trSiteMsg" role="status" hidden></p>
+      <div id="siteRt" class="tr-col" hidden>
+        <div class="kpis">
+          <div class="kpi"><b>近 30 分鐘活躍使用者</b><strong id="rtActive">—</strong></div>
+          <div class="kpi"><b>近 30 分鐘瀏覽</b><strong id="rtViews">—</strong></div>
+        </div>
+        <div class="box"><div class="c-head"><h2>每分鐘活躍使用者</h2></div><div class="chart" id="rtChart"></div><div class="axis" id="rtAxis"></div></div>
+        <div class="box"><div class="c-head"><h2>現在熱門新聞</h2><span class="hint">依頁面標題，GA4 即時報表不含網址</span></div><ol class="rank" id="rtTop"></ol></div>
+      </div>
+      <div id="siteToday" class="tr-col" hidden>
+        <div class="box"><div class="c-head"><h2>今天每小時瀏覽</h2><span class="hint">長條＝今天，灰線＝上週同一天</span></div><div class="chart" id="tdChart"></div><div class="axis" id="tdAxis"></div></div>
+        <div class="box"><div class="c-head"><h2>今天熱門新聞</h2><span class="hint">新文章的流量可能晚一小時左右才進來</span></div>
+          <div class="tbl-wrap"><table class="tbl tr-tbl">
+            <thead><tr><th class="l">新聞</th><th>瀏覽</th><th>臉書導流</th><th class="l">還沒發（點選取消）</th><th><span class="sr">操作</span></th></tr></thead>
+            <tbody id="tdRows"></tbody>
+          </table></div>
+          <p class="hint tr-empty" id="tdEmpty" hidden>今天還沒有資料。</p>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <div id="reportMain" class="tr-col" role="tabpanel" aria-labelledby="m-report">
   <!-- 查詢條件 -->
   <form class="box filters" id="form" aria-label="查詢條件">
     <div class="f-row">
@@ -151,6 +217,7 @@
       </div>
     </section>
   </section>
+  </div>
 
   <dialog class="dlg" id="probeDlg" aria-labelledby="probeTitle">
     <div class="dlg-head"><h2 id="probeTitle">欄位檢查</h2><span class="grow"></span><button type="button" class="x" id="probeClose" aria-label="關閉">×</button></div>

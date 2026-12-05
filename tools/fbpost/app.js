@@ -14,6 +14,8 @@ import { createWide } from './wide.js';
 import { createDuty } from './duty.js';
 import { createHistory } from './history.js';
 import { createLive } from './live.js';
+const SYNC_KEY = 'tbx.fbpost.sync';   // 同步發文交接（tools/fbreports/trends.js 寫入）
+const SYNC_TTL = 10 * 60 * 1000;
 import { createQueue } from './queue.js';
 import { createBgqUI } from './bgq.js';
 
@@ -213,5 +215,27 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   const manage = createManage({ tb, history, onResend: resend, onDirect: direct, getDuty: () => duty.ids() });
   const showPages = (list) => { currentPages = list; $('pagesState').textContent = `已連線 ${list.length} 個粉專`; if (targets) targets.setPages(list); manage.setPages(list); duty.paint(); };
   showPages(pages);
+
+  // 同步發文（數據報表「趨勢」）：sessionStorage 交接 {url, pages, at}，10 分鐘內有效、讀完就刪
+  let sync = null;
+  try { sync = JSON.parse(sessionStorage.getItem(SYNC_KEY) || 'null'); sessionStorage.removeItem(SYNC_KEY); } catch { sync = null; }
+  const age = sync ? Date.now() - Number(sync.at) : -1;
+  if (canPost && sync && typeof sync.url === 'string' && /^https?:\/\//i.test(sync.url) && age >= -60000 && age < SYNC_TTL) {
+    const ids = (Array.isArray(sync.pages) ? sync.pages : []).map(String).filter((id) => currentPages.some((p) => p.id === id));
+    (async () => {
+      const dd = $('dutyDlg');   // 值班粉專視窗開著：選完再開新增發文
+      if (dd && dd.open) await new Promise((r) => dd.addEventListener('close', r, { once: true }));
+      try { await ensureCompose(); } catch (e) { $('pagesState').textContent = '載入新增發文失敗：' + errText(e); return; }
+      const filled = $('link').value.trim() || $('title').value.trim() || $('msg').value.trim() || composer.snapshot().photo;
+      if (filled && !(await confirmBox('要用同步發文覆蓋嗎？', '新增發文裡已經有內容，同步發文會清空它（網址、照片、標題、貼文內容、粉專勾選）。'))) return;
+      sender.clearAll();
+      targets.only(ids);
+      dialog.open();
+      $('link').value = sync.url;
+      $('link').dispatchEvent(new Event('input', { bubbles: true }));
+      $('link').dispatchEvent(new Event('paste', { bubbles: true }));   // 照貼上網址的流程自動帶入標題與圖
+    })();
+  }
+
   ensureRdBoard();
 })();
