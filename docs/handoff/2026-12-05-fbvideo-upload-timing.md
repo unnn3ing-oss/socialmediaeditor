@@ -1,5 +1,5 @@
 # 影片發布：上傳計時顯示（方案 A）
-- 狀態：進行中　- 分支：claude/zealous-pascal-4a6tna　- 最後更新：2026-12-05
+- 狀態：已完成（已併入 main）　- 分支：claude/zealous-pascal-4a6tna　- 最後更新：2026-12-05
 - 使用者原始需求：「幫我優化影片上傳速度」→ 先做 A（計時顯示，找出瓶頸再決定 B／C／D）
 
 ## 已定案的決定
@@ -22,9 +22,10 @@
 | 測試 | `test/fbvideo-timing.test.js`、server 回 ms、fbvideo e2e | ✅ |
 
 ## 下一步
+- 方案比較（使用者先選 A）：B＝按送出就開始傳 IG、與臉書剩餘部分同時、多 IG 帳號同時；C＝實驗功能串流轉送實測後改預設；D＝瀏覽器直傳 R2、臉書／IG 用 file_url 自己抓（架構大改）；E＝Reels 分段 8→16MB（不建議）。
 - [x] 上表全部
 - [x] npm test 974／976（既有：sidepanel opens site、ig「管理頁粉專列表」main 就失敗）、fbvideo e2e 24、build --check、獨立審查通過
-- [ ] 使用者確認畫面後說「推」才併入 main（同 commit 更新 CLAUDE.md 目前進度）
+- [x] 使用者說「推」，併入 main（同 commit 更新 CLAUDE.md 目前進度）
 - [ ] 使用者部署後端（正式＋測試）實測，回報兩段秒數 → 決定 B／C／D
 
 ## 測試
