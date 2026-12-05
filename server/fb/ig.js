@@ -238,14 +238,18 @@ export async function startIg(env, form, who, origin = '') {
   return { jobs: [view(row)], next: row.state === 'uploading' ? { start: 0, end: Math.min(row.size, IG_CHUNK) } : null };
 }
 
-// Instagram 實際收到幾個位元組（GET /{container}?fields=video_status，官方 resumable-uploads 文件的 uploading_phase.bytes_transferred）；讀不到回 null
-export async function igTransferred(env, container, token) {
+// Instagram 上傳階段與已收位元組；欄位缺失或無效時保持未知。
+async function igUploadStatus(env, container, token) {
   try {
     const d = await graph(env, 'GET', '/' + container, { fields: 'id,status,status_code,video_status' }, token);
-    const n = Number(d && d.video_status && d.video_status.uploading_phase && d.video_status.uploading_phase.bytes_transferred);
-    return Number.isSafeInteger(n) && n >= 0 ? n : null;
-  } catch { return null; }
+    const phase = d?.video_status?.uploading_phase;
+    const value = phase?.bytes_transferred;
+    const n = typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value)) ? Number(value) : NaN;
+    return { bytes: Number.isSafeInteger(n) && n >= 0 ? n : null, status: statusLabel(d?.status_code), phase: statusLabel(phase?.status) };
+  } catch (e) { return { bytes: null, statusError: e instanceof GraphError ? e.code : null }; }
 }
+const statusLabel = (s) => typeof s === 'string' && /^[a-z_-]{1,40}$/i.test(s) ? s : null;
+export async function igTransferred(env, container, token) { return (await igUploadStatus(env, container, token)).bytes; }
 // file_url：rupload 不帶本文、header file_url＝Worker 公開網址（/pubv/<tok>.mp4），Instagram 自己下載
 async function uploadByUrl(env, r, token, origin) {
   let got;
@@ -298,12 +302,16 @@ export async function chunkIg(env, ref, page, start, bytes) {
     if (!(e instanceof GraphError)) throw e;
     // 被拒時先問 Instagram 實際收到多少：已收完這段＝當成功；收到一部分（比這段起點多）＝從那裡接著傳；其他才算失敗
     //   （常見原因推論：前一次回應斷了其實已收下，重送時位置對不上就 400）
-    const bt = await igTransferred(env, r.container, t.token);
+    const { bytes: reported, ...status } = await igUploadStatus(env, r.container, t.token);
+    const bt = reported !== null && reported <= r.size ? reported : null;
     if (bt !== null && bt >= end && bt <= r.size) { /* 已收下：照成功處理 */ }
     else if (bt !== null && bt > start && bt < end) { await upd(env, r, { next_start: bt }); return wrap(); }
     else {
+      console.warn('ig upload rejected', { offset: start, chunkBytes: bytes.length, totalBytes: r.size, finalChunk: end === r.size,
+        http: e.status, code: e.code, subcode: e.subcode ?? null, retriable: e.retriable === true, traceId: e.traceId ?? null, receivedBytes: bt, ...status });
       // 不刪封面暫存：重新上傳 IG 會接著用同一個容器（cover_url 指向它），沒用到的由 cron 2 天後清
-      await upd(env, r, { state: 'failed', error: `Instagram ${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` + (bt !== null ? `（Instagram 已收到 ${Math.floor(bt / 1048576)}MB）` : '') });
+      const received = bt === null ? 'Instagram 未回報收到的位元組數' : bt < 1048576 ? `Instagram 已收到 ${bt} 位元組` : `Instagram 已收到 ${(bt / 1048576).toFixed(1)}MB`;
+      await upd(env, r, { state: 'failed', error: `Instagram ${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}（${received}）` });
       return wrap();
     }
   }

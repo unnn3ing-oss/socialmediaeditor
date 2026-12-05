@@ -348,7 +348,7 @@ test('分段被拒時問 Instagram 收到多少：已收完＝成功、收到一
   bt = 6;
   r = await call(g.env, g.headers, `/fb/ig/chunk?u=${UID}&p=111&start=6`, undefined, bytes(4));
   assert.equal(r.body.data.jobs[0].state, 'failed');
-  assert.match(r.body.data.jobs[0].error, /已收到 0MB/);
+  assert.match(r.body.data.jobs[0].error, /已收到 6 位元組/);
   bt = 8; fail = false;
   r = await call(g.env, g.headers, '/fb/ig/start', { ...START, size: 10 });
   assert.deepEqual(r.body.data.next, { start: 8, end: 10 }, '重新上傳用 bytes_transferred');
@@ -356,6 +356,29 @@ test('分段被拒時問 Instagram 收到多少：已收完＝成功、收到一
   await call(g.env, g.headers, `/fb/ig/chunk?u=${UID}&p=111&start=8`, undefined, bytes(2));
   r = await call(g.env, g.headers, '/fb/ig/start', { ...START, size: 10 });
   assert.deepEqual(r.body.data.next, { start: 0, end: 10 }, 'Instagram 收到 0：從 0 接，不用自己記的 8');
+});
+
+test('IG 狀態沒有位元組數時不顯示 0 或強制重傳；真正的 0 仍有效', async (t) => {
+  let meta = { video_status: { uploading_phase: { bytes_transferred: null } } };
+  const { env, headers, f } = await setup(t, {
+    ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: (c) => c.headers.offset === '0' ? { success: true } : DBG(false),
+    'GET /5551': () => meta
+  });
+  await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(4));
+  const failed = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=4`, undefined, bytes(6));
+  assert.match(failed.body.data.jobs[0].error, /未回報收到的位元組數/);
+  const restart = await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
+  assert.deepEqual(restart.body.data.next, { start: 4, end: 10 });
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 1);
+  for (const value of ['', null, false, '0', 0, '17', 17]) {
+    meta = { video_status: { uploading_phase: { bytes_transferred: value } } };
+    assert.equal(await igMod.igTransferred(env, '5551', 'PT111'), typeof value === 'number' || value === '0' || value === '17' ? Number(value) : null);
+  }
+  meta = { video_status: null };
+  assert.equal(await igMod.igTransferred(env, '5551', 'PT111'), null);
 });
 
 test('影片只傳一次：/fb/video/chunk keep=1 存 R2 → IG start 用 file_url 讓 Instagram 抓，不回 next；/pubv 可讀、支援 Range', async (t) => {

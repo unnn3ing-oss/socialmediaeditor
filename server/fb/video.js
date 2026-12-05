@@ -159,7 +159,12 @@ export async function ruploadPart(r, token, start, body, init = {}) {
     data = await res.json().catch(() => null);
   } catch { throw new GraphError(-1, '連不上臉書', 0, undefined, true); }
   // 只有 HTTP 非 2xx 或明確失敗才算錯：分段上傳中間段臉書回 206＋debug_info（PartialRequestError＝已收到這段、還沒收完），是正常回應
-  if (!res.ok || !data || data.error || data.success === false) throw ruploadError(res.status, data);
+  if (!res.ok || !data || data.error || data.success === false) {
+    const error = ruploadError(res.status, data);
+    const traceId = res.headers.get('x-fb-trace-id') || data?.error?.fbtrace_id;
+    if (typeof traceId === 'string' && /^[a-z0-9_-]{4,64}$/i.test(traceId)) error.traceId = traceId;
+    throw error;
+  }
 }
 // rupload 的失敗格式（官方文件 Instagram resumable-uploads）：{ debug_info: { retriable, type, message } }，
 //   message 常是再包一層的 JSON 字串（{"success":false,"error":{"message":"…"}}）；也可能是一般 Graph 的 { error }
