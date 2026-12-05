@@ -42,7 +42,7 @@ document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; fo
 
 function metaText(it, pageName) {
   // kind＝後端依臉書 attachments 判斷（影片也有縮圖）；舊後端沒有 kind → 照舊看縮圖
-  const type = it.kind === 'video' ? '影片' : it.kind === 'photo' ? '相片' : it.kind === 'text' ? '文字' : (it.picture ? '相片' : '文字');
+  const type = it.kind === 'reel' ? 'Reels' : it.kind === 'video' ? '影片' : it.kind === 'photo' ? '相片' : it.kind === 'text' ? '文字' : (it.picture ? '相片' : '文字');
   return [type, pageName].filter(Boolean).join('．');
 }
 // 留言狀態：失敗累計 ≥2 次或已失敗（後端回 alert）＝紅字
@@ -105,12 +105,18 @@ const AUTO_BATCHES = 2; // 進入／換粉專自動讀幾批（最多 100 則）
 const SIDE_STEP = 20;   // 外掛側邊欄：不分頁，先顯示 20 則、每按「載入更多」再 +20
 const isSide = () => document.documentElement.classList.contains('is-side');
 const VIEW_KEY = 'tbx.fbpost.view';
+// 類型篩選（只篩已讀到的，不重查臉書）：舊後端沒有 kind → 有縮圖＝相片
+const KINDS = ['all', 'text', 'photo', 'video', 'reel'];
+const kindKey = (it) => (KINDS.includes(it.kind) && it.kind !== 'all' ? it.kind : it.picture ? 'photo' : 'text');
+const KIND_KEY = (tab) => 'tbx.fbpost.kind.' + tab;
+const kindStore = { get(tab) { try { return localStorage.getItem(KIND_KEY(tab)); } catch { return null; } }, set(tab, v) { try { localStorage.setItem(KIND_KEY(tab), v); } catch { /* 無痕 */ } } };
 const store = { get() { try { return localStorage.getItem(VIEW_KEY); } catch { return null; } }, set(v) { try { localStorage.setItem(VIEW_KEY, v); } catch { /* 無痕：只在這次有效 */ } } };
 const dedupe = (arr) => { const seen = new Set(); return (arr || []).filter((x) => !seen.has(x.id) && seen.add(x.id)); };
 
 // 通用列表控制器：每個粉專一份記憶體快取 {items,next,batches,at,pageNo}；畫面只畫目前這一頁
 // fetchBatch(page, after) → {items,next}；build(it, ctx) → li；sort(items) → 排序後陣列（作用在全部資料）
-function makeList({ ids, fetchBatch, build, sort, empty, recIndex }) {
+function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
+  const empty0 = empty;
   const cache = new Map(), gen = new Map(), loading = new Map();   // gen：晚到的舊回應丟掉；loading：粉專 → 'first'｜'more'
   const cur = () => $(ids.page).value;
   const hint = (t, bad) => say(ids.hint, t, bad);
@@ -126,7 +132,10 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex }) {
       if (ph === 'first') { skel(ul); hint('查詢中…'); return; }
       ul.textContent = '';
       if (!e) { hint(''); return; }
-      const all = sort(e.items);
+      const kf = kindSel ? $(kindSel).value : 'all';
+      const all = sort(kf === 'all' ? e.items : e.items.filter((it) => kindKey(it) === kf));
+      if (kf !== 'all' && !all.length && e.items.length) empty = '目前讀到的貼文沒有這個類型' + (e.next ? '，可按「讀取更多」' : '');
+      else empty = empty0;
       if (isSide()) { renderSide(page, e, all, ul, ph); return; }
       const pages = Math.max(1, Math.ceil(all.length / PAGE));
       e.pageNo = Math.min(Math.max(e.pageNo || 0, 0), pages - 1);
@@ -282,6 +291,38 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     b.title = '馬上再試一次留言（已留過的不會重複）';
     return b;
   }
+  // 探測：影片／Reels 事後設僅限台灣（只有系統管理者看得到；臉書文件沒寫，實際打一次看結果）
+  let isAdmin = false;
+  const stepText = (n, label, st) => {
+    if (!st) return `${n} ${label}：沒有執行`;
+    if (st.ok) return `${n} ${label}：成功 ${JSON.stringify(st.data)}`;
+    const e = st.error || {};
+    return `${n} ${label}：失敗（臉書碼 ${e.code ?? '?'}${e.subcode ? '-' + e.subcode : ''}）${e.message || ''}${e.raw ? '\n   原文：' + e.raw : ''}`;
+  };
+  const hasTw = (st) => !!(st && st.ok && JSON.stringify(st.data || {}).includes('"TW"'));
+  function probeText(r) {
+    const s = r.steps || {};
+    if (!r.videoId) return '找不到影片 ID，沒有送出設定。\n' + stepText('⓪', '讀貼文附件', s.find);
+    const verdict = !s.set || !s.set.ok ? '結論：臉書不接受事後設定地區。'
+      : hasTw(s.after) ? '結論：臉書接受，讀回來已有 TW。請用非台灣網路（VPN）確認真的看不到。'
+      : '結論：臉書回成功，但讀不到地區限制，請用非台灣網路確認。';
+    return [verdict, '', '影片 ID：' + r.videoId, stepText('①', '讀目前地區', s.before), stepText('②', '設定僅限台灣', s.set), stepText('③', '再讀一次', s.after)].join('\n');
+  }
+  function probeBtn(it, page, hintId) {
+    if (!isAdmin || (it.kind !== 'video' && it.kind !== 'reel')) return null;
+    const b = btn('探測：限台灣', 'btn-secondary act-geo', async () => {
+      if (!await confirmBox('探測：事後設僅限台灣', '會對這支影片送出「僅限台灣觀看」設定。臉書文件沒寫這個做法，如果真的生效，目前不知道怎麼解除。請只拿測試粉專的影片試。', { yes: '送出探測', danger: true })) return;
+      fx.busy(b, '探測中');
+      try {
+        const r = await tb.api.call('/fb/video/geo-probe', { method: 'POST', body: { page, postId: it.id } });
+        fx.idle(b, '探測：限台灣');
+        const text = probeText(r || {});
+        if (await confirmBox('探測結果', text, { yes: '複製結果', no: '關閉', pre: true })) { try { await navigator.clipboard.writeText(text); say(hintId, '已複製探測結果'); } catch { say(hintId, '不能複製，請手動選取', true); } }
+      } catch (e) { fx.fail(b, '探測：限台灣'); say(hintId, errText(e), true); }
+    });
+    b.title = '系統管理者專用：試試看能不能事後把這支影片設成僅限台灣觀看';
+    return b;
+  }
   const norm = (d) => (Array.isArray(d) ? { items: d, next: null } : { items: (d && d.items) || [], next: (d && d.next) || null });
   const q = (page, after) => 'page=' + encodeURIComponent(page) + (after ? '&after=' + encodeURIComponent(after) : '');
   const total = (L) => (L.entry() ? L.entry().items.length : 0);
@@ -289,7 +330,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   // ===== 已排程 =====
   const sched = makeList({
     ids: { page: 'schedPage', list: 'schedList', hint: 'schedHint', pager: 'schedPager', prev: 'schedPrev', no: 'schedNo', next: 'schedNext', more: 'schedMore', end: 'schedEnd' },
-    empty: '沒有排程貼文', recIndex,
+    empty: '沒有排程貼文', recIndex, kindSel: 'schedKind',
     // 只顯示晚於現在的排程；已過時間的不列（沒有時間的照列，免得漏看）
     fetchBatch: async (page, after) => {
       const d = norm(await tb.api.call('/fb/scheduled?v=2&' + q(page, after)));
@@ -362,6 +403,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       const bRetry = retryBtn(it, li, page, 'schedHint');
       if (bRetry) acts.append(bRetry);
       const bOpen = openBtn(it); if (bOpen) acts.append(bOpen);
+      const bGeo = probeBtn(it, page, 'schedHint'); if (bGeo) acts.append(bGeo);
       acts.append(editSoon(), resendBtn(it, idx), bEdit, bCancel);
       li.insertBefore(acts, li.querySelector('.when')); li.append(edit);
       return li;
@@ -371,7 +413,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   // ===== 已發佈 =====
   const pub = makeList({
     ids: { page: 'pubPage', list: 'pubList', hint: 'pubHint', pager: 'pubPager', prev: 'pubPrev', no: 'pubNo', next: 'pubNext', more: 'pubMore', end: 'pubEnd' },
-    empty: '沒有已發佈貼文', recIndex,
+    empty: '沒有已發佈貼文', recIndex, kindSel: 'pubKind',
     fetchBatch: async (page, after) => norm(await tb.api.call('/fb/published?' + q(page, after))),
     sort: (items) => items,
     build(it, { page, pageName, idx, L }) {
@@ -380,6 +422,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       const bRetry = retryBtn(it, li, page, 'pubHint');
       if (bRetry) acts.append(bRetry);
       const bOpen = openBtn(it); if (bOpen) acts.append(bOpen);
+      const bGeo = probeBtn(it, page, 'pubHint'); if (bGeo) acts.append(bGeo);
       acts.append(editSoon(), resendBtn(it, idx));
       if (onDirect) { const bDirect = btn('幫直出', 'btn-secondary act-direct', () => onDirect(it, page, bDirect)); bDirect.title = '帶入這則貼文的內容、圖片、連結，另外發到其他粉專'; acts.append(bDirect); }
       const bDel = delBtn(async () => {
@@ -434,6 +477,11 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   $('pubReload').onclick = reloader('pubReload', pub);
   // 排序作用在全部資料（不只當頁），只重排、不重查臉書；排序後回第 1 頁
   $('schedSort').onchange = () => { const e = sched.entry(); if (e) e.pageNo = 0; sched.render(); };
+  // 類型：只篩已讀到的、不重查；各分頁記住上次選的；換類型回第 1 頁
+  for (const [tab, id, L] of [['sched', 'schedKind', sched], ['pub', 'pubKind', pub]]) {
+    const v = kindStore.get(tab); if (v && KINDS.includes(v)) $(id).value = v;
+    $(id).onchange = () => { kindStore.set(tab, $(id).value); const e = L.entry(); if (e) { e.pageNo = 0; e.shown = SIDE_STEP; } L.render(); };
+  }
 
   // 使用者手動換過列表粉專，就不再跟著值班粉專切；換粉專自動讀（讀過的用記憶體）
   let touched = false;
@@ -487,6 +535,8 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       if ($('schedPage').value !== before) { sched.show(); pub.show(); }
     },
     setRdBoard(b) { rdBoard = b; },
+    // 系統管理者：影片／Reels 列多「探測：限台灣」（/fb/me 讀完才知道）
+    setAdmin(v) { if (isAdmin === !!v) return; isAdmin = !!v; sched.render(); pub.render(); },
     setPages(pages) {
       rdPageOf = (id) => ((pages.find((p) => p.id === id) || {}).rd || '');
       for (const id of ['schedPage', 'pubPage']) {

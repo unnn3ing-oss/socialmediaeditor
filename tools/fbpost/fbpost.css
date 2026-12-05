@@ -630,6 +630,8 @@ body.no-scroll { overflow: hidden; }
 .m-sum, .m-lbl, .m-row, .m-back { display: none; }
 #cfDlg { width: min(340px, calc(100vw - 32px)); max-width: calc(100vw - 32px); box-sizing: border-box; }
 #cfDlg .actions .btn { min-width: 0; }
+#cfBody.pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; line-height: 1.5; max-height: 50vh; overflow: auto; text-align: left; }
+#cfDlg:has(#cfBody.pre) { width: min(560px, calc(100vw - 32px)); }
 @media (max-width: 820px) {
   #cfDlg .actions { display: grid; grid-template-columns: 1fr 1fr; }
   html:not(.is-side) .post-foot { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-tight); }
@@ -666,6 +668,10 @@ body.no-scroll { overflow: hidden; }
 .is-side .tabs-row .ctl[hidden] { display: none; }
 .is-side .ctl .inline { min-width: 0; flex: 1 1 0; gap: 0; font-size: 0; }
 .is-side .ctl .inline select { width: 100% !important; min-width: 0; padding: 0 3px; font-size: 12px; text-overflow: ellipsis; }
+.is-side .tabs-row .ctl:has(#schedKind), .is-side .tabs-row .ctl:has(#pubKind) { flex-wrap: wrap; row-gap: var(--space-tight); }   /* 多了類型：三個下拉一行，刷新／檢視切換下一行靠右 */
+.is-side .ctl .inline { flex-basis: calc(33% - 8px); }
+.is-side .tabs-row .ctl .btn.btn-sm { margin-left: auto; }
+.is-side .act-geo { display: none; }   /* 探測只給系統管理者在網頁版用，側邊欄太擠不放 */
 .is-side .ctl .view-seg { flex: none; flex-wrap: nowrap; padding: 0; gap: 0; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); }
 .is-side .ctl .view-seg button { width: 28px; height: 30px; min-height: 30px; padding: 0; border-radius: 6px; font-size: 0; }
 .is-side .ctl .view-seg button + button { border-left: 1px solid var(--line-strong); }

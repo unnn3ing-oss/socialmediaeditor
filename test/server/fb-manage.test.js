@@ -237,3 +237,67 @@ test('幫直出 source：多圖貼文每張都帶（照順序）', async (t) => 
   assert.deepEqual(r.body.data.images.map((x) => x.type), ['image/jpeg', 'image/png']);
   assert.equal(r.body.data.imageFailed, false);
 });
+
+test('列表類型 Reels：type 含 reel、permalink 含 /reel/、本工具上傳的直式影片（fb_video_jobs）；影片帶 videoId', async (t) => {
+  const at = nowSec() + 3600;
+  const { env, call } = await setup(t, {
+    'GET /111/scheduled_posts': () => ({ data: [
+      { id: 'r1', scheduled_publish_time: at, attachments: { data: [{ media_type: 'video', type: 'video_reel', target: { id: '901' } }] } },
+      { id: 'r2', scheduled_publish_time: at, attachments: { data: [{ media_type: 'video', type: 'video_inline', target: { id: '902' } }] } },
+      { id: 'v3', scheduled_publish_time: at, attachments: { data: [{ media_type: 'video', type: 'video_inline', target: { id: '903' } }] } },
+      { id: 'p4', scheduled_publish_time: at, attachments: { data: [{ media_type: 'photo', target: { id: '904' } }] } }
+    ] }),
+    'GET /111/published_posts': () => ({ data: [{ id: 'r5', permalink_url: 'https://www.facebook.com/reel/905', attachments: { data: [{ media_type: 'video', target: { id: '905' } }] } }] })
+  });
+  await env.DB.prepare("CREATE TABLE fb_video_jobs (upload_id TEXT, page TEXT, kind TEXT, video_id TEXT)").run();
+  await env.DB.prepare("INSERT INTO fb_video_jobs VALUES ('u', '111', 'reel', '902'), ('u2', '111', 'video', '903')").run();
+  const r = await call('/fb/scheduled?page=111&v=2');
+  assert.deepEqual(r.body.data.items.map((x) => [x.id, x.kind, x.videoId]), [['r1', 'reel', '901'], ['r2', 'reel', '902'], ['v3', 'video', '903'], ['p4', 'photo', undefined]]);
+  const p = await call('/fb/published?page=111');
+  assert.deepEqual(p.body.data.items.map((x) => [x.kind, x.videoId]), [['reel', '905']]);
+});
+
+test('探測限台灣：只限系統管理者；從貼文讀影片 ID → 讀 → POST targeting TW → 再讀，寫操作紀錄', async (t) => {
+  let set = null;
+  const { f, env, call } = await setup(t, {
+    'GET /111_7': () => ({ id: '111_7', attachments: { data: [{ media_type: 'video', target: { id: '777' } }] } }),
+    'GET /777': () => (set ? { id: '777', targeting: set } : { id: '777' }),
+    'POST /777': (c) => { set = JSON.parse(c.body.targeting); return { success: true }; }
+  });
+  const r = await call('/fb/video/geo-probe', { method: 'POST', body: JSON.stringify({ page: '111', postId: '111_7' }) });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.videoId, '777');
+  assert.deepEqual(set, { geo_locations: { countries: ['TW'] } });
+  assert.equal(r.body.data.steps.set.ok, true);
+  assert.deepEqual(r.body.data.steps.after.data.targeting, set);
+  assert.equal(f.calls.find((c) => c.method === 'POST' && c.path === '/777').body.access_token, 'PT111');
+  const a = await env.DB.prepare("SELECT action, post, detail FROM fb_audit WHERE action = 'geo_probe'").first();
+  assert.equal(a.post, '111_7'); assert.match(a.detail, /video=777 set=ok/);
+});
+
+test('探測限台灣：臉書拒絕時回各步驟錯誤；不是影片不送設定；不是系統管理者擋下', async (t) => {
+  const { f, env, call } = await setup(t, {
+    'GET /111_8': () => ({ id: '111_8', attachments: { data: [{ media_type: 'video', target: { id: '888' } }] } }),
+    'GET /111_9': () => ({ id: '111_9' }),
+    'GET /888': () => new Response(JSON.stringify({ error: { code: 100, message: 'Tried accessing nonexisting field (targeting)' } }), { status: 400 }),
+    'POST /888': () => new Response(JSON.stringify({ error: { code: 100, message: 'Invalid parameter' } }), { status: 400 })
+  });
+  const r = await call('/fb/video/geo-probe', { method: 'POST', body: JSON.stringify({ page: '111', postId: '111_8' }) });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.steps.set.ok, false);
+  assert.equal(r.body.data.steps.set.error.code, 100);
+  assert.equal(r.body.data.steps.before.ok, false);
+  const n = await call('/fb/video/geo-probe', { method: 'POST', body: JSON.stringify({ page: '111', postId: '111_9' }) });
+  assert.equal(n.body.data.videoId, null);
+  assert.ok(!f.calls.some((c) => c.method === 'POST' && c.path === '/111_9'));
+  const bad = await call('/fb/video/geo-probe', { method: 'POST', body: JSON.stringify({ page: 'x', postId: '111_8' }) });
+  assert.equal(bad.status, 400);
+  // 不是系統管理者（一般員工，權限組有 view／post／vpost／bypass 也不行）
+  const { signToken } = await tok();
+  const g = await env.DB.prepare("INSERT INTO staff_groups (name, perms, ord, updated) VALUES ('發文X', ?, 9, 0)").bind(JSON.stringify(['view', 'post', 'vpost', 'bypass'])).run();
+  await env.DB.prepare("INSERT INTO staff (id, name, grp, created, updated) VALUES ('E1', '乙', ?, 0, 0)").bind(g.meta.last_row_id).run();
+  const w = await load();
+  const h = { origin: ORIGIN, 'content-type': 'application/json', authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'company', nowSec() + 600, false, 'E1', 1)) };
+  const s = await w.fetch(new Request('https://api.test/fb/video/geo-probe', { method: 'POST', headers: h, body: JSON.stringify({ page: '111', postId: '111_8' }) }), env, { waitUntil() {} });
+  assert.equal(s.status, 403); assert.equal((await s.json()).code, 'fb_no_perm');
+});
