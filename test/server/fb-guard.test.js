@@ -214,3 +214,17 @@ test('管理路由：設定存讀（含巡檢設定、範圍檢查）、粉專�
   assert.equal((await logRows(env)).length, 0);
   assert.equal((await call(env, '/admin/fb/guard', { headers: { origin: ORIGIN } })).status, 401);
 });
+
+test('巡檢：第一次巡某篇就碰到隱藏上限，下輪仍會回頭處理那批留言（不跳過）', async (t) => {
+  const now = Date.now();
+  const posts = [{ id: '111_1', t: now - 5 * MIN, cc: 1 }, { id: '111_2', t: now - 10 * MIN, cc: 1 }];
+  const h = { 'POST /9_1': () => ({ success: true }), 'POST /9_2': () => ({ success: true }) };
+  const f = installFetch(pollFb(posts, { '111_1': [spamC('9_1', now - 2 * MIN)], '111_2': [spamC('9_2', now - 3 * MIN)] }, h)); t.after(f.restore);
+  const env = fbEnv(); const s = await sw();
+  await setup(env, 'hide', { poll: POLL({ hidePerRun: 1 }) });
+  let st = await s.sweep(env, now);
+  assert.equal(st.guard.hidden, 1);
+  st = await s.sweep(env, now + 4 * MIN);
+  assert.equal(st.guard.hidden, 1, '下輪接著隱藏第二篇');
+  assert.equal(hideCalls(f).length, 2);
+});

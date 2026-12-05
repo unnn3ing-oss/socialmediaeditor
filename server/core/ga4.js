@@ -100,7 +100,8 @@ export async function ga4Run(env, kind, body, now = Date.now()) {
     if (res.status === 401 && i === 0) { forgetToken(env); continue; }
     let d = null; try { d = await res.json(); } catch { d = null; }
     if (!res.ok) throw new Ga4Error('ga4_error', String((d && d.error && d.error.message) || 'HTTP ' + res.status).slice(0, 200));
-    if (r.error || !r.lastOk || now - r.lastOk > OK_GAP) { try { await writeRow(env, { ...r, lastOk: now, error: '' }); } catch { /* 記不了就算了 */ } }
+    // 寫前重讀：期間若剛重新連結（新的 refresh）就不要用舊的整列蓋回去
+    if (r.error || !r.lastOk || now - r.lastOk > OK_GAP) { try { const cur = await readRow(env); if (cur && cur.refresh === r.refresh) await writeRow(env, { ...cur, lastOk: now, error: '' }); } catch { /* 記不了就算了 */ } }
     return d || {};
   }
   throw new Ga4Error('ga4_error', '授權被拒');

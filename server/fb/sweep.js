@@ -103,7 +103,7 @@ function insightsOf(d) {
 // 一輪；回寫進 sweep_state 的內容（沒開＝不寫）
 export async function sweep(env, now = Date.now(), { force = false } = {}) {
   const budget = new Budget(45);
-  budget.take(2);
+  budget.take(5);   // 2＝讀設定；3＝建表（每個執行個體第一次才真的打，保守先預留）
   const [cfg, prev] = await Promise.all([readTrendCfg(env), readSweepState(env)]);
   let hookOn = false;
   if (guardHook) { try { hookOn = !!(await guardHook.enabled(env)); budget.take(); } catch { hookOn = false; } }

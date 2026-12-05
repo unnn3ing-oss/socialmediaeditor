@@ -258,7 +258,7 @@ export async function sweepComments(env, ctx) {
     }
     if (gc !== p.gc) p.gc = gc;
     if (!stopped) p.gcCount = p.ccount;
-    if (!p.gc) p.gc = now;   // 沒有留言也記巡過
+    if (!p.gc && !stopped) p.gc = now;   // 沒有留言也記巡過；第一次就停在上限的保留 0，下輪重讀
     changed.add(page);
   }
   res.changed = [...changed];
