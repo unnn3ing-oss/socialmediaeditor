@@ -204,3 +204,30 @@ test('管理頁 /admin/fb/trend：讀設定與巡檢摘要（入帳延遲中位�
   assert.equal(d.state.lagN, 3);
   assert.equal((await s.readTrendCfg(env)).surgeX, 4);
 });
+
+test('讀瀏覽整批遇臉書 100：這輪逐篇讀、不支援的貼文標記後不再放進整批，下一輪整批恢復', async (t) => {
+  const { gErr } = require('../helpers/fake-fb.js');
+  const now = Date.now();
+  const h = fakeFb(['111'], 3, { t0: now, views: { '111_1': 500, '111_3': 300 } });
+  const ins = (v) => ({ data: [{ name: 'post_media_view', values: [{ value: v }] }, { name: 'post_clicks', values: [{ value: 1 }] }] });
+  const batch = h['GET /'];
+  h['GET /'] = (c) => (String(c.query.ids).split(',').includes('111_2') ? gErr(100, 400, 'Unsupported') : batch(c));
+  h['GET /111_1/insights'] = () => ins(500);
+  h['GET /111_2/insights'] = () => gErr(100, 400, 'Unsupported');
+  h['GET /111_3/insights'] = () => ins(300);
+  const f = installFetch(h); t.after(f.restore);
+  const env = fbEnv(); const s = await sw();
+  await s.saveTrendCfg(env, { on: true });
+  let st = await s.sweep(env, now);
+  assert.equal(st.error, '', '逐篇讀到了就不算錯誤');
+  let snap = (await s.readSnaps(env)).get('111');
+  assert.equal(snap.find((p) => p.id === '111_1').views, 500);
+  assert.equal(snap.find((p) => p.id === '111_2').noIns, true);
+  const before = graphCalls(f).length;
+  st = await s.sweep(env, now + 4 * MIN);
+  const round2 = graphCalls(f).slice(before);
+  const b = round2.find((c) => c.path === '/' && c.query.ids);
+  assert.ok(b && !b.query.ids.split(',').includes('111_2'), '不支援的貼文不再放進整批');
+  assert.ok(!round2.some((c) => /\/insights$/.test(c.path)), '整批成功就不逐篇');
+  assert.equal(st.error, '');
+});

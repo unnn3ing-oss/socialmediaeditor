@@ -90,6 +90,23 @@ async function resolveLinks(env, page, posts, budget, cap) {
   return n;
 }
 
+// 整批回 100 時逐篇讀；單篇也回 100＝這篇不支援瀏覽數（標記，之後不再讀）
+async function insightsOneByOne(env, page, ids, budget, noIns, st) {
+  const m = new Map();
+  for (const id of ids) {
+    if (!budget.take()) break;
+    try {
+      const d = await graph(env, 'GET', '/' + id + '/insights', { metric: 'post_media_view,post_clicks' }, page.token);
+      for (const [k, v] of insightsOf({ [id]: { insights: d } })) m.set(k, v);
+    } catch (e) {
+      if (e instanceof GraphError && isRateLimit(e)) { st.error = 'throttled'; break; }
+      if (e instanceof GraphError && e.code === 100) noIns.add(id);
+      else st.error = st.error || 'insights:' + page.id + ':' + (e instanceof GraphError ? e.code : String(e && e.message || e).slice(0, 40));
+    }
+  }
+  return m;
+}
+
 function insightsOf(d) {
   const m = new Map();
   for (const [id, o] of Object.entries(d || {})) {
@@ -155,13 +172,16 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
       let posts = mergeSnap(prevPosts, list, new Map(), now);
       const ids = pickInsightIds(posts, now, INS_MAX);
       let ins = new Map();
+      const noIns = new Set();
       if (ids.length && budget.take()) {
         try { ins = insightsOf(await graph(env, 'GET', '/', { ids: ids.join(','), fields: 'insights.metric(post_media_view,post_clicks)' }, page.token)); } catch (e) {
           if (e instanceof GraphError && isRateLimit(e)) st.error = 'throttled';
+          else if (e instanceof GraphError && e.code === 100) ins = await insightsOneByOne(env, page, ids, budget, noIns, st);   // 有一篇不支援就整批失敗 → 逐篇
           else st.error = st.error || 'insights:' + page.id + ':' + (e instanceof GraphError ? e.code : String(e && e.message || e).slice(0, 40));
         }
       }
       posts = mergeSnap(prevPosts, list, ins, now);
+      for (const p of posts) if (noIns.has(p.id)) p.noIns = true;
       const was = new Map(prevPosts.map((p) => [p.id, p]));
       for (const p of posts) {
         const o = was.get(p.id);

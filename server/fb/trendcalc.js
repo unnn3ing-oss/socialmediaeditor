@@ -92,7 +92,7 @@ export function mergeSnap(prev, list, ins, now) {
       vv: early ? Math.max(o && o.vv || 0, vspeed || 0) : (o ? o.vv : 0),
       based: o ? !!o.based : false,
       firstView: o && o.firstView ? o.firstView : (views > 0 ? now : 0),
-      url: o ? o.url : '', href: o ? o.href || '' : '', linkTry: o ? o.linkTry : 0, gc: o ? o.gc : 0, gcCount: o ? o.gcCount : 0, viral: o ? o.viral : null,
+      noIns: o ? !!o.noIns : false, url: o ? o.url : '', href: o ? o.href || '' : '', linkTry: o ? o.linkTry : 0, gc: o ? o.gc : 0, gcCount: o ? o.gcCount : 0, viral: o ? o.viral : null,
       link: g.attachments && g.attachments.data && g.attachments.data[0] && g.attachments.data[0].unshimmed_url ? String(g.attachments.data[0].unshimmed_url) : ''
     };
     out.set(p.id, p);
@@ -142,6 +142,7 @@ export function hotIdsOf(posts) {
 
 // ---- 這輪要讀瀏覽的貼文 ----
 export function pickInsightIds(posts, now, max = 10) {
+  posts = posts.filter((p) => !p.noIns);   // 臉書不支援瀏覽數的貼文（例如分享貼文）不讀
   const young = posts.filter((p) => now - p.created <= YOUNG).sort((a, b) => b.created - a.created);
   const pick = young.slice(0, max).map((p) => p.id);
   if (pick.length < max) {
