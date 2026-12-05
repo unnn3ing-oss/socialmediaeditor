@@ -3,7 +3,7 @@
 import * as fx from '../../ui/fx.js';
 import { createWarnPicker } from '../../ui/warnings.js';
 import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, stripLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
-import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg } from './ig.js';
+import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators } from './ig.js';
 import { segmented, sizeText, fmt, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
 
 const MAX_COMMENTS = 3;
@@ -105,6 +105,42 @@ export function createEditor(v, ctx) {
   // ===== 發布粉專：條列、勾選＋立即／排程（排程才出時間） =====
   const pgList = q('.pg-list'), pgSum = q('.pg-sum');
   const rows = new Map();   // page id -> { li, cb, mode, dt, xbtn, cross: [目標粉專], prev }
+  const igMerge = q('.ig-merge'), igMain = q('.ig-main'), igInput = q('.ig-collab-input');
+  const igShortcuts = q('.ig-collab-shortcuts'), igAuto = q('.ig-collab-auto');
+  const pickedIg = () => ctx.pages().filter((p) => p.ig && rows.get(p.id)?.cb.checked);
+  igMerge.addEventListener('change', summary);
+  igMain.addEventListener('change', summary);
+
+  function syncCollab(picked, preferredMain = igMain.value) {
+    const active = picked.length > 0 && igMerge.checked;
+    q('.ig-collab').hidden = !picked.length;
+    q('.ig-collab-fields').hidden = !active;
+    const main = picked.some((p) => p.id === preferredMain) ? preferredMain : picked[0]?.id;
+    if (active) {
+      if (Array.from(igMain.options).map((o) => o.value).join() !== picked.map((p) => p.id).join()) {
+        igMain.replaceChildren(...picked.map((p) => new Option(p.short + (p.username ? ' @' + p.username : ''), p.id)));
+      }
+      igMain.value = main;
+      const guests = picked.filter((p) => p.id !== main);
+      igAuto.hidden = !guests.length;
+      igAuto.textContent = guests.length ? '勾選的其他帳號會受邀：' + guests.map((p) => p.username ? '@' + p.username : p.short).join('、') : '';
+      const ids = new Set(picked.map((p) => p.igId));
+      const choices = ctx.pages().filter((p) => p.ig && p.username && !ids.has(p.igId));
+      if (Array.from(igShortcuts.children).map((b) => b.textContent).join() !== choices.map((p) => '@' + p.username).join()) {
+        igShortcuts.replaceChildren(...choices.map((p) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'btn btn-secondary btn-sm'; b.textContent = '@' + p.username;
+          b.onclick = () => {
+            if (!igUsernames(igInput.value).includes(p.username.toLowerCase())) igInput.value = [igInput.value.trim(), b.textContent].filter(Boolean).join(', ');
+          };
+          return b;
+        }));
+      }
+      igShortcuts.hidden = !choices.length;
+    }
+    for (const p of picked) sync1(p.id, true, active && p.id !== main);
+    return active ? main : '';
+  }
   function renderPages() {
     pgList.textContent = '';
     rows.clear();
@@ -201,10 +237,10 @@ export function createEditor(v, ctx) {
     if (first && !typing) first.focus({ preventScroll: true });
     return true;
   }
-  function sync1(id, quiet) {
+  function sync1(id, quiet, inviteOnly = false) {
     const r = rows.get(id);
-    r.mode.hidden = !r.cb.checked;
-    r.dt.hidden = !r.cb.checked || r.mode.value !== 'sched';
+    r.mode.hidden = !r.cb.checked || inviteOnly;
+    r.dt.hidden = !r.cb.checked || inviteOnly || r.mode.value !== 'sched';
     r.xbtn.hidden = !r.cb.checked || r.mode.value !== 'cross';
     r.xbtn.textContent = '多文到：' + (r.cross.map(name).join('、') || '（選粉專）');
     r.xbtn.setAttribute('aria-label', `${name(id)} 多文到哪些粉專：${r.cross.map(name).join('、') || '未選'}（點一下修改）`);
@@ -238,8 +274,9 @@ export function createEditor(v, ctx) {
     : r.mode.value === 'draft' ? '草稿' : r.mode.value === 'cross' ? '立即＋多文到 ' + r.cross.map(name).join('、') : '立即';
   function summary() {
     const on = [...rows.entries()].filter(([, r]) => r.cb.checked);
+    const igHost = syncCollab(pickedIg());
     pgSum.textContent = on.length
-      ? `已選 ${on.length} 個粉專：` + on.map(([id, r]) => `${name(id)}（${modeText(r)}）`).join('、')
+      ? `已選 ${on.length} 個粉專：` + on.map(([id, r]) => `${name(id)}（${igHost && r.ig && id !== igHost ? '協作邀請' : modeText(r)}）`).join('、')
       : '尚未選粉專（點這裡選）';
     const drafts = on.filter(([, r]) => r.mode.value === 'draft').map(([id]) => name(id));
     const note = q('.cm-note');
@@ -386,8 +423,9 @@ export function createEditor(v, ctx) {
     selected: () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id),
     // 發布方式全套用：[{ page, mode, dt, cross }]
     getPages: () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([page, r]) => ({ page, mode: r.mode.value, dt: r.dt.value, cross: [...r.cross] })),
+    getIgCollab: () => ({ enabled: igMerge.checked && pickedIg().length > 0, main: igMain.value, input: igInput.value }),
     openPicker,
-    setPages(list) {
+    setPages(list, collab) {
       if (list.length) markPicked();
       const own = new Set(list.map((y) => y.page));
       for (const [id, r] of rows) {
@@ -402,21 +440,31 @@ export function createEditor(v, ctx) {
         }
         sync1(id, true);
       }
+      if (collab) {
+        igMerge.checked = collab.enabled && pickedIg().length > 0;
+        igInput.value = collab.input;
+        syncCollab(pickedIg(), collab.main);
+      }
       summary();
     },
     // 送出用：[{ page, at, draft?, cross?, q2359? }] 或 { error }（q2359 後端不看，前端寫 RD 用）
     pagesForSend() {
       const out = [];
       const now = Math.floor(Date.now() / 1000);
+      const picked = pickedIg();
+      const host = igMerge.checked && picked.find((p) => p.id === igMain.value);
+      const collab = host ? igCollaborators(host, picked.filter((p) => p.id !== host.id), igInput.value) : {};
+      if (collab.error) return collab;
       for (const [page, r] of rows) {
         if (!r.cb.checked) continue;
         if (r.ig) {
-          if (r.mode.value !== 'sched') { out.push({ page, at: null }); continue; }
+          if (host && page !== host.id) continue;
+          if (r.mode.value !== 'sched') { out.push({ page, at: null, ...collab }); continue; }
           const ms = Date.parse(r.dt.value);
           if (!Number.isFinite(ms)) return { error: `${ctx.pageName(page)} 請選排程時間` };
           const at = Math.floor(ms / 1000);
           if (at < now + IG_MIN_LEAD || at > now + IG_MAX_LEAD) return { error: `${ctx.pageName(page)}：${igRangeText}` };
-          out.push({ page, at });
+          out.push({ page, at, ...collab });
           continue;
         }
         if (r.mode.value === 'draft') { out.push({ page, at: null, draft: true }); continue; }

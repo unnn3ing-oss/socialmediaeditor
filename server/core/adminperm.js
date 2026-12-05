@@ -16,7 +16,7 @@ export const ROUTES = [
   [/^\/admin\/selfreg$/, 'selfreg'],
   [/^\/admin\/fb\/access$/, 'access'],
   [/^\/admin\/fb\/profiles(\/p[0-9a-f]{1,8}(\/activate)?)?$/, 'profiles'],
-  [/^\/admin\/fb\/(status|token|app|refresh)$/, 'fbconn'],
+  [/^\/admin\/fb\/(status|pagelist|token|app|refresh)$/, 'fbconn'],
   [/^\/admin\/fb\/webhook$/, 'webhook'],
   [/^\/admin\/threads\/(conn|app|auth|accounts\/\d{1,30})$/, 'thconn'],
   [/^\/admin\/threads\/settings$/, 'thacct'],

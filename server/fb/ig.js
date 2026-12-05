@@ -15,6 +15,7 @@ import { ok, fail, readBody } from '../core/http.js';
 import { audit } from '../core/staff.js';
 import { graph, GraphError, isRateLimit, isTokenError } from './graph.js';
 import { listPages, pageTokens, FbSetupError } from './pages.js';
+import { forProfile, profileId, tokenProfile, DEFAULT_PROFILE } from './tokenstore.js';
 import { ruploadPart, validUploadId, errText } from './video.js';
 import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
 import { putPublic, dropPublic } from '../core/pubimg.js';
@@ -32,46 +33,52 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 const PERM_HINT = '（Instagram 權限：權杖要有 instagram_basic、instagram_content_publish）';
 
 // ===== IG 帳號：從粉專讀 instagram_business_account，快取 1 小時 =====
-const mem = new Map();   // page -> { at, acct }（acct＝{ id, username } 或 null）
+const mem = new Map();   // 依權杖組別和粉專區分快取（acct＝{ id, username } 或 null）
+const acctKey = (page, pid) => 'ig:acct:' + page + (pid === DEFAULT_PROFILE ? '' : '@' + pid);
 export const clearIgCache = () => mem.clear();
 // 權限類錯誤轉成清楚的中文原因（缺 instagram_basic／instagram_content_publish）
-function permReason(e) {
-  if (e instanceof GraphError && (e.code === 10 || e.code === 3 || (e.code >= 200 && e.code < 300))) return '缺少 Instagram 權限，請主管在權杖加上 instagram_basic、instagram_content_publish：' + errText(e);
-  return errText(e);
+function permReason(e, token) {
+  const detail = token ? e.message.replaceAll(token, '〔權杖〕').slice(0, 200) : errText(e);
+  if (e instanceof GraphError && (e.code === 10 || e.code === 3 || (e.code >= 200 && e.code < 300))) return '缺少 Instagram 權限，請主管在權杖加上 instagram_basic、instagram_content_publish：' + detail;
+  return detail;
 }
-async function igAccount(env, page, token) {
-  const hit = mem.get(page);
-  if (hit && Date.now() - hit.at < ACCT_TTL * 1000) return hit.acct;
-  let cached;
-  try { cached = env.CACHE ? await env.CACHE.get('ig:acct:' + page, 'json') : null; } catch { cached = null; }
-  if (cached && typeof cached === 'object' && 'acct' in cached) { mem.set(page, { at: Date.now(), acct: cached.acct }); return cached.acct; }
+async function igAccount(env, page, token, { fresh = false, pid } = {}) {
+  const key = acctKey(page, pid || tokenProfile(env, token) || await profileId(env));
+  if (!fresh) {
+    const hit = mem.get(key);
+    if (hit && Date.now() - hit.at < ACCT_TTL * 1000) return hit.acct;
+    let cached;
+    try { cached = env.CACHE ? await env.CACHE.get(key, 'json') : null; } catch { cached = null; }
+    if (cached && typeof cached === 'object' && 'acct' in cached) { mem.set(key, { at: Date.now(), acct: cached.acct }); return cached.acct; }
+  }
   const d = await graph(env, 'GET', '/' + page, { fields: 'instagram_business_account{id,username}' }, token);
   const a = d && d.instagram_business_account;
   const acct = a && /^\d{1,30}$/.test(String(a.id)) ? { id: String(a.id), username: String(a.username || '').slice(0, 60) } : null;
-  mem.set(page, { at: Date.now(), acct });
-  if (env.CACHE) { try { await env.CACHE.put('ig:acct:' + page, JSON.stringify({ acct }), { expirationTtl: ACCT_TTL }); } catch { /* 快取失敗不影響 */ } }
+  mem.set(key, { at: Date.now(), acct });
+  if (env.CACHE) { try { await env.CACHE.put(key, JSON.stringify({ acct }), { expirationTtl: ACCT_TTL }); } catch { /* 快取失敗不影響 */ } }
   return acct;
 }
 // 只讀快取（記憶體＋KV）的 IG 帳號對照：igId → { username, page }；不打臉書（速率限制卡片補名稱用）
-export async function cachedIgNames(env, pageIds) {
+export async function cachedIgNames(env, pageIds, tokens = new Map()) {
   const out = new Map();
+  const pid = await profileId(env);
   await Promise.all([...pageIds].map(async (page) => {
     let acct = null;
-    const hit = mem.get(page);
+    const key = acctKey(page, tokenProfile(env, tokens.get(page)?.token) || pid);
+    const hit = mem.get(key);
     if (hit) acct = hit.acct;
-    else { try { const c = env.CACHE ? await env.CACHE.get('ig:acct:' + page, 'json') : null; acct = c && c.acct; } catch { acct = null; } }
+    else { try { const c = env.CACHE ? await env.CACHE.get(key, 'json') : null; acct = c && c.acct; } catch { acct = null; } }
     if (acct && acct.id) out.set(String(acct.id), { username: acct.username || '', page });
   }));
   return out;
 }
 // 顯示中的粉專各查一次；沒有 IG 的略過，查失敗附原因（igId 空）
 export async function listAccounts(env) {
-  const [pages, tokens] = await Promise.all([listPages(env), pageTokens(env)]);
+  const pid = await profileId(env);
+  const pages = await listPages(forProfile(env, pid), { withToken: true });
   const out = await Promise.all(pages.map(async (p) => {
-    const t = tokens.get(p.id);
-    if (!t) return null;
     try {
-      const a = await igAccount(env, p.id, t.token);
+      const a = await igAccount(env, p.id, p.token, { pid });
       return a ? { page: p.id, igId: a.id, username: a.username } : null;
     } catch (e) {
       if (!(e instanceof GraphError)) throw e;
@@ -79,6 +86,23 @@ export async function listAccounts(env) {
     }
   }));
   return out.filter(Boolean);
+}
+
+export async function adminPageList(env) {
+  const pid = await profileId(env);
+  const pages = await listPages(forProfile(env, pid), { all: true, withToken: true });
+  const out = [];
+  for (let i = 0; i < pages.length; i += 5) {
+    out.push(...await Promise.all(pages.slice(i, i + 5).map(async ({ id, name, show, token }) => {
+      try {
+        return { id, name, shown: show, ig: await igAccount(env, id, token, { fresh: true, pid }) };
+      } catch (e) {
+        if (!(e instanceof GraphError)) throw e;
+        return { id, name, shown: show, ig: null, error: permReason(e, token) };
+      }
+    })));
+  }
+  return out;
 }
 
 // ===== D1：每支影片 × 每個 IG 帳號一筆 =====
@@ -89,6 +113,8 @@ async function ensure(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS fb_ig_jobs (ref TEXT NOT NULL, page TEXT NOT NULL, ig_id TEXT NOT NULL, username TEXT NOT NULL DEFAULT '', container TEXT NOT NULL DEFAULT '', upload_url TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, next_start INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, at INTEGER, error TEXT NOT NULL DEFAULT '', permalink TEXT NOT NULL DEFAULT '', media_id TEXT NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '', cover_name TEXT NOT NULL DEFAULT '', cover_error TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (ref, page))"),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS fb_ig_jobs_updated ON fb_ig_jobs(updated)')
   ]);
+  try { await env.DB.prepare("ALTER TABLE fb_ig_jobs ADD COLUMN collab TEXT NOT NULL DEFAULT '[]'").run(); }
+  catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   ready.add(env.DB);
 }
 const FINAL = ['published', 'failed', 'unknown', 'canceled'];
@@ -125,7 +151,12 @@ export function parseStart(b) {
   const at = b.at === undefined ? null : b.at;
   if (at !== null && !Number.isInteger(at)) return { error: 'bad_request' };
   if (!igTimeOk(at)) return { error: 'fb_bad_time', message: 'Instagram 排程最多 23 小時內（Instagram 沒有原生排程，影片 24 小時沒發布就會過期），至少 5 分鐘後。' };
-  return { ref: b.ref, page: String(b.page), size: b.size, caption, at, name: typeof b.name === 'string' ? b.name.slice(0, 200) : '' };
+  const raw = b.collaborators === undefined ? [] : b.collaborators;
+  if (!Array.isArray(raw) || raw.length > 3 || raw.some((s) => typeof s !== 'string' || !/^[A-Za-z0-9_.]{1,30}$/.test(s))) {
+    return { error: 'bad_request', message: 'Instagram 協作者最多 3 個，帳號限 1～30 個英數字、底線或句點。' };
+  }
+  const collaborators = [...new Set(raw.map((s) => s.toLowerCase()))];
+  return { ref: b.ref, page: String(b.page), size: b.size, caption, at, collaborators, name: typeof b.name === 'string' ? b.name.slice(0, 200) : '' };
 }
 export const igTimeOk = (at, now = nowSec()) => at === null || (Number.isInteger(at) && at >= now + IG_MIN_LEAD && at <= now + IG_MAX_LEAD);
 
@@ -160,11 +191,14 @@ export async function startIg(env, form, who, origin = '') {
   try { acct = await igAccount(env, form.page, t.token); }
   catch (e) { if (!(e instanceof GraphError)) throw e; return { error: 'fb_error', message: 'Instagram：' + permReason(e) }; }
   if (!acct) return { error: 'bad_request', message: '這個粉專沒有連結 Instagram 專業帳號。' };
+  const collaborators = old?.state === 'failed' ? JSON.parse(old.collab) : (form.collaborators || []);
+  if (collaborators.length && !acct.username) return { error: 'bad_request', message: '未取得 Instagram 發布主帳號名稱，請到進階設定重新讀取粉專與 IG。' };
+  if (collaborators.includes(acct.username.toLowerCase())) return { error: 'bad_request', message: 'Instagram 發布主帳號不能邀請自己協作。' };
   const now = Date.now();
-  const row = { ref: form.ref, page: form.page, ig_id: acct.id, username: acct.username, container: '', upload_url: '', name: form.name, size: form.size, next_start: 0, state: 'uploading', at: form.at, error: '', permalink: '', media_id: '', who: JSON.stringify({ uid: String(who && who.uid || ''), name: String(who && who.name || '') }), created: now, updated: now };
+  const row = { ref: form.ref, page: form.page, ig_id: acct.id, username: acct.username, container: '', upload_url: '', name: form.name, size: form.size, next_start: 0, state: 'uploading', at: form.at, error: '', permalink: '', media_id: '', collab: JSON.stringify(collaborators), who: JSON.stringify({ uid: String(who && who.uid || ''), name: String(who && who.name || '') }), created: now, updated: now };
   const cv = await prepareCover(env, form.ref, origin);
   if (cv.note) { row.cover = 'failed'; row.cover_error = cv.note; }
-  const create = (cover) => graph(env, 'POST', '/' + acct.id + '/media', { media_type: 'REELS', upload_type: 'resumable', caption: form.caption, share_to_feed: 'true', ...(cover ? { cover_url: cover } : {}) }, t.token);
+  const create = (cover) => graph(env, 'POST', '/' + acct.id + '/media', { media_type: 'REELS', upload_type: 'resumable', caption: form.caption, share_to_feed: 'true', ...(cover ? { cover_url: cover } : {}), ...(collaborators.length ? { collaborators } : {}) }, t.token);
   try {
     let d;
     if (cv.url) {

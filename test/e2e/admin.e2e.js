@@ -82,10 +82,17 @@ const DATA = {
   'POST /admin/fb/profiles/pabcdef12/activate': () => { TP.list.forEach((x) => { x.active = x.id === 'pabcdef12'; }); TP.active = 'pabcdef12'; return TP; },
   'GET /admin/assets': [{ key: 'logo.png', tier: 'company', size: 2048, updated: Date.UTC(2026, 10, 1) }],
   'GET /admin/logs': [{ at: Date.UTC(2026, 10, 2), tool: 'fb', code: 'ok', ver: '1' }],
-  'GET /admin/fb/status': { configured: true, valid: true, userValid: true, expires: Math.floor(Date.UTC(2027, 0, 5, 4, 0) / 1000), missing: ['pages_manage_posts'], granted: ['pages_read_engagement', 'public_profile'], pageScopes: ['pages_manage_engagement', 'pages_read_engagement'], needed: ['pages_manage_posts', 'pages_read_engagement', 'pages_manage_engagement'], app: '小編工具箱', appId: '123', pages: 3, autoExtend: true,
+  'GET /admin/fb/status': { configured: true, valid: true, userValid: true, expires: Math.floor(Date.UTC(2027, 0, 5, 4, 0) / 1000), missing: ['pages_manage_posts'], granted: ['pages_read_engagement', 'public_profile', 'instagram_basic', 'instagram_content_publish'], pageScopes: ['pages_manage_engagement', 'pages_read_engagement'], needed: ['pages_manage_posts', 'pages_read_engagement', 'pages_manage_engagement'], app: '小編工具箱', appId: '123', pages: 3, autoExtend: true,
     stored: { pages: 3, expires: 0, dataExpires: Math.floor(Date.UTC(2027, 1, 10, 4, 0) / 1000), savedAt: Date.UTC(2026, 10, 19, 4, 0) },
     warn: { level: 'warn', days: 10, text: '臉書權杖 10 天後到期，請主管重新產生權杖，再到管理頁「臉書連線」換新。' } },
   'GET /admin/fb/pages': PAGES,
+  'GET /admin/fb/pagelist': (b, u) => u.searchParams.get('p') === 'pabcdef12'
+    ? [{ id: '17841400000000003', name: '測試粉專', shown: true, ig: null }]
+    : [
+      { id: '17841400000000001', name: '新聞粉專', shown: true, ig: { id: '17841410000000001', username: 'news_example' } },
+      { id: '17841400000000002', name: '娛樂粉專', shown: false, ig: null, error: '缺少 Instagram 權限' },
+      { id: '17841400000000004', name: '生活粉專', shown: true, ig: null }
+    ],
   'GET /admin/fb/backgrounds': () => ({ list: BG.list, batch: 10 }),
   'POST /admin/fb/backgrounds': (b) => { BG.posts.push(b); if (b.dry) return { add: 1, update: 3, gone: [{ id: '303063890126416', name: '過期圖樣', type: 'image' }], bad: 0, exp: Math.floor(Date.now() / 1000) + 2 * 86400 + 600 }; BG.list = BG.list.filter((x) => !b.remove.includes(x.id)); return { list: BG.list, batch: 10 }; },
   'POST /admin/fb/backgrounds/random': (b) => { BG.posts.push(b); BG.list.forEach((x) => { if (b.ids.includes(x.id)) x.rnd = b.rnd; }); return { list: BG.list, batch: 10 }; },
@@ -388,6 +395,42 @@ test('臉書發文：狀態、到期日與缺少權限；粉專表依順序顯�
   await page.waitForFunction(() => document.getElementById('fbMsg').textContent === '已重新讀取。');
   assert.ok(calls.some((c) => c.key === 'POST /admin/fb/refresh'));
   assert.ok(!calls.some((c) => typeof c === 'string'), '沒有頁面錯誤');
+});
+
+test('臉書連線：按鈕才查粉專與 IG、複製完整 ID、切換組別清除舊結果', async () => {
+  TP = TP0();
+  const { page, calls } = await open({ width: 1280, height: 860 }, '#adv');
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (s) => { window.copied = s; } } });
+  });
+  await page.reload();
+  await login(page);
+  await show(page, 'fbCard');
+  await page.waitForSelector('#tpPick option[value="p1"]', { state: 'attached' });
+  const key = 'GET /admin/fb/pagelist';
+  assert.equal(calls.some((c) => c.key === key), false, '打開卡片不查 IG');
+  await page.click('#fbPageListLoad');
+  await page.waitForSelector('#fbPageListRows tr:nth-child(3)');
+  const table = page.locator('#fbPageList');
+  assert.match(await table.textContent(), /新聞粉專.*17841400000000001.*顯示.*@news_example（ID 17841410000000001）/);
+  assert.match(await table.locator('td.err').locator('..').textContent(), /娛樂粉專.*隱藏.*缺少 Instagram 權限/);
+  assert.equal(await table.locator('td.err').count(), 1);
+  assert.deepEqual(await page.locator('#fbPerms b').filter({ hasText: /instagram_/ }).allTextContents(), ['instagram_basic', 'instagram_content_publish']);
+  await page.getByRole('button', { name: '複製 新聞粉專 粉專 ID' }).click();
+  assert.equal(await page.evaluate(() => window.copied), '17841400000000001');
+  if (SHOT) await page.locator('#fbCard').screenshot({ path: path.join(SHOT, 'admin-fb-pagelist.png'), style: '.top { position: static !important; }' });
+  await page.setViewportSize({ width: 390, height: 860 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal(await table.evaluate((el) => el.scrollWidth > el.clientWidth), true, '窄螢幕在表格內橫向捲動');
+  await page.selectOption('#tpPick', 'pabcdef12');
+  assert.equal(await table.isVisible(), false);
+  const req = page.waitForRequest((r) => r.url().endsWith('/admin/fb/pagelist?p=pabcdef12'));
+  await page.click('#fbPageListLoad');
+  assert.equal((await req).headers().authorization, 'Bearer T');
+  await page.waitForSelector('#fbPageListRows tr');
+  assert.match(await table.textContent(), /測試粉專.*沒有連結/);
+  assert.doesNotMatch(await table.textContent(), /新聞粉專/);
+  await page.close();
 });
 
 test('粉專設定：改簡稱、RD、上移後儲存，body 含新值與正確 order', async () => {

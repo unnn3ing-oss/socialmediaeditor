@@ -359,7 +359,7 @@ if (window.top !== window.self) {
       (d.missing || []).forEach(function (m) { var li = document.createElement('li'); li.textContent = '缺少權限：' + m; ul.appendChild(li); });
       ul.hidden = !(d.missing && d.missing.length);
       // 權杖實際拿到的權限：工具需要的標粗；App ID 一起列，方便到 Explorer／存取權杖偵錯工具選同一個 App 對照
-      var need = d.needed || [];
+      var need = (d.needed || []).concat('instagram_basic', 'instagram_content_publish');
       function permRow(label, list) {
         if (!list) return;
         pm.appendChild(sfEl('dt', '', label));
@@ -377,6 +377,53 @@ if (window.top !== window.self) {
       pm.hidden = !pm.children.length;
     });
   }
+
+  var fbPageListRequest = 0;
+  function setFbPageListBusy(busy) {
+    var btn = $('fbPageListLoad');
+    btn.disabled = busy;
+    btn.setAttribute('aria-busy', String(busy));
+  }
+  function clearFbPageList() {
+    fbPageListRequest++;
+    $('fbPageList').hidden = true;
+    $('fbPageListRows').textContent = '';
+    say($('fbPageListMsg'), '');
+    setFbPageListBusy(false);
+  }
+  $('fbPageListLoad').onclick = async function () {
+    var msg = $('fbPageListMsg'), auth = token;
+    clearFbPageList();
+    var req = fbPageListRequest;
+    var query = tpCur ? '?p=' + encodeURIComponent(tpCur) : '';
+    setFbPageListBusy(true);
+    say(msg, '正在向臉書查詢 IG 連結。');
+    try {
+      var res = await api('/admin/fb/pagelist' + query);
+      if (req !== fbPageListRequest || auth !== token) return;
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      res.data.forEach(function (page) {
+        var tr = document.createElement('tr');
+        var id = sfEl('td', 'num');
+        var copy = tpBtn('複製', async function () {
+          try { await navigator.clipboard.writeText(page.id); copy.textContent = '已複製'; }
+          catch { say(msg, '無法自動複製，請手動選取粉專 ID。', 'err'); }
+        });
+        copy.setAttribute('aria-label', '複製 ' + page.name + ' 粉專 ID');
+        id.append(sfEl('code', '', page.id), copy);
+        var ig = page.ig;
+        var link = ig ? (ig.username ? '@' + ig.username + '（ID ' + ig.id + '）' : 'ID ' + ig.id) : (page.error || '沒有連結');
+        tr.append(sfEl('td', '', page.name), id, sfEl('td', '', page.shown ? '顯示' : '隱藏'), sfEl('td', page.error ? 'err' : '', link));
+        $('fbPageListRows').appendChild(tr);
+      });
+      $('fbPageList').hidden = !res.data.length;
+      say(msg, res.data.length ? '已讀取 ' + res.data.length + ' 個粉專。' : '這個組別沒有粉專。', 'good');
+    } catch (e) {
+      if (req === fbPageListRequest && auth === token) say(msg, '讀取粉專失敗：' + (e && e.message || ''), 'err');
+    } finally {
+      if (req === fbPageListRequest) setFbPageListBusy(false);
+    }
+  };
 
   // ---- 排程發布開放／關閉（/admin/fb/access）----
   // mode：company＝開放、admin＝關閉（只有管理員密碼能用）；reason＝關閉原因
@@ -568,6 +615,7 @@ if (window.top !== window.self) {
   $('tpPick').onchange = function () { fbPick($('tpPick').value); };
   // 只重讀「臉書連線」與「App 密鑰」（切換設定中的組別用）
   function fbReload() {
+    clearFbPageList();
     return Promise.all([fbStatus().catch(function (e) { say($('fbMsg'), '讀取連線狀態失敗：' + (e && e.message || ''), 'err'); }), appLoad()]);
   }
   // ---- App 密鑰（/admin/fb/app）：只回有沒有設定與 App ID，Secret 永不回傳 ----
@@ -1450,6 +1498,7 @@ if (window.top !== window.self) {
 
   function signOut() {
     token = ''; me = null; frontToken = '';
+    clearFbPageList();
     $('app').hidden = true; $('logout').hidden = true; $('whoTag').hidden = true; $('login').hidden = false;
     resetLoaded(); pgItems = []; psItems = []; bgList = []; bgPend = null;
     try { $('pw').focus(); } catch (e) {}

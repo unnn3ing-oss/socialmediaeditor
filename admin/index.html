@@ -546,8 +546,15 @@
         <ul class="fb-detail" id="fbDetail" hidden></ul>
         <ul class="fb-missing" id="fbMissing" hidden></ul>
         <dl class="fb-perms" id="fbPerms" hidden></dl>
-        <div class="row"><button id="fbRefresh" type="button">重新讀取粉專</button></div>
+        <div class="row"><button id="fbRefresh" type="button">重新讀取粉專</button><button id="fbPageListLoad" type="button">讀取粉專與 IG</button></div>
         <p class="msg" id="fbMsg" role="status"></p>
+        <p class="msg fb-pagelist-msg" id="fbPageListMsg" role="status"></p>
+        <div class="scroll" id="fbPageList" hidden>
+          <table class="fb-pagelist" aria-label="粉專與 Instagram 連結">
+            <thead><tr><th scope="col">粉專名稱</th><th scope="col">粉專 ID</th><th scope="col">工具顯示</th><th scope="col">連結的 IG</th></tr></thead>
+            <tbody id="fbPageListRows"></tbody>
+          </table>
+        </div>
         <div class="fb-tok">
           <label for="fbTok">換權杖：貼上「使用者權杖」，向臉書驗證並換好各粉專權杖（永不過期）才存；加密存放，不會再顯示</label>
           <p class="fb-hint" id="fbTokHint"></p>
