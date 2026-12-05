@@ -477,7 +477,7 @@ function drillFixture(view, channel, range) {
       title: titles[i] || '今日新聞 ' + (i + 1),
       href: 'https://news.tvbs.com.tw/politics/' + (4046330 + i),
       category: ['政治', '生活', '生活'][i % 3],
-      views: view === 'today' ? 103000 - i : Number(range) * (37 - Math.min(i, 26)),
+      views: view === 'today' ? ({ social: 130000, search: 800, line: 625, direct: 300 })[channel] : Number(range) * (37 - Math.min(i, 26)),
       articleShare: 0.997 - 0.01 * i,
       channelShare: 0.024 - 0.0001 * i,
       sources: sources[channel]
@@ -486,7 +486,7 @@ function drillFixture(view, channel, range) {
 }
 
 test('總站流量渠道明細：鍵盤開啟、粉專貼文、載入更多、切時段及今天實數', async () => {
-  const { page, st, errors } = await newPage();
+  const { page, st, errors } = await newPage({ viewport: { width: 1280, height: 1060 } });
   st.site = siteFixture();
   await openTrend(page);
   await page.click('#tv-site');
@@ -499,15 +499,15 @@ test('總站流量渠道明細：鍵盤開啟、粉專貼文、載入更多、�
   const first = shown.locator('.st-article').first();
   await first.waitFor();
   assert.equal(await social.getAttribute('aria-pressed'), 'true');
-  assert.match(await first.innerText(), /~37 PV／分.*佔 2.4%/s);
+  assert.match(await first.innerText(), /~37 PV／分.*佔社群 2.4%/s);
   assert.equal(await shown.locator('.st-article').count(), 20);
   await first.locator('.st-posts summary').first().click();
   assert.match(await first.innerText(), /新聞 粉專貼文.*瀏覽 18,942/s);
-  await first.getByText('+2 粉專').click();
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-channel-desktop.png'), animations: 'disabled' });
+  await first.getByText('更多粉專（2）').click();
   await first.locator('.st-more-pages .st-posts summary').first().click();
   assert.match(await first.innerText(), /TVBS\+ 粉專貼文/);
   assert.equal(await first.locator('.st-posts', { hasText: '未標示粉專' }).count(), 0);
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-channel-desktop.png'), animations: 'disabled' });
   await shown.getByRole('button', { name: '載入更多' }).click();
   assert.equal(await shown.locator('.st-article').count(), 40);
   assert.equal(await first.locator('.st-posts[open]').count(), 2);
@@ -521,12 +521,15 @@ test('總站流量渠道明細：鍵盤開啟、粉專貼文、載入更多、�
 
   await page.locator('#siteTabs [data-site="today"]').click();
   const td = page.locator('#siteToday .st-drill');
-  await td.locator('.st-article').first().filter({ hasText: '10.3 萬 PV' }).waitFor();
+  await td.locator('.st-article').first().locator('.st-article-views').filter({ hasText: '13 萬 PV' }).waitFor();
   assert.equal(await td.getByRole('button', { name: '每分鐘' }).count(), 0);
   assert.equal(await page.locator('#tdFb').isVisible(), true);
   assert.doesNotMatch(await td.locator('.st-article').first().innerText(), /~/);
   await page.locator('#tdSrc [data-channel="search"]').click();
   await td.getByText('Google 600 PV（75%）').first().waitFor();
+  const distribution = td.locator('.st-article-list:not([hidden]) .st-source-bar').first();
+  assert.deepEqual(await distribution.locator('span').evaluateAll((bars) => bars.map((bar) => bar.style.width)), ['75%', '25%']);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-channel-search.png'), animations: 'disabled' });
   await page.locator('#tdSrc [data-channel="line"]').click();
   await td.getByText('娛樂 125 PV（20%）').first().waitFor();
   await page.locator('#tdSrc [data-channel="direct"]').click();
@@ -556,10 +559,17 @@ test('總站流量渠道明細：手機寬度、保留渠道與時段', async ()
   assert.equal(await rt.getByRole('button', { name: '近 5 分', exact: true }).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#rtSrc [data-channel="social"]').getAttribute('aria-pressed'), 'true');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  assert.ok(await first.locator('.st-source-row > .st-pills').evaluate((el) => el.scrollWidth > el.clientWidth));
+  const ranking = first.locator('.st-page-list');
+  assert.ok(await ranking.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  assert.deepEqual(await ranking.locator(':scope > .st-posts .st-page-name').allTextContents(), ['新聞', '娛樂', '少康戰情室']);
+  const title = await first.locator('h4').boundingBox();
+  const views = await first.locator('.st-article-views').boundingBox();
+  assert.ok(views.y >= title.y + title.height, '手機版流量值排在標題下方');
   await first.locator('.st-posts summary').first().tap();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-channel-mobile.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 320, height: 780 });
+  assert.ok(await ranking.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await page.locator('#rtSrc [data-channel="all"]').click();
   assert.equal(await rt.isHidden(), true);
   assert.equal(await page.locator('#rtOverviewRank').isVisible(), true);

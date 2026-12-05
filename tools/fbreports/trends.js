@@ -350,45 +350,69 @@ const safeUrl = (href) => {
   } catch { return ''; }
 };
 
-function sourcePill(source, social, articleKey) {
-  const label = `${esc(source.name)} ${wan(source.views)} PV（${precisePct(source.share)}）`;
-  if (!social) return `<span class="st-pill">${label}</span>`;
+const barWidth = (share) => Math.min(100, Math.max(0, Number(share) * 100 || 0)) + '%';
+
+function pageRow(source, articleKey) {
   const posts = source.posts || [];
-  return `<details class="st-posts" data-detail="${articleKey}:${esc(source.page || source.name)}"><summary class="st-pill">${label}・${posts.length} 則</summary>
+  const values = `<span class="st-page-name">${esc(source.name)}</span>
+    <span class="st-meter st-page-meter" aria-hidden="true"><span style="width:${barWidth(source.share)}"></span></span>
+    <span class="st-page-value">${wan(source.views)} PV <small>${precisePct(source.share)}</small></span>`;
+  if (!source.page) return `<div class="st-page-row st-page-unmarked">${values}</div>`;
+  return `<details class="st-posts" data-detail="${articleKey}:${esc(source.page)}">
+    <summary class="st-page-row">${values}<span class="st-page-toggle">${posts.length} 則</span></summary>
     ${posts.length ? `<ul>${posts.map((post) => {
       const title = esc(post.title || '臉書貼文');
       const href = safeUrl(post.href);
-      return `<li>${href ? `<a href="${href}" target="_blank" rel="noopener">${title}</a>` : title}<span>瀏覽 ${num(post.views)}</span></li>`;
+      return `<li><span>${href ? `<a href="${href}" target="_blank" rel="noopener">${title}</a>` : title}</span><small>瀏覽 ${num(post.views)}</small></li>`;
     }).join('')}</ul>` : '<p class="hint">近 24 小時沒有可比對的貼文。</p>'}
   </details>`;
 }
 
-function articleCard(item, index, view, range, channel) {
+function sourceChart(sources, channel, articleKey, realtime) {
+  if (!sources.length) return '';
+  if (channel === 'social') {
+    const pages = sources.filter((source) => source.page);
+    const more = pages.slice(3);
+    return `<div class="st-source-row">
+      <h5>今日 FB 導流</h5>
+      <div class="st-page-list">
+        ${pages.slice(0, 3).map((source) => pageRow(source, articleKey)).join('')}
+        ${more.length ? `<details class="st-more-pages" data-detail="${articleKey}:more"><summary>更多粉專（${more.length}）</summary>
+          ${more.map((source) => pageRow(source, articleKey)).join('')}</details>` : ''}
+        ${sources.filter((source) => !source.page).map((source) => pageRow(source, articleKey)).join('')}
+      </div>
+    </div>`;
+  }
+  const entries = sources.map((source) => ({ ...source, color: SCOL[source.name] || '#667085' }));
+  return `<div class="st-source-row">
+    <h5>${realtime ? '今日來源' : '來源分布'}</h5>
+    <div class="st-source-bar" aria-hidden="true">${entries.map((source) => `<span style="width:${barWidth(source.share)};--source-color:${source.color}"></span>`).join('')}</div>
+    <ul class="st-source-legend">${entries.map((source) => `<li style="--source-color:${source.color}">
+      <strong>${esc(source.name)}</strong> <span>${wan(source.views)} PV（${precisePct(source.share)}）</span></li>`).join('')}</ul>
+  </div>`;
+}
+
+function articleCard(item, view, range, channel) {
   const realtime = view === 'realtime';
   const perMinute = realtime && range === '1';
-  const headline = item.views == null ? '無法推估' : (realtime ? '~' : '') + wan(item.views) + ' PV' + (perMinute ? '／分' : '');
   const href = safeUrl(item.href), pic = safeUrl(item.pic);
-  const sources = item.sources || [];
-  const social = channel === 'social';
   const articleKey = esc(item.href || item.title);
-  const pages = social ? sources.filter((source) => source.page) : [];
-  const first = pages.slice(0, 3).map((source) => sourcePill(source, true, articleKey)).join('');
-  const more = pages.length > 3 ? `<details class="st-more-pages" data-detail="${articleKey}:more"><summary class="st-pill">+${pages.length - 3} 粉專</summary>
-    <div class="st-pills">${pages.slice(3).map((source) => sourcePill(source, true, articleKey)).join('')}</div></details>` : '';
-  const other = sources.filter((source) => !social || !source.page).map((source) => sourcePill(source, false)).join('');
   const share = item.channelShare;
   return `<article class="st-article">
-    <div class="st-article-head">
+    <div class="st-article-head${pic ? ' has-pic' : ''}">
       ${pic ? `<img src="${pic}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
       <div class="st-article-copy">
-        <div class="st-article-meta"><span>#${index + 1}</span>${item.category ? `<span>${esc(item.category)}</span>` : ''}
+        <div class="st-article-meta">${item.category ? `<span class="st-category">${esc(item.category)}</span>` : ''}
           ${item.articleShare != null ? `<span>${CHANNELS[channel]}佔此文 ${precisePct(item.articleShare)}</span>` : ''}</div>
         <h4>${esc(item.title)}</h4>
       </div>
-      <div class="st-article-views"><strong>${headline}</strong>${share != null ? `<span>佔 ${precisePct(share)}</span>` : ''}</div>
+      <div class="st-article-views">${item.views == null ? '<span>無法推估</span>' : `<strong>${realtime ? '~' : ''}${wan(item.views)}</strong> <span>PV${perMinute ? '／分' : ''}</span>`}</div>
+      ${share != null ? `<div class="st-article-share">
+        <div class="st-meter" aria-hidden="true"><span style="width:${barWidth(share)}"></span></div>
+        <span>佔${CHANNELS[channel]} ${precisePct(share)}</span>
+      </div>` : ''}
     </div>
-    ${share != null ? `<div class="st-share" aria-hidden="true"><span style="width:${Math.min(100, Math.max(0, share * 100))}%"></span></div>` : ''}
-    ${sources.length ? `<div class="st-source-row"><span>${social ? '今日 FB 導流' : realtime ? '今日來源' : '來源'}</span><div class="st-pills">${first}${more}${other}</div></div>` : ''}
+    ${sourceChart(item.sources || [], channel, articleKey, realtime)}
     ${href ? `<a class="st-news-link" href="${href}" target="_blank" rel="noopener">看新聞 ↗</a>` : ''}
   </article>`;
 }
@@ -436,7 +460,7 @@ function renderDrill(view) {
   const open = new Set([...list.querySelectorAll('details[open]')].map((details) => details.dataset.detail));
   const active = list.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.detail : null;
   const items = entry.data.items || [];
-  list.innerHTML = items.slice(0, entry.limit).map((item, index) => articleCard(item, index, view, drill.range, channel)).join('') +
+  list.innerHTML = items.slice(0, entry.limit).map((item) => articleCard(item, view, drill.range, channel)).join('') +
     (items.length > entry.limit ? '<button type="button" class="btn btn-secondary st-load-more">載入更多</button>' : '') +
     (items.length ? '' : '<p class="hint">目前沒有這個渠道的文章流量。</p>');
   for (const details of list.querySelectorAll('details')) {
