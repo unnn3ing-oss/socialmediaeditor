@@ -13,6 +13,11 @@ const LAB = { surge: '飆升', rise: '上升', hot: '熱門', calc: '計算中',
 export const POLL_MS = { fb: 120000, realtime: 75000, today: 300000 };
 export const SYNC_KEY = 'tbx.fbpost.sync';
 
+const CHANNELS = { social: '社群', search: '搜尋', line: 'LINE', direct: '直接／其他' };
+const RANGE_KEY = 'tbx.fbreports.siteRange';
+const CHANNEL_KEY = 'tbx.fbreports.siteChannel';
+const drill = { channel: '', range: '1', entries: new Map(), panels: {} };
+
 const T = {
   on: false, view: 'fb', site: 'realtime', canPost: false,
   fb: null, rt: null, today: null, loadedAt: { fb: 0, realtime: 0, today: 0 },
@@ -151,16 +156,22 @@ function sparkSvg(pts, c) {
 }
 // 五張來源卡片：all＝{ head, value, spark, sub }；groups＝後端 groups（null＝讀不到來源）
 function srcCards(all, groups, valOf, sparkOf) {
-  const card = (k, name, head, v, sp, sub) => `<div class="st-sc c-${k}"><div class="h">${esc(name)}<span>${esc(head)}</span></div><div class="v">${v}</div>${sp}<div class="s">${sub}</div></div>`;
+  const card = (k, name, head, v, sp, sub) => `<button type="button" class="st-sc c-${k}" data-channel="${k}" aria-pressed="${(drill.channel || 'all') === k}"><span class="h">${esc(name)}<span>${esc(head)}</span></span><span class="v">${v}</span>${sp}<span class="s">${sub}</span></button>`;
   let h = card('all', '全部', all.head, all.value, sparkSvg(all.spark, GCOL.all), esc(all.sub));
   for (const k of ['social', 'search', 'line', 'direct']) {
     const g = (groups || []).find((x) => x.key === k);
-    const name = { social: '社群', search: '搜尋', line: 'LINE', direct: '直接／其他' }[k];
+    const name = CHANNELS[k];
     if (!g) { h += card(k, name, '', '—', '', '<span class="u">來源讀不到</span>'); continue; }
     const sub = k === 'direct' ? esc(DIR_NOTE) : g.subs.filter((x) => x.share > 0).map((x) => `<i style="--c:${SCOL[x.name] || '#98a2b3'}">${esc(x.name)} ${pct(x.share)}</i>`).join('');
     h += card(k, name, pct(g.share), valOf(g), sparkSvg(sparkOf(g), GCOL[k]), sub);
   }
   return h;
+}
+function renderSourceCards(id, html) {
+  const row = $(id);
+  const active = row.contains(document.activeElement) ? document.activeElement.dataset.channel : '';
+  row.innerHTML = html;
+  if (active) row.querySelector(`[data-channel="${active}"]`)?.focus({ preventScroll: true });
 }
 // 長條圖提示（滑鼠移上；手機不顯示，靠 title）
 function bindTip(box, html) {
@@ -275,8 +286,8 @@ function renderRt() {
   const s = d.series || [], k = d.kpi || {}, base = d.base && d.base.pvMin;
   const views = s.map((x) => x.views);
   const hasGaps = views.some((v) => v == null);
-  $('rtSrc').innerHTML = srcCards({ head: '近 30 分鐘', value: num(k.views30), spark: views, sub: hasGaps && k.views30 != null ? 'PV（已回傳）' : 'PV' },
-    d.groups, (g) => k.pv == null ? '—' : '~' + num(Math.round(g.share * k.pv)), () => []);
+  renderSourceCards('rtSrc', srcCards({ head: '近 30 分鐘', value: num(k.views30), spark: views, sub: hasGaps && k.views30 != null ? 'PV（已回傳）' : 'PV' },
+    d.groups, (g) => k.pv == null ? '—' : '~' + num(Math.round(g.share * k.pv)), () => []));
   $('rtPv').textContent = num(k.pv);
   $('rtOn').textContent = '近 5 分鐘活躍 ' + num(k.active5) + ' 人';
   $('rtGaps').hidden = !hasGaps;
@@ -293,8 +304,8 @@ function renderToday() {
   const totSpark = h.map((x) => x.views);
   const vs = d.baseToNow ? '對比 7 日同時段 ' + sign(d.total / d.baseToNow - 1) : '今天 00:00 到現在';
   $('tdRange').textContent = '00:00 到現在（' + now + '）';
-  $('tdSrc').innerHTML = srcCards({ head: '今天 PV', value: wan(d.total), spark: totSpark, sub: vs },
-    d.groups, (g) => wan(g.views), (g) => (g.hours || []).slice(0, cur + 1));
+  renderSourceCards('tdSrc', srcCards({ head: '今天 PV', value: wan(d.total), spark: totSpark, sub: vs },
+    d.groups, (g) => wan(g.views), (g) => (g.hours || []).slice(0, cur + 1)));
   $('tdTotal').textContent = wan(d.total);
   const ch = h[cur];
   $('tdHour').textContent = ch ? '這小時 ' + wan(ch.views) + '（進行中）' : '';
@@ -330,6 +341,188 @@ function renderToday() {
   $('trAt').textContent = '上次讀取 ' + hhmm(d.at) + '・每 5 分鐘重查';
 }
 
+const drillKey = (view) => [view, drill.channel, view === 'realtime' ? drill.range : ''].join(':');
+const precisePct = (v) => (v * 100).toLocaleString('zh-TW', { maximumFractionDigits: 1 }) + '%';
+const safeUrl = (href) => {
+  try {
+    const url = new URL(href);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? esc(url.href) : '';
+  } catch { return ''; }
+};
+
+const barWidth = (share) => Math.min(100, Math.max(0, Number(share) * 100 || 0)) + '%';
+
+function pageRow(source, articleKey) {
+  const posts = source.posts || [];
+  const values = `<span class="st-page-name">${esc(source.name)}</span>
+    <span class="st-meter st-page-meter" aria-hidden="true"><span style="width:${barWidth(source.share)}"></span></span>
+    <span class="st-page-value">${wan(source.views)} PV <small>${precisePct(source.share)}</small></span>`;
+  if (!source.page) return `<div class="st-page-row st-page-unmarked">${values}</div>`;
+  return `<details class="st-posts" data-detail="${articleKey}:${esc(source.page)}">
+    <summary class="st-page-row">${values}<span class="st-page-toggle">${posts.length} 則</span></summary>
+    ${posts.length ? `<ul>${posts.map((post) => {
+      const title = esc(post.title || '臉書貼文');
+      const href = safeUrl(post.href);
+      return `<li><span>${href ? `<a href="${href}" target="_blank" rel="noopener">${title}</a>` : title}</span><small>瀏覽 ${num(post.views)}</small></li>`;
+    }).join('')}</ul>` : '<p class="hint">近 24 小時沒有可比對的貼文。</p>'}
+  </details>`;
+}
+
+function sourceChart(sources, channel, articleKey, realtime) {
+  if (!sources.length) return '';
+  if (channel === 'social') {
+    const pages = sources.filter((source) => source.page);
+    const more = pages.slice(3);
+    return `<div class="st-source-row">
+      <h5>今日 FB 導流</h5>
+      <div class="st-page-list">
+        ${pages.slice(0, 3).map((source) => pageRow(source, articleKey)).join('')}
+        ${more.length ? `<details class="st-more-pages" data-detail="${articleKey}:more"><summary>更多粉專（${more.length}）</summary>
+          ${more.map((source) => pageRow(source, articleKey)).join('')}</details>` : ''}
+        ${sources.filter((source) => !source.page).map((source) => pageRow(source, articleKey)).join('')}
+      </div>
+    </div>`;
+  }
+  const entries = sources.map((source) => ({ ...source, color: SCOL[source.name] || '#667085' }));
+  return `<div class="st-source-row">
+    <h5>${realtime ? '今日來源' : '來源分布'}</h5>
+    <div class="st-source-bar" aria-hidden="true">${entries.map((source) => `<span style="width:${barWidth(source.share)};--source-color:${source.color}"></span>`).join('')}</div>
+    <ul class="st-source-legend">${entries.map((source) => `<li style="--source-color:${source.color}">
+      <strong>${esc(source.name)}</strong> <span>${wan(source.views)} PV（${precisePct(source.share)}）</span></li>`).join('')}</ul>
+  </div>`;
+}
+
+function articleCard(item, view, range, channel) {
+  const realtime = view === 'realtime';
+  const perMinute = realtime && range === '1';
+  const href = safeUrl(item.href), pic = safeUrl(item.pic);
+  const articleKey = esc(item.href || item.title);
+  const share = item.channelShare;
+  return `<article class="st-article">
+    <div class="st-article-head${pic ? ' has-pic' : ''}">
+      ${pic ? `<img src="${pic}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+      <div class="st-article-copy">
+        <div class="st-article-meta">${item.category ? `<span class="st-category">${esc(item.category)}</span>` : ''}
+          ${item.articleShare != null ? `<span>${CHANNELS[channel]}佔此文 ${precisePct(item.articleShare)}</span>` : ''}</div>
+        <h4>${esc(item.title)}</h4>
+      </div>
+      <div class="st-article-views">${item.views == null ? '<span>無法推估</span>' : `<strong>${realtime ? '~' : ''}${wan(item.views)}</strong> <span>PV${perMinute ? '／分' : ''}</span>`}</div>
+      ${share != null ? `<div class="st-article-share">
+        <div class="st-meter" aria-hidden="true"><span style="width:${barWidth(share)}"></span></div>
+        <span>佔${CHANNELS[channel]} ${precisePct(share)}</span>
+      </div>` : ''}
+    </div>
+    ${sourceChart(item.sources || [], channel, articleKey, realtime)}
+    ${href ? `<a class="st-news-link" href="${href}" target="_blank" rel="noopener">看新聞 ↗</a>` : ''}
+  </article>`;
+}
+
+function renderDrill(view) {
+  const realtime = view === 'realtime';
+  const panel = drill.panels[view];
+  if (!panel) return;
+  const channel = drill.channel;
+  const prefix = realtime ? 'rt' : 'td';
+  for (const button of $(prefix + 'Src').querySelectorAll('[data-channel]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.channel === (channel || 'all')));
+  }
+  panel.hidden = !channel;
+  $(prefix + 'Overview').hidden = $(prefix + 'OverviewRank').hidden = !!channel;
+  if (!channel) return;
+
+  panel.querySelector('.st-drill-title').textContent = CHANNELS[channel] + (realtime ? '即時流量來源新聞（推估）' : '今日流量來源新聞');
+  panel.querySelector('.st-drill-hint').textContent = realtime ? '依各篇文章今天的來源占比推估。每分鐘取上一個完整分鐘。' : '';
+  const ranges = panel.querySelector('.st-drill-ranges');
+  ranges.hidden = !realtime;
+  for (const button of ranges.querySelectorAll('button')) {
+    const selected = button.dataset.range === drill.range;
+    button.classList.toggle('is-on', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
+
+  const key = drillKey(view);
+  const entry = drill.entries.get(key);
+  const status = panel.querySelector('.st-drill-status');
+  status.textContent = entry?.error || '';
+  status.hidden = !entry?.error;
+  panel.querySelector('.st-drill-sk').hidden = !entry?.pending || !!entry?.data;
+  const results = panel.querySelector('.st-drill-results');
+  for (const child of results.children) child.hidden = child.dataset.key !== key;
+  if (!entry?.data) return;
+  let list = [...results.children].find((child) => child.dataset.key === key);
+  if (!list) {
+    list = document.createElement('div');
+    list.className = 'st-article-list';
+    list.dataset.key = key;
+    results.append(list);
+  }
+  if (entry.renderedData === entry.data && entry.renderedLimit === entry.limit) return;
+  const open = new Set([...list.querySelectorAll('details[open]')].map((details) => details.dataset.detail));
+  const active = list.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.detail : null;
+  const items = entry.data.items || [];
+  list.innerHTML = items.slice(0, entry.limit).map((item) => articleCard(item, view, drill.range, channel)).join('') +
+    (items.length > entry.limit ? '<button type="button" class="btn btn-secondary st-load-more">載入更多</button>' : '') +
+    (items.length ? '' : '<p class="hint">目前沒有這個渠道的文章流量。</p>');
+  for (const details of list.querySelectorAll('details')) {
+    if (open.has(details.dataset.detail)) details.open = true;
+    if (active && details.dataset.detail === active) details.querySelector('summary').focus({ preventScroll: true });
+  }
+  entry.renderedData = entry.data;
+  entry.renderedLimit = entry.limit;
+}
+
+async function loadDrill(view, refresh = false) {
+  if (!drill.channel) return;
+  const key = drillKey(view);
+  const entry = drill.entries.get(key) || { limit: 20 };
+  if (entry.pending || (!refresh && entry.data && Date.now() - entry.at < POLL_MS[view])) return;
+  drill.entries.set(key, entry);
+  entry.pending = true;
+  entry.error = '';
+  const path = '/fb/trends/site?view=' + view + '&ch=' + drill.channel + (view === 'realtime' ? '&r=' + drill.range : '');
+  renderDrill(view);
+  try {
+    entry.data = await tb.api.call(path);
+    entry.at = Date.now();
+  } catch (error) {
+    entry.error = (entry.data ? '更新失敗，顯示上次結果。' : '') + errMsg(error);
+  } finally {
+    entry.pending = false;
+    if (T.on && curKey() === view && drillKey(view) === key) renderDrill(view);
+  }
+}
+
+function initDrill(view, prefix) {
+  const cardRow = $(prefix + 'Src');
+  const panel = $('siteDrillTemplate').content.firstElementChild.cloneNode(true);
+  cardRow.after(panel);
+  drill.panels[view] = panel;
+  cardRow.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-channel]');
+    if (!button) return;
+    const key = button.dataset.channel;
+    drill.channel = key === 'all' || key === drill.channel ? '' : key;
+    localStorage.setItem(CHANNEL_KEY, drill.channel);
+    renderDrill(view);
+    loadDrill(view);
+  });
+  panel.addEventListener('click', (event) => {
+    const range = event.target.closest('[data-range]');
+    if (range && drill.range !== range.dataset.range) {
+      drill.range = range.dataset.range;
+      localStorage.setItem(RANGE_KEY, drill.range);
+      renderDrill(view);
+      loadDrill(view);
+    }
+    if (event.target.closest('.st-load-more')) {
+      const entry = drill.entries.get(drillKey(view));
+      entry.limit = Math.min(50, entry.limit + 20);
+      renderDrill(view);
+      (panel.querySelector('.st-article-list:not([hidden]) .st-load-more') || panel.querySelector('.st-drill-title')).focus();
+    }
+  });
+}
+
 // ---- 讀取 ----
 const curKey = () => (T.view === 'fb' ? 'fb' : T.site);
 function renderSite() {
@@ -346,6 +539,7 @@ function renderSite() {
   if (!data) $('trAt').textContent = '';
   else if (s === 'realtime') renderRt();
   else renderToday();
+  renderDrill(s);
 }
 
 async function readTrend(key) {
@@ -371,6 +565,7 @@ async function readTrend(key) {
 function load() {
   const key = curKey();
   if (T.pending[key]) return T.pending[key];
+  const detail = key !== 'fb' && loadDrill(key, true);
   T.pending[key] = readTrend(key).then((ok) => {
     delete T.pending[key];
     T.loadedAt[key] = Date.now();
@@ -379,7 +574,7 @@ function load() {
     else if (ok) renderFb();
   }).finally(schedule);
   if (key !== 'fb' && !(key === 'realtime' ? T.rt : T.today)) renderSite();
-  return T.pending[key];
+  return Promise.all([T.pending[key], detail]);
 }
 
 function schedule() {
@@ -407,6 +602,7 @@ function showSite(s, noSched) {
   T.site = s;
   for (const b of $('siteTabs').querySelectorAll('[data-site]')) { const on = b.dataset.site === s; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); }
   renderSite();
+  if (T.loadedAt[s] && Date.now() - T.loadedAt[s] < POLL_MS[s]) loadDrill(s);
   if (!noSched) schedule();
 }
 // 外部（app.js）切到／切離趨勢
@@ -435,6 +631,12 @@ function onChip(e) {
 
 export function initTrends({ canPost }) {
   T.canPost = !!canPost;
+  const savedChannel = localStorage.getItem(CHANNEL_KEY);
+  const savedRange = localStorage.getItem(RANGE_KEY);
+  if (Object.hasOwn(CHANNELS, savedChannel)) drill.channel = savedChannel;
+  if (['1', '5', '30'].includes(savedRange)) drill.range = savedRange;
+  initDrill('realtime', 'rt');
+  initDrill('today', 'td');
   $('trTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tv]'); if (b) showView(b.dataset.tv); });
   $('trTabs').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;

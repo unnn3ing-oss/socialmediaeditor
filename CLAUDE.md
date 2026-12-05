@@ -63,6 +63,8 @@
 
 ## 目前進度
 
+- **總站流量渠道明細與圖像化介面已併入 main**：數據報表 → 趨勢 → 總站流量，可點社群／搜尋／LINE／直接或其他查看各渠道文章。即時以各篇今日渠道占比推估 PV（上一個完整分鐘／近 5 分／近 30 分），今天顯示 GA4 PV。社群前三個粉專以排行呈現，可展開近 24 小時巡檢快照貼文；搜尋與 LINE 用分段色條。文章先列 20 篇、最多 50 篇。標題無法唯一比對時顯示「無法推估」，UTM 對不到粉專則歸「未標示粉專」。**後端需重新部署（測試→正式）**，先用實際 GA4 驗證渠道占比、文章排行、粉專 UTM 與快照貼文。外掛不升版。交接：`docs/handoff/2026-12-05-site-traffic-channel-drill.md`。
+
 - **排程發布列表類型篩選＋影片限台灣探測已併入 main**：已排程／已發佈「類型」下拉（全部／文字／相片／影片／Reels，本機篩選不重查，localStorage `tbx.fbpost.kind.<tab>`；側邊欄控制列分兩行、載入更多以看得到的則數判斷）；後端 `server/fb/manage.js` `kindOf` 回 reel（attachments type 含 reel／permalink `/reel/`／D1 `fb_video_jobs` kind=reel，`refineReels`），影片與 Reels 項目帶 `videoId`。系統管理者專用 `POST /fb/video/geo-probe`（`server/fb/geoprobe.js`：讀貼文取影片 ID → 讀 targeting → POST targeting TW → 再讀，操作紀錄 `geo_probe`），列表影片／Reels 列「探測：限台灣」（側邊欄不顯示），結果可複製。**Meta 文件只寫 LiveVideo 可改 targeting，一般影片／Reels 能否事後設定待探測**。npm test 977／979（2 項既有）、fb-manage 18、相關 e2e 過（3 項既有 fbpost 側邊欄失敗）、獨立審查通過。**後端需重新部署（正式＋測試）**，外掛不升版號。下一步：用測試粉專影片探測（看 set 步驟結果、VPN 驗證境外是否看不到）、確認 Reels 判斷正確；可行再做正式「事後設定僅限台灣」。交接：`docs/handoff/2026-12-05-geo-probe-kind-filter.md`。
 
 - **RD 時間碼改 12 級 Arial 已併入 main**：`docs/rundown-gs/rdread.js` `rdTimeMark` 分鐘碼＝#3c78d8、12 級、粗體、Arial、置中（排程發布＋影片發布共用）；右邊格被別天稿子佔用維持註記（使用者選 C）。**使用者要重貼 Apps Script 並重新部署**，後端與外掛不動。交接：`docs/handoff/2026-12-05-rd-timecode-style.md`。

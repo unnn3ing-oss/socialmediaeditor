@@ -3,11 +3,11 @@
 //   GET /fb/trends/site?view=realtime|today：GA4（記憶體快取 60 秒／5 分鐘，只在有人看時讀）
 //   設計：docs/superpowers/specs/2026-12-04-trends-guard-poll-design.md §5
 import { ok, fail } from '../core/http.js';
-import { listPages, FbSetupError } from './pages.js';
+import { listPages, cachedPageNames, pageSettings, FbSetupError } from './pages.js';
 import { readSnaps, readTrendCfg, readSweepState } from './sweep.js';
 import { baseOf, label, hotIdsOf, articleId } from './trendcalc.js';
 import { ga4Run, Ga4Error } from '../core/ga4.js';
-import { classify, groupSources, fbByPage } from '../core/ga4src.js';
+import { classify, groupSources, fbByPage, articleShares, GROUPS } from '../core/ga4src.js';
 
 const MAX_ITEMS = 60;
 const RANK = { surge: 0, rise: 1, hot: 2, calc: 3, '': 4 };
@@ -65,6 +65,7 @@ function cached(env, key, ttl, now, load) {
   if (!mem.has(k)) mem.set(k, new Map());
   const m = mem.get(k), c = m.get(key);
   if (c && c.exp > now) return c.p;
+  for (const [k, entry] of m) if (entry.exp <= now) m.delete(k);
   const p = load();
   m.set(key, { exp: now + ttl * 1000, p });
   p.catch(() => { if (m.get(key) && m.get(key).p === p) m.delete(key); });   // 失敗不留快取
@@ -107,11 +108,16 @@ function groupsOf(src, withHours) {
   return g.groups.map((x) => ({ ...x, hours: hrs[x.key] }));
 }
 
+const topRealtime = (env, now) => cached(env, 'rt-top', 60, now, () => ga4Run(env, 'realtime', {
+  dimensions: [{ name: 'unifiedScreenName' }], metrics: [{ name: 'screenPageViews' }],
+  limit: 100, orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }]
+}));
+
 async function realtime(env, now) {
   const [mins, act, top, src, base] = await Promise.all([
     ga4Run(env, 'realtime', { dimensions: [{ name: 'minutesAgo' }], metrics: [{ name: 'screenPageViews' }, { name: 'activeUsers' }] }),
     ga4Run(env, 'realtime', { metrics: [{ name: 'activeUsers' }], minuteRanges: [{ name: 'm5', startMinutesAgo: 4, endMinutesAgo: 0 }] }),
-    ga4Run(env, 'realtime', { dimensions: [{ name: 'unifiedScreenName' }], metrics: [{ name: 'screenPageViews' }], limit: 20, orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }] }),
+    topRealtime(env, now),
     soft(sourcesToday(env, now)), soft(baseline(env, now))
   ]);
   const by = new Map(rows(mins).map((r) => [num(dv(r, 0)), { views: mv(r, 0), users: mv(r, 1) }]));
@@ -130,7 +136,7 @@ async function realtime(env, now) {
     series,
     base: base ? { pvMin: Math.round(base[t.hour] / 60), hour: t.hour } : null,
     groups: src && src.rows.length ? groupsOf(src.rows, false) : null,
-    top: rows(top).map((r) => ({ title: dv(r, 0), views: mv(r, 0) })).filter((x) => x.title && x.title !== '(not set)')
+    top: rows(top).slice(0, 20).map((r) => ({ title: dv(r, 0), views: mv(r, 0) })).filter((x) => x.title && x.title !== '(not set)')
   };
 }
 
@@ -173,14 +179,142 @@ export async function trendsSite(env, view, now = Date.now()) {
   };
 }
 
+const articleSources = (env, now) => cached(env, 'article-src:' + tpe(now).day, 300, now, async () => {
+  const d = await ga4Run(env, 'report', {
+    dateRanges: [{ startDate: 'today', endDate: 'today' }],
+    dimensions: ['hostName', 'pagePath', 'pageTitle', 'sessionSource', 'sessionMedium'].map((name) => ({ name })),
+    metrics: [{ name: 'screenPageViews' }], limit: 10000,
+    orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }]
+  });
+  return rows(d).map((r) => ({ host: dv(r, 0), path: dv(r, 1), title: dv(r, 2), source: dv(r, 3), medium: dv(r, 4), views: mv(r, 0) }));
+});
+
+const shortRealtime = (env, now) => cached(env, 'rt-short', 60, now, () => ga4Run(env, 'realtime', {
+  dimensions: [{ name: 'unifiedScreenName' }], metrics: [{ name: 'screenPageViews' }],
+  minuteRanges: [{ name: 'm1', startMinutesAgo: 1, endMinutesAgo: 1 }, { name: 'm5', startMinutesAgo: 4, endMinutesAgo: 0 }],
+  limit: 200, orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }]
+}));
+
+const CATEGORY = {
+  politics: '政治', local: '社會', entertainment: '娛樂', world: '國際', life: '生活',
+  health: '健康', sports: '運動', money: '財經', tech: '科技', cars: '汽車', travel: '旅遊'
+};
+
+function snapshotArticles(pages, snaps, now) {
+  const articles = new Map();
+  for (const page of pages) for (const post of snaps.get(page.id) || []) {
+    if (!post.url || !(post.created >= now - 86400000 && post.created <= now)) continue;
+    const article = articles.get(post.url) || { pic: '', posts: new Map() };
+    if (!article.pic && post.pic) article.pic = post.pic;
+    if (!article.posts.has(page.id)) article.posts.set(page.id, []);
+    article.posts.get(page.id).push({
+      title: post.title, views: post.views,
+      href: /^\d+_\d+$/.test(post.id) ? 'https://www.facebook.com/' + post.id.replace('_', '/posts/') : ''
+    });
+    articles.set(post.url, article);
+  }
+  return articles;
+}
+
+async function drillPages(env) {
+  const [settings, names] = await Promise.all([pageSettings(env), cachedPageNames(env)]);
+  const known = new Map(names.map(({ id, name }) => [id, name]));
+  return [...(known.size ? known.keys() : settings.keys())]
+    .filter((id) => !settings.has(id) || settings.get(id).show)
+    .map((id) => {
+      const row = settings.get(id);
+      return { id, short: row?.short || known.get(id) || id, utm: row?.utm, utmText: row?.utm_text };
+    });
+}
+
+function byTitle(articles) {
+  const titles = new Map();
+  for (const article of articles) for (const title of article.aliases) {
+    // 兩篇同名時即時 API 無法分開，保留文章標題但不推估。
+    titles.set(title, titles.has(title) ? null : article);
+  }
+  return titles;
+}
+
+export async function trendsChannel(env, view, channel, range, now = Date.now()) {
+  const realtimeMode = view === 'realtime';
+  const [source, src, snaps, rt, ranked] = await Promise.all([
+    articleSources(env, now), sourcesToday(env, now), readSnaps(env),
+    realtimeMode ? cached(env, 'rt', 60, now, () => realtime(env, now)) : null,
+    realtimeMode ? range === 30 ? topRealtime(env, now) : shortRealtime(env, now) : null
+  ]);
+  const pages = await drillPages(env);
+  const articles = articleShares(source, pages);
+  const snapshots = snapshotArticles(pages, snaps, now);
+  const group = groupSources(src.rows).groups.find((g) => g.key === channel);
+  let total = group.views;
+  if (realtimeMode) {
+    const pv = range === 1 ? rt.kpi.pv : rt.series.reduce((sum, x) => sum + (x.min < range ? x.views ?? 0 : 0), 0);
+    total = (pv ?? 0) * group.share;
+  }
+
+  const valueOf = (article, title, liveViews) => {
+    const source = article?.groups.find((x) => x.key === channel);
+    const views = source ? (realtimeMode ? liveViews * source.share : source.views) : null;
+    return { article, title, views, source };
+  };
+  const toItem = ({ article, title, views, source: g }) => {
+    const href = article ? 'https://' + article.host + article.path : '';
+    const snap = snapshots.get(articleId(href));
+    const category = article?.path.split('/')[1];
+    return {
+      title, href, pic: snap?.pic || '',
+      category: Object.hasOwn(CATEGORY, category) ? CATEGORY[category] : '',
+      views, articleShare: g?.share ?? null, channelShare: views != null && total > 0 ? views / total : null,
+      sources: channel === 'social'
+        ? (article?.fbPages || []).map((p) => ({ ...p, posts: snap?.posts.get(p.page) || [] }))
+        : (g?.subs || []).map((s) => ({ name: s.name, views: s.views, share: g.views ? s.views / g.views : 0 }))
+    };
+  };
+
+  let items;
+  if (realtimeMode) {
+    const titles = byTitle(articles);
+    const rangeIndex = ranked.dimensionHeaders?.findIndex((h) => h.name === 'dateRange') ?? -1;
+    const titleIndex = ranked.dimensionHeaders?.findIndex((h) => h.name === 'unifiedScreenName') ?? -1;
+    const index = range === 1 ? '0' : '1';
+    const buckets = new Set(['m' + range, index, 'date_range_' + index]);
+    const live = new Map();
+    for (const row of rows(ranked)) {
+      if (range !== 30 && !buckets.has(dv(row, rangeIndex >= 0 ? rangeIndex : 1))) continue;
+      const title = dv(row, titleIndex >= 0 ? titleIndex : 0);
+      if (!title || title === '(not set)') continue;
+      const article = titles.get(title);
+      const key = article || title;
+      const entry = live.get(key) || { article, title, views: 0 };
+      entry.views += mv(row, 0);
+      live.set(key, entry);
+    }
+    items = [...live.values()].map(({ article, title, views }) => valueOf(article, title, views));
+  } else {
+    items = articles.map((article) => valueOf(article, article.title, 0));
+  }
+  return {
+    view, channel, range, at: now,
+    items: items.filter((x) => x.views === null || x.views > 0)
+      .sort((a, b) => (b.views ?? -1) - (a.views ?? -1)).slice(0, 50).map(toItem)
+  };
+}
+
 export function registerTrends(route) {
   route('GET', /^\/fb\/trends\/fb$/, async (request, env) => {
     try { return ok(request, env, await trendsFb(env)); } catch (e) { if (e instanceof FbSetupError) return fail(request, env, e.code || 'fb_off'); throw e; }
   }, 'report');
   route('GET', /^\/fb\/trends\/site$/, async (request, env) => {
-    const view = new URL(request.url).searchParams.get('view');
+    const params = new URL(request.url).searchParams;
+    const view = params.get('view'), channel = params.get('ch'), range = params.get('r');
     if (view !== 'realtime' && view !== 'today') return fail(request, env, 'bad_request');
-    try { return ok(request, env, await trendsSite(env, view)); } catch (e) {
+    if (channel !== null && !GROUPS.some((g) => g.key === channel)) return fail(request, env, 'bad_request');
+    if (range !== null && (!channel || view !== 'realtime' || !['1', '5', '30'].includes(range))) return fail(request, env, 'bad_request');
+    try {
+      const data = channel ? await trendsChannel(env, view, channel, Number(range || 1)) : await trendsSite(env, view);
+      return ok(request, env, data);
+    } catch (e) {
       if (e instanceof Ga4Error) return fail(request, env, e.code, e.code === 'ga4_error' ? 'GA4 回應錯誤：' + e.message : undefined);
       if (e instanceof FbSetupError) return fail(request, env, e.code || 'fb_off');
       throw e;

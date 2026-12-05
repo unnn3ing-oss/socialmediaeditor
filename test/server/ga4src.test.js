@@ -65,3 +65,26 @@ test('臉書導流依粉專：medium 對粉專 UTM 家族', () => {
     { name: 'tvbsplus', page: '', views: 5 }
   ]);
 });
+
+test('文章依網址彙總，保留標題別名並區分粉專、搜尋與 LINE', async () => {
+  const { articleShares } = await import('../../server/core/ga4src.js');
+  const host = 'news.tvbs.com.tw', path = '/politics/12345';
+  const rows = [
+    ['新聞舊標', 'facebook', 'fbarticlecomments', 30],
+    ['新聞新標', 'facebook', 'fbarticlepic', 40],
+    ['新聞新標', 'm.facebook.com', 'referral', 10],
+    ['新聞新標', 'facebook', 'anotherpic', 5],
+    ['新聞新標', 'google', 'organic', 10],
+    ['新聞新標', 'linenewspush', 'enewsline', 5]
+  ].map(([title, source, medium, views]) => ({ host, path, title, source, medium, views }));
+  const [article] = articleShares(rows, [{ id: '111', short: '新聞', utm: '?utm_medium=fbarticlepic' }]);
+  assert.equal(article.total, 100);
+  assert.deepEqual(article.aliases, ['新聞新標', '新聞舊標']);
+  assert.equal(article.groups.find((g) => g.key === 'social').share, 0.85);
+  assert.equal(article.groups.find((g) => g.key === 'search').subs[0].name, 'Google');
+  assert.equal(article.groups.find((g) => g.key === 'line').subs[0].name, '娛樂');
+  assert.deepEqual(article.fbPages, [
+    { page: '111', name: '新聞', views: 70, share: 70 / 85 },
+    { page: '', name: '未標示粉專', views: 15, share: 15 / 85 }
+  ]);
+});

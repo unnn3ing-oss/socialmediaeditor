@@ -21,6 +21,11 @@ async function setup(t, handlers = {}) {
     'https://oauth2.googleapis.com/token': () => ({ access_token: 'AT', expires_in: 3600 }),
     [DATA + ':runRealtimeReport']: (c) => { ga++; const d = (c.body.dimensions || []).map((x) => x.name).join(',');
       if (d === 'minutesAgo') return { rows: [{ dimensionValues: [{ value: '02' }], metricValues: [{ value: '0' }, { value: '0' }] }, { dimensionValues: [{ value: '01' }], metricValues: [{ value: '2299' }, { value: '50' }] }, { dimensionValues: [{ value: '00' }], metricValues: [{ value: '800' }, { value: '60' }] }] };
+      if (d === 'unifiedScreenName' && c.body.minuteRanges) return {
+        dimensionHeaders: [{ name: 'unifiedScreenName' }, { name: 'dateRange' }],
+        rows: [['台北耶誕季開跑', 'm1', 40], ['台北耶誕季開跑', 'm5', 200], ['改過的標題', 'm1', 20]]
+          .map(([title, range, views]) => ({ dimensionValues: [{ value: title }, { value: range }], metricValues: [{ value: String(views) }] }))
+      };
       if (d === 'unifiedScreenName') return { rows: [{ dimensionValues: [{ value: '台北耶誕季開跑' }], metricValues: [{ value: '300' }] }] };
       return { rows: [{ metricValues: [{ value: '1512' }] }] }; },
     [DATA + ':runReport']: (c) => { ga++; const d = c.body.dimensions.map((x) => x.name).join(',');
@@ -28,6 +33,13 @@ async function setup(t, handlers = {}) {
       if (d === 'hour,sessionSource,sessionMedium') return { rows: [
         ['00', 'facebook', 'fbarticlepic', 600], [HH, 'facebook', 'fbarticlepic', 0], ['00', 'google', 'organic', 200], [HH, 'LineNewsPush', 'enewsline', 100], [HH, '(direct)', '(none)', 100]
       ].map(([h, s, m, v]) => ({ dimensionValues: [{ value: h }, { value: s }, { value: m }], metricValues: [{ value: String(v) }] })) };
+      if (d === 'hostName,pagePath,pageTitle,sessionSource,sessionMedium') return { rows: [
+        ['facebook', 'fbarticlecomments', 45], ['facebook', '(none)', 5],
+        ['google', 'organic', 25], ['line', 'enewsline', 20], ['(direct)', '(none)', 5]
+      ].map(([s, m, v]) => ({
+        dimensionValues: ['news.tvbs.com.tw', '/politics/4046330', '台北耶誕季開跑', s, m].map((value) => ({ value })),
+        metricValues: [{ value: String(v) }]
+      })) };
       if (c.body.dimensionFilter) return { rows: [{ dimensionValues: [{ value: 'news.tvbs.com.tw' }, { value: '/politics/4046330' }], metricValues: [{ value: '400' }] }] };
       return { rows: [{ dimensionValues: [{ value: 'news.tvbs.com.tw' }, { value: '/politics/4046330' }, { value: '台北耶誕季開跑' }], metricValues: [{ value: '1000' }] }] }; },
     ...handlers
@@ -146,4 +158,49 @@ test('trends/site 今天：每小時對 7 日均值、來源實數、粉專導�
   assert.deepEqual(a.posted, ['111']);
   assert.deepEqual(a.todo.sort(), ['222', '333']);
   assert.equal((await call('/fb/trends/site?view=x')).status, 400);
+});
+
+test('渠道明細：GA4 推估、今天實數、未標示粉專與巡檢快照共用快取', async (t) => {
+  const { env, call, ga } = await setup(t, { 'GET /me/accounts': () => { throw new Error('明細不可打臉書 API'); } });
+  await linkGa4(env);
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS fb_pages (id TEXT PRIMARY KEY, short TEXT NOT NULL DEFAULT '', utm TEXT NOT NULL DEFAULT '', utm_text TEXT NOT NULL DEFAULT '', rd TEXT NOT NULL DEFAULT '', ord INTEGER NOT NULL DEFAULT 999, show INTEGER NOT NULL DEFAULT 1, updated INTEGER NOT NULL DEFAULT 0)").run();
+  await env.DB.prepare("INSERT INTO fb_pages (id, short, utm, updated) VALUES ('111', '新聞', '?utm_medium=fbarticlepic', 0)").run();
+  await seedSnap(env, '111', [
+    P('111_1', { url: '4046330', pic: 'https://example.com/news.jpg', views: 192 }),
+    P('111_2', { url: '4046330', created: Date.now() - 25 * 3600e3 }),
+    P('111_3', { url: '123' })
+  ]);
+  const rt = '/fb/trends/site?view=realtime';
+  const td = '/fb/trends/site?view=today';
+  await call(rt);
+  const before = ga();
+  const response = await call(rt + '&ch=social&r=1');
+  assert.equal(response.status, 200);
+  assert.equal(ga() - before, 2, '新增即時時段與文章來源查詢各一次');
+  const [a, unmatched] = response.body.data.items;
+  assert.equal(a.title, '台北耶誕季開跑');
+  assert.equal(a.views, 20);
+  assert.equal(a.articleShare, 0.5);
+  assert.equal(a.channelShare, 20 / (2299 * 0.6));
+  assert.equal(a.category, '政治');
+  assert.equal(a.pic, 'https://example.com/news.jpg');
+  assert.deepEqual(a.sources, [
+    { name: '新聞', page: '111', views: 45, share: 0.9, posts: [
+      { title: '標題111_1', views: 192, href: 'https://www.facebook.com/111/posts/1' }
+    ] },
+    { name: '未標示粉專', page: '', views: 5, share: 0.1, posts: [] }
+  ]);
+  assert.equal(unmatched.title, '改過的標題');
+  assert.equal(unmatched.views, null);
+  assert.equal((await call(rt + '&ch=social&r=5')).body.data.items[0].views, 100);
+  assert.equal((await call(rt + '&ch=social&r=30')).body.data.items[0].views, 150);
+  const search = (await call(td + '&ch=search')).body.data.items[0];
+  assert.equal(search.views, 25);
+  assert.deepEqual(search.sources, [{ name: 'Google', views: 25, share: 1 }]);
+  assert.equal((await call(td + '&ch=line')).body.data.items[0].sources[0].name, '娛樂');
+  assert.deepEqual((await call(td + '&ch=direct')).body.data.items[0].sources, []);
+  assert.equal(ga() - before, 2, '切不同渠道與時段共用快取');
+  for (const path of [rt + '&ch=bad', rt + '&ch=line&r=15', rt + '&r=5', td + '&ch=line&r=5']) {
+    assert.equal((await call(path)).status, 400);
+  }
 });
