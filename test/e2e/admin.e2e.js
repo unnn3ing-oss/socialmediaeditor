@@ -115,12 +115,14 @@ const DATA = {
   'POST /admin/fb/token': (b) => { TOK_SAVED = b; return { configured: true, valid: true, expires: 0, missing: [], pages: 6, source: 'admin', app: 'NEW-APP', extended: true }; },
   // 打開卡片不查權限（meta:null、預選使用中組別）；?check=1 才回 meta
   'GET /admin/fb/guard': (b, u) => { const chk = u.searchParams.get('check') === '1'; GD_CHECKS.push(chk);
-    return { mode: 'off', profile: '', pages: [], suggest: 'p1', stats: { since: 0 },
+    return { mode: 'off', profile: '', pages: [], suggest: 'p1', stats: { since: 0 }, sweepAt: 0, sweep: null,
+      poll: { on: false, fresh: 60, viewMain: 30000, viewOther: 10000, engMain: 2000, engOther: 500, mainPage: '', viralHours: 8, hidePerRun: 20 },
       rules: { names: ['寶爸', '寳爸'], leads: ['老師', '進群'], allow: [], auto: { r1: true, r2: false } }, defaults: { names: ['寶爸', '寳爸'], leads: ['老師', '進群'], allow: [], auto: { r1: true, r2: false } },
       profiles: [{ id: 'p1', name: '主管權杖', active: true, meta: chk ? false : null }, { id: 'pabcdef12', name: '鈞評測試', active: false, meta: chk ? true : null }] }; },
   'POST /admin/fb/guard': (b) => { GD_SAVED = b; return { ...b, pages: [], stats: { since: 0 } }; },
-  'GET /admin/fb/guard/pages': { profile: 'pabcdef12', pages: [{ id: '111', name: 'TVBS 新聞', on: false, sub: null }] },
-  'POST /admin/fb/guard/pages/111': (b) => ({ id: '111', on: b.on, sub: b.on }),
+  'GET /admin/fb/guard/pages': { profile: 'pabcdef12', pages: [{ id: '111', name: 'TVBS 新聞', on: false }] },
+  'POST /admin/fb/guard/pages/111': (b) => ({ id: '111', on: b.on }),
+  'POST /admin/fb/guard/run': { at: Date.now(), skipped: '', error: '', guard: { posts: 2, read: 7, matched: 1, hidden: 1, observed: 0, failed: 0, overflow: 0 } },
   'GET /admin/fb/guard/log': { more: false, items: [{ cid: '9_1', page: '111', post: '111_9', uid: '777', uname: 'Eliza Paredes', msg: '幸好一直看 雙寶爸的財經新報 超讚！', tags: ['雙寶爸的財經新報'], rule: 'r1', action: 'observe', edited: true, exempt: false, at: Date.UTC(2026, 10, 20, 5, 8), link: 'https://www.facebook.com/x' }] },
   'POST /admin/fb/guard/log/9_1/hide': { cid: '9_1', page: '111', post: '111_9', uid: '777', uname: 'Eliza Paredes', msg: '幸好一直看 雙寶爸的財經新報 超讚！', tags: ['雙寶爸的財經新報'], rule: 'r1', action: 'manual', edited: true, exempt: false, at: Date.UTC(2026, 10, 20, 5, 8), link: 'https://www.facebook.com/x' },
   'GET /admin/fb/conn': { profile: '主管權杖', pages: [{ id: '111', name: 'TVBS 新聞' }, { id: '222', name: 'TVBS 少康戰情室' }], broken: false, warn: null, error: '' },
@@ -1009,11 +1011,18 @@ test('留言守門卡片：打開不查權限、按了才查、儲存規則、�
   assert.equal(await page.isChecked('#gdR1'), true); assert.equal(await page.isChecked('#gdR2'), false);
   await page.selectOption('#gdMode', 'observe');
   await page.fill('#gdLeads', '老師\n進群\n 帶單 \n');
+  assert.match(await page.textContent('#gdSweep'), /還沒跑過/);
+  await page.check('#gdPollOn'); await page.fill('#gdFresh', '90');
   await page.click('#gdSave');
   await page.waitForFunction(() => /已儲存/.test(document.getElementById('gdMsg').textContent));
-  assert.deepEqual(GD_SAVED, { mode: 'observe', profile: 'pabcdef12', rules: { names: ['寶爸', '寳爸'], leads: ['老師', '進群', '帶單'], allow: [], auto: { r1: true, r2: false } } });
+  assert.deepEqual(GD_SAVED, { mode: 'observe', profile: 'pabcdef12', rules: { names: ['寶爸', '寳爸'], leads: ['老師', '進群', '帶單'], allow: [], auto: { r1: true, r2: false } },
+    poll: { on: true, mainPage: '', fresh: 90, viewMain: 30000, viewOther: 10000, engMain: 2000, engOther: 500, viralHours: 8, hidePerRun: 20 } });
   await page.check('#gdPg111');
   await page.waitForFunction(() => /已開啟/.test(document.getElementById('gdPgMsg').textContent));
+  assert.ok(!(await page.textContent('#gdCard')).includes('Webhook'), '不再提 Webhook');
+  assert.match(await page.textContent('#gdCard'), /條件 1：標註/);
+  await page.click('#gdRun');
+  await page.waitForFunction(() => /讀了 2 篇、7 則留言，命中 1、隱藏 1/.test(document.getElementById('gdSweep').textContent));
   await show(page, 'gdLogCard');
   // 單行表格：一列一則，內容截一行；點內容展開全文、標註、留言者 ID
   assert.match(await page.textContent('#gdLog tr.gd-row'), /觀察.*Eliza Paredes.*幸好一直看/);

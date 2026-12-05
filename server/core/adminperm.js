@@ -22,7 +22,7 @@ export const ROUTES = [
   [/^\/admin\/threads\/settings$/, 'thacct'],
   [/^\/admin\/ga4\/(conn|app|auth|disconnect)$/, 'ga4conn'],
   [/^\/admin\/fb\/conn$/, 'fbstate'],
-  [/^\/admin\/fb\/guard(\/pages(\/\d{1,30})?|\/log(\/\d{1,30}(_\d{1,30})?\/(hide|unhide))?)?$/, 'guard'],
+  [/^\/admin\/fb\/guard(\/run|\/pages(\/\d{1,30})?|\/log(\/\d{1,30}(_\d{1,30})?\/(hide|unhide))?)?$/, 'guard'],
   [/^\/admin\/fb\/usage(\/refresh)?$/, 'usage'],
   [/^\/admin\/fb\/pages$/, 'pages'],
   [/^\/admin\/fb\/(presets|warnings)$/, 'presets'],

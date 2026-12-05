@@ -1,13 +1,14 @@
 // 留言守門（設計 docs/superpowers/specs/2026-11-20-comment-guard-design.md）
-//   Webhook（/fbhook）收到粉專 feed 的留言新增／編輯 → 文字預篩（不打 API）→ 命中才讀留言標註 → 規則判斷 → 記錄或隱藏
+//   2026-12-04 起改排程巡檢（不再用 Webhook）：每 4 分鐘跟著 sweep.js 讀規則 1 新文、規則 2 爆文的新留言 → 條件判斷 → 記錄或隱藏
 //   設定 D1 fb_settings k='guard'；統計 k='guard_stats'；紀錄表 fb_guard_log（30 天清除）
 //   權杖固定用「守門用組別」（不跟著發文使用中組別切換）
 //   管理路由 /admin/fb/guard*（卡片 guard，掛在 core/admin.js 的 adminExtras）
 import { ok, fail, readBody } from '../core/http.js';
-import { graph, GraphError } from './graph.js';
+import { graph, GraphError, isRateLimit } from './graph.js';
 import { activePageTokens, FbSetupError } from './pages.js';
-import { forProfile, readProfiles, userToken, appCred, PROFILE_ID_RE } from './tokenstore.js';
-import { readUsage } from './usage.js';
+import { forProfile, readProfiles, userToken, PROFILE_ID_RE } from './tokenstore.js';
+import { setGuardHook, readTrendCfg, readSweepState, sweep } from './sweep.js';
+import { baseOf, label, hotIdsOf, isViral } from './trendcalc.js';
 import { audit } from '../core/staff.js';
 import { ensureSettings, ensureOnce, cached, forget } from '../core/once.js';
 
@@ -19,8 +20,6 @@ export const MAX_ITEM_LEN = 20;
 export const MAX_MSG = 500;
 export const KEEP_DAYS = 30;
 const DAY = 86400000;
-const BUSY_PCT = 90;
-const RECENT_MS = 10 * 60 * 1000;
 export const DEFAULT_RULES = {
   names: ['寶爸', '寳爸'],
   leads: ['老師', '進群', '交流群', '選股', '飆股', '獲利', '追蹤', '帶單', '理財群'],
@@ -95,11 +94,12 @@ export async function readGuard(env) {
     mode: o && MODES.includes(o.mode) ? o.mode : 'off',
     profile: o && PROFILE_ID_RE.test(String(o.profile || '')) ? String(o.profile) : '',
     pages: o && Array.isArray(o.pages) ? o.pages.map(String).filter((x) => ID_RE.test(x)).slice(0, 100) : [],
-    rules
+    rules,
+    poll: (o && cleanPoll({ ...GUARD_POLL, ...(o.poll || {}) })) || { ...GUARD_POLL }
   };
 }
 export async function saveGuard(env, cfg) { await writeRow(env, KEY, cfg); forget(env.DB, 'guardCfg'); }
-// Webhook 每則推送都要讀設定：快取 60 秒（同一執行個體存檔立即生效，其他最多慢 60 秒）
+// 巡檢每輪都要讀設定：快取 60 秒（同一執行個體存檔立即生效，其他最多慢 60 秒）
 export const CFG_CACHE_MS = 60 * 1000;
 const readGuardCached = (env) => cached(env.DB, 'guardCfg', CFG_CACHE_MS, () => readGuard(env));
 
@@ -110,15 +110,6 @@ export async function readStats(env) {
   for (const k of STAT_KEYS) out[k] = Number(o[k]) || 0;
   return out;
 }
-async function bump(env, key) {
-  try {
-    const s = await readStats(env);
-    if (!s.since) s.since = Date.now();
-    s[key] = (s[key] || 0) + 1;
-    await writeRow(env, STATS_KEY, s);
-  } catch { /* 統計失敗不影響 */ }
-}
-
 // ---- 紀錄表 ----
 const LOG_SQL = 'CREATE TABLE IF NOT EXISTS fb_guard_log (cid TEXT PRIMARY KEY, page TEXT NOT NULL, post TEXT, uid TEXT, uname TEXT, msg TEXT, tags TEXT, rule TEXT, action TEXT NOT NULL, edited INTEGER NOT NULL DEFAULT 0, exempt INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, link TEXT)';
 async function ensureLog(env) { await ensureOnce(env.DB, LOG_SQL); }
@@ -146,76 +137,142 @@ export async function guardProfile(env, cfg) { return cfg.profile || (await read
 async function guardTokens(env, cfg) {
   try { return await activePageTokens(forProfile(env, await guardProfile(env, cfg))); } catch (e) { if (e instanceof FbSetupError) return new Map(); throw e; }
 }
-// 用量 ≥90% 或 10 分鐘內被限流 → 先不讀留言（不影響排程發布）
-async function busy(env, page, now = Date.now()) {
-  const u = await readUsage(env);
-  const fresh = (x) => x && now - (Number(x.at) || 0) < RECENT_MS;
-  const peak = (x) => Math.max(x.callCount || 0, x.totalTime || 0, x.totalCputime || 0);
-  if (fresh(u.throttle)) return true;
-  if (fresh(u.app) && peak(u.app) >= BUSY_PCT) return true;
-  const p = u.pages && u.pages[page];
-  return !!(fresh(p) && peak(p) >= BUSY_PCT);
+// ---- 排程巡檢（每 4 分鐘，sweep.js 呼叫；設計 2026-12-04-trends-guard-poll-design.md §6）----
+// 規則 1＝新文（發文 ≤ fresh 分鐘）、規則 2＝爆文（瀏覽／互動門檻或趨勢飆升，列入 viralHours 小時後移出）
+export const GUARD_POLL = { on: false, fresh: 60, viewMain: 30000, viewOther: 10000, engMain: 2000, engOther: 500, mainPage: '', viralHours: 8, hidePerRun: 20 };
+const intIn = (v, lo, hi) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : null; };
+// 管理頁送來的巡檢設定；不合格回 null
+export function cleanPoll(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = {
+    on: raw.on === true,
+    fresh: intIn(raw.fresh, 15, 180), viralHours: intIn(raw.viralHours, 1, 24), hidePerRun: intIn(raw.hidePerRun, 1, 50),
+    viewMain: intIn(raw.viewMain, 0, 1e9), viewOther: intIn(raw.viewOther, 0, 1e9), engMain: intIn(raw.engMain, 0, 1e9), engOther: intIn(raw.engOther, 0, 1e9),
+    mainPage: String(raw.mainPage || '')
+  };
+  if (Object.values(o).some((v) => v === null) || (o.mainPage && !ID_RE.test(o.mainPage))) return null;
+  return o;
+}
+const COMMENT_FIELDS = 'id,created_time,message,message_tags,from,is_hidden,permalink_url';
+const tms = (s) => { const t = Date.parse(String(s || '').replace(/\+0000$/, 'Z')); return Number.isFinite(t) ? t : 0; };
+
+// 命中一則留言：依模式隱藏或觀察，寫紀錄。回 action；已處理過（隱藏、手動、豁免）回 ''
+async function applyHit(env, cfg, page, cm, j, post, pt, canHide) {
+  const prev = await getLog(env, String(cm.id));
+  if (prev && (prev.exempt || prev.action === 'hidden' || prev.action === 'manual')) return '';
+  let action = 'observe';
+  if (cfg.mode === 'hide' && cfg.rules.auto[j.rule] && canHide) {
+    try { await graph(env, 'POST', '/' + cm.id, { is_hidden: 'true' }, pt.token); action = 'hidden'; } catch (err) { if (!(err instanceof GraphError)) throw err; action = 'failed'; }
+  }
+  const from = cm.from || {};
+  await upsertLog(env, {
+    cid: String(cm.id), page, post, uid: String(from.id || ''), uname: String(from.name || ''), msg: String(cm.message || ''), tags: j.tags, rule: j.rule, action,
+    edited: !!(prev && prev.edited), link: typeof cm.permalink_url === 'string' && /^https:\/\//.test(cm.permalink_url) ? cm.permalink_url.slice(0, 300) : null
+  });
+  return action;
 }
 
-// ---- Webhook 事件 ----
-// body＝已驗過簽章的 Webhook 內容；錯誤不往外丟
-export async function guardEvent(env, body) {
-  if (!env.DB || !body || body.object !== 'page' || !Array.isArray(body.entry)) return;
-  let cfg;
-  try { cfg = await readGuardCached(env); } catch { return; }
-  if (cfg.mode === 'off') return;
-  for (const e of body.entry.slice(0, 50)) {
-    const page = String(e && e.id || '');
-    if (!cfg.pages.includes(page)) continue;
-    for (const c of Array.isArray(e.changes) ? e.changes.slice(0, 50) : []) {
-      try { await handleChange(env, cfg, page, c); } catch { /* 單則失敗不影響其他 */ }
+// 巡檢掛點：模式不是關、巡檢開著、有打開粉專才跑
+export async function guardPollEnabled(env) {
+  const cfg = await readGuardCached(env);
+  return cfg.mode !== 'off' && cfg.poll.on && cfg.pages.length > 0;
+}
+
+// ctx：{ snaps: Map<page, Post[]>（這輪剛更新、會原地改 gc／gcCount／viral）, budget, now }
+export async function sweepComments(env, ctx) {
+  const { snaps, budget, now } = ctx;
+  const res = { posts: 0, read: 0, matched: 0, hidden: 0, observed: 0, failed: 0, overflow: 0, changed: [] };
+  budget.take();
+  const cfg = await readGuardCached(env);
+  const g = cfg.poll;
+  const pages = cfg.pages.filter((id) => snaps.has(id));
+  if (!pages.length) return res;
+  budget.take(3);
+  const tokens = await guardTokens(env, cfg);
+  budget.take();
+  const tcfg = await readTrendCfg(env);
+  const main = g.mainPage && cfg.pages.includes(g.mainPage) ? g.mainPage : cfg.pages[0];
+  const changed = new Set();
+  const queue = [];
+  for (const page of pages) {
+    const pt = tokens.get(page);
+    if (!pt) continue;
+    const posts = snaps.get(page);
+    const base = baseOf(snaps.get('base:' + page));
+    const hot = hotIdsOf(posts);
+    for (const p of posts) {
+      const fresh = now - p.created <= g.fresh * 60000;
+      let viral = false;
+      if (!fresh && !(p.viral && p.viral.out)) {
+        if (p.viral && p.viral.since) {
+          if (now - p.viral.since > g.viralHours * 3600000) { p.viral = { ...p.viral, out: true }; changed.add(page); } else viral = true;
+        } else if (isViral(p, g, page === main, label(p, base, tcfg, hot, now))) { p.viral = { since: now }; changed.add(page); viral = true; }
+      }
+      if (!fresh && !viral) continue;
+      if (p.gc && p.ccount === p.gcCount) continue;   // 留言數沒變：不讀
+      queue.push({ page, pt, p, fresh, add: (p.ccount || 0) - (p.gcCount || 0) });
     }
   }
+  queue.sort((a, b) => (b.fresh - a.fresh) || (b.add - a.add));
+  let hides = 0;
+  for (let i = 0; i < queue.length; i++) {
+    const { page, pt, p, fresh } = queue[i];
+    if (budget.left < 4) { res.overflow += queue.length - i; break; }
+    budget.take();
+    let list;
+    try {
+      const d = await graph(env, 'GET', '/' + p.id + '/comments', { filter: 'stream', order: 'reverse_chronological', limit: 50, fields: COMMENT_FIELDS }, pt.token);
+      list = (d && Array.isArray(d.data)) ? d.data : [];
+      // 整頁都比上次巡到的新：新文（或巡過的貼文）再翻 1 頁；預算不夠記漏抓
+      const next = d && d.paging && d.paging.cursors && d.paging.cursors.after;
+      if (list.length >= 50 && next && list.every((c) => tms(c.created_time) > p.gc) && (p.gc || fresh)) {
+        if (budget.left >= 5 && budget.take()) {
+          const d2 = await graph(env, 'GET', '/' + p.id + '/comments', { filter: 'stream', order: 'reverse_chronological', limit: 50, fields: COMMENT_FIELDS, after: next }, pt.token);
+          list = list.concat((d2 && Array.isArray(d2.data)) ? d2.data : []);
+        } else res.overflow++;
+      }
+    } catch (e) {
+      if (!(e instanceof GraphError)) throw e;
+      if (isRateLimit(e)) break;
+      continue;
+    }
+    res.posts++;
+    // 由舊到新處理；隱藏到上限就停在這裡（gc 只推到處理完的那則，下輪接著）
+    const todo = list.filter((c) => c && c.id && tms(c.created_time) >= p.gc).sort((a, b) => tms(a.created_time) - tms(b.created_time));
+    let gc = p.gc, stopped = false;
+    for (const c of todo) {
+      res.read++;
+      const j = c.is_hidden ? { hit: false } : judge(c, cfg.rules, page);
+      if (j.hit) {
+        const wantHide = cfg.mode === 'hide' && cfg.rules.auto[j.rule];
+        if (wantHide && hides >= g.hidePerRun) { stopped = true; break; }
+        if (budget.left < 3) { stopped = true; res.overflow++; break; }
+        budget.take(wantHide ? 3 : 2);
+        const a = await applyHit(env, cfg, page, c, j, p.id, pt, true);
+        if (a) {
+          res.matched++;
+          if (a === 'hidden') { res.hidden++; hides++; } else if (a === 'failed') res.failed++; else res.observed++;
+        }
+      }
+      gc = Math.max(gc, tms(c.created_time));
+    }
+    if (gc !== p.gc) p.gc = gc;
+    if (!stopped) p.gcCount = p.ccount;
+    if (!p.gc) p.gc = now;   // 沒有留言也記巡過
+    changed.add(page);
+  }
+  res.changed = [...changed];
+  if (res.posts && budget.take(2)) {
+    try {
+      const s = await readStats(env);
+      if (!s.since) s.since = now;
+      s.checked += res.posts; s.observe += res.observed; s.hidden += res.hidden; s.failed += res.failed;
+      await writeRow(env, STATS_KEY, s);
+    } catch { /* 統計失敗不影響 */ }
+  }
+  return res;
 }
-
-async function handleChange(env, cfg, page, c) {
-  const v = c && c.field === 'feed' && c.value;
-  if (!v || v.item !== 'comment' || !['add', 'edited'].includes(v.verb)) return;
-  const cid = String(v.comment_id || '');
-  if (!CID_RE.test(cid)) return;
-  if (v.from && v.from.id && String(v.from.id) === page) return;   // 粉專自己
-  if (typeof v.message !== 'string') { await bump(env, 'noText'); return; }   // 沒附文字：不讀（避免大量呼叫）
-  const pf = prefilter(v.message, cfg.rules);
-  if (!pf && v.verb === 'add') return;                            // 新留言沒命中：不必讀紀錄表（結果相同）
-  const prev = await getLog(env, cid);
-  if (prev && prev.exempt) return;                                // 手動取消隱藏過
-  if (prev && (prev.action === 'hidden' || prev.action === 'manual')) {   // 已經隱藏：再編輯也不必再讀
-    if (v.verb === 'edited' && !prev.edited) await env.DB.prepare('UPDATE fb_guard_log SET edited = 1 WHERE cid = ?').bind(cid).run();
-    return;
-  }
-  if (!pf) {
-    if (prev && v.verb === 'edited') await env.DB.prepare('UPDATE fb_guard_log SET edited = 1 WHERE cid = ?').bind(cid).run();
-    return;
-  }
-  if (await busy(env, page)) { await bump(env, 'skipped'); return; }
-  const tokens = await guardTokens(env, cfg);
-  const pt = tokens.get(page);
-  if (!pt) return;
-  await bump(env, 'checked');
-  const cm = await graph(env, 'GET', '/' + cid, { fields: 'message,message_tags,from,is_hidden,permalink_url' }, pt.token);
-  const j = judge(cm, cfg.rules, page);
-  if (!j.hit) {
-    if (prev && v.verb === 'edited') await env.DB.prepare('UPDATE fb_guard_log SET edited = 1 WHERE cid = ?').bind(cid).run();
-    return;
-  }
-  let action = 'observe';
-  if (cm.is_hidden) action = 'hidden';
-  else if (cfg.mode === 'hide' && cfg.rules.auto[j.rule]) {
-    try { await graph(env, 'POST', '/' + cid, { is_hidden: 'true' }, pt.token); action = 'hidden'; } catch (err) { if (!(err instanceof GraphError)) throw err; action = 'failed'; }
-  }
-  const from = (cm && cm.from) || v.from || {};
-  await upsertLog(env, {
-    cid, page, post: String(v.post_id || ''), uid: String(from.id || ''), uname: String(from.name || ''),
-    msg: String(cm.message != null ? cm.message : v.message), tags: j.tags, rule: j.rule, action,
-    edited: v.verb === 'edited' || !!(prev && prev.edited), link: typeof cm.permalink_url === 'string' && /^https:\/\//.test(cm.permalink_url) ? cm.permalink_url.slice(0, 300) : null
-  });
-  await bump(env, action);
-}
+setGuardHook({ enabled: guardPollEnabled, run: sweepComments });
 
 // ---- 管理路由 ----
 async function readJson(request, max) {
@@ -260,7 +317,7 @@ export async function adminGuard(request, env, path, who) {
       if (check) profiles = await profileInfo(env);
       else { const st = await readProfiles(env); profiles = st.list.map((p) => ({ id: p.id, name: p.name, active: p.id === st.active, meta: null })); }
       const suggest = cfg.profile || (profiles.find((p) => p.meta) || profiles.find((p) => p.active) || {}).id || '';
-      return ok(request, env, { ...cfg, profiles, suggest, stats: await readStats(env), defaults: DEFAULT_RULES });
+      return ok(request, env, { ...cfg, profiles, suggest, stats: await readStats(env), defaults: DEFAULT_RULES, pollDefaults: GUARD_POLL, sweep: (await readSweepState(env)).guard || null, sweepAt: (await readSweepState(env)).at || 0 });
     }
     if (path === '/admin/fb/guard' && request.method === 'POST') {
       const b = await readJson(request, 16384);
@@ -269,30 +326,23 @@ export async function adminGuard(request, env, path, who) {
       const profile = String(b.profile || '');
       if (!PROFILE_ID_RE.test(profile) || !(await readProfiles(env)).list.some((p) => p.id === profile)) return fail(request, env, 'bad_request', '找不到這個組別。');
       const cur = await readGuard(env);
-      const next = { mode: b.mode, profile, pages: profile === cur.profile ? cur.pages : [], rules };
+      const poll = b.poll === undefined ? cur.poll : cleanPoll(b.poll);
+      if (!poll) return fail(request, env, 'bad_request', '巡檢設定超出範圍：新文 15～180 分鐘、爆文列入 1～24 小時、每輪隱藏 1～50 則。');
+      const next = { mode: b.mode, profile, pages: profile === cur.profile ? cur.pages : [], rules, poll };
       await saveGuard(env, next);
-      if (cur.mode !== next.mode) await audit(env, who, 'guard_mode', '', '', 'mode=' + next.mode);
+      if (cur.mode !== next.mode || cur.poll.on !== poll.on) await audit(env, who, 'guard_mode', '', '', 'mode=' + next.mode + ' poll=' + (poll.on ? 'on' : 'off'));
       return ok(request, env, { ...next, stats: await readStats(env) });
     }
     if (path === '/admin/fb/guard/pages' && request.method === 'GET') {
       const cfg = await readGuard(env);
       const pid = await guardProfile(env, cfg);
       const tokens = await guardTokens(env, cfg);
-      const check = new URL(request.url).searchParams.get('check') === '1';
-      const cred = check ? await appCred(forProfile(env, pid)).catch(() => null) : null;
-      const out = [];
-      for (const p of tokens.values()) {
-        let sub = null;
-        if (check) {
-          try {
-            const d = await graph(env, 'GET', '/' + p.id + '/subscribed_apps', {}, p.token);
-            const list = Array.isArray(d && d.data) ? d.data : [];
-            sub = list.some((a) => (!cred || !cred.appId || String(a.id) === String(cred.appId)) && Array.isArray(a.subscribed_fields) && a.subscribed_fields.includes('feed'));
-          } catch { sub = null; }
-        }
-        out.push({ id: p.id, name: p.name, on: cfg.pages.includes(p.id), sub });
-      }
+      const out = [...tokens.values()].map((p) => ({ id: p.id, name: p.name, on: cfg.pages.includes(p.id) }));
       return ok(request, env, { profile: pid, pages: out });
+    }
+    if (path === '/admin/fb/guard/run' && request.method === 'POST') {
+      const st = await sweep(env, Date.now(), { force: true });
+      return ok(request, env, { at: st.at, skipped: st.skipped, error: st.error, guard: st.guard || null });
     }
     let m = /^\/admin\/fb\/guard\/pages\/(\d{1,30})$/.exec(path);
     if (m && request.method === 'POST') {
@@ -301,12 +351,10 @@ export async function adminGuard(request, env, path, who) {
       const cfg = await readGuard(env);
       const pt = (await guardTokens(env, cfg)).get(m[1]);
       if (!pt) return fail(request, env, 'bad_request', '守門用組別沒有這個粉專的權杖。');
-      if (b.on) await graph(env, 'POST', '/' + m[1] + '/subscribed_apps', { subscribed_fields: 'feed' }, pt.token);
-      else await graph(env, 'DELETE', '/' + m[1] + '/subscribed_apps', {}, pt.token);
       const fresh = await readGuard(env);
       fresh.pages = b.on ? [...new Set([...fresh.pages, m[1]])] : fresh.pages.filter((x) => x !== m[1]);
       await saveGuard(env, fresh);
-      return ok(request, env, { id: m[1], on: b.on, sub: b.on });
+      return ok(request, env, { id: m[1], on: b.on });
     }
     if (path === '/admin/fb/guard/log' && request.method === 'GET') {
       const q = new URL(request.url).searchParams;
