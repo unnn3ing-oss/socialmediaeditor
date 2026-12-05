@@ -15,11 +15,13 @@ function fakeR2() {
       const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
       store.set(key, { key, bytes, uploaded: new Date(), httpMetadata: opts.httpMetadata || {}, customMetadata: opts.customMetadata || {} });
     },
-    async get(key) {
+    async get(key, opts = {}) {
       const e = store.get(key);
       if (!e) return null;
+      const r = opts.range;   // R2 的 { offset, length }
+      const bytes = r ? e.bytes.subarray(r.offset || 0, r.length === undefined ? undefined : (r.offset || 0) + r.length) : e.bytes;
       return Object.assign(view(e), {
-        body: new Blob([e.bytes]).stream(),
+        body: new Blob([bytes]).stream(),
         arrayBuffer: async () => e.bytes.slice().buffer
       });
     },

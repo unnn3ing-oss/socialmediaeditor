@@ -1,0 +1,32 @@
+# IG 400 修正＋影片只傳一次（IG 用 file_url 自己抓）
+- 狀態：進行中　- 分支：claude/zealous-pascal-4a6tna　- 最後更新：2026-12-05
+- 使用者原始需求：IG「112MB 處上傳失敗：臉書上傳失敗（HTTP 400）」；計時顯示臉書 1 分 44 秒（傳到伺服器 65 秒｜轉給臉書 38 秒）、IG 又 1 分 48 秒。使用者選「2」＝修 400＋方案 F。
+
+## 已定案的決定
+| 項目 | 決定 | 理由 |
+|---|---|---|
+| 400 原因顯示 | `ruploadPart` 讀官方失敗格式 `debug_info{retriable,type,message}` | 官方文件（resumable-uploads）有寫，程式只讀 error |
+| 失敗接續 | 失敗時查 `GET /{container}?fields=video_status` 的 `uploading_phase.bytes_transferred`：≥這段尾＝當成功、介於＝從那裡接、retriable 再試一次 | 官方文件寫的接續方法 |
+| 重新上傳 IG | 從 bytes_transferred 接續（讀不到才用 next_start） | 同上 |
+| 方案 F | 有勾 IG（≤300MB）時臉書分段帶 `keep=1`，後端每段另存 R2 `tmp/igv/<HMAC>/<start 12 位>`；IG start 時檔案完整就 rupload `file_url`＝`/pubv/<HMAC>.mp4`（Worker 依序串接 R2 物件，支援 Range）；不完整、file_url 失敗、重新上傳 IG（noUrl）→ 照舊瀏覽器分段 | 使用者上傳頻寬是瓶頸（約 2.1MB/秒），IG 重傳 108 秒；cover_url 已證實 IG 抓得到我們的 R2 網址 |
+| IG 等臉書傳完 | 前端 startIg：有 keep 且臉書還在上傳就等傳完再 start | 否則 R2 不完整 |
+| 清除 | 該 ref 的 IG 全部結束就刪；cron 刪超過 1 天 | R2 免費 10GB |
+
+## 做法（改哪裡）
+| 檔案 | 內容 | 狀態 |
+|---|---|---|
+| `server/fb/video.js` `ruploadPart` | debug_info 解析、retriable、原文 | ⬜ |
+| `server/core/pubvideo.js`（新） | keepChunk／fullVideo／handlePubVideo／dropVideo／cleanupVideo | ⬜ |
+| `server/fb/index.js` | chunk 帶 keep 時另存（不走串流） | ⬜ |
+| `server/index.js` | `/pubv/` 路由、cron 清除 | ⬜ |
+| `server/fb/ig.js` | chunkIg 失敗查 video_status；startIg file_url＋接續；結束刪暫存 | ⬜ |
+| `tools/fbvideo/app.js`、`ig.js` | chunk 帶 keep；IG 等臉書傳完；retry 帶 noUrl；顯示「Instagram 從伺服器取檔」 | ⬜ |
+| 測試 | ig.test.js、新 pubvideo 測試、fbvideo e2e | ⬜ |
+
+## 下一步
+- [ ] 上表
+- [ ] npm test、fbvideo e2e、獨立審查
+- [ ] 使用者確認後「推」；後端部署（正式＋測試）後實測有勾 IG 的影片
+
+## 注意事項
+- 未實測：IG 抓 Worker 串接網址的速度與是否用 Range；Workers 免費方案每請求子請求上限（R2 get 每段一次，300MB／8MB≈38 次）。
