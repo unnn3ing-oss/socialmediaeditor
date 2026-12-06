@@ -33,13 +33,17 @@ async function ensure(env) {
 // a＝{ seq, error, failed }：寫成 open（狀態有變一律回到未處理）
 // a＝null：retry＝{ uid, name }（重新留言後解決）→ 有通知就改 handled(retry)；canceled＝整則取消 → 刪除；
 //          其他（自動重試成功）→ 只刪 open 的（發文者已讀過的留給看全部的人）
-export async function setNotice(env, { postId, pageId, kind, by, title }, a, { retry = null, canceled = false } = {}) {
+export async function setNotice(env, { postId, pageId, kind, by, title }, a, { retry = null, canceled = false, missing = false } = {}) {
   if (!env.DB) return;
   await ensure(env);
   const id = String(postId);
   if (!a) {
     // 整則取消、自動恢復：錯誤紀錄還沒處理的一起結案（記「系統」），管理頁才不會一直顯示未處理
     if (canceled) { await run(env, 'DELETE FROM fb_notices WHERE post_id = ?', id); await setLogState(env, id, 'closed', { uid: 'system', name: '系統（貼文已取消）' }, ['open']); return; }
+    if (missing) {
+      await run(env, "DELETE FROM fb_notices WHERE post_id = ? AND state = 'open'", id);
+      return;
+    }
     if (retry) {
       await run(env, "UPDATE fb_notices SET state = 'handled', how = 'retry', hby = ?, hname = ?, hat = ? WHERE post_id = ?", String(retry.uid || ''), String(retry.name || ''), Date.now(), id);
       await setLogState(env, id, 'retry', retry, ['open', 'read']);

@@ -123,10 +123,12 @@ test('臉書時間是 ISO 字串也能比對', async (t) => {
 
 test('留言 100-33、查貼文也不存在（HTTP 404）→ canceled，操作紀錄記一筆', async (t) => {
   const { f, obj, post, env } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': () => gErr(100, 404, 'does not exist') });
+  const { setNotice } = await import('../../server/fb/notices.js');
+  await setNotice(env, { postId: '111_5', pageId: '111', title: '舊提醒' }, { seq: 1, error: '舊錯誤', failed: true });
   await post('arm', { ...REC(nowSec() - 60), title: '測試標題' });
   await obj.alarm();
   const s = await post('status');
-  assert.equal(s.status, 'canceled'); assert.equal(s.alert, null);
+  assert.equal(s.status, 'canceled'); assert.equal(s.alert, null); assert.equal(notices(env).length, 0, '刪文後清除既有通知');
   assert.equal(comments(f).length, 1);
   const a = env.DB.raw.prepare("SELECT * FROM fb_audit WHERE action = 'post_gone'").all();
   assert.equal(a.length, 1); assert.equal(a[0].uid, 'SYSTEM'); assert.equal(a[0].page, '111'); assert.equal(a[0].post, '111_5'); assert.match(a[0].detail, /測試標題/);
@@ -195,6 +197,35 @@ test('沒有紀錄時 status 回 none、retime／cancel 不出錯', async (t) =>
   assert.equal((await post('cancel')).ok, true);
 });
 
+test('取消時以 postId 清除 orphan notice，即使 timer record 已不存在', async (t) => {
+  const { post, env, state } = await mkEnvTimer(t, {});
+  const { setNotice } = await import('../../server/fb/notices.js');
+  await setNotice(env, { postId: '111_5', pageId: '111', title: '標題' }, { seq: 1, error: '舊錯誤', failed: true });
+  assert.equal(notices(env).length, 1);
+  await post('cancel', { postId: '111_5' });
+  assert.equal(notices(env).length, 0);
+  assert.equal(await state.storage.get('rec'), undefined);
+});
+
+test('取消和留言請求競速：晚到的失敗回應不重建通知或重試', async (t) => {
+  let release, started;
+  const requestStarted = new Promise((resolve) => { started = resolve; });
+  const heldResponse = new Promise((resolve) => { release = resolve; });
+  const { obj, post, env, state } = await mkEnvTimer(t, {
+    'POST /111_5/comments': () => { started(); return heldResponse; }
+  });
+  await post('arm', REC(nowSec() - 60));
+  const running = obj.alarm();
+  await requestStarted;
+  const cancel = post('cancel', { postId: '111_5' });
+  while (!obj.cancelRequests) await new Promise((resolve) => setImmediate(resolve));
+  release(Response.json({ error: { code: 2, message: 'temporary' } }, { status: 500 }));
+  await Promise.all([running, cancel]);
+  assert.equal((await post('status')).status, 'canceled');
+  assert.equal(notices(env).length, 0);
+  assert.ok((await state.storage.getAlarm()) > Date.now() + 14 * DAY - 60000, '不應排一般錯誤重試');
+});
+
 test('清單沒有、直接讀也還沒發布（沒給新時間）：等待到上限（約 20 分鐘）才標「貼文遲遲未發布」', async (t) => {
   const { obj, state, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': () => ({ is_published: false }) });
   await post('arm', REC(nowSec() - 60));
@@ -207,7 +238,7 @@ test('清單沒有、直接讀也還沒發布（沒給新時間）：等待到�
   await assertPurge(state);
 });
 
-test('清單沒有、直接讀被擋（#10）：照一般重試，第 4 次提醒「找不到貼文（可能已刪除）」；中途發布了就留上', async (t) => {
+test('清單沒有、直接讀被擋（#10）：背景重試不提醒「可能已刪除」', async (t) => {
   const deny = () => Response.json({ error: { code: 10, message: '(#10) denied' } }, { status: 400 });
   const { obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': deny });
   await post('arm', REC(nowSec() - 60));
@@ -215,7 +246,7 @@ test('清單沒有、直接讀被擋（#10）：照一般重試，第 4 次提�
   assert.equal((await post('status')).alert, null);
   await obj.alarm();
   const s = await post('status');
-  assert.equal(s.alert.error, '找不到貼文（可能已刪除）'); assert.equal(s.items[0].attempts, 4);
+  assert.equal(s.alert, null); assert.equal(s.items[0].attempts, 4);
 });
 
 test('留言送出後回應遺失：重試前先查，臉書上已有就不再留', async (t) => {
@@ -800,7 +831,7 @@ test('先留言：一次就成功只打留言一次，不查發布狀態', async
   assert.deepEqual(fb.map((c) => c.method + ' ' + c.path), ['POST /111_5/comments']);
 });
 
-test('清單讀取被拒：等待不發系統通知；約 2 分鐘通知發文者「貼文尚未發布」；到上限才通知系統管理者＋read_denied；之後留言成功自動撤回', async (t) => {
+test('清單讀取被拒：背景等待不通知；到上限保留管理員權限警示；之後留言成功自動撤回', async (t) => {
   const deny = () => Response.json({ error: { code: 10, message: "(#10) requires 'pages_read_engagement'" } }, { status: 400 });
   let ok = false;
   const { obj, post, env } = await mkEnvTimer(t, { 'POST /111_5/comments': () => (ok ? { id: 'C1' } : NOT_YET()), 'GET /111/scheduled_posts': deny, 'GET /111_5': deny }, { SYS_STAFF_ID: 'SYS1' });
@@ -810,12 +841,11 @@ test('清單讀取被拒：等待不發系統通知；約 2 分鐘通知發文�
   assert.equal(msgs().length, 0, '等待中不發系統通知');
   assert.equal(notices(env).length, 0);
   await obj.alarm();
-  assert.equal(notices(env).length, 1, '約 2 分鐘通知發文者');
-  assert.equal(notices(env)[0].error, '貼文尚未發布，發布後會補留言');
+  assert.equal(notices(env).length, 0, '臉書無法確認貼文時不建立留言通知');
   await waitAll(obj, 17);
   assert.equal(msgs().length, 1); assert.equal(msgs()[0].uid, 'SYS1'); assert.match(msgs()[0].body, /新聞 讀不到貼文狀態（臉書碼 10）.*標題甲/);
   assert.equal(env.DB.raw.prepare("SELECT * FROM logs WHERE code = 'read_denied'").all().length, 1);
-  assert.equal(notices(env)[0].error, '貼文遲遲未發布');
+  assert.equal(notices(env).length, 0);
   // 列表看到已發佈 → 留上 → 系統通知撤回
   ok = true;
   await post('status', { sync: { published: true } });
@@ -888,12 +918,14 @@ test('工具改時間（retime）也能救回 100-33 失敗的留言', async (t)
   assert.equal(s.status, 'pending'); assert.equal(s.at, at);
 });
 
-test('已發布後留言 100-33（不是還沒發布）：不再查貼文，照一般重試', async (t) => {
-  const { f, obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET });
+test('已發布後留言 100-33、讀貼文被權限擋：背景重試，不建立通知', async (t) => {
+  const deny = () => Response.json({ error: { code: 10, message: '(#10) denied' } }, { status: 400 });
+  const { f, obj, post, env } = await mkEnvTimer(t, { 'POST /111_5/comments': NOT_YET, 'GET /111_5': deny });
   await post('arm', { ...REC(nowSec() - 60), published: true });
   await obj.alarm();
   assert.equal((await post('status')).items[0].attempts, 1);
-  assert.ok(!f.calls.some((c) => c.method === 'GET' && c.path === '/111_5'));
+  assert.ok(f.calls.some((c) => c.method === 'GET' && c.path === '/111_5'));
+  assert.equal(notices(env).length, 0);
 });
 
 test('先 100-33 後改因別的錯誤失敗：不再顯示「貼文還沒發布」', async (t) => {

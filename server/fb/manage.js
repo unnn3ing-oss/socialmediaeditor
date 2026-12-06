@@ -3,6 +3,7 @@ import { graph } from './graph.js';
 import { pageTokens } from './pages.js';
 import { timeOk } from './post.js';
 import { retimeTimer, cancelTimer, timerStatus } from './timer.js';
+import { setNotice } from './notices.js';
 
 const toSec = (v) => (typeof v === 'number' ? v : Number.isFinite(Date.parse(v)) ? Math.floor(Date.parse(v) / 1000) : null);
 
@@ -103,7 +104,10 @@ export async function reschedule(env, id, token, at) {
 
 export async function removePost(env, id, token) {
   await graph(env, 'DELETE', '/' + id, {}, token);
-  if (env.FB_TIMER) { try { await cancelTimer(env, id); } catch { /* 到點時查不到貼文會自行取消 */ } }
+  try {
+    if (env.FB_TIMER && (await cancelTimer(env, id))?.ok) return;
+  } catch { /* 計時器無法取消時，先直接清掉通知 */ }
+  try { await setNotice(env, { postId: id }, null, { canceled: true }); } catch { /* 臉書已完成刪除 */ }
 }
 
 export { timeOk };
