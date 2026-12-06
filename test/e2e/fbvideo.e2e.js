@@ -48,7 +48,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/access') return json({ mode: 'admin' });
     if (p === '/fb/me') return json(opts.me || { admin: true, perms: ['view', 'post', 'edit', 'delete'] });
     if (p === '/fb/presets') return json([{ name: '抽獎', body: '留言抽獎！' }]);
-    if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], youtubeSource: opts.youtubeSource, ...(opts.taiwanOnly ? { taiwanOnly: true } : {}) });
+    if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], youtubeSource: opts.youtubeSource, youtubeSources: opts.youtubeSources, ...(opts.taiwanOnly ? { taiwanOnly: true } : {}) });
     if (p === '/fb/video/start') {
       const b = JSON.parse(req.postData()); api.start.push(b);
       if (!ups.has(b.uploadId)) ups.set(b.uploadId, { size: b.size, kind: b.kind, name: b.name, pages: {} });
@@ -130,13 +130,12 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
   });
   if (!opts.noToken) await page.addInitScript(() => { try { localStorage.setItem('tbx.company', JSON.stringify({ token: 't', exp: Math.floor(Date.now() / 1000) + 3600 })); } catch {} });
-  if (opts.companyYt) await page.addInitScript(({ content, managed }) => {
+  if (opts.companyYt) await page.addInitScript(({ content, failTicket }) => {
     const id = 'abcdefghijk';
     const bytes = atob(content);
     const state = { running: false, hostConnected: true, items: [] };
     window.companyDownloadRequests = 0;
     window.companySources = [];
-    if (managed) localStorage.setItem('tbx.fbvideo.companyYoutubeSource', 'https://www.youtube.com/@previous');
     window.addEventListener('message', ({ data: message }) => {
       if (message?.source !== 'tbx-web' || !message.nonce) return;
       let data;
@@ -145,7 +144,11 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
         case 'ytdl.get_status': data = { state: 'running', ready: { companyTransfer: true } }; break;
         case 'ytdl.company_list':
           window.companySources.push(payload.url);
-          data = { items: [{ id, title: '公司影片測試', duration: 30 }] };
+          data = { items: [
+            { id, title: '公司影片測試', duration: 30 },
+            { id: 'bcdefghijkl', title: '只有標題的影片' },
+            { id: 'cdefghijklm', title: '另一支影片', duration: 180 },
+          ] };
           break;
         case 'ytdl.company_download':
           window.companyDownloadRequests++;
@@ -156,16 +159,22 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
             state.items = [{ uid: 1, status: 'done', fileTicket: 'ticket' }];
             state.running = false;
             window.postMessage({ source: 'tbx-ext', tool: 'ytdl', type: 'push', data: { type: 'queue_state', state } }, '*');
-          }, 350);
+          }, 600);
           break;
         case 'ytdl.queue_get': data = { state }; break;
-        case 'ytdl.company_file_info': data = { name: 'Reels_測試.mp4', size: bytes.length }; break;
+        case 'ytdl.company_file_info':
+          if (failTicket && window.companyDownloadRequests === 1) {
+            window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: false, code: 'company_file_unavailable', error: '影片讀取期限已結束' }, '*');
+            return;
+          }
+          data = { name: 'Reels_測試.mp4', size: bytes.length };
+          break;
         case 'ytdl.company_file_read': data = { data: btoa(bytes.slice(payload.offset, payload.offset + payload.length)) }; break;
         default: return;
       }
       window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: true, data }, '*');
     });
-  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64'), managed: Boolean(opts.youtubeSource) });
+  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64'), failTicket: Boolean(opts.failTicket) });
   await page.goto(srv.url + (opts.shell ? '#fbvideo' : 'tools/fbvideo/index.html'));
   return { page, errors, api, ups, setHold: (pr) => { hold = pr; }, setStopHold: (pr) => { stopHold = pr; }, failChunk: (n = 3) => { failN = n; } };
 }
@@ -208,17 +217,16 @@ test('每支影片可獨立開關台灣地區限制，預設關閉；舊後端�
     assert.deepEqual(api.publishPaths, ['/fb/video/publish/tw', '/fb/video/publish']);
   } finally { await Promise.all([legacy.close(), page.close()]); }
 });
-// 打開右欄「發布粉專」下拉（還沒選粉專時會自動展開，已開就不再點）
-async function openDd(page) {
-  const dd = page.locator(ED + ' .pg-dd');
-  if (!(await dd.evaluate((d) => d.open))) await page.click(ED + ' .pg-dd summary');
-}
-// 勾右欄「發布粉專」下拉裡的粉專
 async function pickPage(page, id, on = true) {
-  const dd = page.locator(ED + ' .pg-dd');
-  if (!(await dd.evaluate((d) => d.open))) await page.click(ED + ' .pg-dd summary');
   const cb = page.locator(`${ED} .pg input[data-page="${id}"]`);
   if (on) await cb.check(); else await cb.click();
+}
+const pageMode = (id) => `${ED} .pg[data-page="${id}"] .pg-open`;
+const settings = (id) => `${ED} .pg-settings[data-page="${id}"]`;
+async function openPageSettings(page, id) {
+  const open = page.locator(pageMode(id));
+  if (await open.getAttribute('aria-expanded') !== 'true') await open.click();
+  return page.locator(settings(id));
 }
 
 test('Reels_ 檔名：去前後綴當標題、自動 hashtag、按鈕與自訂標籤、授權行；上傳一次給兩個粉專；送出與 RD', async () => {
@@ -228,7 +236,7 @@ test('Reels_ 檔名：去前後綴當標題、自動 hashtag、按鈕與自訂�
   await page.waitForSelector(ED);
   // 右欄順序：發布粉專 → 類型 → 影片標題 → 影片內文 → 標籤 → 授權
   const order = await page.$$eval(ED + ' .ed-body .lbl', (l) => l.map((x) => x.firstChild.textContent.trim()));
-  assert.deepEqual(order.slice(0, 6), ['發布粉專', '類型', '影片標題', '影片內文', '標籤（hashtag）', '授權']);
+  assert.deepEqual(order.slice(0, 6), ['發佈粉專', '類型', '影片標題', '影片內文', '標籤（hashtag）', '授權']);
   assert.equal(await page.locator(ED + ' .up').count(), 0, '上傳狀態不在右欄');
   assert.equal(await page.inputValue(ED + ' .title'), '立法院三讀');
   assert.equal(await msg(page), '\n【立法院三讀】\n#焦點新聞影音都在TVBS');
@@ -252,9 +260,11 @@ test('Reels_ 檔名：去前後綴當標題、自動 hashtag、按鈕與自訂�
   let release; setHold(new Promise((r) => { release = r; }));
   await pickPage(page, '111');
   await pickPage(page, '222');
+  await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('now');
   await until(() => new Set(api.start.flatMap((x) => x.pages)).size === 2);
   setHold(null); release();
-  assert.match(await page.textContent(ED + ' .pg-sum'), /已選 2 個粉專：新聞（立即）、娛樂（立即）/);
+  assert.match(await page.textContent(pageMode('111')), /立即/);
+  assert.match(await page.textContent(pageMode('222')), /立即/);
   await page.waitForSelector('#stText:has-text("上傳完成")');
   assert.deepEqual([...new Set(api.start.flatMap((s) => s.pages))].sort(), ['111', '222']);
   assert.equal(api.start[0].kind, 'reel');
@@ -311,17 +321,20 @@ test('類型判斷；每支各自粉專與排程；套用到全部影片；RD �
   assert.equal(api.start.length, 0, '沒選粉專不上傳');
   // 第 3 支：新聞立即、娛樂排程（排程才出時間）
   await pickPage(page, '111');
+  await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('now');
   await pickPage(page, '222');
-  const dt = page.locator(ED + ' .pg input.pg-dt').nth(1);
+  const entSettings = await openPageSettings(page, '222');
+  const dt = entSettings.locator('.pg-dt');
   assert.equal(await dt.isVisible(), false);
-  await page.selectOption(ED + ' .pg select.pg-mode >> nth=1', 'sched');
+  await entSettings.locator('.pg-mode').selectOption('sched');
   assert.equal(await dt.isVisible(), true);
-  assert.match(await page.textContent(ED + ' .pg-sum'), /娛樂（排程 \d\d\/\d\d \d\d:\d\d）/);
+  assert.match(await page.textContent(pageMode('222')), /排程 \d\d\/\d\d \d\d:\d\d/);
   // 第 1 支不要送；套用到全部影片 → 第 1、2 支也是同樣粉專與時間（第 1 支沒勾，不上傳）
   await page.uncheck('.vq-item >> nth=0 >> input[type=checkbox]');
   await page.click(ED + ' .apply-all');
   await page.click('.vq-item >> nth=1 >> .vq-pick');
-  assert.match(await page.textContent(ED + ' .pg-sum'), /已選 2 個粉專：新聞（立即）、娛樂（排程/);
+  assert.match(await page.textContent(pageMode('111')), /立即/);
+  assert.match(await page.textContent(pageMode('222')), /排程/);
   await until(async () => (await page.$$eval('.vq-meta', (l) => l.filter((x) => /已上傳/.test(x.textContent)).length)) === 2);
   assert.deepEqual([...new Set(api.start.map((s) => s.name))].sort(), ['Shorts_短.mp4', '橫式.mp4']);
   assert.equal(await page.textContent('#sendBtn'), '全部送出（2 支）');
@@ -475,7 +488,7 @@ test('手機寬度：上方橫向縮圖列，不超出畫面', async () => {
   await page.close();
 });
 
-test('發布方式：草稿＋多文發佈（跳選單選粉專）、RD 寫預留格；Reels 不能多文；RD 開關與正方形封面', async () => {
+test('發布方式：草稿與多文發佈、RD 寫預留格；Reels 不能多文；RD 開關與正方形封面', async () => {
   const pages = [...PAGES, { id: '333', short: '國際', order: 3, rd: 'intl' }];
   const { page, errors, api } = await newPage('admin', { width: 1280, height: 900 }, { pages });
   await page.waitForSelector('#app:not([hidden])');
@@ -492,24 +505,22 @@ test('發布方式：草稿＋多文發佈（跳選單選粉專）、RD 寫預�
   const box = await page.locator(ED + ' .cover-img').boundingBox();
   assert.equal(Math.round(box.width), Math.round(box.height));
   assert.equal(await page.textContent(ED + ' .apply-all'), '發布方式全套用');
-  await openDd(page);
-  await page.check(ED + ' .pg-list input[data-page="111"]');
-  // 多文：跳選單，只列沒直接上傳的粉專
-  await page.selectOption(ED + ' .pg-list li:has(input[data-page="111"]) .pg-mode', 'cross');
-  await page.waitForSelector('#crossDlg[open]');
-  assert.deepEqual(await page.$$eval('#crossList label', (l) => l.map((x) => x.textContent)), ['娛樂', '國際']);
-  // 取消 → 回到立即
-  await page.click('#crossCancel');
-  assert.equal(await page.inputValue(ED + ' .pg-list li:has(input[data-page="111"]) .pg-mode'), 'now');
-  await page.selectOption(ED + ' .pg-list li:has(input[data-page="111"]) .pg-mode', 'cross');
-  await page.check('#crossList input[value="333"]');
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbvideo-cross-dialog.png') });
-  await page.click('#crossOk');
-  assert.equal(await page.textContent(ED + ' .pg-x'), '多文到：國際');
+  await pickPage(page, '111');
+  const news = await openPageSettings(page, '111');
+  assert.equal(await news.locator('.pg-mode').inputValue(), 'draft');
+  // 多文選項獨立於草稿、立即與排程，且只出現尚未直接上傳到的粉專。
+  assert.deepEqual(await news.locator('.pg-cross label').allTextContents(), ['娛樂', '國際']);
+  await news.locator('.pg-cross input[value="333"]').check();
+  await news.locator('.pg-mode').selectOption('sched');
+  assert.equal(await news.locator('.pg-cross input[value="333"]').isChecked(), true);
+  await news.locator('.pg-mode').selectOption('now');
+  assert.match(await page.textContent(pageMode('111')), /立即・多文 1/);
   // 娛樂：草稿；留言提示
-  await page.check(ED + ' .pg-list input[data-page="222"]');
-  await page.selectOption(ED + ' .pg-list li:has(input[data-page="222"]) .pg-mode', 'draft');
-  assert.match(await page.textContent(ED + ' .pg-sum'), /新聞（立即＋多文到 國際）、娛樂（草稿）/);
+  await pickPage(page, '222');
+  const ent = await openPageSettings(page, '222');
+  await ent.locator('.pg-mode').selectOption('draft');
+  assert.equal(await ent.locator('.pg-cross input[value="333"]').count(), 0, '新聞已選的多文目標不再列為娛樂目的地');
+  assert.match(await page.textContent(pageMode('222')), /草稿/);
   assert.match(await page.textContent(ED + ' .cm-note'), /娛樂.*不會留言/);
   if (SHOT) { await page.locator(ED).screenshot({ path: path.join(SHOT, 'fbvideo-modes.png') }); await page.locator('#foot').screenshot({ path: path.join(SHOT, 'fbvideo-foot.png') }); }
   await until(async () => /已上傳/.test(await page.textContent('.vq-meta')));
@@ -521,11 +532,41 @@ test('發布方式：草稿＋多文發佈（跳選單選粉專）、RD 寫預�
   assert.deepEqual(es, [['news', '純影/橫式', '', ''], ['intl', '純影/橫式', 'cross', 'video'], ['ent', '純影/橫式', 'draft', 'video']]);
   // Reels：多文選項不能用
   await page.setInputFiles('#fileIn', [file('Reels_短.mp4', 'tall')]);
-  await openDd(page);
-  await page.check(ED + ' .pg-list input[data-page="111"]');
-  assert.equal(await page.$eval(ED + ' .pg-list li:has(input[data-page="111"]) .pg-mode option[value="cross"]', (o) => o.disabled), true);
+  await pickPage(page, '111');
+  assert.equal(await (await openPageSettings(page, '111')).locator('.pg-cross-panel').isVisible(), false);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('粉專膠囊可各自附加多文：新聞草稿、娛樂排程，台灣限制與直接上傳不能重疊', async () => {
+  const pages = [...PAGES, { id: '333', short: '國際' }, { id: '444', short: '少康' }];
+  const { page, api, errors } = await newPage('admin', undefined, { pages, taiwanOnly: true });
+  try {
+    await page.setInputFiles('#fileIn', file('橫式.mp4', 'wide'));
+    await pickPage(page, '111');
+    const news = await openPageSettings(page, '111');
+    assert.equal(await news.locator('.pg-mode').inputValue(), 'draft');
+    await news.locator('.pg-cross input[value="222"]').check();
+    await news.locator('.pg-cross input[value="333"]').check();
+    await pickPage(page, '222');
+    assert.equal(await news.locator('.pg-cross input[value="222"]').count(), 0);
+    const ent = await openPageSettings(page, '222');
+    await ent.locator('.pg-mode').selectOption('sched');
+    await ent.locator('.pg-cross input[value="444"]').check();
+    await page.waitForSelector('#stText:has-text("上傳完成")');
+    await page.locator(ED + ' .fb-taiwan-only').check();
+    await page.click('#sendBtn');
+    await page.getByText(/僅限台灣觀看的影片請逐一發布/).waitFor();
+    assert.equal(api.publish.length, 0);
+    await page.locator(ED + ' .fb-taiwan-only').uncheck();
+    await page.click('#sendBtn');
+    assert.ok(await until(() => api.publish.length === 1));
+    assert.deepEqual(api.publish[0].pages[0], { page: '111', at: null, draft: true, cross: ['333'] });
+    const scheduled = api.publish[0].pages[1];
+    assert.deepEqual([scheduled.page, scheduled.cross], ['222', ['444']]);
+    assert.ok(scheduled.at > Date.now() / 1000 + 600);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 test('開啟時先顯示骨架、不閃「功能停用」；能用換成內容，不能用才顯示停用（fbvideo）', async () => {
@@ -577,18 +618,17 @@ test('放待排 2359：只有直式能選；排到今天 23:59；RD 用送出當
   await page.locator('.rd-switch .track').click();
   // 橫式：沒有這個選項
   await page.setInputFiles('#fileIn', [file('橫式.mp4', 'wide')]);
-  await openDd(page);
-  await page.check(ED + ' .pg-list input[data-page="111"]');
-  const opt = ED + ' .pg-list li:has(input[data-page="111"]) .pg-mode option[value="q2359"]';
+  await pickPage(page, '111');
+  await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('now');
+  const opt = settings('111') + ' .pg-mode option[value="q2359"]';
   assert.deepEqual(await page.$eval(opt, (o) => [o.hidden, o.disabled]), [true, true]);
   // 直式（Shorts_）
   await page.setInputFiles('#fileIn', [file('Shorts_短.mp4', 'tall')]);
-  await openDd(page);
-  await page.check(ED + ' .pg-list input[data-page="111"]');
+  await pickPage(page, '111');
   assert.deepEqual(await page.$eval(opt, (o) => [o.hidden, o.disabled, o.textContent]), [false, false, '放待排 2359']);
-  await page.selectOption(ED + ' .pg-list li:has(input[data-page="111"]) .pg-mode', 'q2359');
-  assert.match(await page.textContent(ED + ' .pg-sum'), /新聞（放待排 2359（今天 23:59））/);
-  assert.equal(await page.isVisible(ED + ' .pg-list li:has(input[data-page="111"]) .pg-dt'), false, '不用選時間');
+  await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('q2359');
+  assert.match(await page.textContent(pageMode('111')), /放待排 2359/);
+  assert.equal(await page.isVisible(settings('111') + ' .pg-dt'), false, '不用選時間');
   if (SHOT) await page.locator(ED).screenshot({ path: path.join(SHOT, 'fbvideo-q2359.png') });
   // 兩支一起送（橫式＝立即、直式＝放待排 2359）
   await until(async () => page.$$eval('.vq-meta', (l) => l.length === 2 && l.every((x) => /已上傳/.test(x.textContent))), 10000);
@@ -605,9 +645,8 @@ test('放待排 2359：只有直式能選；排到今天 23:59；RD 用送出當
   const t1 = new Date(t0); t1.setHours(23, 50, 0, 0);
   await page.clock.setFixedTime(t1);
   await page.setInputFiles('#fileIn', [file('Reels_晚.mp4', 'tall')]);
-  await openDd(page);
-  await page.check(ED + ' .pg-list input[data-page="111"]');
-  await page.focus(ED + ' .pg-list li:has(input[data-page="111"]) .pg-mode');
+  await pickPage(page, '111');
+  await (await openPageSettings(page, '111')).locator('.pg-mode').focus();
   assert.deepEqual(await page.$eval(opt, (o) => [o.disabled, o.textContent]), [true, '放待排 2359（已過 23:49）']);
   assert.deepEqual(errors, []);
   await page.close();
@@ -650,32 +689,27 @@ test('超過 90 秒的直式影片：不擋送出，自動改走一般影片上�
   await page.close();
 });
 
-test('還沒選粉專：點開影片自動展開粉專選擇（藍框、提示、焦點）；選過就不再自動展開；沒選就關掉下次會再跳出', async () => {
+test('粉專膠囊常駐，可用鍵盤選取、收合設定，切換影片保留已選模式', async () => {
   const { page, errors } = await newPage();
   await page.waitForSelector('#app:not([hidden])');
   await page.setInputFiles('#fileIn', [file('第一支.mp4', 'wide'), file('第二支.mp4', 'wide')]);
-  const dd = ED + ' .pg-dd';
-  await until(async () => page.$eval(dd, (d) => d.open));
-  assert.equal(await page.$eval(dd, (d) => d.classList.contains('need-pick')), true);
+  await page.locator(ED + ' .pg-list').waitFor();
   assert.equal(await page.isVisible(ED + ' .pg-tip'), true);
   assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.dataset.page), '111', '焦點在第一個粉專');
-  // 第二支（目前這支）勾新聞 → 提示消失，自己收起
-  await page.check(`${ED} .pg input[data-page="111"]`);
+  await page.keyboard.press('Space');
   assert.equal(await page.isVisible(ED + ' .pg-tip'), false);
-  await page.click(dd + ' summary');
-  // 切到第一支：沒選過 → 跳出；關掉不選
+  assert.match(await page.textContent(pageMode('111')), /草稿/);
+  const news = await openPageSettings(page, '111');
+  await news.locator('.pg-mode').selectOption('now');
+  await news.locator('.pg-mode').press('Escape');
+  assert.equal(await news.isVisible(), false);
+  assert.equal(await page.locator(pageMode('111')).evaluate((button) => button === document.activeElement), true);
   await page.click('.vq-item:nth-child(1) .vq-pick');
-  assert.equal(await page.$eval(dd, (d) => d.open), true);
-  await page.click(dd + ' summary');
-  // 切回第二支：選過 → 不跳出；點那一列可重選
+  assert.equal(await page.isVisible(ED + ' .pg-tip'), true);
+  assert.equal(await page.isVisible(ED + ' .pg-list'), true);
   await page.click('.vq-item:nth-child(2) .vq-pick');
-  assert.equal(await page.$eval(dd, (d) => d.open), false, '第二支選過，不再自動跳出');
-  await page.click(dd + ' summary');
-  assert.equal(await page.$eval(dd, (d) => d.open), true, '點選擇區可以重選');
-  await page.click(dd + ' summary');
-  // 第一支沒選過：再點開會再跳出
-  await page.click('.vq-item:nth-child(1) .vq-pick');
-  assert.equal(await page.$eval(dd, (d) => d.open), true, '第一支沒選過，再點開會再跳出');
+  assert.match(await page.textContent(pageMode('111')), /立即/);
+  assert.equal(await news.isVisible(), false, '已收合的設定不會自動重新開啟');
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -735,7 +769,7 @@ test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點�
   ];
   const { page, errors } = await newPage('admin', undefined, { jobs });
   await page.waitForSelector('#app:not([hidden])');
-  await page.click('[data-tab="log"]');
+  await page.click('#videoLogOpen');
   await page.click('#logReload');
   await page.waitForSelector('#logList .log-card');
   assert.equal(await page.locator('#logList .log-card').count(), 2, '一支影片一張卡片');
@@ -783,7 +817,7 @@ test('Instagram 合併協作：主帳號發布一則，勾選的其他帳號只�
   await page.getByText(/主帳號不能邀請自己協作/).waitFor();
   assert.equal(api.igStart.length, 0);
   await page.fill(ED + ' .ig-collab-input', '@news.extra, @TVBS_NEWS');
-  if (SHOT) await page.locator(ED + ' .pg-dd').screenshot({ path: path.join(SHOT, 'fbvideo-ig-collab.png') });
+  if (SHOT) await page.locator(ED + ' .pg-editor').screenshot({ path: path.join(SHOT, 'fbvideo-ig-collab.png') });
   await page.click('#sendBtn');
   assert.ok(await until(() => api.igStart.length === 1 && api.igChunk.length >= 3, 8000));
   assert.equal(api.igStart[0].page, '222');
@@ -803,10 +837,9 @@ test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有�
   assert.equal(await page.locator(ED + ' .pg input[data-page]').count(), 3, '新聞、娛樂、新聞 IG');
   assert.equal((await page.textContent(ED + ' .pg.pg-ig .pg-nm')).trim(), '新聞 IG');
   await pickPage(page, 'ig:111');
-  const opts = await page.$$eval(`${ED} .pg.pg-ig .pg-mode option`, (o) => o.map((x) => [x.value, x.disabled || x.hidden]));
-  assert.deepEqual(opts.filter(([, off]) => !off).map(([v]) => v), ['now', 'sched']);
-  assert.ok(opts.filter(([, off]) => off).length === 3, '草稿、多文、放待排 2359 停用');
-  if (SHOT) { await page.click(ED + ' .pg-dd summary').catch(() => {}); await page.locator('#app').screenshot({ path: SHOT + '/ig-pages.png' }); }
+  const opts = await page.$$eval(`${ED} .pg-settings[data-page="ig:111"] .pg-mode option`, (options) => options.map((option) => option.value));
+  assert.deepEqual(opts, ['now', 'sched']);
+  if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-pages.png' });
   assert.notEqual((await page.textContent('#vqList')).includes('未選粉專'), true, '只勾 IG：左側清單不顯示未選粉專');
   await page.fill(ED + ' .msg', '小編文\n【IG 測試】');
   await page.click('#sendBtn');
@@ -859,7 +892,7 @@ test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、
   assert.match(txt, /新聞 IG：已發布．耗時 \d+ 秒．[\d.]+ [MK]B\/秒（封面已套用）/, 'IG 列有耗時與速度');
   assert.equal(await page.getAttribute(ED + ' .up-list a.log-open', 'href'), 'https://www.instagram.com/reel/abc/');
   if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-sent.png' });
-  await page.click('[data-tab="log"]'); await page.click('#logReload');
+  await page.click('#videoLogOpen'); await page.click('#logReload');
   await page.waitForSelector('#logList .log-card');
   await page.click('#logList .log-head');
   const rows = await page.$$eval('#logList .log-card tbody tr', (t) => t.map((r) => [...r.cells].map((c) => c.textContent)));
@@ -902,16 +935,17 @@ test('Instagram：全套用只帶立即／排程（草稿跳過）；排程超�
   await page.waitForSelector(ED);
   await pickPage(page, '111');
   await pickPage(page, 'ig:111');
-  await page.selectOption(ED + ' .pg:not(.pg-ig) .pg-mode >> nth=0', 'draft');
+  await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('draft');
   await page.click(ED + ' .apply-all');
   await page.click('.vq-item >> nth=1');
   const on = await page.$$eval(`${ED} .pg input[data-page]`, (c) => c.filter((x) => x.checked).map((x) => x.dataset.page));
   assert.deepEqual(on, ['111', 'ig:111'], '兩個都帶到第 2 支；IG 為立即');
-  assert.equal(await page.locator(`${ED} .pg-ig .pg-mode`).inputValue(), 'now');
+  const ig = await openPageSettings(page, 'ig:111');
+  assert.equal(await ig.locator('.pg-mode').inputValue(), 'now');
   // 排程超過 23 小時
-  await page.selectOption(`${ED} .pg-ig .pg-mode`, 'sched');
+  await ig.locator('.pg-mode').selectOption('sched');
   const far = new Date(Date.now() + 30 * 3600 * 1000); const pad = (n) => String(n).padStart(2, '0');
-  await page.fill(`${ED} .pg-ig .pg-dt`, `${far.getFullYear()}-${pad(far.getMonth() + 1)}-${pad(far.getDate())}T${pad(far.getHours())}:${pad(far.getMinutes())}`);
+  await ig.locator('.pg-dt').fill(`${far.getFullYear()}-${pad(far.getMonth() + 1)}-${pad(far.getDate())}T${pad(far.getHours())}:${pad(far.getMinutes())}`);
   await page.fill(ED + ' .msg', '內文\n【標題】');
   await page.click('#sendBtn');
   await until(async () => (await page.textContent('#toast')).includes('23 小時'));
@@ -921,63 +955,90 @@ test('Instagram：全套用只帶立即／排程（草稿跳過）；排程超�
   await page.close();
 });
 
-test('公司影片在背景上傳到勾選的 Facebook 和 Instagram，明確送出才發布', async () => {
-  const youtubeSource = 'https://www.youtube.com/@company/videos';
-  const { page, api, errors } = await newPage('admin', { width: 390, height: 844 }, { ig: IGA, companyYt: true, shell: true, youtubeSource });
+test('公司影片：窄版切換頻道、鍵盤加入排序，下載完成後在發佈列表勾選平台才上傳', async () => {
+  const news = 'https://www.youtube.com/@company/videos';
+  const sports = 'https://www.youtube.com/@sports/videos';
+  const { page, api, errors } = await newPage('admin', { width: 390, height: 844 }, {
+    ig: IGA, companyYt: true, shell: true, youtubeSources: [
+      { name: '公司新聞', url: news, enabled: true },
+      { name: '公司體育', url: sports, enabled: true },
+      { name: '已停用', url: 'https://www.youtube.com/@disabled/videos', enabled: false },
+    ],
+  });
   try {
     const tool = page.frameLocator('[data-tool="fbvideo"] iframe');
-    const picker = tool.locator('#companyYt');
-    const pick = picker.getByRole('button', { name: '選取影片', exact: true });
-    await pick.waitFor();
-    assert.equal(await pick.isDisabled(), true);
-    await picker.getByRole('checkbox', { name: '新聞', exact: true }).check();
-    await picker.getByRole('checkbox', { name: '新聞 IG', exact: true }).check();
-    await pick.press('Enter');
-    const dialog = tool.getByRole('dialog', { name: '選取公司影片' });
-    await dialog.getByRole('checkbox', { name: '公司影片測試' }).check();
-    assert.equal(await dialog.locator('#companyYtSource').isHidden(), true);
-    assert.deepEqual(await dialog.evaluate(() => window.companySources), [youtubeSource]);
-    assert.equal(await picker.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    assert.equal(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
-    if (SHOT) await dialog.screenshot({ path: SHOT + '/company-youtube-mobile.png' });
-    await dialog.getByRole('button', { name: '確認選取' }).press('Enter');
+    const youtubeTab = tool.getByRole('tab', { name: 'YouTube 影片' });
+    const publishTab = tool.getByRole('tab', { name: '發佈列表' });
+    const catalog = tool.locator('#tab-youtube');
+    assert.equal(await catalog.isHidden(), true);
+    await youtubeTab.press('Enter');
+    const card = catalog.locator('.yt-card').filter({ hasText: '公司影片測試' });
+    await card.waitFor();
+    assert.equal(await card.locator('img').getAttribute('src'), 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg');
+    assert.equal(await card.getByRole('link', { name: 'YT 預覽' }).getAttribute('href'), 'https://www.youtube.com/watch?v=abcdefghijk');
+    assert.deepEqual(await catalog.locator('select option').allTextContents(), ['公司新聞', '公司體育']);
+    await catalog.getByLabel('公司頻道').selectOption(sports);
+    await card.waitFor();
+    assert.deepEqual(await catalog.evaluate(() => window.companySources), [news, sports]);
+    assert.equal(await catalog.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (SHOT) await catalog.screenshot({ path: SHOT + '/company-youtube-mobile.png' });
+    await card.getByRole('button', { name: '＋ 加入排序' }).press('Enter');
+    await publishTab.click();
+    await tool.locator('#companyYtJobs').getByText('公司影片測試', { exact: true }).waitFor();
     await page.evaluate(() => window.tbxShell.focusTool('resize'));
     await page.locator('[data-tool="resize"] iframe').waitFor();
+    await page.evaluate(() => window.tbxShell.focusTool('fbvideo'));
+    const editor = tool.locator(ED);
+    await editor.waitFor();
+    assert.match(await editor.locator('.msg').inputValue(), /公司影片測試/);
+    assert.equal(api.start.length, 0);
+    assert.equal(api.igStart.length, 0);
+    assert.equal(await catalog.evaluate(() => window.companyDownloadRequests), 1);
+
+    await editor.locator('input[data-page="111"]').check();
+    await editor.locator('input[data-page="ig:111"]').check();
     assert.ok(await until(() => {
       const allBytes = (chunks, size) => chunks.reduce((sum, chunk) => sum + chunk.at(-1), 0) === size;
       return allBytes(api.igChunk, api.igStart[0]?.size) && api.chunk.reduce((sum, chunk) => sum + chunk[2], 0) === api.start[0]?.size;
     }, 10000));
-    assert.equal(api.publish.length, 0);
-    assert.equal(api.igRelease.length, 0);
-    assert.equal(await picker.evaluate(() => window.companyDownloadRequests), 1);
     assert.deepEqual(api.start[0].pages, ['111']);
     assert.deepEqual(api.igStart.map((job) => [job.page, job.draft]), [['111', true]]);
-    await page.evaluate(() => window.tbxShell.focusTool('fbvideo'));
-    await tool.locator('#companyYtJobs').getByText('已加入影片發布清單').waitFor();
-    assert.match(await tool.locator(ED + ' .msg').inputValue(), /公司影片測試/);
+    assert.equal(api.publish.length, 0);
+    assert.equal(api.igRelease.length, 0);
     await tool.getByRole('button', { name: '全部送出' }).click();
     assert.ok(await until(() => api.igRelease.length === 1 && api.publish.length === 1, 12000));
+    assert.equal(api.publish[0].pages[0].draft, true);
     assert.equal(api.igStart.length, 1, '沿用已上傳的 Instagram 容器');
     assert.deepEqual(api.igRelease[0], { ref: api.igStart[0].ref, page: '111', at: null });
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
 
-test('公司影片 Instagram 上傳失敗時可只重試該平台，保留成功的 Facebook 上傳', async () => {
+test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨重試失敗的 Instagram 上傳', async () => {
+  const youtubeSource = 'https://www.youtube.com/@company/videos';
   const { page, api, errors } = await newPage('admin', { width: 1280, height: 900 }, {
-    ig: IGA, companyYt: true, igFail: [{ start: 0, code: 'unauthorized' }]
+    ig: IGA, companyYt: true, youtubeSource, failTicket: true, igFail: [{ start: 0, code: 'unauthorized' }],
   });
   try {
-    const picker = page.locator('#companyYt');
-    await picker.getByRole('checkbox', { name: '新聞', exact: true }).check();
-    await picker.getByRole('checkbox', { name: '新聞 IG', exact: true }).check();
-    await picker.getByRole('button', { name: '選取影片', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByRole('textbox').fill('https://www.youtube.com/@company/videos');
-    await dialog.getByRole('button', { name: '讀取影片' }).click();
-    await dialog.getByRole('checkbox', { name: '公司影片測試' }).check();
-    if (SHOT) await dialog.screenshot({ path: SHOT + '/company-youtube-desktop.png' });
-    await dialog.getByRole('button', { name: '確認選取' }).click();
+    const catalog = page.locator('#tab-youtube');
+    await page.getByRole('tab', { name: 'YouTube 影片' }).click();
+    const card = catalog.locator('.yt-card').filter({ hasText: '公司影片測試' });
+    await card.waitFor();
+    assert.deepEqual(await catalog.evaluate(() => window.companySources), [youtubeSource]);
+    assert.equal(await catalog.locator('.yt-card').count(), 3);
+    assert.equal(await catalog.locator('.yt-catalog').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length), 3);
+    assert.equal(await catalog.locator('.yt-card').filter({ hasText: '只有標題的影片' }).locator('.yt-duration').count(), 0);
+    if (SHOT) await catalog.screenshot({ path: SHOT + '/company-youtube-desktop.png' });
+    await card.getByRole('button', { name: '＋ 加入排序' }).click();
+    await page.getByRole('tab', { name: '發佈列表' }).click();
+    const list = page.locator('#companyYtJobs');
+    await list.getByText('影片讀取期限已結束').waitFor();
+    await list.getByRole('button', { name: '重試下載' }).click();
+    const editor = page.locator(ED);
+    await editor.waitFor();
+    assert.equal(await page.evaluate(() => window.companyDownloadRequests), 2);
+    await editor.locator('input[data-page="111"]').check();
+    await editor.locator('input[data-page="ig:111"]').check();
 
     const igRetry = page.getByRole('button', { name: '重新上傳 IG' });
     await igRetry.waitFor();
@@ -990,6 +1051,20 @@ test('公司影片 Instagram 上傳失敗時可只重試該平台，保留成功
     assert.equal(api.chunk.length, fbChunks);
     assert.equal(api.igRelease.length, 0);
     assert.equal(api.publish.length, 0);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發佈列表', async () => {
+  const { page, errors } = await newPage('admin', undefined, { companyYt: true, youtubeSources: [] });
+  try {
+    await page.getByRole('tab', { name: 'YouTube 影片' }).click();
+    await page.getByText('尚未設定公司頻道。', { exact: false }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.companySources), []);
+    await page.getByRole('tab', { name: '發佈列表' }).click();
+    await page.getByRole('button', { name: '送出紀錄' }).click();
+    await page.getByRole('button', { name: '返回發佈列表' }).click();
+    await page.getByRole('button', { name: '＋ 加影片' }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

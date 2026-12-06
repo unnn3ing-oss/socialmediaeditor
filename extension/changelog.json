@@ -1,4 +1,8 @@
 {
+  "3.40": {
+    "summary": "LINE 推播可代填 Super8 圖文訊息",
+    "items": ["可選擇允許外掛在 Super8 填入推播圖與各格連結。"]
+  },
   "3.30": {
     "summary": "公司 YouTube 影片可從網站選取並上傳",
     "items": [

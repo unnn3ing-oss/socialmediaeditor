@@ -488,35 +488,62 @@ test('Rundown 分類：測試連線打 /admin/rundown/ping 並顯示試算表名
   assert.ok(calls.some((c) => c.key === 'POST /admin/rundown/ping' && c.auth === 'Bearer T'));
 });
 
-test('影片設定：保留原設定，儲存、讀取與清除公司 YouTube 來源', async () => {
-  VS_SAVED = null;
+test('影片設定：沿用公司 YouTube 舊來源，新增、顯示及移除多個來源', async () => {
   const youtubeSource = 'https://www.youtube.com/@company';
-  const { page } = await open({ width: 1280, height: 860 }, '#fb');
-  await login(page);
-  await show(page, 'vsCard');
-  await page.waitForFunction(() => document.getElementById('vsReels').value === '#焦點新聞影音都在TVBS');
-  assert.equal(await page.inputValue('#vsPre'), '1118_');
-  assert.equal(await page.inputValue('#vsYoutube'), '');
-  await page.fill('#vsSuf', '_v2\n\n_final ');
-  await page.fill('#vsTags', '#國際\n#TVBS新聞');
-  await page.getByLabel('公司 YouTube 頻道或播放清單網址').fill(' ' + youtubeSource + ' ');
-  await page.click('#vsSave');
-  await page.waitForFunction(() => document.getElementById('vsMsg').textContent === '已儲存');
-  assert.deepEqual(VS_SAVED, { prefixes: ['1118_'], suffixes: ['_v2', '_final'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], youtubeSource });
+  const playlist = 'https://www.youtube.com/playlist?list=PLexample';
+  const reelsTag = '#焦點新聞影音都在TVBS';
+  VS_SAVED = { prefixes: ['1118_'], suffixes: [], reelsTag, tags: ['#國際'], youtubeSource };
+  try {
+    const { page } = await open({ width: 1280, height: 860 }, '#fb');
+    await login(page);
+    await show(page, 'vsCard');
+    const first = page.getByRole('group', { name: 'YouTube 來源 1' });
+    await first.waitFor();
+    assert.equal(await page.inputValue('#vsPre'), '1118_');
+    assert.equal(await first.getByLabel('顯示名稱').inputValue(), '公司 YouTube');
+    assert.equal(await first.getByLabel('頻道或播放清單網址').inputValue(), youtubeSource);
+    assert.equal(await first.getByRole('checkbox', { name: '顯示', exact: true }).isChecked(), true);
+    await page.fill('#vsSuf', '_v2\n\n_final ');
+    await page.fill('#vsTags', '#國際\n#TVBS新聞');
+    await page.click('#vsYoutubeAdd');
+    const second = page.getByRole('group', { name: 'YouTube 來源 2' });
+    assert.equal(await second.getByLabel('顯示名稱').evaluate((e) => e === document.activeElement), true);
+    await second.getByLabel('顯示名稱').fill(' 娛樂精選 ');
+    await page.click('#vsSave');
+    await page.waitForFunction(() => document.getElementById('vsMsg').textContent.includes('顯示名稱和網址'));
+    assert.equal(VS_SAVED.youtubeSources, undefined);
+    await second.getByLabel('頻道或播放清單網址').fill(playlist);
+    await second.getByRole('checkbox', { name: '顯示', exact: true }).uncheck();
+    await page.click('#vsYoutubeAdd');
+    await page.click('#vsSave');
+    await page.waitForFunction(() => document.getElementById('vsMsg').textContent === '已儲存');
+    assert.deepEqual(VS_SAVED, {
+      prefixes: ['1118_'], suffixes: ['_v2', '_final'], reelsTag, tags: ['#國際', '#TVBS新聞'], youtubeSource,
+      youtubeSources: [{ name: '公司 YouTube', url: youtubeSource, enabled: true }, { name: '娛樂精選', url: playlist, enabled: false }],
+    });
+    if (SHOT) {
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+      await page.screenshot({ path: path.join(SHOT, 'admin-youtube-sources.png'), fullPage: true, animations: 'disabled' });
+    }
 
-  const { page: reopened } = await open({ width: 390, height: 860 }, '#fb');
-  await login(reopened);
-  await show(reopened, 'vsCard');
-  await reopened.waitForFunction((url) => document.getElementById('vsYoutube').value === url, youtubeSource);
-  assert.ok((await reopened.locator('#vsYoutube').boundingBox()).height >= 44);
-  VS_SAVED.youtubeSource = 'https://www.youtube.com/@new-source';
-  await reopened.fill('#vsTags', '#更新');
-  await reopened.click('#vsSave');
-  await reopened.waitForFunction(() => document.getElementById('vsYoutube').value === 'https://www.youtube.com/@new-source');
-  await reopened.fill('#vsYoutube', '');
-  await reopened.click('#vsSave');
-  await reopened.waitForFunction(() => document.getElementById('vsMsg').textContent === '已儲存');
-  assert.equal(VS_SAVED.youtubeSource, '');
+    const { page: reopened } = await open({ width: 390, height: 860 }, '#fb');
+    await login(reopened);
+    await show(reopened, 'vsCard');
+    const reopenedSecond = reopened.getByRole('group', { name: 'YouTube 來源 2' });
+    await reopenedSecond.waitFor();
+    const urlBox = await reopenedSecond.getByLabel('頻道或播放清單網址').boundingBox();
+    assert.ok(urlBox.height >= 44);
+    assert.ok(urlBox.x + urlBox.width <= 390);
+    assert.equal(await reopenedSecond.getByRole('checkbox', { name: '顯示', exact: true }).isChecked(), false);
+    VS_SAVED.youtubeSources = [{ name: '最新來源', url: 'https://www.youtube.com/@new-source', enabled: true }];
+    await reopened.fill('#vsTags', '#更新');
+    await reopened.click('#vsSave');
+    await reopened.waitForFunction(() => document.querySelector('.vs-source-name').value === '最新來源');
+    await reopened.getByRole('button', { name: '移除', exact: true }).click();
+    await reopened.click('#vsSave');
+    await reopened.waitForFunction(() => document.getElementById('vsMsg').textContent === '已儲存');
+    assert.deepEqual(VS_SAVED.youtubeSources, []);
+  } finally { VS_SAVED = null; }
 });
 
 test('警語：新增、刪除、儲存後重新載入', async () => {

@@ -182,7 +182,9 @@ async function useClipboard(t, { fail = false, fallback = false } = {}) {
   }, { fail, fallback });
 }
 async function fillLink(t, url, title = '第一則標題') {
-  await t.page.route('https://og-image-proxy.19jpz-3.workers.dev**', r => r.fulfill({ contentType: 'image/png', body: RED }));
+  await t.page.route('https://og-image-proxy.19jpz-3.workers.dev/**', r => r.fulfill({
+    contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: RED,
+  }));
   await t.frame.fill('#quickfillText', '★' + title + '\n' + url);
   await t.frame.click('#quickfillBtn');
   await t.frame.waitForFunction(() => /圖片抓取完成/.test(document.getElementById('statusToast').textContent));
@@ -196,6 +198,53 @@ async function hoverCell(t, index = 0, cols = 3) {
   await t.page.mouse.move(p.x, p.y);
   await t.frame.waitForSelector('#cellCopyBtn:not([hidden])');
 }
+
+test('Super8：畫面檢查送出本頁 JPG 與各格 UTM，確認回覆後才顯示成功', async () => {
+  const t = await open({ viewport: { width: 400, height: 900 } });
+  await t.frame.evaluate(() => {
+    window.__super8 = [];
+    window.addEventListener('message', ({ data }) => {
+      if (data?.source !== 'tbx-web' || data.op !== 'linepush.super8_fill') return;
+      window.__super8.push(data.payload);
+      window.postMessage({ source: 'tbx-ext', nonce: data.nonce, ok: true, data: { filled: window.__super8.length === 1 } }, '*');
+    });
+  });
+  const action = t.frame.locator('#super8FillBtn');
+  assert.equal(await action.isHidden(), true);
+  await fillLink(t, 'https://news.tvbs.com.tw/world/7654321?old=1', '第一則標題\nhttps://news.tvbs.com.tw/life/1234567?old=1\n★第二則\n★第三則\n★第四則');
+  for (let i = 0; i < 6; i++) {
+    await putPhoto(t.frame, i, i < 3 ? RED : BLUE);
+    await setLine(t.frame, i, `標題 ${i + 1}`);
+    await setLine(t.frame, i, '第二行', 1);
+  }
+  await t.frame.click('#nextStepBtn');
+  const box = await action.boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 400 && box.height >= 44);
+  await action.click();
+  await t.frame.waitForFunction(() => /已填入 Super8/.test(document.querySelector('#statusToast').textContent));
+  const result = await t.frame.evaluate(async () => {
+    const { image, ...payload } = window.__super8[0];
+    const img = new Image();
+    img.src = 'data:image/jpeg;base64,' + image;
+    await img.decode();
+    return { ...payload, bytes: atob(image).length, jpeg: image.startsWith('/9j/'), size: [img.width, img.height] };
+  });
+  assert.deepEqual(result.size, [1040, 800]);
+  assert.deepEqual([result.width, result.height], result.size);
+  assert.ok(result.jpeg && result.bytes <= 2_000_000);
+  const [top, lower] = result.areas;
+  assert.equal(result.areas.length, 2);
+  assert.equal(top.url, 'https://news.tvbs.com.tw/life/1234567?utm_source=LineNewsPush&utm_medium=push');
+  assert.equal(lower.url, 'https://news.tvbs.com.tw/world/7654321?utm_source=LineNewsPush&utm_medium=push');
+  assert.deepEqual([top.x, top.width, lower.x, lower.width], [0, 347, 0, 347]);
+  assert.ok(top.y + top.height <= lower.y && lower.y + lower.height === 800);
+  await action.click();
+  await t.frame.waitForFunction(() => document.querySelector('#statusToast').classList.contains('error'));
+  assert.match(await t.frame.textContent('#statusToast'), /無法確認 Super8 已填入/);
+  await t.frame.click('.page-tab[data-page="1"]');
+  assert.equal(await action.isHidden(), true);
+  assert.deepEqual(t.errors, []);
+});
 
 test('複製推播連結：最後一步 hover、只複製網址並清除舊參數，切頁／返回編輯清掉按鈕', async () => {
   const t = await open();

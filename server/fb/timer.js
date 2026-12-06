@@ -51,10 +51,17 @@ const open = (it) => it.status === 'pending' || it.status === 'posting';
 // 原影片發布後才做：先在原影片 allow_crossposting_for_pages（一次全部），再用各目標粉專 POST /{page}/videos crossposted_video_id
 // 臉書處理影片需要時間，重試間隔拉長；posting 中斷＝結果不明（unknown），不自動重送避免重複
 export const MAX_CROSS = 10;
+export const CROSS_WATCH_SEC = { draft: 7 * 86400, scheduled: 86400 };
+const CROSS_POLL_SEC = { draft: 15 * 60, scheduled: 5 * 60 };
 const CROSS_RETRY = [60, 120, 300, 600, 900];
 const CROSS_TRIES = CROSS_RETRY.length + 1;
 const crossOf = (rec) => (Array.isArray(rec.cross) ? rec.cross : []);
-const crossDue = (rec, c) => Math.max((rec.at + FIRST_DELAY) * 1000, c.next || 0);
+const waitingCross = (rec) => rec.crossSource && !rec.crossSource.confirmed && crossOf(rec).some(open);
+const crossDue = (rec, c) => {
+  const due = Math.max((rec.at + FIRST_DELAY) * 1000, c.next || 0);
+  const watch = rec.crossSource;
+  return watch && !watch.confirmed ? Math.min(watch.until, Math.max(due, watch.next || 0)) : due;
+};
 const anyOpen = (rec) => rec.items.some(open) || crossOf(rec).some(open);
 
 function summary(rec) {
@@ -187,16 +194,32 @@ export class FbCommentTimer {
       const cross = body.kind === 'video' ? normCross(body) : [];
       const items = normItems(body, !!(cross && cross.length));
       if (!body.pageId || !body.postId || !items || !cross || !Number.isInteger(at)) return reply({ ok: false, error: '資料不完整' });
+      const mode = body.crossSource;
+      if (mode !== undefined && (typeof mode !== 'string' || !Object.hasOwn(CROSS_WATCH_SEC, mode) || !cross.length)) return reply({ ok: false, error: '多文來源設定不完整' });
+      // Deferred jobs can retry an uncertain arm response without losing completed/unknown target states.
+      if (mode && rec) {
+        const targets = crossOf(rec);
+        if (rec.crossSource?.mode === mode && rec.pageId === String(body.pageId) && rec.postId === String(body.postId)
+          && cross.length === targets.length && cross.every((c, i) => c.page === targets[i].page)) {
+          await this.schedule(rec);
+          return reply({ ok: true });
+        }
+        return reply({ ok: false, error: '這支影片已有工作' });
+      }
       const r = { v: 2, pageId: String(body.pageId), postId: String(body.postId), at, published: body.published === true, ...(body.published === true && body.immediateExtras === true ? { immediateExtras: true } : {}), retimes: 0, items, ...(typeof body.by === 'string' && body.by ? { by: body.by.slice(0, 20) } : {}), ...(typeof body.title === 'string' && body.title ? { title: [...body.title].slice(0, 41).join('') } : {}), ...(body.kind === 'video' ? { kind: 'video' } : {}), ...(PTYPES.includes(body.ptype) ? { ptype: body.ptype } : {}), ...(typeof body.pageName === 'string' && body.pageName ? { pageName: body.pageName.slice(0, 80) } : {}), ...(cross.length ? { cross } : {}) };
+      if (mode) r.crossSource = { mode, until: (at + CROSS_WATCH_SEC[mode]) * 1000 };
       await s.put('rec', r);
       await this.schedule(r);
       return reply({ ok: true });
     }
     if (action === 'retime') {
       const at = Number(body.at);
-      if (!rec || rec.published || !revivable(rec) || !Number.isInteger(at)) return reply({ ok: false, error: '沒有等待中的留言' });
+      const crossScheduled = rec?.crossSource?.mode === 'scheduled' && waitingCross(rec);
+      const commentsPending = rec && !rec.published && revivable(rec);
+      if ((!crossScheduled && !commentsPending) || !Number.isInteger(at)) return reply({ ok: false, error: '沒有等待中的留言或多文' });
       rec.at = at;
-      revive(rec);
+      if (commentsPending) revive(rec);
+      if (crossScheduled) Object.assign(rec.crossSource, { at, until: (at + CROSS_WATCH_SEC.scheduled) * 1000, next: 0, error: '' });
       await s.put('rec', rec);
       await this.schedule(rec);
       return reply({ ok: true });
@@ -238,7 +261,9 @@ export class FbCommentTimer {
       const first = rec.items[0] || {};
       // 頂層欄位沿用第 1 則（列表顯示用），items 是每則的狀態
       return reply({ ok: true, kind: rec.kind === 'video' ? 'video' : 'post', pageId: rec.pageId, postId: rec.postId, at: rec.at, retimes: rec.retimes, status: summary(rec), commentId: first.commentId, attempts: first.attempts, error: first.error, items: rec.items, alert: alertOf(rec),
-        cross: crossOf(rec).map((c) => ({ page: c.page, status: c.status, ...(c.videoId ? { videoId: c.videoId } : {}), ...(c.error ? { error: c.error } : {}) })) });
+        ...(rec.crossSource?.at ? { crossSourceAt: rec.crossSource.at } : {}),
+        ...(rec.crossSource?.confirmed ? { crossSourcePublished: true } : {}),
+        cross: crossOf(rec).map((c) => ({ page: c.page, status: c.status, ...(waitingCross(rec) && open(c) ? { waitingForSource: true } : {}), ...(c.videoId ? { videoId: c.videoId } : {}), ...(c.error ? { error: c.error } : {}) })) });
     }
     return reply({ ok: false, error: '不支援的動作' });
   }
@@ -410,18 +435,37 @@ export class FbCommentTimer {
       if (rec.purgeAt && rec.purgeAt <= Date.now()) { await s.deleteAlarm(); await s.deleteAll(); return; }
       return this.schedule(rec);
     }
+    if (waitingCross(rec) && rec.crossSource.until <= Date.now()) {
+      const detail = rec.crossSource.error;
+      const error = ('在監看期限內無法確認原影片已發布' + (detail ? '：' + detail : '')).slice(0, 200);
+      for (const c of crossOf(rec)) if (open(c)) Object.assign(c, { status: 'failed', error });
+      await s.put('rec', rec);
+      if (!anyOpen(rec)) return this.schedule(rec);
+    }
     let page, tokens;
-    try { tokens = await pageTokens(this.env); page = tokens.get(rec.pageId); } catch (e) { return rec.items.some(open) ? this.retry(rec, rec.items.find(open), e, STEP.token) : this.crossWait(rec, e); }
+    try { tokens = await pageTokens(this.env); page = tokens.get(rec.pageId); } catch (e) {
+      if (waitingCross(rec)) {
+        await this.deferCrossSource(rec, null, e);
+        if (!rec.items.some(open)) return this.schedule(rec);
+      }
+      return rec.items.some(open) ? this.retry(rec, rec.items.find(open), e, STEP.token) : this.crossWait(rec, e);
+    }
     if (this.cancelRequests) return;
     if (!page) { [...rec.items, ...crossOf(rec)].forEach((x) => { if (open(x)) { x.status = 'failed'; x.error = '找不到粉專 token'; } }); await s.put('rec', rec); return this.schedule(rec); }
 
-    // 影片：先確認已發布（確認過就不再查）。排程貼文不先查：直接留，臉書回「找不到物件」才查（notYet）
-    if (!rec.published && rec.kind === 'video') {
+    let checked;
+    if (waitingCross(rec) && crossOf(rec).some((c) => open(c) && crossDue(rec, c) <= Date.now())) {
+      checked = await this.checkCrossSource(rec, page);
+      if (checked.error && isPostGone(checked.error)) return this.gone(rec);
+    }
+    if (this.cancelRequests) return;
+    // 舊影片工作與留言沿用原有確認方式；排程／草稿的多文必須獨立確認 published=true。
+    if (!rec.published && rec.kind === 'video' && (!rec.crossSource || rec.items.some(open))) {
       let post;
       try {
-        // 影片（tools/fbvideo）是影片物件：欄位叫 published
-        post = await graph(this.env, 'GET', '/' + rec.postId, { fields: rec.kind === 'video' ? 'published,scheduled_publish_time' : 'is_published,scheduled_publish_time' }, page.token);
-        if (rec.kind === 'video') post.is_published = !!post.published;
+        if (checked?.error) throw checked.error;
+        post = checked?.post || await this.readVideoPublication(rec, page);
+        post = { ...post, is_published: !!post.published };
       } catch (e) {
         if (isPostGone(e)) return this.gone(rec);
         if (!rec.items.some(open)) return this.crossWait(rec, e);
@@ -437,7 +481,7 @@ export class FbCommentTimer {
       if (!post.is_published) {
         rec.retimes = (rec.retimes || 0) + 1;
         if (rec.retimes > (rec.kind === 'video' ? MAX_RETIMES_VIDEO : MAX_RETIMES)) {
-          [...rec.items, ...crossOf(rec)].forEach((x) => { if (open(x)) { x.status = 'failed'; x.error = '貼文遲遲未發布'; } });
+          [...rec.items, ...(rec.crossSource ? [] : crossOf(rec))].forEach((x) => { if (open(x)) { x.status = 'failed'; x.error = '貼文遲遲未發布'; } });
           await s.put('rec', rec); return this.schedule(rec);
         }
         const fbAt = toSec(post.scheduled_publish_time);
@@ -449,7 +493,7 @@ export class FbCommentTimer {
       await s.put('rec', rec);
     }
 
-    if (crossOf(rec).some(open)) await this.crossStep(rec, page, tokens);
+    if (!waitingCross(rec) && crossOf(rec).some(open)) await this.crossStep(rec, page, tokens);
 
     // 到點的依序留；一則失敗就停在那則（重試），後面的不跳過
     for (const it of rec.items) {
@@ -504,6 +548,37 @@ export class FbCommentTimer {
     return this.schedule(rec);
   }
 
+  readVideoPublication(rec, page) {
+    return graph(this.env, 'GET', '/' + rec.postId, { fields: 'published,scheduled_publish_time' }, page.token);
+  }
+
+  async checkCrossSource(rec, page) {
+    try {
+      const post = await this.readVideoPublication(rec, page);
+      // Meta Video 的 published 布林值是多文的依據。讀不到、狀態字串、留言成功或排程時間都不能代替它。
+      if (post?.published === true) {
+        rec.crossSource.confirmed = true;
+        rec.published = true;
+        await this.state.storage.put('rec', rec);
+      } else await this.deferCrossSource(rec, post);
+      return { post };
+    } catch (error) {
+      await this.deferCrossSource(rec, null, error);
+      return { error };
+    }
+  }
+
+  async deferCrossSource(rec, post, error) {
+    const watch = rec.crossSource;
+    const scheduled = toSec(post?.scheduled_publish_time);
+    const now = Date.now();
+    const futureSchedule = Number.isSafeInteger(scheduled) && scheduled * 1000 > now;
+    if (watch.mode === 'scheduled' && futureSchedule) Object.assign(watch, { at: scheduled, until: (scheduled + CROSS_WATCH_SEC.scheduled) * 1000 });
+    watch.next = Math.max(now + CROSS_POLL_SEC[watch.mode] * 1000, futureSchedule ? (scheduled + FIRST_DELAY) * 1000 : 0);
+    watch.error = error ? String(error.message || error).slice(0, 130) : '';
+    await this.state.storage.put('rec', rec);
+  }
+
   // 只剩多文時查不到粉專／貼文：每 60 秒再試，最多 MAX_RETIMES 次後標失敗（避免無限重試）
   async crossWait(rec, e) {
     rec.crossErr = (rec.crossErr || 0) + 1;
@@ -520,6 +595,7 @@ export class FbCommentTimer {
   async crossStep(rec, page, tokens) {
     const s = this.state.storage;
     for (const c of crossOf(rec)) {
+      if (this.cancelRequests) return;
       if (!open(c) || crossDue(rec, c) > Date.now()) continue;
       if (c.status === 'posting') { c.status = 'unknown'; c.error = '多文途中中斷，結果不明，請到臉書確認'; await s.put('rec', rec); continue; }
       const t = tokens.get(c.page);
@@ -530,8 +606,10 @@ export class FbCommentTimer {
           rec.crossAllowed = true;
           await s.put('rec', rec);
         }
+        if (this.cancelRequests) return;
         c.status = 'posting';
         await s.put('rec', rec);
+        if (this.cancelRequests) return;
         const d = await graph(this.env, 'POST', '/' + c.page + '/videos', { crossposted_video_id: rec.postId }, t.token);
         Object.assign(c, { status: 'done', videoId: String((d && d.id) || '') });
         delete c.error;

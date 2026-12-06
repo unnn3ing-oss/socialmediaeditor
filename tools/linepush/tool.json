@@ -50,7 +50,12 @@
       "public": null
     }
   },
-  "ext": null,
+  "ext": {
+    "dir": "ext",
+    "background": "ext/index.js",
+    "permissions": ["scripting"],
+    "hosts": []
+  },
   "api": null,
   "sdk": 1
 }

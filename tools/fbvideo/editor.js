@@ -27,7 +27,9 @@ export const jobText = (j) => {
 };
 export const CROSS_TEXT = { pending: '等待多文', posting: '多文中', done: '已多文', failed: '多文失敗', unknown: '多文結果不明（請到臉書確認）', canceled: '多文已取消' };
 // 發布方式：立即／排程／草稿／多文發佈（只限橫式）
-export const MODES = [['now', '立即'], ['sched', '排程'], ['draft', '草稿'], ['cross', '多文發佈'], ['q2359', '放待排 2359']];
+export const MODES = [['now', '立即'], ['sched', '排程'], ['draft', '草稿'], ['q2359', '放待排 2359']];
+const MODE_NAMES = new Map(MODES);
+const MAX_CROSS = 10; // 和 server/fb/video.js 的上限一致。
 const Q_TEXT = '放待排 2359';
 const COVER_MAX = 10 * 1024 * 1024;
 // 自訂 hashtag：去空白、補 #
@@ -107,14 +109,16 @@ export function createEditor(v, ctx) {
     kwarn.textContent = routeText(v.kind, v.duration);
   }
 
-  // ===== 發布粉專：條列、勾選＋立即／排程（排程才出時間） =====
-  const pgList = q('.pg-list'), pgSum = q('.pg-sum');
-  const rows = new Map();   // page id -> { li, cb, mode, dt, xbtn, cross: [目標粉專], prev }
+  // ===== 發佈粉專：左側勾選，右側開啟該粉專的獨立設定 =====
+  const pgList = q('.pg-list'), pgPanels = q('.pg-panels'), pgTip = q('.pg-tip');
+  const rows = new Map();
+  let activePage = '';
   const igMerge = q('.ig-merge'), igMain = q('.ig-main'), igInput = q('.ig-collab-input');
   const igShortcuts = q('.ig-collab-shortcuts'), igAuto = q('.ig-collab-auto');
   const pickedIg = () => ctx.pages().filter((p) => p.ig && rows.get(p.id)?.cb.checked);
   igMerge.addEventListener('change', summary);
   igMain.addEventListener('change', summary);
+  taiwanOnly.addEventListener('change', summary);
 
   function syncCollab(picked, preferredMain = igMain.value) {
     const active = picked.length > 0 && igMerge.checked;
@@ -143,147 +147,220 @@ export function createEditor(v, ctx) {
       }
       igShortcuts.hidden = !choices.length;
     }
-    for (const p of picked) sync1(p.id, true, active && p.id !== main);
     return active ? main : '';
   }
+
+  const defaultMode = (p) => !p.ig && (p.rd === 'news' || /^(?:TVBS\s*)?新聞$/i.test(p.short)) ? 'draft' : 'now';
   function renderPages() {
-    pgList.textContent = '';
-    rows.clear();
-    for (const p of ctx.pages()) {
-      const li = document.createElement('li'); li.className = 'pg';
+    const pages = ctx.pages();
+    const available = new Set(pages.map((p) => p.id));
+    for (const [id, r] of rows) {
+      if (available.has(id)) continue;
+      r.li.remove();
+      r.panel.remove();
+      rows.delete(id);
+    }
+    for (const p of pages) {
+      if (rows.has(p.id)) continue;
+      const li = document.createElement('li'); li.className = 'pg'; li.dataset.page = p.id;
+      if (p.ig) li.classList.add('pg-ig');
       const lab = document.createElement('label'); lab.className = 'pg-nm';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.page = p.id;
       lab.append(cb, document.createTextNode(p.short));
-      if (p.ig) li.classList.add('pg-ig');
-      const mode = document.createElement('select'); mode.className = 'pg-mode'; mode.hidden = true; mode.setAttribute('aria-label', p.short + ' 發布方式');
-      for (const [val, txt] of MODES) { const o = document.createElement('option'); o.value = val; o.textContent = txt; mode.append(o); }
-      const dt = document.createElement('input'); dt.type = 'datetime-local'; dt.className = 'pg-dt'; dt.hidden = true; dt.setAttribute('aria-label', p.short + ' 排程時間');
-      const xbtn = document.createElement('button'); xbtn.type = 'button'; xbtn.className = 'btn btn-secondary btn-sm pg-x'; xbtn.hidden = true;
+      const open = document.createElement('button');
+      open.type = 'button'; open.className = 'pg-open'; open.hidden = true;
+
+      const panel = document.createElement('section');
+      const panelId = `pg-settings-${v.id}-${p.id}`;
+      const heading = document.createElement('h3');
+      heading.textContent = p.short + '的發佈設定';
+      heading.id = panelId + '-title';
+      panel.id = panelId;
+      panel.className = 'pg-settings';
+      panel.dataset.page = p.id;
+      panel.setAttribute('aria-labelledby', heading.id);
+      panel.hidden = true;
+      open.setAttribute('aria-controls', panelId);
+
+      const controls = document.createElement('div'); controls.className = 'pg-controls';
+      const when = document.createElement('label'); when.className = 'pg-choice'; when.textContent = '發佈方式';
+      const mode = document.createElement('select'); mode.className = 'pg-mode'; mode.setAttribute('aria-label', p.short + '發佈方式');
+      for (const [value, label] of MODES) {
+        if (p.ig && !['now', 'sched'].includes(value)) continue;
+        mode.append(new Option(label, value));
+      }
+      const initialMode = defaultMode(p);
+      mode.value = initialMode;
+      when.append(mode);
+      const schedule = document.createElement('label');
+      schedule.className = 'pg-choice'; schedule.textContent = '排程時間'; schedule.hidden = true;
+      const dt = document.createElement('input'); dt.type = 'datetime-local'; dt.className = 'pg-dt'; dt.setAttribute('aria-label', p.short + '排程時間');
+      schedule.append(dt);
+      controls.append(when, schedule);
+      panel.append(heading, controls);
+
+      const crossPanel = document.createElement('div'); crossPanel.className = 'pg-cross-panel'; crossPanel.hidden = true;
+      const crossLabel = document.createElement('span'); crossLabel.className = 'pg-cross-label'; crossLabel.textContent = '多文發佈到';
+      crossLabel.id = panelId + '-cross';
+      const crossChoices = document.createElement('div'); crossChoices.className = 'pg-cross';
+      crossChoices.setAttribute('role', 'group'); crossChoices.setAttribute('aria-labelledby', crossLabel.id);
+      const crossNote = document.createElement('p'); crossNote.className = 'hint pg-cross-note';
+      crossPanel.append(crossLabel, crossChoices, crossNote);
+      if (!p.ig) panel.append(crossPanel);
+
+      const r = { li, cb, open, panel, mode, dt, schedule, crossPanel, crossChoices, crossNote, cross: [], initialMode, ig: !!p.ig };
+      rows.set(p.id, r);
       cb.addEventListener('change', () => {
         if (!cb.checked && !ctx.canUncheck(v, p.id)) { cb.checked = true; return; }
-        if (cb.checked) markPicked();
-        if (cb.checked) dropTarget(p.id);
-        sync1(p.id); ctx.pagesChanged(v, p.id, cb.checked);
+        if (cb.checked) {
+          v.pagesPicked = true;
+          dropTarget(p.id);
+          const free = new Set(crossFree(p.id));
+          r.cross = r.cross.filter((page) => free.has(page));
+          if (!activePage) activePage = p.id;
+        } else if (activePage === p.id) activePage = '';
+        summary();
+        void ctx.pagesChanged(v, p.id, cb.checked);
       });
-      // 放待排 2359：每次打開選單前重新判斷是不是已過 23:49
+      open.addEventListener('click', () => {
+        activePage = activePage === p.id ? '' : p.id;
+        syncQ();
+        summary();
+      });
+      panel.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        activePage = '';
+        summary();
+        open.focus();
+      });
       mode.addEventListener('focus', syncQ);
       mode.addEventListener('pointerdown', syncQ);
-      mode.addEventListener('change', async () => {
-        const r = rows.get(p.id);
+      mode.addEventListener('change', () => {
         if (mode.value === 'sched' && !dt.value) dt.value = toLocalInput(Math.ceil((Date.now() + 30 * 60000) / 600000) * 600000);
-        if (mode.value === 'cross') {
-          const free = crossFree(p.id);
-          const got = await ctx.pickCross(v, p.id, r.cross.filter((x) => free.includes(x)), free);
-          if (got === null || !got.length) { mode.value = r.prev; if (got && !got.length) r.cross = []; sync1(p.id); return; }
-          r.cross = got;
-        }
-        if (mode.value !== 'cross') r.cross = [];   // 離開多文就清掉目標，免得之後預勾已被別的粉專拿走的
-        r.prev = mode.value;
-        sync1(p.id);
-      });
-      xbtn.addEventListener('click', async () => {
-        const r = rows.get(p.id);
-        const free = crossFree(p.id);
-        const got = await ctx.pickCross(v, p.id, r.cross.filter((x) => free.includes(x)), free);
-        if (got === null) return;
-        if (!got.length) { r.cross = []; mode.value = 'now'; r.prev = 'now'; } else r.cross = got;
-        sync1(p.id);
+        summary();
       });
       dt.addEventListener('input', summary);
-      li.append(lab, mode, dt, xbtn);
+      li.append(lab, open);
       pgList.append(li);
-      rows.set(p.id, { li, cb, mode, dt, xbtn, cross: [], prev: 'now', ig: !!p.ig });
-      if (p.ig) for (const val of ['draft', 'cross', 'q2359']) { const o = mode.querySelector(`option[value="${val}"]`); o.disabled = true; o.hidden = true; }   // IG 只有立即／排程
+      pgPanels.append(panel);
     }
     syncKind();
     syncIg();
     summary();
   }
-  // Instagram：影片長度（3 秒～15 分鐘）或大小（300MB）不符就停用該列並說明
+
+  // 不符合 IG 素材限制的帳號不可選。實際上傳前若才讀出格式，原進度仍顯示對應原因。
   function syncIg() {
     const why = igWhy(v);
-    for (const [, r] of rows) {
+    for (const r of rows.values()) {
       if (!r.ig) continue;
       r.cb.disabled = !!why;
       r.li.title = why;
-      if (why && r.cb.checked) { r.cb.checked = false; sync1([...rows.keys()].find((k) => rows.get(k) === r), true); }
+      if (why) r.cb.checked = false;
     }
   }
-  const name = (id) => (ctx.pages().find((p) => p.id === id) || {}).short || id;
-  // 可以當多文目標的粉專：沒勾上傳、也沒被這支影片其他粉專拿去多文
+
+  const name = (id) => ctx.pages().find((p) => p.id === id)?.short || id;
   function crossFree(src) {
     const used = new Set();
-    for (const [id, r] of rows) { if (id !== src && r.cb.checked && r.mode.value === 'cross') r.cross.forEach((x) => used.add(x)); }
-    return ctx.pages().map((p) => p.id).filter((id) => !isIg(id) && id !== src && !(rows.get(id) && rows.get(id).cb.checked) && !used.has(id));
-  }
-  // 粉專改成上傳：從所有多文目標拿掉
-  function dropTarget(id) {
-    for (const [src, r] of rows) {
-      if (!r.cross.includes(id)) continue;
-      r.cross = r.cross.filter((x) => x !== id);
-      if (!r.cross.length && r.mode.value === 'cross') { r.mode.value = 'now'; r.prev = 'now'; ctx.toast(`${name(src)} 的多文粉專都改成直接上傳了，改回「立即」`); }
-      sync1(src, true);
+    for (const [id, r] of rows) {
+      if (id !== src && r.cb.checked) for (const page of r.cross) used.add(page);
     }
+    return [...rows.entries()].filter(([id, r]) => !r.ig && id !== src && !r.cb.checked && !used.has(id)).map(([id]) => id);
   }
-  // 還沒選過粉專：自動展開選擇區（藍框＋提示＋焦點第一個）；勾過任一粉專或被全套用過就不再自動跳出
-  const pgDd = q('.pg-dd'), pgTip = q('.pg-tip');
-  function markPicked() {
-    v.pagesPicked = true;
-    pgDd.classList.remove('need-pick'); pgTip.hidden = true;
+  function dropTarget(id) {
+    for (const r of rows.values()) r.cross = r.cross.filter((page) => page !== id);
   }
-  function openPicker() {
-    if (v.sent || v.pagesPicked || [...rows.values()].some((r) => r.cb.checked)) return false;
-    pgDd.open = true; pgDd.classList.add('need-pick'); pgTip.hidden = false;
-    const first = pgList.querySelector('input[type=checkbox]:not(:disabled)');
-    pgDd.scrollIntoView({ block: 'nearest' });
-    // 正在其他欄位打字（例如加入／移除影片時）不搶焦點，只展開
+  function paintCross(src, r) {
+    r.crossPanel.hidden = r.ig || r.panel.hidden || v.kind === 'reel';
+    if (r.crossPanel.hidden) return;
+    const choices = crossFree(src);
+    const controls = [...r.crossChoices.querySelectorAll('input')];
+    if (choices.length !== controls.length || choices.some((page, i) => page !== controls[i].value)) {
+      r.crossChoices.replaceChildren(...choices.map((page) => {
+        const label = document.createElement('label');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.value = page;
+        cb.addEventListener('change', () => {
+          if (cb.checked) r.cross.push(page);
+          else r.cross = r.cross.filter((id) => id !== page);
+          summary();
+        });
+        label.append(cb, document.createTextNode(name(page)));
+        return label;
+      }));
+    }
+    for (const cb of r.crossChoices.querySelectorAll('input')) {
+      cb.checked = r.cross.includes(cb.value);
+      cb.disabled = !cb.checked && (taiwanOnly.checked || r.cross.length >= MAX_CROSS);
+    }
+    r.crossNote.textContent = taiwanOnly.checked ? '僅限台灣觀看的影片需逐一上傳，請取消多文目標。'
+      : !choices.length ? '沒有其他可多文發佈的粉專。'
+        : r.mode.value === 'draft' ? `請在 7 天內正式發佈${name(src)}的影片，系統確認後會發佈至勾選的粉專。`
+          : '來源影片發佈後，會多文發佈至勾選的粉專。';
+  }
+
+  function openPicker({ focus = false, page = '' } = {}) {
+    if (v.sent) return false;
+    const first = rows.get(page) || [...rows.values()].find((r) => !r.cb.disabled);
+    if (page && first?.cb.checked) activePage = page;
+    summary();
+    if (focus) {
+      const target = first && !first.panel.hidden ? first.mode : first?.cb;
+      if (target) target.focus();
+      else pgList.scrollIntoView({ block: 'nearest' });
+      return true;
+    }
+    if (v.pagesPicked || [...rows.values()].some((r) => r.cb.checked)) return false;
     const ae = document.activeElement;
-    const typing = ae && ae !== document.body && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable) && ae.type !== 'file' && ae.type !== 'checkbox';
-    if (first && !typing) first.focus({ preventScroll: true });
-    return true;
+    const typing = ae && ae !== document.body && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable) && !['file', 'checkbox'].includes(ae.type);
+    if (first && !typing) first.cb.focus({ preventScroll: true });
+    return !!first;
   }
-  function sync1(id, quiet, inviteOnly = false) {
-    const r = rows.get(id);
-    r.mode.hidden = !r.cb.checked || inviteOnly;
-    r.dt.hidden = !r.cb.checked || inviteOnly || r.mode.value !== 'sched';
-    r.xbtn.hidden = !r.cb.checked || r.mode.value !== 'cross';
-    r.xbtn.textContent = '多文到：' + (r.cross.map(name).join('、') || '（選粉專）');
-    r.xbtn.setAttribute('aria-label', `${name(id)} 多文到哪些粉專：${r.cross.map(name).join('、') || '未選'}（點一下修改）`);
-    r.li.classList.toggle('on', r.cb.checked);
-    if (!quiet) summary();
-  }
-  // Reels 不能多文：選項停用，已選的改回立即；放待排 2359 只有直式：橫式停用，已選的改回立即
+
   function syncKind() {
     const reel = v.kind === 'reel';
-    for (const [id, r] of rows) {
+    for (const r of rows.values()) {
       if (r.ig) continue;
-      const o = r.mode.querySelector('option[value="cross"]');
-      o.disabled = reel; o.hidden = reel;
-      if (reel && r.mode.value === 'cross') { r.mode.value = 'now'; r.prev = 'now'; r.cross = []; sync1(id, true); }
-      if (!reel && r.mode.value === 'q2359') { r.mode.value = 'now'; r.prev = 'now'; sync1(id, true); }
+      if (reel) r.cross = [];
+      else if (r.mode.value === 'q2359') r.mode.value = 'now';
     }
     syncQ();
   }
-  // 放待排 2359：橫式隱藏；23:49 之後停用並標「已過 23:49」（已選的不改，送出時擋）
   function syncQ() {
     const reel = v.kind === 'reel', late = q2359At(Date.now(), MIN_S) === null;
-    for (const [, r] of rows) {
+    for (const r of rows.values()) {
       if (r.ig) continue;
-      const o = r.mode.querySelector('option[value="q2359"]');
-      o.hidden = !reel; o.disabled = !reel || late;
-      o.textContent = reel && late ? Q_TEXT + '（已過 23:49）' : Q_TEXT;
+      const option = r.mode.querySelector('option[value="q2359"]');
+      option.hidden = !reel;
+      option.disabled = !reel || late;
+      option.textContent = reel && late ? Q_TEXT + '（已過 23:49）' : Q_TEXT;
     }
   }
   const modeText = (r) => r.mode.value === 'sched' && r.dt.value ? '排程 ' + fmt(Date.parse(r.dt.value))
-    : r.mode.value === 'q2359' ? '放待排 2359（今天 23:59）'
-    : r.mode.value === 'draft' ? '草稿' : r.mode.value === 'cross' ? '立即＋多文到 ' + r.cross.map(name).join('、') : '立即';
+    : r.mode.value === 'q2359' ? '放待排 2359' : MODE_NAMES.get(r.mode.value) || '立即';
   function summary() {
-    const on = [...rows.entries()].filter(([, r]) => r.cb.checked);
+    const selected = [...rows.entries()].filter(([, r]) => r.cb.checked);
     const igHost = syncCollab(pickedIg());
-    pgSum.textContent = on.length
-      ? `已選 ${on.length} 個粉專：` + on.map(([id, r]) => `${name(id)}（${igHost && r.ig && id !== igHost ? '協作邀請' : modeText(r)}）`).join('、')
-      : '尚未選粉專（點這裡選）';
-    const drafts = on.filter(([, r]) => r.mode.value === 'draft').map(([id]) => name(id));
+    const isInvite = (id, r) => !!igHost && r.ig && id !== igHost;
+    if (activePage && (!rows.get(activePage)?.cb.checked || isInvite(activePage, rows.get(activePage)))) activePage = '';
+    for (const [id, r] of rows) {
+      const invite = isInvite(id, r);
+      const editing = activePage === id;
+      r.li.classList.toggle('on', r.cb.checked);
+      r.li.classList.toggle('is-editing', editing);
+      r.open.hidden = !r.cb.checked;
+      r.open.disabled = invite;
+      r.panel.hidden = !editing;
+      r.schedule.hidden = r.mode.value !== 'sched';
+      const mode = invite ? '協作邀請' : modeText(r) + (r.cross.length ? `・多文 ${r.cross.length}` : '');
+      r.open.textContent = mode + (invite ? '' : editing ? ' ▴' : ' ▾');
+      r.open.setAttribute('aria-label', `${name(id)}發佈設定（${mode}）`);
+      r.open.setAttribute('aria-expanded', String(editing));
+      paintCross(id, r);
+    }
+    pgTip.hidden = !rows.size || selected.length > 0;
+    const drafts = selected.filter(([, r]) => r.mode.value === 'draft').map(([id]) => name(id));
     const note = q('.cm-note');
     note.hidden = !drafts.length;
     note.textContent = drafts.length ? `存草稿的粉專（${drafts.join('、')}）不會留言；被多文的粉專也不會留言。` : '';
@@ -379,7 +456,7 @@ export function createEditor(v, ctx) {
       const li = document.createElement('li');
       li.className = ['failed', 'unknown'].includes(j.state) ? 'bad' : '';
       li.textContent = ctx.pageName(j.page) + '：' + jobText(j) + (j.cover === 'failed' ? '（封面未套用' + (j.coverError ? '：' + j.coverError : '') + '）' : '')
-        + (j.cross || []).map((c) => `．${ctx.pageName(c.page)} ${CROSS_TEXT[c.status] || c.status}${c.error ? '：' + c.error : ''}`).join('');
+        + (j.cross || []).map((c) => `．${ctx.pageName(c.page)} ${c.waitingForSource ? '等待原影片發佈' : CROSS_TEXT[c.status] || c.status}${c.error ? '：' + c.error : ''}`).join('');
       upList.append(li);
     }
     for (const j of ig) {
@@ -452,20 +529,28 @@ export function createEditor(v, ctx) {
     getIgCollab: () => ({ enabled: igMerge.checked && pickedIg().length > 0, main: igMain.value, input: igInput.value }),
     openPicker,
     setPages(list, collab) {
-      if (list.length) markPicked();
-      const own = new Set(list.map((y) => y.page));
+      if (list.length) v.pagesPicked = true;
+      const settings = new Map(list.map((item) => [item.page, item]));
+      const used = new Set();
       for (const [id, r] of rows) {
-        let x = list.find((y) => y.page === id);
-        if (x && r.ig && (!['now', 'sched'].includes(x.mode) || igWhy(v))) x = undefined;   // 發布方式全套用：IG 不支援的方式（草稿、多文、放待排）就跳過
+        let x = settings.get(id);
+        if (x && r.ig && ((x.mode && !['now', 'sched'].includes(x.mode)) || igWhy(v))) x = undefined;
         r.cb.checked = !!x;
-        if (x) {
-          r.cross = x.mode === 'cross' ? x.cross.filter((c) => !own.has(c) && rows.has(c)) : [];
-          r.mode.value = (x.mode === 'cross' && (!r.cross.length || v.kind === 'reel')) || (x.mode === 'q2359' && v.kind !== 'reel') ? 'now' : x.mode;
-          if (r.mode.value !== 'cross') r.cross = [];
-          r.prev = r.mode.value; r.dt.value = x.dt;
+        r.cross = [];
+        if (!x) continue;
+        const wanted = x.mode ?? r.mode.value ?? r.initialMode;
+        r.mode.value = MODE_NAMES.has(wanted) && (wanted !== 'q2359' || v.kind === 'reel') ? wanted : 'now';
+        if (x.dt !== undefined) r.dt.value = x.dt;
+        if (!r.ig && v.kind !== 'reel') {
+          for (const c of x.cross || []) {
+            if (r.cross.length >= MAX_CROSS) break;
+            if (used.has(c) || settings.has(c) || !rows.has(c) || rows.get(c).ig) continue;
+            used.add(c);
+            r.cross.push(c);
+          }
         }
-        sync1(id, true);
       }
+      if (!rows.get(activePage)?.cb.checked) activePage = [...rows.entries()].find(([, r]) => r.cb.checked)?.[0] || '';
       if (collab) {
         igMerge.checked = collab.enabled && pickedIg().length > 0;
         igInput.value = collab.input;
@@ -487,35 +572,32 @@ export function createEditor(v, ctx) {
           if (host && page !== host.id) continue;
           if (r.mode.value !== 'sched') { out.push({ page, at: null, ...collab }); continue; }
           const ms = Date.parse(r.dt.value);
-          if (!Number.isFinite(ms)) return { error: `${ctx.pageName(page)} 請選排程時間` };
+          if (!Number.isFinite(ms)) return { page, error: `${ctx.pageName(page)} 請選排程時間` };
           const at = Math.floor(ms / 1000);
-          if (at < now + IG_MIN_LEAD || at > now + IG_MAX_LEAD) return { error: `${ctx.pageName(page)}：${igRangeText}` };
+          if (at < now + IG_MIN_LEAD || at > now + IG_MAX_LEAD) return { page, error: `${ctx.pageName(page)}：${igRangeText}` };
           out.push({ page, at, ...collab });
           continue;
         }
-        if (r.mode.value === 'draft') { out.push({ page, at: null, draft: true }); continue; }
-        if (r.mode.value === 'cross') {
-          if (taiwanOnly.checked) return { error: '僅限台灣觀看的影片請逐一發布到粉專，不能使用多文發佈。' };
-          if (v.kind === 'reel') return { error: 'Reels 不能多文發佈' };
-          const cross = r.cross.filter((c) => !(rows.get(c) && rows.get(c).cb.checked));
-          if (!cross.length) return { error: `${ctx.pageName(page)} 請選要多文到哪些粉專` };
-          out.push({ page, at: null, cross });
-          continue;
-        }
+        const free = new Set(crossFree(page));
+        const cross = r.cross.filter((c) => free.has(c));
+        if (cross.length && taiwanOnly.checked) return { page, error: '僅限台灣觀看的影片請逐一發布到粉專，不能使用多文發佈。' };
+        if (cross.length && v.kind === 'reel') return { page, error: 'Reels 不能多文發佈' };
+        const destinations = cross.length ? { page, cross } : { page };
+        if (r.mode.value === 'draft') { out.push({ ...destinations, at: null, draft: true }); continue; }
         if (r.mode.value === 'q2359') {
           if (v.kind !== 'reel') return { error: `${ctx.pageName(page)}：放待排 2359 只能用在直式影片` };
           const at = q2359At(Date.now(), MIN_S);
-          if (at === null) return { error: `${ctx.pageName(page)}：已過 23:49，不能放待排 2359（臉書排程至少要提前 10 分鐘）` };
+          if (at === null) return { page, error: `${ctx.pageName(page)}：已過 23:49，不能放待排 2359（臉書排程至少要提前 10 分鐘）` };
           out.push({ page, at, q2359: true });
           continue;
         }
-        if (r.mode.value !== 'sched') { out.push({ page, at: null }); continue; }
+        if (r.mode.value !== 'sched') { out.push({ ...destinations, at: null }); continue; }
         const ms = Date.parse(r.dt.value);
-        if (!Number.isFinite(ms)) return { error: `${ctx.pageName(page)} 請選排程時間` };
+        if (!Number.isFinite(ms)) return { page, error: `${ctx.pageName(page)} 請選排程時間` };
         const at = Math.floor(ms / 1000);
         const route = routeOf(v.kind, v.duration);
-        if (at < now + MIN_S || at > now + MAX_S[route]) return { error: `${ctx.pageName(page)}：${rangeText(route)}` };
-        out.push({ page, at });
+        if (at < now + MIN_S || at > now + MAX_S[route]) return { page, error: `${ctx.pageName(page)}：${rangeText(route)}` };
+        out.push({ ...destinations, at });
       }
       if (!out.length) return { error: '請勾選發布粉專' };
       if (taiwanOnly.checked && out.every((x) => isIg(x.page))) return { error: '僅限台灣觀看適用於 Facebook，請勾選 Facebook 粉專。' };

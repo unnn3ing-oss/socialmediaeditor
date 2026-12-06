@@ -4,11 +4,11 @@
 //   瀏覽器每段只送一次（/fb/video/chunk），這裡轉給「這段剛好是它下一段」的粉專；offset 不同的粉專之後自己追上。
 //   「影片傳完」＋「使用者按送出」兩個都成立才 finish（誰後到誰觸發；用 D1 搶 finishing 狀態，不會 finish 兩次）。
 //   發布方式：立即／排程／草稿（橫式 unpublished_content_type=DRAFT、Reels video_state=DRAFT；不排留言）／
-//   多文發佈（只限橫式、立即：發布後由計時器 allow_crossposting_for_pages → 各目標粉專 crossposted_video_id；目標不排留言）
+//   橫式可加多文：確認原影片發布後，由計時器允許多文並發到各目標粉專；目標不排留言。
 import { zhError } from './errzh.js';
 import { graph, graphVideo, GraphError } from './graph.js';
 import { pageTokens } from './pages.js';
-import { armTimer, timerStatus } from './timer.js';
+import { armTimer, CROSS_WATCH_SEC, timerStatus } from './timer.js';
 import { summaryOf, parseWarn } from './post.js';
 import { audit } from '../core/staff.js';
 import { logEvent } from '../core/logs.js';
@@ -55,6 +55,8 @@ export const errText = (e) => String((e && e.message) || e || '失敗').slice(0,
 export const validUploadId = (u) => typeof u === 'string' && /^[0-9a-f]{32}$/.test(u);
 const validPage = (p) => typeof p === 'string' && /^\d{1,30}$/.test(p);
 const xpostOf = (r) => { try { const l = JSON.parse(r.xpost || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+const crossOpen = (x) => ['pending', 'posting'].includes(x.status);
+const crossSource = (r) => r.draft ? 'draft' : r.at != null ? 'scheduled' : null;
 
 export async function rows(env, uploadId) {
   await ensure(env);
@@ -95,7 +97,9 @@ export const view = (r) => ({
     const wait = !x.status || x.status === 'pending' || x.status === 'posting';
     return wait && ['failed', 'unknown', 'stopped', 'canceled'].includes(r.state)
       ? { page: String(x.page), status: 'failed', error: '原影片沒有發布' }
-      : { page: String(x.page), status: String(x.status || 'pending'), error: String(x.error || ''), ...(x.status === 'done' && /^\d{1,30}$/.test(String(x.videoId || '')) ? { videoId: String(x.videoId) } : {}) };
+      : { page: String(x.page), status: String(x.status || 'pending'), error: String(x.error || ''),
+        ...(wait && x.waitingForSource ? { waitingForSource: true } : {}),
+        ...(x.status === 'done' && /^\d{1,30}$/.test(String(x.videoId || '')) ? { videoId: String(x.videoId) } : {}) };
   })
 });
 
@@ -299,7 +303,7 @@ export function parsePublish(b) {
   const title = typeof b.title === 'string' ? b.title.trim() : '';
   const description = typeof b.description === 'string' ? b.description : '';
   if (!title || [...title].length > MAX_TITLE || /[\r\n]/.test(title) || description.length > MAX_DESC || !description.trim()) return null;
-  // 每個粉專各自的時間：[{ page, at（null＝立即）, draft?: true（存草稿，at 必須 null）, cross?: [目標粉專]（多文，at 必須 null） }]
+  // 每個粉專各自的時間；多文由原影片發布後觸發，草稿的 at 仍須為 null。
   if (!Array.isArray(b.pages) || b.pages.length < 1 || b.pages.length > 20) return null;
   const pages = [];
   for (const x of b.pages) {
@@ -308,7 +312,7 @@ export function parsePublish(b) {
     if (x.draft && x.at !== null) return null;
     let cross = [];
     if (x.cross !== undefined) {
-      if (!Array.isArray(x.cross) || x.cross.length < 1 || x.cross.length > MAX_CROSS || x.at !== null || x.draft) return null;
+      if (!Array.isArray(x.cross) || x.cross.length < 1 || x.cross.length > MAX_CROSS) return null;
       if (!x.cross.every(validPage) || new Set(x.cross).size !== x.cross.length || x.cross.includes(x.page)) return null;
       cross = x.cross;
     }
@@ -351,7 +355,7 @@ export async function publish(env, form, who) {
     if (r.sent || !x || !['uploading', 'uploaded'].includes(r.state)) continue;
     const save = await env.DB.prepare("UPDATE fb_video_jobs SET sent = 1, title = ?, description = ?, at = ?, draft = ?, taiwan_only = ?, comments = ?, xpost = ?, who = ?, updated = ? WHERE upload_id = ? AND page = ? AND sent = 0 AND state IN ('uploading', 'uploaded')")
       .bind(form.title, form.description, x.at, Number(x.draft), Number(taiwanOnly), JSON.stringify(x.draft ? [] : form.comments),
-        JSON.stringify(x.cross.map((page) => ({ page, status: 'pending' }))), String(who && who.uid || r.who), Date.now(), r.upload_id, r.page).run();
+        JSON.stringify(x.cross.map((page) => ({ page, status: 'pending', ...(crossSource(x) ? { waitingForSource: true } : {}) }))), String(who && who.uid || r.who), Date.now(), r.upload_id, r.page).run();
     if (!save.meta?.changes) {
       const current = await env.DB.prepare('SELECT sent, taiwan_only FROM fb_video_jobs WHERE upload_id = ? AND page = ?').bind(r.upload_id, r.page).first();
       if (current?.sent && Boolean(current.taiwan_only) !== taiwanOnly) return { error: 'bad_request', message: '影片已送出，無法在同一次上傳變更觀看地區。' };
@@ -399,19 +403,29 @@ export async function finishReady(env, uploadId, who) {
     await applyCover(env, r, t.token);
     let comments = [];
     try { comments = draft ? [] : JSON.parse(r.comments || '[]'); } catch { comments = []; }
-    const cross = draft ? [] : xpostOf(r).map((x) => String(x.page));
+    const cross = xpostOf(r).map((x) => String(x.page));
+    const source = cross.length ? crossSource(r) : null;
     if ((comments.length || cross.length) && r.video_id) {
-      try { await armTimer(env, { pageId: r.page, postId: r.video_id, at: at ?? nowSec(), items: comments, cross, kind: 'video', by: String(r.who || '').slice(0, 20), title: summaryOf(r.title), ptype: r.kind === 'video' ? 'video' : 'reels', pageName: t && t.name }); }
+      const task = { pageId: r.page, postId: r.video_id, at: at ?? nowSec(), items: comments, cross, kind: 'video',
+        by: String(r.who || '').slice(0, 20), title: summaryOf(r.title), ptype: r.kind === 'video' ? 'video' : 'reels', pageName: t && t.name,
+        ...(source ? { crossSource: source } : {}) };
+      try {
+        await armTimer(env, task).catch((e) => {
+          if (!source || e.refused) throw e;
+          return armTimer(env, task); // 新計時器接受同一來源與目標重送，保留已有的結果。
+        });
+      }
       catch (e) {
         const msg = errText(e);
+        const uncertain = source && !e.refused;
         await update(env, r, {
-          error: (comments.length ? '留言' : '') + (comments.length && cross.length ? '、' : '') + (cross.length ? '多文' : '') + '沒有排上：' + msg,
-          ...(cross.length ? { xpost: JSON.stringify(cross.map((page) => ({ page, status: 'failed', error: msg }))) } : {})
+          error: (comments.length ? '留言' : '') + (comments.length && cross.length ? '、' : '') + (cross.length ? '多文' : '') + (uncertain ? '排程結果待確認：' : '沒有排上：') + msg,
+          ...(cross.length && !uncertain ? { xpost: JSON.stringify(cross.map((page) => ({ page, status: 'failed', error: msg }))) } : {})
         });
       }
     }
     await audit(env, who || { uid: r.who, name: '' }, draft ? 'video_draft' : at !== null ? 'video_schedule' : 'video_publish', r.page, r.video_id,
-      at !== null ? 'at=' + at : cross.length ? 'cross=' + cross.join(',') : '');
+      [at !== null ? 'at=' + at : '', cross.length ? 'cross=' + cross.join(',') : ''].filter(Boolean).join(' '));
   }
 }
 
@@ -431,23 +445,45 @@ export function stateFromStatus(s) {
   if (pub.publish_status === 'scheduled') return { state: 'scheduled' };
   return null;
 }
+
+const CROSS_SOURCE_STATES = ['processing', 'scheduled', 'published', 'draft'];
+async function refreshCross(env, r) {
+  const xs = xpostOf(r);
+  if (!r.video_id || !CROSS_SOURCE_STATES.includes(r.state) || !xs.some(crossOpen)) return;
+  try {
+    const d = await timerStatus(env, r.video_id);
+    let targets = d?.cross;
+    const source = crossSource(r);
+    const at = r.at ?? Math.floor(r.updated / 1000);
+    if (d?.status === 'none' && source && nowSec() >= at + CROSS_WATCH_SEC[source]) {
+      targets = xs.filter(crossOpen).map((x) => ({ ...x, status: 'failed', error: '未找到原影片的多文監看工作' }));
+    }
+    if (!Array.isArray(targets)) return;
+    const next = xs.map((x) => {
+      const y = targets.find((c) => String(c.page) === String(x.page));
+      return !y ? x : { page: x.page, status: y.status,
+        ...(crossOpen(y) && y.waitingForSource ? { waitingForSource: true } : {}),
+        ...(y.videoId ? { videoId: String(y.videoId).slice(0, 40) } : {}), ...(y.error ? { error: String(y.error).slice(0, 200) } : {}) };
+    });
+    const published = d?.crossSourcePublished === true && (r.state === 'draft' || r.state === 'scheduled');
+    const currentAt = source === 'scheduled' && Number.isSafeInteger(d?.crossSourceAt) ? d.crossSourceAt : r.at;
+    if (!published && currentAt === r.at && JSON.stringify(next) === JSON.stringify(xs)) return;
+    // 慢回來的狀態讀取不能覆寫另一請求已更新的多文結果或重傳後的新影片。
+    const state = published ? 'published' : r.state, xpost = JSON.stringify(next), updated = Date.now();
+    const saved = await env.DB.prepare('UPDATE fb_video_jobs SET state = ?, at = ?, xpost = ?, updated = ? WHERE upload_id = ? AND page = ? AND state = ? AND video_id = ? AND xpost = ? AND at IS ?')
+      .bind(state, currentAt, xpost, updated, r.upload_id, r.page, r.state, r.video_id, r.xpost, r.at).run();
+    if (saved.meta?.changes) Object.assign(r, { state, at: currentAt, xpost, updated });
+  } catch { /* 下次再問 */ }
+}
+
 export async function refreshStatus(env, uploadId) {
   const list = await rows(env, uploadId);
   if (!list.length) return { error: 'not_found' };
   const now = nowSec();
-  const busy = list.filter((r) => r.video_id && (r.state === 'processing' || (r.state === 'scheduled' && r.at && r.at <= now)));
   // 多文：還有等待中的目標就問計時器（Durable Object，不呼叫臉書）
-  for (const r of list) {
-    const xs = xpostOf(r);
-    if (!r.video_id || !xs.some((x) => x.status === 'pending' || x.status === 'posting')) continue;
-    try {
-      const d = await timerStatus(env, r.video_id);
-      if (d && Array.isArray(d.cross)) {
-        const next = xs.map((x) => { const y = d.cross.find((c) => String(c.page) === String(x.page)); return y ? { page: x.page, status: y.status, ...(y.videoId ? { videoId: String(y.videoId).slice(0, 40) } : {}), ...(y.error ? { error: String(y.error).slice(0, 200) } : {}) } : x; });
-        if (JSON.stringify(next) !== JSON.stringify(xs)) await update(env, r, { xpost: JSON.stringify(next) });
-      }
-    } catch { /* 下次再問 */ }
-  }
+  for (const r of list) await refreshCross(env, r);
+  const busy = list.filter((r) => r.video_id && (r.state === 'processing' || (r.state === 'scheduled' && r.at && r.at <= now
+    && !xpostOf(r).some((x) => x.waitingForSource && crossOpen(x)))));
   const covers = list.filter((r) => r.cover === 'pending' && COVER_OK.includes(r.state) && Date.now() - (r.cover_at || 0) >= COVER_GAP);
   if (covers.length) {
     const tokens = await pageTokens(env);
@@ -532,13 +568,22 @@ export async function stopUpload(env, uploadId, page = null) {
   return result(env, uploadId);
 }
 
-// 列表：最近 7 天已送出的工作；順便清掉超過 7 天的
+// 列表：最近 7 天的工作與仍等待來源的多文。Meta 允許把影片改排至 180 天內，保留舊排程以便下次讀取校正。
 export async function listJobs(env) {
   await ensure(env);
   const cut = Date.now() - KEEP_DAYS * 86400000;
-  try { await env.DB.prepare('DELETE FROM fb_video_jobs WHERE updated < ?').bind(cut).run(); } catch { /* 靜默 */ }
+  try {
+    await env.DB.prepare(`DELETE FROM fb_video_jobs WHERE updated < ? AND NOT (
+      ((state = 'scheduled' AND at >= ?) OR (state = 'draft' AND draft = 1 AND updated >= ?))
+    AND (xpost LIKE '%"status":"pending"%' OR xpost LIKE '%"status":"posting"%'))`)
+      .bind(cut, Math.floor(cut / 1000) - MAX_LEAD.video - CROSS_WATCH_SEC.scheduled, cut - CROSS_WATCH_SEC.draft * 1000).run();
+  } catch { /* 靜默 */ }
   const { results } = await env.DB.prepare('SELECT * FROM fb_video_jobs WHERE sent = 1 ORDER BY created DESC, page LIMIT 300').all();
-  return (results || []).map(view);
+  const list = results || [];
+  const due = list.filter((r) => crossSource(r) && r.video_id && CROSS_SOURCE_STATES.includes(r.state)
+    && (r.at == null || r.at <= nowSec()) && xpostOf(r).some(crossOpen));
+  await Promise.all(due.slice(0, 20).map((r) => refreshCross(env, r)));
+  return list.map(view);
 }
 
 export { DONE };

@@ -1,134 +1,164 @@
-.company-yt {
+.yt-panel {
   display: grid;
-  gap: var(--space-tight);
-  margin-block-start: var(--space-default);
-  padding-block-start: var(--space-tight);
-  border-block-start: 1px solid var(--line);
+  gap: var(--space-default);
 }
-.company-yt h2 {
-  margin: 0;
-  font-size: var(--fs-lg);
-}
-.company-yt-dest {
-  min-inline-size: 0;
-  padding: 0;
-  margin: 0;
-  border: 0;
-}
-.company-yt-dest legend {
-  padding: 0;
-  font-size: var(--fs-sm);
-  color: var(--muted);
-}
-.company-yt-checks {
+.yt-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-default);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.company-yt-checks label {
-  display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--space-tight);
-  min-block-size: 44px;
-  overflow-wrap: anywhere;
-  cursor: pointer;
 }
-.company-yt-checks input {
-  flex: none;
-  margin: 0;
-  inline-size: 20px;
-  block-size: 20px;
-  accent-color: var(--accent);
+.yt-source {
+  flex: 0 1 240px;
+  gap: var(--space-micro);
+  min-inline-size: 0;
 }
-.company-yt-hint {
+.yt-note {
   margin: 0;
-  font-size: var(--fs-sm);
   color: var(--muted);
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
-.company-yt-hint:empty {
+.yt-note:empty {
   display: none;
 }
-.company-yt-hint[data-error="true"] {
+.yt-note[data-error="true"] {
   color: var(--danger-strong);
 }
-.company-yt-jobs {
+.yt-active {
+  margin-block-end: var(--space-tight);
+}
+.yt-catalog-note {
+  padding-block: var(--space-tight);
+}
+.yt-catalog {
   display: grid;
-  gap: var(--space-tight);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: var(--space-default);
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.company-yt-jobs li {
+.yt-card {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.yt-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--fill);
+}
+.yt-media img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+.yt-duration {
+  position: absolute;
+  inset-inline-end: var(--space-tight);
+  inset-block-end: var(--space-tight);
+  padding: var(--space-micro) var(--space-tight);
+  border-radius: 999px;
+  background: rgb(16 24 40 / 88%);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.yt-card-info {
+  padding: var(--space-default);
+}
+.yt-title {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-lg);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.yt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-tight);
+  margin-block-start: auto;
+  padding: var(--space-tight) var(--space-default);
+  border-block-start: 1px solid var(--line);
+}
+.yt-actions .yt-queue:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.yt-actions .yt-queue:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.yt-queue {
+  min-block-size: 44px;
+  padding-inline: var(--space-snug);
+  border-radius: 999px;
+  font-size: var(--fs-base);
+  font-weight: 700;
+}
+.yt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-micro);
+  min-block-size: 44px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.yt-link:hover {
+  color: var(--accent);
+}
+.yt-job {
   display: grid;
   gap: var(--space-micro);
-  padding-block: var(--space-tight);
-  border-block-start: 1px solid var(--line);
-  overflow-wrap: anywhere;
+  padding: 0 var(--space-default) var(--space-tight);
 }
-.company-yt-jobs progress {
+.yt-job progress, .yt-pending progress {
   inline-size: 100%;
   accent-color: var(--accent);
 }
-.company-yt-jobs .btn {
+.yt-pending {
+  display: grid;
+  gap: var(--space-tight);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.yt-pending-item {
+  display: grid;
+  gap: var(--space-micro);
+  padding: var(--space-tight);
+  border-block-start: 1px solid var(--line);
+  font-size: var(--fs-base);
+  overflow-wrap: anywhere;
+}
+.yt-pending-item .btn {
   justify-self: start;
 }
-.company-yt-dialog {
-  box-sizing: border-box;
-  inline-size: min(600px, calc(100% - 2 * var(--space-default)));
-  max-block-size: calc(100dvh - 2 * var(--space-default));
-  padding: var(--space-comfortable);
-  font: inherit;
-}
-.company-yt-dialog h2 {
-  margin-block-end: var(--space-default);
-  font-size: var(--fs-xl);
-}
-.company-yt-source {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--space-tight);
-  margin-block-end: var(--space-default);
-}
-.company-yt-source .field {
-  gap: var(--space-micro);
-}
-.company-yt-source.is-managed {
+.fv-list-actions {
   display: flex;
-  margin-block-start: var(--space-tight);
+  justify-content: flex-end;
+  margin-block-end: var(--space-tight);
 }
-.company-yt-source input {
-  box-sizing: border-box;
-  padding-inline: var(--space-snug);
-  padding-block: var(--space-tight);
+@media (max-width: 870px) {
+  .yt-catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.company-yt-dialog .company-yt-hint + .company-yt-hint:not(:empty) {
-  margin-block-start: var(--space-tight);
-}
-.company-yt-choices {
-  display: grid;
-  max-block-size: min(38dvh, 360px);
-  overflow: auto;
-  margin-block-start: var(--space-tight);
-  border-block-end: 1px solid var(--line);
-}
-.company-yt-choices li {
-  border-block-start: 1px solid var(--line);
-}
-.company-yt-choices label {
-  padding: var(--space-micro) var(--space-tight);
-  box-sizing: border-box;
-}
-.company-yt-dialog .actions {
-  flex-wrap: wrap;
-  gap: var(--space-tight);
-  margin-block-start: var(--space-default);
-}
-@media (max-width: 520px) {
-  .company-yt-dialog { padding: var(--space-default); }
-  .company-yt-source { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 540px) {
+  .yt-catalog { grid-template-columns: minmax(0, 1fr); }
 }

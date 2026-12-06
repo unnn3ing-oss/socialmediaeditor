@@ -1109,15 +1109,57 @@ if (window.top !== window.self) {
       .then(function () { fxEnd($('fbRefresh'), $('fbMsg'), '已讀取'); });
   };
   // ---- 影片設定（/admin/fb/video-settings）----
-  var vsYoutubeLoaded = '';
+  var VS_YOUTUBE_LIMIT = 8;
+  var vsYoutubeLoaded = '[]';
   function vsLines(id) { return $(id).value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean); }
+  function vsYoutubeRows() {
+    return Array.from($('vsYoutubeRows').children, function (row) {
+      return {
+        name: row.querySelector('.vs-source-name').value.trim(),
+        url: row.querySelector('.vs-source-url').value.trim(),
+        enabled: row.querySelector('.vs-source-enabled').checked,
+      };
+    }).filter(function (source) { return source.name || source.url; });
+  }
+  function vsYoutubeUpdate() {
+    var rows = Array.from($('vsYoutubeRows').children);
+    $('vsYoutubeHead').hidden = !rows.length;
+    $('vsYoutubeAdd').disabled = rows.length >= VS_YOUTUBE_LIMIT;
+    rows.forEach(function (row, i) {
+      row.setAttribute('aria-label', 'YouTube 來源 ' + (i + 1));
+    });
+  }
+  function vsYoutubeAppend(source) {
+    var row = $('vsYoutubeRow').content.firstElementChild.cloneNode(true);
+    row.querySelector('.vs-source-name').value = source.name;
+    row.querySelector('.vs-source-url').value = source.url;
+    row.querySelector('.vs-source-enabled').checked = source.enabled;
+    row.querySelector('.vs-source-remove').onclick = function () {
+      var neighbor = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      vsYoutubeUpdate();
+      (neighbor ? neighbor.querySelector('.vs-source-remove') : $('vsYoutubeAdd')).focus();
+    };
+    $('vsYoutubeRows').append(row);
+    return row;
+  }
+  $('vsYoutubeAdd').onclick = function () {
+    if ($('vsYoutubeRows').children.length >= VS_YOUTUBE_LIMIT) return;
+    var row = vsYoutubeAppend({ name: '', url: '', enabled: true });
+    vsYoutubeUpdate();
+    row.querySelector('.vs-source-name').focus();
+  };
   function vsShow(d) {
     $('vsPre').value = d.prefixes.join('\n');
     $('vsSuf').value = d.suffixes.join('\n');
     $('vsReels').value = d.reelsTag;
     $('vsTags').value = d.tags.join('\n');
-    vsYoutubeLoaded = typeof d.youtubeSource === 'string' ? d.youtubeSource : '';
-    $('vsYoutube').value = vsYoutubeLoaded;
+    var sources = Array.isArray(d.youtubeSources) ? d.youtubeSources
+      : d.youtubeSource ? [{ name: '公司 YouTube', url: d.youtubeSource, enabled: true }] : [];
+    $('vsYoutubeRows').replaceChildren();
+    sources.forEach(vsYoutubeAppend);
+    vsYoutubeLoaded = JSON.stringify(vsYoutubeRows());
+    vsYoutubeUpdate();
   }
   function vsLoad() {
     say($('vsMsg'), '讀取中');
@@ -1131,8 +1173,11 @@ if (window.top !== window.self) {
       prefixes: vsLines('vsPre'), suffixes: vsLines('vsSuf'),
       reelsTag: $('vsReels').value.trim(), tags: vsLines('vsTags'),
     };
-    var youtubeSource = $('vsYoutube').value.trim();
-    if (youtubeSource !== vsYoutubeLoaded) body.youtubeSource = youtubeSource;
+    var youtubeSources = vsYoutubeRows();
+    if (youtubeSources.some(function (source) { return !source.name || !source.url; })) {
+      return say($('vsMsg'), '請填寫每個 YouTube 來源的顯示名稱和網址。', 'err');
+    }
+    if (JSON.stringify(youtubeSources) !== vsYoutubeLoaded) body.youtubeSources = youtubeSources;
     if (body.prefixes.length > 20 || body.suffixes.length > 20 || body.tags.length > 20) return say($('vsMsg'), '前綴、後綴、hashtag 按鈕各最多 20 個。', 'err');
     fxStart($('vsSave'), '儲存中'); say($('vsMsg'), '儲存中');
     api('/admin/fb/video-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {

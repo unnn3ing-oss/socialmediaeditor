@@ -286,6 +286,30 @@ test('公司 YouTube 來源由管理頁設定，驗證網址且保留舊管理�
   assert.equal((await call(env, headers, '/fb/video/settings')).body.data.youtubeSource, '');
 });
 
+test('影片設定：管理多個 YouTube 來源，影片工具只取已啟用來源', async (t) => {
+  const { env, headers } = await setup(t);
+  const { signToken } = await tok();
+  const adm = { authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'admin', nowSec() + 600)) };
+  const route = '/admin/fb/video-settings';
+  const enabled = { name: '新聞', url: 'https://www.youtube.com/@news/videos', enabled: true };
+  const disabled = { name: '娛樂', url: 'https://www.youtube.com/playlist?list=PL_company', enabled: false };
+  const saved = await call(env, adm, route, { youtubeSources: [disabled, { ...enabled, url: 'https://m.youtube.com/@news?si=share' }] });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.data.youtubeSources, [disabled, enabled]);
+  const visible = await call(env, headers, '/fb/video/settings');
+  assert.deepEqual(visible.body.data.youtubeSources, [enabled]);
+  assert.equal(visible.body.data.youtubeSource, enabled.url);
+  const oldClient = await call(env, adm, route, { tags: ['#新聞'], youtubeSource: '' });
+  assert.deepEqual(oldClient.body.data.youtubeSources, [disabled, enabled]);
+  assert.equal(oldClient.body.data.youtubeSource, enabled.url);
+  const duplicate = await call(env, adm, route, { youtubeSources: [enabled, { ...enabled, url: 'https://youtube.com/@news' }] });
+  assert.equal(duplicate.status, 400);
+  assert.equal((await call(env, adm, route, { youtubeSources: Array(9).fill(enabled) })).status, 400);
+  assert.deepEqual((await call(env, adm, route)).body.data.youtubeSources, [disabled, enabled]);
+  assert.equal((await call(env, adm, route, { youtubeSources: [] })).body.data.youtubeSource, '');
+  assert.deepEqual((await call(env, headers, '/fb/video/settings')).body.data.youtubeSources, []);
+});
+
 test('RD：style 只收 video', async () => {
   const { rundownBody } = await import('../../server/fb/rundown.js');
   const e = { page: 'news', date: '2026-11-18', time: '12:00', text: '純影/SLUG' };
@@ -371,17 +395,53 @@ test('驗證：草稿／多文表單', async () => {
   assert.equal(parsePublish({ ...p, pages: [{ page: '111', at: nowSec() + 3600, draft: true }] }), null, '草稿不能有時間');
   assert.equal(parsePublish({ ...p, pages: [{ page: '111', at: null, draft: 'yes' }] }), null);
   assert.deepEqual(parsePublish({ ...p, pages: [{ page: '111', at: null, cross: ['222', '333'] }] }).pages[0].cross, ['222', '333']);
+  for (const source of [{ at: nowSec() + 3600 }, { at: null, draft: true }]) {
+    assert.deepEqual(parsePublish({ ...p, pages: [{ page: '111', ...source, cross: ['222'] }] }).pages[0].cross, ['222']);
+  }
   for (const pages of [
     [{ page: '111', at: null, cross: [] }],
     [{ page: '111', at: null, cross: ['111'] }],
     [{ page: '111', at: null, cross: ['222', '222'] }],
-    [{ page: '111', at: nowSec() + 3600, cross: ['222'] }],
-    [{ page: '111', at: null, draft: true, cross: ['222'] }],
     [{ page: '111', at: null, cross: ['222'] }, { page: '222', at: null }],
     [{ page: '111', at: null, cross: ['333'] }, { page: '222', at: null, cross: ['333'] }],
     [{ page: '111', at: null, cross: ['x'] }],
     [{ page: '111', at: null, cross: Array.from({ length: 11 }, (_, i) => String(500 + i)) }]
   ]) assert.equal(parsePublish({ ...p, pages }), null, JSON.stringify(pages));
+});
+
+test('排程與草稿可多文：保留原發布方式、草稿沒有留言，來源發布後紀錄同步結果', async (t) => {
+  const upload = (id) => (c) => c.body.upload_phase === 'start'
+    ? { upload_session_id: 'S' + id, video_id: 'V' + id, start_offset: '0', end_offset: '4' }
+    : c.body.upload_phase === 'transfer' ? { start_offset: '4', end_offset: '4' } : { success: true };
+  const { f, env, headers } = await setup(t, { 'POST video:/111/videos': upload('111'), 'POST video:/222/videos': upload('222') });
+  const at = nowSec() + 3600;
+  await call(env, headers, '/fb/video/start', { uploadId: UID, name: 'video.mp4', size: 4, kind: 'video', pages: ['111', '222'] });
+  await call(env, headers, '/fb/video/chunk?u=' + UID + '&start=0', undefined, bytes(4));
+  const r = await call(env, headers, '/fb/video/publish', { uploadId: UID, title: '標題', description: '說明', comments: [{ message: '留言', delay: 0 }],
+    pages: [{ page: '111', at, cross: ['333'] }, { page: '222', at: null, draft: true, cross: ['444'] }] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(states(r), [['111', 'scheduled'], ['222', 'draft']]);
+  assert.ok(r.body.data.jobs.every((j) => j.cross[0].waitingForSource));
+  assert.deepEqual(f.calls.filter((c) => c.body?.upload_phase === 'finish').map((c) => c.body.unpublished_content_type), ['SCHEDULED', 'DRAFT']);
+  const [scheduled, draft] = RecTimer.log.filter((x) => x[0] === '/arm').map((x) => x[1]);
+  assert.deepEqual([scheduled.crossSource, scheduled.at, scheduled.cross, scheduled.items.length], ['scheduled', at, ['333'], 1]);
+  assert.deepEqual([draft.crossSource, draft.cross, draft.items], ['draft', ['444'], []]);
+
+  // 超過一般 7 天紀錄窗口，仍能校正待發布排程及查詢草稿多文結果。
+  env.DB.raw.prepare('UPDATE fb_video_jobs SET updated = ? WHERE upload_id = ?').run(Date.now() - 8 * 86400 * 1000, UID);
+  const original = nowSec() - 10 * 86400;
+  const moved = nowSec() + 86400;
+  env.DB.raw.prepare('UPDATE fb_video_jobs SET at = ? WHERE upload_id = ? AND page = ?').run(original, UID, '111');
+  RecTimer.status = { ok: true, crossSourceAt: moved, cross: [{ page: '333', status: 'pending', waitingForSource: true }] };
+  const movedResult = await call(env, headers, '/fb/video/jobs');
+  assert.equal(movedResult.body.data.find((j) => j.page === '111').at, moved);
+  assert.equal(env.DB.raw.prepare('SELECT at FROM fb_video_jobs WHERE upload_id = ? AND page = ?').get(UID, '111').at, moved);
+  RecTimer.status = { ok: true, crossSourcePublished: true, cross: [{ page: '444', status: 'done', videoId: '98765' }] };
+  const { body } = await call(env, headers, '/fb/video/jobs');
+  assert.equal(body.data.find((j) => j.page === '111').state, 'scheduled');
+  const released = body.data.find((j) => j.page === '222');
+  assert.equal(released.state, 'published');
+  assert.deepEqual(released.cross, [{ page: '444', status: 'done', videoId: '98765', error: '' }]);
 });
 
 test('草稿：橫式 DRAFT、Reels video_state DRAFT；不排留言；多文交給計時器；Reels 不能多文', async (t) => {

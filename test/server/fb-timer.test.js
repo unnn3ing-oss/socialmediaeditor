@@ -592,6 +592,76 @@ test('多文：只有多文沒有留言也能 arm；發布後先 allow 再各粉
   assert.equal(f.calls.filter((c) => c.method === 'POST' && /^\/\d+\/videos$/.test(c.path)).length, 2, '不重複多文');
 });
 
+test('草稿多文等 Meta 明確確認已發布，重送計時器設定不會重複多文', async (t) => {
+  let published = 'true';
+  const { f, obj, post, state } = await mk(t, {
+    'GET /me/accounts': () => ACC3,
+    'GET /V1': () => ({ id: 'V1', published }),
+    'POST /V1': () => ({ success: true }),
+    'POST /222/videos': () => ({ id: '123' })
+  });
+  const request = XREC(nowSec() - 120, { cross: ['222'], crossSource: 'draft' });
+  assert.equal((await post('arm', request)).ok, true);
+  await obj.alarm();
+  assert.deepEqual((await post('status')).cross, [{ page: '222', status: 'pending', waitingForSource: true }]);
+  assert.ok((await state.storage.getAlarm()) >= Date.now() + 14 * 60 * 1000);
+  assert.equal(f.calls.filter((c) => c.method === 'POST').length, 0);
+
+  published = true;
+  const rec = await state.storage.get('rec'); rec.crossSource.next = Date.now() - 1; await state.storage.put('rec', rec);
+  await obj.alarm();
+  assert.equal((await post('status')).crossSourcePublished, true);
+  assert.deepEqual((await post('status')).cross, [{ page: '222', status: 'done', videoId: '123' }]);
+  assert.equal((await post('arm', request)).ok, true);
+  await obj.alarm();
+  assert.equal(f.calls.filter((c) => c.method === 'POST' && c.path === '/222/videos').length, 1);
+});
+
+test('只有多文的影片可改期，Meta 再改期時會等待新的發布時間', async (t) => {
+  let published = false;
+  const original = nowSec() - 300;
+  const edited = nowSec() - 120;
+  const metaAt = nowSec() + 2 * 86400;
+  const { f, state, obj, post } = await mk(t, {
+    'GET /me/accounts': () => ACC3,
+    'GET /V1': () => ({ published, scheduled_publish_time: metaAt }),
+    'POST /V1': () => ({ success: true }),
+    'POST /222/videos': () => ({ id: '123' })
+  });
+  await post('arm', XREC(original, { cross: ['222'], crossSource: 'scheduled' }));
+  assert.equal((await post('retime', { at: edited })).ok, true);
+  assert.equal(await state.storage.getAlarm(), (edited + 60) * 1000);
+  await obj.alarm();
+  assert.equal(await state.storage.getAlarm(), (metaAt + 60) * 1000);
+  const rec = await state.storage.get('rec');
+  assert.equal(rec.crossSource.until, (metaAt + 86400) * 1000);
+  assert.equal(f.calls.filter((c) => c.method === 'POST').length, 0);
+  published = true;
+  rec.crossSource.next = Date.now() - 1;
+  await state.storage.put('rec', rec);
+  await obj.alarm();
+  assert.deepEqual((await post('status')).cross, [{ page: '222', status: 'done', videoId: '123' }]);
+});
+
+test('排程多文確認失敗時不會用留言成功代替發布證據；期限後回報失敗', async (t) => {
+  const { f, state, obj, post } = await mk(t, {
+    'GET /me/accounts': () => ACC3,
+    'GET /V1': () => gErr(10, 400, '權限不足'),
+    'POST /V1/comments': () => ({ id: 'C1' })
+  });
+  const request = XREC(nowSec() - 120, { cross: ['222'], crossSource: 'scheduled', items: [{ message: '留言', offset: 0 }] });
+  assert.equal((await post('arm', request)).ok, true);
+  await obj.alarm();
+  assert.equal(comments(f).length, 1);
+  assert.deepEqual((await post('status')).cross, [{ page: '222', status: 'pending', waitingForSource: true }]);
+  const rec = await state.storage.get('rec'); rec.crossSource.until = Date.now() - 1; await state.storage.put('rec', rec);
+  await obj.alarm();
+  const status = await post('status');
+  assert.equal(status.cross[0].status, 'failed');
+  assert.match(status.cross[0].error, /無法確認原影片已發布/);
+  assert.equal(f.calls.filter((c) => c.method === 'POST' && c.path !== '/V1/comments').length, 0);
+});
+
 test('多文：一個粉專失敗會拉長間隔重試、不影響另一個；限流立刻失敗', async (t) => {
   let n222 = 0;
   const { f, state, obj, post } = await mk(t, {

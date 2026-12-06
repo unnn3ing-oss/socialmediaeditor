@@ -29,6 +29,20 @@ export function normalizeYouTubeSource(value) {
   return null;
 }
 
+export function normalizeYouTubeSources(value) {
+  if (!Array.isArray(value) || value.length > 8) return null;
+  const result = [];
+  const seen = new Set();
+  for (const item of value) {
+    if (!oneLine(item?.name, 60) || !item.name.trim() || typeof item.enabled !== 'boolean') return null;
+    const url = normalizeYouTubeSource(item.url);
+    if (!url || seen.has(url)) return null;
+    seen.add(url);
+    result.push({ name: item.name.trim(), url, enabled: item.enabled });
+  }
+  return result;
+}
+
 // 驗證；不合法回 null。清單去頭尾空白、去空白項、去重複
 export function validVideoSettings(body) {
   if (!body || typeof body !== 'object') return null;
@@ -55,6 +69,11 @@ export function validVideoSettings(body) {
     if (youtubeSource === null) return null;
     result.youtubeSource = youtubeSource;
   }
+  if (body.youtubeSources !== undefined) {
+    const youtubeSources = normalizeYouTubeSources(body.youtubeSources);
+    if (youtubeSources === null) return null;
+    result.youtubeSources = youtubeSources;
+  }
   return result;
 }
 
@@ -63,10 +82,14 @@ export async function getVideoSettings(env) {
   try { v = (await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(KEY).first() || {}).v; } catch { v = null; }
   if (!v) return DEFAULTS();
   try {
-    const { youtubeSource, ...stored } = JSON.parse(v);
+    const { youtubeSource, youtubeSources, ...stored } = JSON.parse(v);
     const settings = validVideoSettings(stored) || DEFAULTS();
     const source = normalizeYouTubeSource(youtubeSource);
-    if (source !== null) settings.youtubeSource = source;
+    const sources = normalizeYouTubeSources(youtubeSources);
+    if (sources) {
+      settings.youtubeSources = sources;
+      settings.youtubeSource = sources.find((item) => item.enabled)?.url || '';
+    } else if (source !== null) settings.youtubeSource = source;
     return settings;
   } catch { return DEFAULTS(); }
 }

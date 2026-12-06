@@ -19,7 +19,7 @@ import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
 import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, saveCover, MAX_COVER } from './video.js';
-import { getVideoSettings, normalizeYouTubeSource, validVideoSettings, saveVideoSettings } from './videoset.js';
+import { getVideoSettings, normalizeYouTubeSource, normalizeYouTubeSources, validVideoSettings, saveVideoSettings } from './videoset.js';
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
 import { registerReports } from './reports.js';
@@ -154,7 +154,11 @@ route('POST', /^\/fb\/comment\/retry$/, async (request, env, ctx, m, me) => {
 
 // 影片發布（tools/fbvideo，見 video.js）
 const vout = (request, env, r) => (r.error ? fail(request, env, r.error, r.message) : ok(request, env, r));
-route('GET', /^\/fb\/video\/settings$/, async (request, env) => ok(request, env, { ...await getVideoSettings(env), taiwanOnly: true }), 'vview');
+route('GET', /^\/fb\/video\/settings$/, async (request, env) => {
+  const settings = await getVideoSettings(env);
+  if (settings.youtubeSources) settings.youtubeSources = settings.youtubeSources.filter((source) => source.enabled);
+  return ok(request, env, { ...settings, taiwanOnly: true });
+}, 'vview');
 route('POST', /^\/fb\/video\/(start|retry)$/, async (request, env, ctx, m, me) => {
   const form = parseStart(await readJsonBody(request, 8192));
   if (!form) return fail(request, env, 'bad_request');
@@ -391,7 +395,10 @@ adminRoute('GET', /^\/admin\/fb\/conn$/, async (request, env) => {
 adminRoute('GET', /^\/admin\/fb\/webhook$/, async (request, env) => ok(request, env, await webhookState(request, env)));
 adminRoute('GET', /^\/admin\/fb\/video-settings$/, async (request, env) => ok(request, env, await getVideoSettings(env)));
 adminRoute('POST', /^\/admin\/fb\/video-settings$/, async (request, env) => {
-  const body = await readJsonBody(request, 16384);
+  const body = await readJsonBody(request, 32768);
+  if (body?.youtubeSources !== undefined && normalizeYouTubeSources(body.youtubeSources) === null) {
+    return fail(request, env, 'bad_request', '最多設定 8 個 YouTube 來源。請填顯示名稱及有效的頻道或播放清單網址，每個網址只設定一次。');
+  }
   if (body?.youtubeSource !== undefined && normalizeYouTubeSource(body.youtubeSource) === null) {
     return fail(request, env, 'bad_request', '請輸入有效的 YouTube 頻道或播放清單網址。');
   }

@@ -60,43 +60,53 @@
     <span class="conn-wrap"><button type="button" class="pill conn-pill ok" id="connPill" aria-describedby="connTip" aria-expanded="false"><span id="connLbl">已連線</span></button><span class="conn-tip" id="connTip" role="tooltip" hidden><span id="pagesState">已連線 0 個粉專</span><span class="who" id="whoAmI" hidden></span><span class="tip-test test-pill">測試模式（僅管理員可用）</span></span></span>
     <span class="grow"></span>
     <div class="seg" role="tablist" aria-label="分頁" id="tabs">
-      <button type="button" role="tab" class="is-on" aria-selected="true" data-tab="new">新增影片</button>
-      <button type="button" role="tab" aria-selected="false" data-tab="log">送出紀錄</button>
+      <button type="button" role="tab" id="videoTabYoutube" aria-selected="false" aria-controls="tab-youtube" data-tab="youtube">YouTube 影片</button>
+      <button type="button" role="tab" id="videoTabNew" class="is-on" aria-selected="true" aria-controls="tab-new" data-tab="new">發佈列表</button>
     </div>
   </header>
   <p class="tok-warn" id="tokWarn" role="alert" hidden></p>
+  <p class="yt-note yt-active" id="companyYtKeepOpen" role="status" hidden>公司影片處理中。可以切換工具，請保持網站分頁開啟。</p>
 
-  <!-- 新增影片：左 1/3 列表、右 2/3 內容 -->
-  <section id="tab-new" class="fv-grid">
-    <aside class="side" id="drop" aria-label="影片列表">
-      <div class="side-head">
-        <b id="vqSum">影片 0 支</b>
-        <span class="grow"></span>
-        <input type="file" id="fileIn" accept="video/mp4,video/quicktime,.mp4,.mov" multiple hidden>
-        <button type="button" class="btn btn-secondary btn-sm btn-lead" id="pickBtn">＋ 加影片</button>
-      </div>
-      <p class="drop-hint">拖曳影片到這裡（mp4／mov，可多支）</p>
-      <ul class="vq-list" id="vqList"></ul>
-      <section class="company-yt" id="companyYt" aria-labelledby="companyYtTitle" hidden>
-        <h2 id="companyYtTitle">公司 YouTube 影片</h2>
-        <fieldset class="company-yt-dest">
-          <legend>勾選上傳平台</legend>
-          <div class="company-yt-checks" id="companyYtDest"></div>
-        </fieldset>
-        <button type="button" class="btn btn-primary" id="companyYtPick" aria-haspopup="dialog" disabled>選取影片</button>
-        <p class="company-yt-hint" id="companyYtKeepOpen" hidden>切換工具時會繼續處理，請保持網站分頁開啟。</p>
-        <ul class="company-yt-jobs" id="companyYtJobs" aria-label="公司影片下載清單" hidden></ul>
+  <section id="tab-youtube" class="yt-panel" role="tabpanel" aria-labelledby="videoTabYoutube" hidden>
+    <div class="yt-bar" id="companyYtBar" hidden>
+      <label class="field yt-source">
+        <span>公司頻道</span>
+        <select id="companyYtSource"></select>
+      </label>
+      <button type="button" class="btn btn-secondary" id="companyYtLoad">重新整理</button>
+    </div>
+    <p class="yt-note yt-catalog-note" id="companyYtNote" role="status"></p>
+    <ul class="yt-catalog" id="companyYtVideos" aria-label="YouTube 影片" hidden></ul>
+  </section>
+
+  <!-- 發佈列表：左 1/3 列表、右 2/3 內容 -->
+  <section id="tab-new" role="tabpanel" aria-labelledby="videoTabNew">
+    <div class="fv-list-actions">
+      <button type="button" class="btn btn-secondary" id="videoLogOpen">送出紀錄</button>
+    </div>
+    <div class="fv-grid">
+      <aside class="side" id="drop" aria-label="影片列表">
+        <div class="side-head">
+          <b id="vqSum">影片 0 支</b>
+          <span class="grow"></span>
+          <input type="file" id="fileIn" accept="video/mp4,video/quicktime,.mp4,.mov" multiple hidden>
+          <button type="button" class="btn btn-secondary btn-sm btn-lead" id="pickBtn">＋ 加影片</button>
+        </div>
+        <p class="drop-hint">拖曳影片到這裡（mp4／mov，可多支）</p>
+        <ul class="vq-list" id="vqList"></ul>
+        <ul class="yt-pending" id="companyYtJobs" aria-label="公司影片下載進度" hidden></ul>
+      </aside>
+      <section class="main" aria-label="影片內容">
+        <div id="editors"></div>
+        <p class="empty hint" id="emptyHint">還沒有影片。加影片並勾選粉專後會在背景開始上傳，上傳時可以繼續填文案。</p>
       </section>
-    </aside>
-    <section class="main" aria-label="影片內容">
-      <div id="editors"></div>
-      <p class="empty hint" id="emptyHint">還沒有影片。加影片並勾選粉專後會在背景開始上傳，上傳時可以繼續填文案。</p>
-    </section>
+    </div>
   </section>
 
   <!-- 送出紀錄 -->
   <section id="tab-log" class="card" hidden>
     <div class="bar">
+      <button type="button" class="btn btn-secondary" id="videoLogBack">返回發佈列表</button>
       <button type="button" class="btn btn-secondary btn-sm" id="logReload">刷新</button>
       <p class="hint" id="logHint" role="status">按「刷新」讀取最近 7 天這個工具送出的影片</p>
     </div>
@@ -118,24 +128,6 @@
   </footer>
 </main>
 
-<dialog class="dialog company-yt-dialog" id="companyYtDialog" aria-labelledby="companyYtDialogTitle">
-  <h2 id="companyYtDialogTitle">選取公司影片</h2>
-  <p class="company-yt-hint" id="companyYtManaged" hidden></p>
-  <form class="company-yt-source" id="companyYtSourceForm">
-    <label class="field" id="companyYtSourceField">公司 YouTube 頻道或播放清單網址
-      <input type="url" id="companyYtSource" placeholder="https://www.youtube.com/@頻道" autocomplete="off" spellcheck="false" required>
-    </label>
-    <button class="btn btn-secondary" type="submit" id="companyYtLoad">讀取影片</button>
-  </form>
-  <p class="company-yt-hint" id="companyYtTargets"></p>
-  <p class="company-yt-hint" id="companyYtNote" role="status"></p>
-  <ul class="company-yt-checks company-yt-choices" id="companyYtVideos" aria-label="頻道影片" hidden></ul>
-  <div class="actions">
-    <button type="button" class="btn btn-secondary" id="companyYtClose">關閉</button>
-    <button type="button" class="btn btn-primary" id="companyYtConfirm" disabled>確認選取</button>
-  </div>
-</dialog>
-
 <!-- 每支影片的內容（隱藏切換，內容保留） -->
 <template id="edTpl">
   <section class="ed card">
@@ -146,14 +138,14 @@
     <fieldset class="ed-body">
       <legend class="sr">影片內容</legend>
       <div class="pg-head">
-        <span class="lbl">發布粉專</span>
+        <span class="lbl">發佈粉專</span>
         <span class="grow"></span>
         <button type="button" class="btn btn-secondary btn-sm apply-all">發布方式全套用</button>
       </div>
-      <details class="pg-dd">
-        <summary><span class="pg-sum">尚未選粉專</span><span class="caret" aria-hidden="true"></span></summary>
-        <p class="pg-tip" hidden>這支影片還沒選發布粉專，請先勾選（選過之後點開不會再跳出，可點上方這一列重選）</p>
-        <ul class="pg-list"></ul>
+      <div class="pg-editor">
+        <ul class="pg-list" aria-label="發佈粉專"></ul>
+        <p class="pg-tip hint" hidden>請勾選要發佈的粉專。</p>
+        <div class="pg-panels"></div>
         <div class="ig-collab" hidden>
           <label><input type="checkbox" class="ig-merge"> 合併成一則 IG 協作</label>
           <div class="ig-collab-fields" hidden>
@@ -164,7 +156,7 @@
             <p class="hint">最多 3 位協作者。對方須在 IG App 接受邀請。</p>
           </div>
         </div>
-      </details>
+      </div>
       <label class="fb-taiwan-option" hidden><input type="checkbox" class="fb-taiwan-only"> Facebook 僅限台灣觀看</label>
       <span class="lbl">類型</span>
       <div class="row">
@@ -224,16 +216,6 @@
     <span class="grow"></span>
     <button type="button" class="btn btn-secondary" id="coverCancel">取消</button>
     <button type="button" class="btn btn-primary" id="coverUse">使用這一格</button>
-  </div>
-</dialog>
-
-<dialog class="dlg" id="crossDlg" aria-labelledby="crossTitle">
-  <h2 id="crossTitle">多文發佈</h2>
-  <p class="hint" id="crossHint"></p>
-  <ul class="cross-list" id="crossList"></ul>
-  <div class="actions">
-    <button type="button" class="btn btn-secondary" id="crossCancel">取消</button>
-    <button type="button" class="btn btn-primary" id="crossOk">確定</button>
   </div>
 </dialog>
 

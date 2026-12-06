@@ -1,7 +1,7 @@
 import { isYouTubeUrl } from '../ytdl/ext/lib/urls.js';
 import * as fx from '../../ui/fx.js';
+import { durText } from './util.js';
 
-const SOURCE_KEY = 'tbx.fbvideo.companyYoutubeSource';
 const TEMP_DIR = 'tbx-company-youtube';
 const READ_SIZE = 512 * 1024;
 const LIST_LIMIT = 30;
@@ -16,15 +16,6 @@ function text(tag, content, className) {
   node.textContent = content;
   if (className) node.className = className;
   return node;
-}
-
-function choice(value, caption) {
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.value = value;
-  const label = document.createElement('label');
-  label.append(input, document.createTextNode(caption));
-  return label;
 }
 
 async function removeOrphans(dir) {
@@ -84,15 +75,14 @@ function helperMessage(error, fallback) {
   return error?.message || fallback;
 }
 
-export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySource, onActive = () => {} }) {
+export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, onActive = () => {} }) {
   const $ = (id) => document.getElementById('companyYt' + id);
-  const section = $(''), dest = $('Dest'), dialog = $('Dialog'), pick = $('Pick'), choices = $('Videos'), confirm = $('Confirm');
-  const source = $('Source'), form = $('SourceForm'), load = $('Load'), sourceNote = $('Note'), jobsList = $('Jobs');
-  const destinations = new Map();
+  const bar = $('Bar'), source = $('Source'), load = $('Load'), sourceNote = $('Note'), catalog = $('Videos');
+  const pending = $('Jobs');
   const jobs = new Map();
-  let videos = new Map();
+  const cards = new Map();
+  let initialized = false;
   let loadedSource = '';
-  let companySource = '';
   let loading = false;
   let pushRevision = 0;
   let pollTimer;
@@ -102,35 +92,31 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
   let tempDir;
 
   const request = (type, payload, timeout = 10000) => tb.ext.call('ytdl.' + type, payload, { timeout });
-  const checked = (root) => [...root.querySelectorAll('input:checked')].map((input) => input.value);
-  const pickedVideos = () => checked(choices).filter((id) => !jobs.has(id));
-  const syncSelection = () => {
-    pick.disabled = checked(dest).length === 0;
-    confirm.disabled = loading || !pickedVideos().length || pick.disabled;
-  };
-  const setNote = (value, error = false) => {
+  function setNote(value, error = false) {
     sourceNote.textContent = value;
     sourceNote.dataset.error = String(error);
-  };
-  try { source.value = localStorage.getItem(SOURCE_KEY) || ''; } catch { /* 設定可不儲存 */ }
+  }
 
-  Promise.resolve().then(companyDestinations).then((list) => {
-    companySource = getCompanySource?.() || '';
-    if (companySource) {
-      const managed = $('Managed');
-      managed.textContent = companySource;
-      managed.hidden = false;
-      $('SourceField').hidden = true;
-      source.disabled = true;
-      form.classList.add('is-managed');
-      load.textContent = '重新讀取';
+  async function activate() {
+    if (initialized) return;
+    initialized = true;
+    setNote('正在讀取公司頻道設定。');
+    try {
+      await companyDestinations?.();
+      const sources = (await getCompanySources() || []).filter((entry) => isYouTubeUrl(entry?.url));
+      if (!sources.length) {
+        setNote('尚未設定公司頻道。請管理者在「影片設定」新增 YouTube 頻道或播放清單。');
+        return;
+      }
+      source.replaceChildren(...sources.map(({ name, url }) => new Option(name || url, url)));
+      bar.hidden = false;
+      await loadVideos();
+    } catch (error) {
+      initialized = false;
+      setNote(helperMessage(error, '無法讀取公司頻道設定，請重試。'), true);
     }
-    for (const platform of list) {
-      destinations.set(String(platform.id), platform.short);
-      dest.append(choice(String(platform.id), platform.short));
-    }
-    section.hidden = destinations.size === 0;
-  }).catch(() => {});
+  }
+  document.addEventListener('fbvideo:tab', ({ detail }) => { if (detail === 'youtube') void activate(); });
 
   async function ensureReady() {
     const ready = async () => request('get_status', undefined, 5000);
@@ -147,84 +133,141 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     if (!status.ready?.companyTransfer) throw new Error('請到「YT 批量下載」更新下載助手後重試。');
   }
 
-  function renderChoices() {
-    const selected = new Set(checked(choices));
+  function renderCardJob(id) {
+    const card = cards.get(id);
+    if (!card) return;
+    const job = jobs.get(id);
+    const failed = job?.phase === 'failed';
+    const ready = job?.phase === 'ready';
+    card.button.disabled = Boolean(job && !failed);
+    card.button.textContent = ready ? '已加入發佈列表' : failed ? '重試下載' : '＋ 加入排序';
+    const label = ready ? '' : job?.label ?? '';
+    if (label !== card.note.textContent) card.note.textContent = label;
+    card.note.dataset.error = String(failed);
+    card.state.hidden = !label && !job?.progress;
+    card.progress.hidden = !job?.progress;
+    if (job?.progress) {
+      card.progress.max = job.progress.max;
+      card.progress.value = job.progress.value;
+    }
+  }
+
+  function renderCatalog(items) {
+    cards.clear();
     const rows = [];
-    for (const [id, video] of videos) {
-      const row = document.createElement('li');
-      const used = jobs.has(id);
-      const label = choice(id, used ? video.title + '（已選取）' : video.title);
-      label.firstElementChild.disabled = used;
-      label.firstElementChild.checked = !used && selected.has(id);
-      row.append(label);
+    for (const item of items) {
+      const { id, duration } = item ?? {};
+      if (typeof id !== 'string' || !YOUTUBE_ID.test(id) || cards.has(id)) continue;
+      const title = typeof item.title === 'string' && item.title.trim() || id;
+      const url = 'https://www.youtube.com/watch?v=' + id;
+      const row = text('li', '', 'yt-card');
+      const media = text('div', '', 'yt-media');
+      const thumbnail = document.createElement('img');
+      thumbnail.src = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+      thumbnail.alt = '';
+      thumbnail.loading = 'lazy';
+      thumbnail.decoding = 'async';
+      thumbnail.referrerPolicy = 'no-referrer';
+      thumbnail.addEventListener('error', () => { thumbnail.hidden = true; }, { once: true });
+      media.append(thumbnail);
+      if (Number.isFinite(duration) && duration > 0) {
+        const badge = text('span', durText(duration), 'yt-duration');
+        badge.setAttribute('aria-label', '片長 ' + badge.textContent);
+        media.append(badge);
+      }
+      const heading = text('h2', title, 'yt-title');
+      heading.id = 'yt-title-' + id;
+      const info = text('div', '', 'yt-card-info');
+      info.append(heading);
+      const actions = text('div', '', 'yt-actions');
+      const button = text('button', '', 'btn yt-queue');
+      button.type = 'button';
+      button.setAttribute('aria-describedby', heading.id);
+      button.addEventListener('click', () => startVideo({ id, title, url, duration }));
+      const link = text('a', 'YT 預覽', 'yt-link');
+      link.append(text('span', '↗'));
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute('aria-describedby', heading.id);
+      link.lastElementChild.setAttribute('aria-hidden', 'true');
+      actions.append(button, link);
+      const note = text('p', '', 'yt-note');
+      note.setAttribute('role', 'status');
+      const progress = document.createElement('progress');
+      progress.setAttribute('aria-label', title + '的進度');
+      const state = text('div', '', 'yt-job');
+      state.append(note, progress);
+      cards.set(id, { button, note, progress, state });
+      renderCardJob(id);
+      row.append(media, info, actions, state);
       rows.push(row);
     }
-    choices.replaceChildren(...rows);
-    choices.hidden = rows.length === 0;
-    syncSelection();
+    catalog.replaceChildren(...rows);
+    catalog.hidden = rows.length === 0;
   }
 
   async function loadVideos() {
-    if (loading) return;
-    const url = companySource || source.value.trim();
-    if (!isYouTubeUrl(url)) {
-      setNote('請輸入公司 YouTube 頻道或播放清單網址。', true);
-      return;
-    }
+    if (loading || !source.value) return;
+    const url = source.value;
     loading = true;
-    loadedSource = '';
-    videos = new Map();
-    renderChoices();
+    if (loadedSource !== url) renderCatalog([]);
     source.disabled = true;
     fx.busy(load, '讀取中');
     setNote('正在讀取影片清單。');
     try {
       await ensureReady();
       const { items } = await request('company_list', { url, limit: LIST_LIMIT }, 125000);
-      for (const item of items || []) {
-        if (!YOUTUBE_ID.test(item.id) || videos.has(item.id)) continue;
-        const canonical = 'https://www.youtube.com/watch?v=' + item.id;
-        videos.set(item.id, { id: item.id, title: item.title?.trim() || item.id, url: canonical, duration: item.duration });
-      }
+      renderCatalog(Array.isArray(items) ? items : []);
       loadedSource = url;
-      if (!companySource) {
-        try { localStorage.setItem(SOURCE_KEY, url); } catch { /* 仍可選影片 */ }
-      }
-      setNote(videos.size ? '' : '這個頻道或播放清單目前沒有可選的影片。');
+      setNote(cards.size ? '' : '這個頻道或播放清單目前沒有影片。');
     } catch (error) {
       setNote(helperMessage(error, '讀取影片失敗，請重試。'), true);
     } finally {
       loading = false;
-      source.disabled = Boolean(companySource);
-      fx.idle(load, companySource ? '重新讀取' : '讀取影片');
-      renderChoices();
+      source.disabled = false;
+      fx.idle(load, '重新整理');
     }
   }
+  source.addEventListener('change', () => { void loadVideos(); });
+  load.addEventListener('click', () => { void loadVideos(); });
 
-  dest.addEventListener('change', syncSelection);
-  choices.addEventListener('change', syncSelection);
-  source.addEventListener('input', () => {
-    if (source.value.trim() === loadedSource) return;
-    videos = new Map();
-    renderChoices();
-    setNote('');
-  });
-  form.addEventListener('submit', (event) => { event.preventDefault(); void loadVideos(); });
-  pick.addEventListener('click', () => {
-    $('Targets').textContent = '上傳平台：' + checked(dest).map((id) => destinations.get(id)).join('、');
-    dialog.showModal();
-    const url = companySource || source.value.trim();
-    if (url && url !== loadedSource) void loadVideos();
-  });
-  $('Close').addEventListener('click', () => dialog.close());
+  function startVideo(video) {
+    let job = jobs.get(video.id);
+    if (job && job.phase !== 'failed') return;
+    if (!job) {
+      const row = text('li', '', 'yt-pending-item');
+      const note = text('p', '', 'yt-note');
+      note.setAttribute('role', 'status');
+      const progress = document.createElement('progress');
+      progress.setAttribute('aria-label', video.title + '的進度');
+      const retry = text('button', '重試下載', 'btn btn-secondary');
+      retry.type = 'button';
+      retry.addEventListener('click', () => startVideo(video));
+      row.append(text('strong', video.title), note, progress, retry);
+      pending.append(row);
+      pending.hidden = false;
+      job = { ...video, row, note, progressEl: progress, retry };
+      jobs.set(video.id, job);
+    }
+    void queueDownload(job);
+  }
 
   function setJob(job, phase, label, progress = null) {
-    job.phase = phase;
-    if (job.note.textContent !== label) job.note.textContent = label;
+    Object.assign(job, { phase, label, progress });
+    if (phase === 'ready') {
+      job.row.remove();
+      pending.hidden = !pending.childElementCount;
+    }
+    if (label !== job.note.textContent) job.note.textContent = label;
     job.note.dataset.error = String(phase === 'failed');
     job.retry.hidden = phase !== 'failed';
-    job.progress.hidden = !progress;
-    if (progress) { job.progress.max = progress.max; job.progress.value = progress.value; }
+    job.progressEl.hidden = !progress;
+    if (progress) {
+      job.progressEl.max = progress.max;
+      job.progressEl.value = progress.value;
+    }
+    renderCardJob(job.id);
     const busy = [...jobs.values()].some((item) => !['ready', 'failed'].includes(item.phase));
     if (busy !== active) {
       active = busy;
@@ -314,18 +357,16 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       prepared = await appendTemporaryVideo(tempDir, request, job.ticket,
         (value, max) => setJob(job, 'transferring', '正在讀取已下載的影片', { value, max }));
       await addCompanyVideo({
-        file: prepared.file, title: job.title, duration: job.duration, destinations: job.destinations,
+        file: prepared.file, title: job.title, duration: job.duration, destinations: [],
         async dispose() {
           if (job.phase === 'ready') {
             jobs.delete(job.id);
-            job.element.remove();
-            jobsList.hidden = !jobs.size;
-            if (dialog.open) renderChoices();
+            renderCardJob(job.id);
           }
           await prepared.dispose();
         },
       });
-      setJob(job, 'ready', '已加入影片發布清單');
+      setJob(job, 'ready', '');
     } catch (error) {
       if (prepared) await prepared.dispose();
       job.retryFresh = ['company_file_unavailable', 'stale_ticket'].includes(error?.code);
@@ -351,31 +392,4 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     } catch (error) { failJob(job, error); }
   }
 
-  function registerJob(video, ids) {
-    const element = document.createElement('li');
-    const note = text('span', '', 'company-yt-hint');
-    note.setAttribute('role', 'status');
-    const retry = text('button', '重試下載交接', 'btn btn-secondary');
-    retry.type = 'button';
-    const progress = document.createElement('progress');
-    progress.setAttribute('aria-label', video.title + '的進度');
-    const job = { ...video, destinations: ids, element, note, progress, retry };
-    retry.addEventListener('click', () => {
-      if (job.phase !== 'failed') return;
-      void queueDownload(job);
-    });
-    element.append(text('span', video.title), note, progress, retry);
-    jobs.set(video.id, job);
-    jobsList.append(element);
-    jobsList.hidden = false;
-    void queueDownload(job);
-  }
-
-  confirm.addEventListener('click', () => {
-    const ids = checked(dest), picked = pickedVideos();
-    if (!ids.length || !picked.length) return;
-    for (const id of picked) registerJob(videos.get(id), ids);
-    renderChoices();
-    dialog.close();
-  });
 }

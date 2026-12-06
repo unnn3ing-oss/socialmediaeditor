@@ -638,8 +638,10 @@ canvas {
   .pg-row .dock-switch .sw-label { font-size: 14px; }
   .dock { left: 8px; right: 8px; bottom: 8px; transform: none; width: auto; max-width: none; padding: 8px; }
   #downloadRow { flex-wrap: nowrap; width: 100%; gap: 8px; }
+  .dock.checking #downloadRow { flex-wrap: wrap; }
   #downloadRow button { min-height: 44px; padding: 8px 12px; }
   #downloadRow #nextStepBtn, #downloadRow #downloadAllBtn { flex: 1 1 auto; }
+  #downloadRow #super8FillBtn { flex: 1 1 auto; }
   #stkBtn { display: inline-flex; align-items: center; flex: none; }
   #stkBtn[hidden] { display: none; }
   #stkBtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }

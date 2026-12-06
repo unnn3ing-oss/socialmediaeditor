@@ -41,13 +41,17 @@ function setCompanyPreparing(active) {
 // ===== 分頁 =====
 function showTab(name) {
   for (const t of $('tabs').querySelectorAll('[data-tab]')) {
-    const on = t.dataset.tab === name; t.classList.toggle('is-on', on); t.setAttribute('aria-selected', String(on));
-    $('tab-' + t.dataset.tab).hidden = !on;
+    const on = t.dataset.tab === (name === 'log' ? 'new' : name);
+    t.classList.toggle('is-on', on); t.setAttribute('aria-selected', String(on));
   }
+  for (const pane of ['new', 'youtube', 'log']) $('tab-' + pane).hidden = pane !== name;
   $('foot').hidden = name !== 'new';
   if (name === 'log' && !logLoaded) loadLog();
+  document.dispatchEvent(new CustomEvent('fbvideo:tab', { detail: name }));
 }
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+$('videoLogOpen').addEventListener('click', () => showTab('log'));
+$('videoLogBack').addEventListener('click', () => showTab('new'));
 
 // ===== 啟動：權限同排程發布 =====
 // 骨架收掉：ok＝能用（顯示內容），否則顯示停用卡片
@@ -178,18 +182,18 @@ function addFiles(files) {
   renderQueue();
 }
 
-export async function addCompanyVideo({ file, title, duration, destinations, dispose }) {
+export async function addCompanyVideo({ file, title, duration, destinations = [], dispose }) {
   if (!(file instanceof File) || !file.size) throw new Error('下載檔案是空的。');
   const problem = fileProblem(file);
   if (problem) throw new Error(problem);
   const allowed = new Set((await companyDestinations()).map((p) => p.id));
-  if (!Array.isArray(destinations) || !destinations.length || destinations.some((id) => !allowed.has(id))) {
+  if (!Array.isArray(destinations) || destinations.some((id) => !allowed.has(id))) {
     throw new Error('所選平台已無法使用，請重新勾選。');
   }
   const sourceTitle = String(title || '').replace(/\s+/g, ' ').trim();
   const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false });
   v.igDraft = { ref: newId(), caption: v.ed.descriptionText(), jobs: [] };
-  const pages = [...new Set(destinations)].map((page) => ({ page, mode: 'now', dt: '', cross: [] }));
+  const pages = [...new Set(destinations)].map((page) => ({ page, cross: [] }));
   v.ed.setPages(pages);
   prepareCompanyIg(v, pages.filter(({ page }) => isIg(page)).map(({ page }) => page));
   syncRd();
@@ -231,30 +235,6 @@ const edCtx = {
   pages: () => S.pages.concat(S.igPages),
   pageName,
   toast,
-  // 多文目標：只列網站顯示的粉專（free＝還能選的）；回陣列，取消回 null
-  pickCross(v, src, cur, free) {
-    return new Promise((res) => {
-      const d = $('crossDlg'), ul = $('crossList');
-      $('crossHint').textContent = `${pageName(src)} 發布後，把同一支影片多文到下面勾選的粉專（不重新上傳、不留言）。粉專之間要先在 Meta Business Suite 開好多文權限。`;
-      ul.textContent = '';
-      const ids = S.pages.map((p) => p.id).filter((id) => free.includes(id) || cur.includes(id));
-      for (const id of ids) {
-        const li = document.createElement('li'); const lab = document.createElement('label');
-        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = id; cb.checked = cur.includes(id);
-        lab.append(cb, document.createTextNode(pageName(id))); li.append(lab); ul.append(li);
-      }
-      if (!ids.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = '沒有可以多文的粉專（其他粉專都已經直接上傳）'; ul.append(li); }
-      let done = false;
-      // close 事件是非同步的：上一次關掉的 close 可能在這次打開後才到，所以 dialog 還開著就不理它
-      const onClose = () => { if (!d.open) finish(null); };
-      const finish = (val) => { if (done) return; done = true; d.removeEventListener('close', onClose); if (d.open) d.close(); res(val); };
-      $('crossOk').onclick = () => finish([...ul.querySelectorAll('input:checked')].map((x) => x.value));
-      $('crossCancel').onclick = () => finish(null);
-      d.addEventListener('close', onClose);
-      d.showModal();
-      const first = ul.querySelector('input'); if (first) first.focus();
-    });
-  },
   changed: () => { renderQueue(); if (S.cur) S.cur.ed.renderUpload(); },
   isCurrent: (v) => S.cur === v,
   indexOf: (v) => S.videos.indexOf(v),
@@ -659,7 +639,7 @@ $('sendBtn').addEventListener('click', async () => {
     const c = v.ed.collect();
     if (c.error) { select(v); toast(label + '：' + c.error); return; }
     const p = v.ed.pagesForSend();
-    if (p.error) { select(v); v.ed.el.querySelector('.pg-dd').open = true; toast(label + '：' + p.error); return; }
+    if (p.error) { select(v); v.ed.openPicker({ focus: true, page: p.page }); toast(label + '：' + p.error); return; }
     if (companyIgBusy(v)) { select(v); toast(label + '：Instagram 還在上傳，完成後就能送出。'); return; }
     if (v.upload === 'stopped' || v.upload === 'error') { select(v); toast(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
     const fbPages = p.pages.filter((x) => !isIg(x.page));   // 只勾 Instagram 時 fbPages 空：不呼叫臉書，直接走 IG 流程
@@ -794,7 +774,7 @@ async function igDone(v, draw) {
   toast(bad.length ? `Instagram 沒有發出：${bad.map((j) => pageName(j.page) + '（' + j.error + '）').join('；')}` : 'Instagram 已送出：' + (v.ed.titleText() || v.name), null, bad.length ? 12000 : 5000);
   pollIg(tb, v, draw).catch(() => {});   // 追蹤處理進度不佔 IG 上傳佇列（重新上傳不用等它）
 }
-const crossOpen = (j) => (j.cross || []).some((c) => c.status === 'pending' || c.status === 'posting');
+const crossOpen = (j) => (j.cross || []).some((c) => c.status === 'posting' || (c.status === 'pending' && !c.waitingForSource));
 // 送出後追蹤：處理中的每 6 秒問一次，最多 15 分鐘（多文等臉書處理影片，最多再等到 45 分鐘）
 let polling = false;
 async function poll() {
@@ -843,7 +823,7 @@ async function maybeRd(v) {
       ? { page: p.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), text: rdTextQ(v.name, slug), style: 'video', slot: 'q2359', kind: 'reel' }
       : { page: p.rd, date: dateStr(ms), time: timeStr(ms), text: rdText(v.kind, slug), style: 'video', ...(j.state === 'draft' ? { slot: 'draft', kind: v.kind } : {}) };
     addEntry(e);
-    if (j.state === 'draft') continue;
+    if (j.state === 'draft' || at?.at != null) continue; // 等待原片公開的多文不先寫成已處理的 RD
     for (const c of (at && at.cross) || []) {
       const cp = S.pages.find((x) => x.id === c);
       if (!cp || !cp.rd) continue;
@@ -927,7 +907,7 @@ function logCard(list) {
       LINK_STATES.includes(j.state) ? openLink(j.videoId, j.state === 'published' ? '' : '草稿、排程或處理中的影片只有粉專管理員看得到') : null);
     for (const c of j.cross || []) {
       row(`${pageName(c.page)}（多文自 ${pageName(j.page)}）`, c.status === 'done' ? 'published' : c.status,
-        (CROSS_TEXT[c.status] || c.status) + (c.error ? '（' + c.error + '）' : ''), c.status === 'done' ? '同原粉專' : '—',
+        (c.waitingForSource ? '等待原影片發佈' : CROSS_TEXT[c.status] || c.status) + (c.error ? '（' + c.error + '）' : ''), c.status === 'done' ? '同原粉專' : '—',
         c.status === 'done' ? openLink(c.videoId, '') : null);
     }
   }
@@ -986,5 +966,7 @@ updateFoot();
 
 initCompanyYt({
   tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
-  getCompanySource: () => S.settings.youtubeSource,
+  getCompanySources: () => Array.isArray(S.settings.youtubeSources)
+    ? S.settings.youtubeSources.filter(({ enabled }) => enabled)
+    : S.settings.youtubeSource ? [{ name: '公司 YouTube', url: S.settings.youtubeSource }] : [],
 });
