@@ -28,6 +28,30 @@
 .yt-active {
   margin-block-end: var(--space-tight);
 }
+.yt-folder {
+  padding-block: var(--space-micro);
+}
+.yt-folder summary {
+  min-block-size: 44px;
+  padding-block: var(--space-snug);
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+.yt-folder .hint {
+  margin-block: 0 var(--space-tight);
+}
+.yt-folder-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-tight);
+  margin-block-end: var(--space-tight);
+}
+.yt-folder-form input, .yt-folder-form .btn {
+  min-inline-size: 0;
+  min-block-size: 44px;
+}
 .yt-catalog-note {
   padding-block: var(--space-tight);
 }

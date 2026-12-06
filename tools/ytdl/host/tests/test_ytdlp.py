@@ -165,7 +165,17 @@ def test_resolve_expands_and_dedupes():
     cmd = calls[0]
     assert cmd[cmd.index("--playlist-items") + 1] == "1:5"
     assert "--flat-playlist" in cmd and "--dump-json" in cmd and "--ignore-config" in cmd
+    assert "--extractor-args" not in cmd
     assert cmd[-2:] == ["--", f"{ROOT}/@abc/videos"]
+
+
+def test_resolve_uses_preferred_youtube_language_for_playlist():
+    url = f"{ROOT}/playlist?list=PL_company"
+    run, calls = fake_run([{"id": "a1", "title": "繁體中文片名", "duration": 480}])
+    got = resolve(Engine(Path("yt-dlp")), [url], limit=5, run=run, youtube_lang="zh-TW")
+    cmd = calls[0]
+    assert cmd[cmd.index("--extractor-args") + 1] == "youtube:lang=zh-TW"
+    assert got == [VideoRef("a1", "繁體中文片名", f"{ROOT}/watch?v=a1", 480)]
 
 
 def test_resolve_failure_raises():

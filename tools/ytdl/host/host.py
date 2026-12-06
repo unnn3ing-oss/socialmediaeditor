@@ -199,7 +199,7 @@ class Host:
 
         def work() -> None:
             try:
-                refs = resolve(self.engine, [url], limit, log=self.log)
+                refs = resolve(self.engine, [url], limit, log=self.log, youtube_lang="zh-TW")
             except ResolveError as exc:
                 self._error(msg, exc.code, exc.message)
                 return
@@ -214,8 +214,8 @@ class Host:
         try:
             with self.runner.company_files.open(msg.get("ticket")) as (name, size, _):
                 info = {"type": "company_file_info_result", "name": name, "size": size}
-        except (OSError, ValueError):
-            self._error(msg, "company_file_unavailable", "找不到可上傳的影片，請重新選取影片")
+        except (OSError, ValueError) as exc:
+            self._company_file_error(msg, exc)
             return
         self._reply(msg, info)
 
@@ -232,13 +232,20 @@ class Host:
                     data = file.read(length)
                     if len(data) != length:
                         raise ValueError("incomplete file read")
-        except (OSError, ValueError):
-            self._error(msg, "company_file_unavailable", "找不到可上傳的影片，請重新選取影片")
+        except (OSError, ValueError) as exc:
+            self._company_file_error(msg, exc)
             return
         if data is None:
             self._error(msg, "bad_range", "影片讀取範圍不正確")
             return
         self._reply(msg, {"type": "company_file_read_result", "data": base64.b64encode(data).decode("ascii")})
+
+    def _company_file_error(self, msg: dict, exc: OSError | ValueError) -> None:
+        # OSError can include a full local path. The error numbers suffice for diagnosing access failures.
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            f"{type(exc).__name__} errno={exc.errno} winerror={getattr(exc, 'winerror', None)}")
+        self.log(f"company file {msg['type']} failed: {reason}")
+        self._error(msg, "company_file_unavailable", "找不到可上傳的影片，請重新選取影片")
 
     def _on_meta(self, msg: dict) -> None:
         url = msg.get("url")

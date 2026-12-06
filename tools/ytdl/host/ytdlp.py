@@ -273,13 +273,16 @@ def _instagram_address(entry: dict, asked: str, only_one: bool) -> str | None:
 
 def resolve(engine: Engine, urls: list[str], limit: int | None = None,
             run: Callable[[list[str]], tuple[int, str, str]] = run_capture,
-            log: Callable[[str], None] | None = None) -> list[VideoRef]:
+            log: Callable[[str], None] | None = None, *,
+            youtube_lang: str | None = None) -> list[VideoRef]:
     refs: list[VideoRef] = []
     failed: list[str] = []
     first_error: ResolveError | None = None
     seen: set[str] = set()
     for url in urls:
         cmd = engine.base_args() + ["--flat-playlist", "--dump-json"]
+        if youtube_lang:
+            cmd += ["--extractor-args", f"youtube:lang={youtube_lang}"]
         if _is_single_video(url):
             cmd.append("--no-playlist")  # a watch URL with &list= means this video, not the whole list
         if limit:

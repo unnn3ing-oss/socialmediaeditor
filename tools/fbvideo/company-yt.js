@@ -71,6 +71,7 @@ async function appendTemporaryVideo(dir, request, ticket, onProgress) {
 
 function helperMessage(error, fallback) {
   if (error?.code === 'no_extension' || error?.code === 'unknown_op') return '請到「YT 批量下載」確認小編工具箱外掛已安裝且為最新版本。';
+  if (error?.code === 'company_file_unavailable') return '下載完成，但助手無法讀取檔案。請重試，或按「＋ 加影片」從下載資料夾選取。';
   if (error?.name === 'QuotaExceededError') return '瀏覽器暫存空間不足。請釋出空間後重試，或從下載資料夾手動加影片。';
   return error?.message || fallback;
 }
@@ -79,6 +80,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
   const $ = (id) => document.getElementById('companyYt' + id);
   const bar = $('Bar'), source = $('Source'), load = $('Load'), sourceNote = $('Note'), catalog = $('Videos');
   const pending = $('Jobs');
+  const folder = $('Folder'), folderForm = $('FolderForm'), folderPath = $('FolderPath'), folderSave = $('FolderSave'), folderNote = $('FolderNote');
   const jobs = new Map();
   const cards = new Map();
   let initialized = false;
@@ -90,6 +92,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
   let active = false;
   let transferring = false;
   let tempDir;
+  let folderReady = false, folderBusy = false;
 
   const request = (type, payload, timeout = 10000) => tb.ext.call('ytdl.' + type, payload, { timeout });
   function setNote(value, error = false) {
@@ -131,7 +134,57 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     }
     if (status?.state !== 'running') throw new Error('請到「YT 批量下載」安裝並啟動下載助手。');
     if (!status.ready?.companyTransfer) throw new Error('請到「YT 批量下載」更新下載助手後重試。');
+    return status.ready;
   }
+
+  function setFolderNote(message, error = false) {
+    folderNote.textContent = message;
+    folderNote.dataset.error = String(error);
+  }
+
+  function updateFolderControls() {
+    folderPath.readOnly = !folderReady || folderBusy || active;
+    folderSave.disabled = folderPath.readOnly;
+  }
+
+  folder.addEventListener('toggle', async () => {
+    if (!folder.open || folderBusy) return;
+    folderBusy = true;
+    updateFolderControls();
+    setFolderNote('正在讀取下載資料夾。');
+    try {
+      const { outputDir } = await ensureReady();
+      folderPath.value = outputDir || '';
+      folderReady = true;
+      setFolderNote(active ? '請等本批影片處理完成再修改。' : '');
+    } catch (error) {
+      folderReady = false;
+      setFolderNote(helperMessage(error, '無法讀取下載資料夾。'), true);
+    } finally {
+      folderBusy = false;
+      updateFolderControls();
+    }
+  });
+
+  folderForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (folderSave.disabled) return;
+    const path = folderPath.value.trim();
+    if (!path) { setFolderNote('請輸入下載資料夾路徑。', true); return; }
+    folderBusy = true;
+    updateFolderControls();
+    setFolderNote('正在儲存下載資料夾。');
+    try {
+      const { outputDir } = await request('set_output_dir', { path });
+      folderPath.value = outputDir;
+      setFolderNote('下載資料夾已更新。');
+    } catch (error) {
+      setFolderNote(helperMessage(error, '無法使用這個資料夾。'), true);
+    } finally {
+      folderBusy = false;
+      updateFolderControls();
+    }
+  });
 
   function renderCardJob(id) {
     const card = cards.get(id);
@@ -273,6 +326,8 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       active = busy;
       $('KeepOpen').hidden = !busy;
       onActive(busy);
+      updateFolderControls();
+      if (folder.open && folderReady && !folderBusy) setFolderNote(active ? '請等本批影片處理完成再修改。' : '');
     }
     const waiting = [...jobs.values()].some((item) => item.phase === 'download');
     if (waiting && !pollTimer) pollTimer = setInterval(refreshQueue, 4000);

@@ -93,6 +93,18 @@
           <button type="button" class="btn btn-secondary btn-sm btn-lead" id="pickBtn">＋ 加影片</button>
         </div>
         <p class="drop-hint">拖曳影片到這裡（mp4／mov，可多支）</p>
+        <details class="yt-folder" id="companyYtFolder">
+          <summary>下載資料夾</summary>
+          <p class="hint">與「YT 批量下載」共用。</p>
+          <form id="companyYtFolderForm" class="yt-folder-form">
+            <label class="field" for="companyYtFolderPath">
+              <span>下載資料夾路徑</span>
+              <input type="text" id="companyYtFolderPath" required spellcheck="false" autocomplete="off" readonly>
+            </label>
+            <button type="submit" class="btn btn-secondary btn-sm" id="companyYtFolderSave" disabled>儲存</button>
+          </form>
+          <p class="yt-note" id="companyYtFolderNote" role="status"></p>
+        </details>
         <ul class="vq-list" id="vqList"></ul>
         <ul class="yt-pending" id="companyYtJobs" aria-label="公司影片下載進度" hidden></ul>
       </aside>

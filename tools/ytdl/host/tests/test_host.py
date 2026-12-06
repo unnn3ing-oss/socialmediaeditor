@@ -132,8 +132,8 @@ def test_company_list_canonicalizes_channel_and_ignores_unavailable_entries(tmp_
     h, events = new_host(tmp_path)
     channel = "https://www.youtube.com/@channel/videos"
 
-    def resolve_company(engine, urls, limit, log):
-        assert urls == [channel] and limit == 12
+    def resolve_company(engine, urls, limit, log, *, youtube_lang):
+        assert urls == [channel] and limit == 12 and youtube_lang == "zh-TW"
         return [VideoRef("v1", "範例影片", URL, 222),
                 VideoRef("v2", "[Private video]", "https://www.youtube.com/watch?v=v2"),
                 VideoRef("v3", "外部影片", "https://example.com/watch?v=v3")]

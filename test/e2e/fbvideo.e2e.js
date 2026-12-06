@@ -134,6 +134,8 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     const id = 'abcdefghijk';
     const bytes = atob(content);
     const state = { running: false, hostConnected: true, items: [] };
+    let outputDir = '/home/test/Downloads';
+    window.companyFolderChanges = [];
     window.companyDownloadRequests = 0;
     window.companySources = [];
     window.addEventListener('message', ({ data: message }) => {
@@ -141,7 +143,12 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       let data;
       const payload = message.payload;
       switch (message.op) {
-        case 'ytdl.get_status': data = { state: 'running', ready: { companyTransfer: true } }; break;
+        case 'ytdl.get_status': data = { state: 'running', ready: { companyTransfer: true, outputDir } }; break;
+        case 'ytdl.set_output_dir':
+          outputDir = payload.path;
+          window.companyFolderChanges.push(outputDir);
+          data = { outputDir };
+          break;
         case 'ytdl.company_list':
           window.companySources.push(payload.url);
           data = { items: [
@@ -982,9 +989,16 @@ test('公司影片：窄版切換頻道、鍵盤加入排序，下載完成後�
     assert.deepEqual(await catalog.evaluate(() => window.companySources), [news, sports]);
     assert.equal(await catalog.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (SHOT) await catalog.screenshot({ path: SHOT + '/company-youtube-mobile.png' });
+    await publishTab.click();
+    const folder = tool.locator('#companyYtFolder');
+    await folder.locator('summary').click();
+    assert.ok(await until(async () => (await folder.getByLabel('下載資料夾路徑').inputValue()) === '/home/test/Downloads'));
+    assert.equal(await folder.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await youtubeTab.click();
     await card.getByRole('button', { name: '＋ 加入排序' }).press('Enter');
     await publishTab.click();
     await tool.locator('#companyYtJobs').getByText('公司影片測試', { exact: true }).waitFor();
+    assert.equal(await folder.getByRole('button', { name: '儲存' }).isDisabled(), true);
     await page.evaluate(() => window.tbxShell.focusTool('resize'));
     await page.locator('[data-tool="resize"] iframe').waitFor();
     await page.evaluate(() => window.tbxShell.focusTool('fbvideo'));
@@ -1032,7 +1046,16 @@ test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨�
     await card.getByRole('button', { name: '＋ 加入排序' }).click();
     await page.getByRole('tab', { name: '發佈列表' }).click();
     const list = page.locator('#companyYtJobs');
-    await list.getByText('影片讀取期限已結束').waitFor();
+    await list.getByText('下載完成，但助手無法讀取檔案。', { exact: false }).waitFor();
+    const folder = page.locator('#companyYtFolder');
+    await folder.locator('summary').click();
+    const output = folder.getByLabel('下載資料夾路徑');
+    assert.ok(await until(async () => (await output.inputValue()) === '/home/test/Downloads'));
+    await output.fill('  /home/test/公司影片  ');
+    await folder.getByRole('button', { name: '儲存' }).click();
+    await folder.getByText('下載資料夾已更新。').waitFor();
+    assert.equal(await output.inputValue(), '/home/test/公司影片');
+    assert.deepEqual(await page.evaluate(() => window.companyFolderChanges), ['/home/test/公司影片']);
     await list.getByRole('button', { name: '重試下載' }).click();
     const editor = page.locator(ED);
     await editor.waitFor();
