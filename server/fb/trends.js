@@ -2,12 +2,13 @@
 //   GET /fb/trends/fb：讀背景巡檢的快照（不打臉書），算標籤、已發／未發
 //   GET /fb/trends/site?view=realtime|today：GA4（記憶體快取 60 秒／5 分鐘，只在有人看時讀）
 //   設計：docs/superpowers/specs/2026-12-04-trends-guard-poll-design.md §5
+import { registerAnalyticsHistory } from './analytics-history.js';
 import { ok, fail } from '../core/http.js';
 import { listPages, cachedPageNames, pageSettings, FbSetupError } from './pages.js';
 import { readSnaps, readTrendCfg, readSweepState } from './sweep.js';
 import { baseOf, label, hotIdsOf, articleId } from './trendcalc.js';
 import { ga4Run, Ga4Error } from '../core/ga4.js';
-import { classify, groupSources, fbByPage, articleShares, GROUPS } from '../core/ga4src.js';
+import { classifyReport, groupSources, fbByPage, articleShares, GROUPS } from '../core/ga4src.js';
 
 const MAX_ITEMS = 60;
 const RANK = { surge: 0, rise: 1, hot: 2, calc: 3, '': 4 };
@@ -77,18 +78,18 @@ const soft = (p) => p.then((v) => v, (e) => { if (e instanceof Ga4Error && e.cod
 //   回 { rows:[{h,c:{group,sub},views}]（≤24×11 列）, fb:[{medium,c,views}]（只有 FB，依 medium 合計） }
 const sourcesToday = (env, now) => cached(env, 'src:' + tpe(now).day, 300, now, async () => {
   const d = await ga4Run(env, 'report', {
-    dateRanges: [{ startDate: 'today', endDate: 'today' }], dimensions: [{ name: 'hour' }, { name: 'sessionSource' }, { name: 'sessionMedium' }],
+    dateRanges: [{ startDate: 'today', endDate: 'today' }], dimensions: [{ name: 'hour' }, { name: 'sessionSource' }, { name: 'sessionMedium' }, { name: 'sessionDefaultChannelGroup' }],
     metrics: [{ name: 'screenPageViews' }], limit: 10000
   });
-  if (num(d && d.rowCount) > 10000) console.warn('ga4 sources truncated', d.rowCount);
+  const incomplete = num(d?.rowCount) > rows(d).length || d?.metadata?.dataLossFromOtherRow || d?.metadata?.subjectToThresholding;
   const agg = new Map(), fb = new Map();
   for (const r of rows(d)) {
-    const h = num(dv(r, 0)), c = classify(dv(r, 1), dv(r, 2)), v = mv(r, 0);
+    const h = num(dv(r, 0)), c = classifyReport(dv(r, 1), dv(r, 2), dv(r, 3)), v = mv(r, 0);
     const k = h + '|' + c.group + '|' + c.sub;
     const a = agg.get(k) || { h, c, views: 0 }; a.views += v; agg.set(k, a);
     if (c.sub === 'fb') { const m = dv(r, 2); const f = fb.get(m) || { medium: m, c, views: 0 }; f.views += v; fb.set(m, f); }
   }
-  return { rows: [...agg.values()], fb: [...fb.values()] };
+  return { rows: [...agg.values()], fb: [...fb.values()], incomplete };
 });
 
 // 7 日基準：過去 7 天（不含今天）每小時合計 ÷ 7
@@ -102,7 +103,7 @@ const baseline = (env, now) => cached(env, 'base:' + tpe(now).day, 3600, now, as
 
 function groupsOf(src, withHours) {
   const g = groupSources(src);
-  if (!withHours) return g.groups.map((x) => ({ key: x.key, name: x.name, share: x.share, subs: x.subs.map((s) => ({ name: s.name, share: s.share })) }));
+  if (!withHours) return g.groups.map((x) => ({ key: x.key, name: x.name, share: x.share, subs: x.subs.map((s) => ({ key: s.key, name: s.name, share: s.share })) }));
   const hrs = Object.fromEntries(g.groups.map((x) => [x.key, new Array(24).fill(0)]));
   for (const r of src) { const k = r.c.group; if (r.h >= 0 && r.h < 24) hrs[k][r.h] += r.views; }
   return g.groups.map((x) => ({ ...x, hours: hrs[x.key] }));
@@ -135,7 +136,7 @@ async function realtime(env, now) {
     },
     series,
     base: base ? { pvMin: Math.round(base[t.hour] / 60), hour: t.hour } : null,
-    groups: src && src.rows.length ? groupsOf(src.rows, false) : null,
+    groups: src && !src.incomplete && src.rows.length ? groupsOf(src.rows, false) : null,
     top: rows(top).slice(0, 20).map((r) => ({ title: dv(r, 0), views: mv(r, 0) })).filter((x) => x.title && x.title !== '(not set)')
   };
 }
@@ -179,15 +180,19 @@ export async function trendsSite(env, view, now = Date.now()) {
   };
 }
 
-const articleSources = (env, now) => cached(env, 'article-src:' + tpe(now).day, 300, now, async () => {
+async function readArticleSources(env, titles) {
   const d = await ga4Run(env, 'report', {
     dateRanges: [{ startDate: 'today', endDate: 'today' }],
-    dimensions: ['hostName', 'pagePath', 'pageTitle', 'sessionSource', 'sessionMedium'].map((name) => ({ name })),
+    dimensions: ['hostName', 'pagePath', 'pageTitle', 'sessionSource', 'sessionMedium', 'sessionDefaultChannelGroup'].map((name) => ({ name })),
     metrics: [{ name: 'screenPageViews' }], limit: 10000,
-    orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }]
+    orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }],
+    ...(titles ? { dimensionFilter: { filter: { fieldName: 'pageTitle', inListFilter: { values: titles, caseSensitive: true } } } } : {})
   });
-  return rows(d).map((r) => ({ host: dv(r, 0), path: dv(r, 1), title: dv(r, 2), source: dv(r, 3), medium: dv(r, 4), views: mv(r, 0) }));
-});
+  const incomplete = num(d?.rowCount) > rows(d).length || d?.metadata?.dataLossFromOtherRow || d?.metadata?.subjectToThresholding;
+  const result = rows(d).map((r) => ({ host: dv(r, 0), path: dv(r, 1), title: dv(r, 2), source: dv(r, 3), medium: dv(r, 4), c: classifyReport(dv(r, 3), dv(r, 4), dv(r, 5)), views: mv(r, 0) }));
+  return { rows: result, incomplete };
+}
+const articleSources = (env, now) => cached(env, 'article-src:' + tpe(now).day, 300, now, () => readArticleSources(env));
 
 const shortRealtime = (env, now) => cached(env, 'rt-short', 60, now, () => ga4Run(env, 'realtime', {
   dimensions: [{ name: 'unifiedScreenName' }], metrics: [{ name: 'screenPageViews' }],
@@ -244,7 +249,7 @@ export async function trendsChannel(env, view, channel, range, now = Date.now())
     realtimeMode ? range === 30 ? topRealtime(env, now) : shortRealtime(env, now) : null
   ]);
   const pages = await drillPages(env);
-  const articles = articleShares(source, pages);
+  const articles = articleShares(source.rows, pages);
   const snapshots = snapshotArticles(pages, snaps, now);
   const group = groupSources(src.rows).groups.find((g) => g.key === channel);
   let total = group.views;
@@ -301,7 +306,69 @@ export async function trendsChannel(env, view, channel, range, now = Date.now())
   };
 }
 
+// GA4 即時只提供頁面標題。用已處理來源報表辨識同名唯一的文章及 UTM。
+const liveWindows = (env, now) => cached(env, 'rt-windows', 60, now, () => ga4Run(env, 'realtime', {
+  dimensions: [{ name: 'unifiedScreenName' }], metrics: [{ name: 'screenPageViews' }],
+  minuteRanges: [{ name: 'recent', startMinutesAgo: 5, endMinutesAgo: 1 }, { name: 'previous', startMinutesAgo: 10, endMinutesAgo: 6 }],
+  limit: 250, orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }]
+}));
+
+export async function realtimeArticles(env, now = Date.now()) {
+  const [top, windows, source, pages, snaps] = await Promise.all([
+    topRealtime(env, now), soft(liveWindows(env, now)), soft(articleSources(env, now)),
+    drillPages(env).catch(() => []), readSnaps(env).catch(() => new Map())
+  ]);
+  const titles = [...new Set(rows(top).map((row) => dv(row, 0)))].filter((title) => title && title !== '(not set)').slice(0, 100);
+  const matched = source?.incomplete && titles.length ? await soft(cached(
+    env, 'rt-source:' + tpe(now).day, 60, now, () => readArticleSources(env, titles)
+  )) : source;
+  const articles = byTitle(articleShares(matched?.incomplete ? [] : matched?.rows || [], pages));
+  const pictures = snapshotArticles(pages, snaps, now);
+  const counts = new Map();
+  const names = windows?.dimensionHeaders || [];
+  const titleColumn = names.findIndex((h) => h.name === 'unifiedScreenName');
+  const rangeColumn = names.findIndex((h) => h.name === 'dateRange');
+  for (const row of rows(windows)) {
+    const title = dv(row, Math.max(0, titleColumn));
+    const name = dv(row, rangeColumn < 0 ? 1 : rangeColumn);
+    const set = counts.get(title) || { recent: null, previous: null };
+    if (['recent', '0', 'date_range_0'].includes(name)) set.recent = mv(row, 0);
+    if (['previous', '1', 'date_range_1'].includes(name)) set.previous = mv(row, 0);
+    counts.set(title, set);
+  }
+  const items = [];
+  const seen = new Set();
+  for (const row of rows(top)) {
+    const title = dv(row, 0);
+    if (!title || title === '(not set)' || seen.has(title)) continue;
+    seen.add(title);
+    const article = articles.get(title);
+    const href = article ? 'https://' + article.host + article.path : '';
+    const id = articleId(href);
+    const views = mv(row, 0);
+    const { recent, previous } = counts.get(title) || { recent: null, previous: null };
+    const shares = {};
+    for (const group of article?.groups || []) {
+      shares[group.key] = group.share;
+      for (const sub of group.subs) shares[sub.key] = sub.share;
+    }
+    items.push({
+      title, href, id, category: CATEGORY[article?.path.split('/')[1]] || '',
+      pic: pictures.get(id)?.pic || '', views, recent, previous, shares: article ? shares : null,
+      pages: (article?.fbPages || []).map((page) => ({
+        name: page.name, page: page.page, share: article.total > 0 ? page.views / article.total : null
+      }))
+    });
+  }
+  return { at: now, items, rankLimit: 100, windowsAvailable: !!windows, sourceAvailable: !!matched && !matched.incomplete };
+}
+
 export function registerTrends(route) {
+  registerAnalyticsHistory(route);
+  route('GET', /^\/fb\/trends\/live-articles$/, async (request, env) => {
+    try { return ok(request, env, await realtimeArticles(env)); }
+    catch (e) { if (e instanceof Ga4Error) return fail(request, env, e.code); throw e; }
+  }, 'report');
   route('GET', /^\/fb\/trends\/fb$/, async (request, env) => {
     try { return ok(request, env, await trendsFb(env)); } catch (e) { if (e instanceof FbSetupError) return fail(request, env, e.code || 'fb_off'); throw e; }
   }, 'report');

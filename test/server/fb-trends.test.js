@@ -23,17 +23,19 @@ async function setup(t, handlers = {}) {
       if (d === 'minutesAgo') return { rows: [{ dimensionValues: [{ value: '02' }], metricValues: [{ value: '0' }, { value: '0' }] }, { dimensionValues: [{ value: '01' }], metricValues: [{ value: '2299' }, { value: '50' }] }, { dimensionValues: [{ value: '00' }], metricValues: [{ value: '800' }, { value: '60' }] }] };
       if (d === 'unifiedScreenName' && c.body.minuteRanges) return {
         dimensionHeaders: [{ name: 'unifiedScreenName' }, { name: 'dateRange' }],
-        rows: [['台北耶誕季開跑', 'm1', 40], ['台北耶誕季開跑', 'm5', 200], ['改過的標題', 'm1', 20]]
+        rows: (c.body.minuteRanges[0].name === 'recent'
+          ? [['台北耶誕季開跑', 'recent', 120], ['台北耶誕季開跑', 'previous', 80]]
+          : [['台北耶誕季開跑', 'm1', 40], ['台北耶誕季開跑', 'm5', 200], ['改過的標題', 'm1', 20]])
           .map(([title, range, views]) => ({ dimensionValues: [{ value: title }, { value: range }], metricValues: [{ value: String(views) }] }))
       };
       if (d === 'unifiedScreenName') return { rows: [{ dimensionValues: [{ value: '台北耶誕季開跑' }], metricValues: [{ value: '300' }] }] };
       return { rows: [{ metricValues: [{ value: '1512' }] }] }; },
     [DATA + ':runReport']: (c) => { ga++; const d = c.body.dimensions.map((x) => x.name).join(',');
       if (d === 'hour') return { rows: Array.from({ length: 24 }, (_, h) => ({ dimensionValues: [{ value: String(h).padStart(2, '0') }], metricValues: [{ value: String(7 * 60 * 100) }] })) };
-      if (d === 'hour,sessionSource,sessionMedium') return { rows: [
+      if (d === 'hour,sessionSource,sessionMedium,sessionDefaultChannelGroup') return { rows: [
         ['00', 'facebook', 'fbarticlepic', 600], [HH, 'facebook', 'fbarticlepic', 0], ['00', 'google', 'organic', 200], [HH, 'LineNewsPush', 'enewsline', 100], [HH, '(direct)', '(none)', 100]
       ].map(([h, s, m, v]) => ({ dimensionValues: [{ value: h }, { value: s }, { value: m }], metricValues: [{ value: String(v) }] })) };
-      if (d === 'hostName,pagePath,pageTitle,sessionSource,sessionMedium') return { rows: [
+      if (d === 'hostName,pagePath,pageTitle,sessionSource,sessionMedium,sessionDefaultChannelGroup') return { rows: [
         ['facebook', 'fbarticlecomments', 45], ['facebook', '(none)', 5],
         ['google', 'organic', 25], ['line', 'enewsline', 20], ['(direct)', '(none)', 5]
       ].map(([s, m, v]) => ({
@@ -203,4 +205,20 @@ test('渠道明細：GA4 推估、今天實數、未標示粉專與巡檢快照�
   for (const path of [rt + '&ch=bad', rt + '&ch=line&r=15', rt + '&r=5', td + '&ch=line&r=5']) {
     assert.equal((await call(path)).status, 400);
   }
+});
+
+test('即時文章：用完成的兩個 5 分鐘區間，並用同名 GA4 資料辨識原文與粉專占比', async (t) => {
+  const { env, call } = await setup(t);
+  await linkGa4(env);
+  const res = await call('/fb/trends/live-articles');
+  assert.equal(res.status, 200);
+  const article = res.body.data.items[0];
+  assert.equal(article.id, '4046330');
+  assert.equal(article.href, 'https://news.tvbs.com.tw/politics/4046330');
+  assert.equal(article.category, '政治');
+  assert.equal(article.views, 300);
+  assert.equal(article.recent, 120);
+  assert.equal(article.previous, 80);
+  assert.equal(article.shares.fb, 0.5);
+  assert.equal(article.pages.reduce((sum, p) => sum + p.share, 0), 0.5);
 });

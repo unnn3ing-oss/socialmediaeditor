@@ -29,6 +29,19 @@ export function classify(source, medium) {
   return { group: 'direct', sub: '' };
 }
 
+// 上游有 GA4 預設渠道時，以它判定自然搜尋，並保留平台命名規則。
+export function classifyReport(source, medium, channel) {
+  const c = classify(source, medium);
+  if (channel === 'Organic Search') return { group: 'search', sub: c.group === 'search' ? c.sub : 'other_search' };
+  if (channel === 'Paid Search') return { group: 'direct', sub: '付費搜尋' };
+  if (channel && c.group === 'search') return { group: 'direct', sub: '其他' };
+  if (c.group !== 'direct' || !channel) return c;
+  if (channel === 'Direct') return { group: 'direct', sub: '直接' };
+  if (channel === 'Referral') return { group: 'direct', sub: '外部推薦' };
+  if (channel === 'Organic Social' || channel === 'Paid Social') return { group: 'social', sub: 'other_social' };
+  return { group: 'direct', sub: channel === 'Unassigned' || channel === '(not set)' ? '未分類' : '其他' };
+}
+
 // rows：[{ source, medium, views }] 或已分好的 [{ c:{group,sub}, views }] → { total, groups:[{key,name,views,share,subs:[{key,name,views,share}]}] }（share＝占全部的比例）
 export function groupSources(rows) {
   const total = (rows || []).reduce((a, r) => a + (Number(r.views) || 0), 0);
@@ -94,7 +107,7 @@ export function articleShares(rows, pages) {
     const article = articles.get(key) || { host: row.host, path: row.path, titles: new Map(), rows: [] };
     const views = Number(row.views) || 0;
     if (row.title && row.title !== '(not set)') article.titles.set(row.title, (article.titles.get(row.title) || 0) + views);
-    article.rows.push({ ...row, c: classify(row.source, row.medium) });
+    article.rows.push({ ...row, c: row.c || classify(row.source, row.medium) });
     articles.set(key, article);
   }
   const families = pageFamilies(pages);

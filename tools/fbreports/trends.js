@@ -4,6 +4,9 @@
 //   同步發文：寫 sessionStorage['tbx.fbpost.sync']＝{url, pages, at} 再開排程發布（排程發布讀一次就刪）
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
+import { liveRanking, sourceShare } from './analytics-live.js';
+import { renderAnalyticsHistory } from './analytics-history.js';
+import { renderAnalyticsSection } from './analytics-sections.js';
 import { TYPE_NAME } from './calc.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,12 +21,24 @@ const RANGE_KEY = 'tbx.fbreports.siteRange';
 const CHANNEL_KEY = 'tbx.fbreports.siteChannel';
 const drill = { channel: '', range: '1', entries: new Map(), panels: {} };
 
+const analytics = { data: new Map(), pending: new Map(), custom: null, error: '', live: null };
+const historyParams = () => {
+  const range = T.site;
+  if (range === 'custom' && !analytics.custom) return null;
+  const source = $('analyticsSource').value;
+  const params = new URLSearchParams({ range, source: T.view === 'social' && source === 'all' ? 'social' : source });
+  if (range === 'custom') Object.entries(analytics.custom).forEach(([key, value]) => params.set(key, value));
+  return params.toString();
+};
+const legacyToday = () => T.site === 'today' && ($('analyticsSource').value === 'all' || Object.hasOwn(CHANNELS, $('analyticsSource').value));
+const analysisTab = () => ['content', 'social', 'insights'].includes(T.view);
+
 const T = {
   on: false, view: 'fb', site: 'realtime', canPost: false,
   fb: null, rt: null, today: null, loadedAt: { fb: 0, realtime: 0, today: 0 },
   lab: '', page: '', onlyTodo: true, sortSpeed: false,
   off: new Map(),        // 列 key → 取消勾選的粉專 id
-  timer: 0, pending: {}, siteErrors: {}, rtChart: 'line', rtMinute: 1, rtMax: 1, rtRows: ''
+  timer: 0, pending: {}, siteErrors: {}, rtChart: 'bars', rtMinute: 1, rtMax: 1, rtRows: ''
 };
 
 function ago(ms) {
@@ -218,8 +233,8 @@ function rtBars(series, x, y) {
 }
 
 function showRtPoint(index) {
-  const d = T.rt;
-  const x = d.series[index];
+  const d = T.rtPlotData;
+  const x = d?.series[index];
   if (!x) return;
   const cursor = $('rtCursor');
   const point = $('rtPoint');
@@ -242,19 +257,22 @@ function renderRtChart(d) {
   const base = d.base?.pvMin;
   const views = s.map((x) => x.views);
   const max = Math.max(1, base || 0, ...views);
-  const stepSize = 10 ** Math.floor(Math.log10(max / 2));
-  const step = Math.max(1, Math.ceil(max * .55 / stepSize) * stepSize);
-  T.rtMax = step * 2;
+  const unit = 10 ** Math.floor(Math.log10(max / 5));
+  const step = Math.max(1, ([1, 2, 5, 10].find((n) => n * unit >= max / 5) || 10) * unit);
+  const levels = Math.ceil(max / step);
+  T.rtMax = step * levels;
   const y = (pv) => 100 - pv / T.rtMax * 100;
   const x = (i) => minuteCenter(i, s.length);
-  const grid = [0, 50, 100].map((v) => `<line class="st-grid-line" x1="0" x2="100" y1="${v}" y2="${v}"/>`).join('');
+  const ticks = Array.from({ length: levels + 1 }, (_, i) => 100 * i / levels);
+  const grid = ticks.map((v) => `<line class="st-grid-line" x1="0" x2="100" y1="${v}" y2="${v}"/>`).join('');
   $('rtGraph').innerHTML = grid
     + (T.rtChart === 'bars' ? rtBars(s, x, y) : rtLines(views, x, y))
     + (base == null ? '' : `<line class="st-base-line" x1="0" x2="100" y1="${y(base)}" y2="${y(base)}"/>`);
-  $('rtScale').innerHTML = [T.rtMax, step, 0].map((v) => `<span>${num(v)}</span>`).join('');
+  $('rtScale').innerHTML = ticks.map((v) => `<span>${num(Math.round(T.rtMax * (1 - v / 100)))}</span>`).join('');
   const at = (i) => hhmm(d.at - s[i].min * 60000);
   $('rtAxis').innerHTML = s.length ? `<span>${at(0)}</span><span>${at(Math.floor((s.length - 1) / 2))}</span><span>${at(s.length - 1)}</span>` : '';
   $('rtBaseline').hidden = base == null;
+  if (base != null) $('rtBaseline').textContent = '7 日此時均值 ' + num(base) + ' PV／分';
   $('rtPoint').max = Math.max(0, s.length - 1);
   $('rtPoint').disabled = s.length < 2;
   $('rtCursor').hidden = !s.length;
@@ -266,6 +284,24 @@ function renderRtChart(d) {
 
 function renderRtTop() {
   const all = T.rt?.top || [];
+  const source = $('analyticsSource').value;
+  if (analytics.live) {
+    const rows = liveRanking(analytics.live.items, { source, sort: $('rtSort').value,
+      query: $('rtSearch').value.trim().normalize('NFKC').toLowerCase() });
+    if (rows !== T.rtRows) { $('rtTop').innerHTML = rows; T.rtRows = rows; }
+    $('rtTopEmpty').hidden = !!rows;
+    $('rtTopEmpty').textContent = '這個條件沒有可辨識的即時文章。';
+    $('rtRankNote').textContent = '前 100 個熱門標題內最多顯示 30 筆；熱度依這批可比較文章的速度分級，粉專 PV 為估算。';
+    return;
+  }
+  if (source !== 'all') {
+    $('rtTop').replaceChildren();
+    T.rtRows = '';
+    $('rtTopEmpty').hidden = false;
+    $('rtTopEmpty').textContent = '目前缺少此來源的文章歸因資料。';
+    return;
+  }
+  $('rtRankNote').textContent = '依頁面標題彙總的近 30 分鐘 PV，最多 20 筆。';
   const query = $('rtSearch').value.trim().normalize('NFKC').toLowerCase();
   const order = $('rtSort').value === 'asc' ? 1 : -1;
   const list = all.filter((x) => x.title.normalize('NFKC').toLowerCase().includes(query))
@@ -288,11 +324,16 @@ function renderRt() {
   const hasGaps = views.some((v) => v == null);
   renderSourceCards('rtSrc', srcCards({ head: '近 30 分鐘', value: num(k.views30), spark: views, sub: hasGaps && k.views30 != null ? 'PV（已回傳）' : 'PV' },
     d.groups, (g) => k.pv == null ? '—' : '~' + num(Math.round(g.share * k.pv)), () => []));
-  $('rtPv').textContent = num(k.pv);
-  $('rtOn').textContent = '近 5 分鐘活躍 ' + num(k.active5) + ' 人';
+  const selection = drill.channel || $('analyticsSource').value;
+  const share = sourceShare(d.groups, selection);
+  const selected = selection !== 'all';
+  const estimate = (n) => n == null || share == null ? null : Math.round(n * share);
+  T.rtPlotData = selected ? { ...d, base: null, series: s.map((x) => ({ ...x, views: estimate(x.views), users: null })) } : d;
+  $('rtPv').textContent = selected && estimate(k.pv) != null ? '約 ' + num(estimate(k.pv)) : num(estimate(k.pv));
+  $('rtOn').textContent = selected ? (CHANNELS[selection] || $('analyticsSource').selectedOptions[0].text) + ' · 依今日來源占比估算' : '近 5 分鐘活躍 ' + num(k.active5) + ' 人';
   $('rtGaps').hidden = !hasGaps;
-  $('rtState').innerHTML = stateHtml(k.pv, base, base ? `7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）` : '');
-  renderRtChart(d);
+  $('rtState').innerHTML = stateHtml(estimate(k.pv), selected ? null : base, !selected && base ? `7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）` : '');
+  renderRtChart(T.rtPlotData);
   renderRtTop();
   $('trAt').textContent = '上次讀取 ' + hhmm(d.at) + '・每 75 秒重查';
 }
@@ -427,7 +468,8 @@ function renderDrill(view) {
     button.setAttribute('aria-pressed', String(button.dataset.channel === (channel || 'all')));
   }
   panel.hidden = !channel;
-  $(prefix + 'Overview').hidden = $(prefix + 'OverviewRank').hidden = !!channel;
+  $(prefix + 'Overview').hidden = !realtime && !!channel;
+  $(prefix + 'OverviewRank').hidden = !!channel;
   if (!channel) return;
 
   panel.querySelector('.st-drill-title').textContent = CHANNELS[channel] + (realtime ? '即時流量來源新聞（推估）' : '今日流量來源新聞');
@@ -488,14 +530,15 @@ async function loadDrill(view, refresh = false) {
     entry.error = (entry.data ? '更新失敗，顯示上次結果。' : '') + errMsg(error);
   } finally {
     entry.pending = false;
-    if (T.on && curKey() === view && drillKey(view) === key) renderDrill(view);
+    if (T.on && T.view === 'site' && T.site === view && drillKey(view) === key) renderDrill(view);
   }
 }
 
 function initDrill(view, prefix) {
   const cardRow = $(prefix + 'Src');
   const panel = $('siteDrillTemplate').content.firstElementChild.cloneNode(true);
-  cardRow.after(panel);
+  if (view === 'realtime') $('siteRt').append(panel);
+  else cardRow.after(panel);
   drill.panels[view] = panel;
   cardRow.addEventListener('click', (event) => {
     const button = event.target.closest('[data-channel]');
@@ -503,6 +546,7 @@ function initDrill(view, prefix) {
     const key = button.dataset.channel;
     drill.channel = key === 'all' || key === drill.channel ? '' : key;
     localStorage.setItem(CHANNEL_KEY, drill.channel);
+    if (view === 'realtime') { $('analyticsSource').value = drill.channel || 'all'; renderRt(); }
     renderDrill(view);
     loadDrill(view);
   });
@@ -524,8 +568,86 @@ function initDrill(view, prefix) {
 }
 
 // ---- 讀取 ----
-const curKey = () => (T.view === 'fb' ? 'fb' : T.site);
+const curKey = () => T.view === 'fb' ? 'fb' : T.site === 'realtime' ? 'realtime' : 'history';
+const chooseSource = (source) => {
+  const input = $('analyticsSource');
+  if (![...input.options].some((option) => option.value === source)) return;
+  input.value = source;
+  drill.channel = '';
+  localStorage.removeItem(CHANNEL_KEY);
+  if (curKey() === 'realtime') { renderAnalytics(); schedule(); }
+  else updateFilters();
+};
+
+function renderAnalytics() {
+  const key = curKey();
+  const query = key === 'history' && historyParams();
+  const entry = query ? analytics.data.get(query) : null;
+  const historical = entry?.data;
+  if (analysisTab()) {
+    const data = key === 'realtime' && T.rt ? { ...T.rt, ...analytics.live } : historical;
+    const status = $('analyticsStatus');
+    status.textContent = key === 'history' ? entry?.error || (!query ? '請設定自訂期間。' : '') : T.siteErrors.realtime || '';
+    status.hidden = !status.textContent;
+    renderAnalyticsSection(T.view, $('analyticsSection'), data, {
+      source: historical?.source || (T.view === 'social' && $('analyticsSource').value === 'all' ? 'social' : $('analyticsSource').value),
+      range: T.site, onSource: chooseSource,
+      onReport: () => $('m-report').click(),
+      onRealtime: () => { showView('site'); $('siteTabs').value = 'realtime'; showSite('realtime'); }
+    });
+    return;
+  }
+  if (key === 'realtime') { renderSite(); return; }
+  $('siteRt').hidden = true;
+  $('siteToday').hidden = !(legacyToday() && !historical && T.today);
+  $('analyticsHistory').hidden = !historical;
+  if (historical) {
+    renderAnalyticsHistory($('analyticsHistory'), historical, historical.source, chooseSource);
+    $('trAt').textContent = '上次讀取 ' + hhmm(historical.at);
+  } else if (!$('siteToday').hidden) {
+    renderToday();
+    renderDrill('today');
+  } else $('trAt').textContent = '';
+  $('trSiteMsg').textContent = entry?.error || (!query ? '請設定自訂期間。' : analytics.pending.has(query) ? '正在讀取 GA4 資料…' : '');
+  if (!$('siteToday').hidden && !historical) $('trSiteMsg').textContent = entry?.error ? '歷史報表未更新，顯示既有今天總覽。' : $('trSiteMsg').textContent;
+  $('trSiteMsg').hidden = !$('trSiteMsg').textContent;
+}
+
+function updateFilters() {
+  clearTimeout(T.timer);
+  renderAnalytics();
+  schedule();
+}
+
+async function loadHistory(refresh) {
+  const query = historyParams();
+  if (!query) return;
+  if (analytics.pending.has(query)) return analytics.pending.get(query);
+  const existing = analytics.data.get(query);
+  if (analytics.data.size >= 12 && !existing) analytics.data.delete(analytics.data.keys().next().value);
+  const request = (async () => {
+    try {
+      const data = await tb.api.call('/fb/trends/history?' + query);
+      analytics.data.delete(query);
+      if (analytics.data.size >= 12) analytics.data.delete(analytics.data.keys().next().value);
+      analytics.data.set(query, { data, at: Date.now() });
+    } catch (error) {
+      if (legacyToday() && historyParams() === query && !analysisTab()) {
+        await readTrend('today');
+        await loadDrill('today', refresh);
+      }
+      analytics.data.set(query, { ...existing, at: Date.now(), error: (existing?.data ? '更新失敗，顯示上次資料。' : '') + errMsg(error) });
+    } finally {
+      analytics.pending.delete(query);
+      if (T.on && curKey() === 'history' && historyParams() === query) { renderAnalytics(); schedule(); }
+    }
+  })();
+  analytics.pending.set(query, request);
+  renderAnalytics();
+  return request;
+}
 function renderSite() {
+  $('analyticsHistory').hidden = true;
   const s = T.site;
   const data = s === 'realtime' ? T.rt : T.today;
   $('siteRt').hidden = s !== 'realtime' || !data;
@@ -547,7 +669,11 @@ async function readTrend(key) {
     const d = key === 'fb' ? await tb.api.call('/fb/trends/fb') : await tb.api.call('/fb/trends/site?view=' + key);
     if (key === 'fb') T.fb = d;
     else {
-      if (key === 'realtime') T.rt = d;
+      if (key === 'realtime') {
+        T.rt = d;
+        try { analytics.live = await tb.api.call('/fb/trends/live-articles'); }
+        catch { if (analytics.live?.at && Date.now() - analytics.live.at > POLL_MS.realtime * 2) analytics.live = null; }
+      }
       else T.today = d;
       delete T.siteErrors[key];
     }
@@ -564,16 +690,17 @@ async function readTrend(key) {
 
 function load() {
   const key = curKey();
+  if (key === 'history') return loadHistory(true);
   if (T.pending[key]) return T.pending[key];
   const detail = key !== 'fb' && loadDrill(key, true);
   T.pending[key] = readTrend(key).then((ok) => {
     delete T.pending[key];
     T.loadedAt[key] = Date.now();
     if (!T.on || curKey() !== key) return;
-    if (key !== 'fb') renderSite();
+    if (key !== 'fb') renderAnalytics();
     else if (ok) renderFb();
   }).finally(schedule);
-  if (key !== 'fb' && !(key === 'realtime' ? T.rt : T.today)) renderSite();
+  if (key !== 'fb' && !T.rt) renderAnalytics();
   return Promise.all([T.pending[key], detail]);
 }
 
@@ -581,6 +708,16 @@ function schedule() {
   clearTimeout(T.timer); T.timer = 0;
   if (!T.on || document.visibilityState !== 'visible') return;
   const key = curKey();
+  if (key === 'history') {
+    const query = historyParams();
+    if (!query || analytics.pending.has(query)) return;
+    const entry = analytics.data.get(query);
+    if (T.site === 'custom' && entry) return;
+    const remaining = POLL_MS.today - (Date.now() - (entry?.at || 0));
+    if (remaining <= 0) loadHistory(false);
+    else T.timer = setTimeout(() => loadHistory(false), remaining);
+    return;
+  }
   if (T.pending[key]) return;
   const wait = POLL_MS[key] - (Date.now() - T.loadedAt[key]);
   if (wait <= 0) { load(); return; }
@@ -593,17 +730,19 @@ function showView(v) {
   for (const b of $('trTabs').querySelectorAll('[data-tv]')) {
     const on = b.dataset.tv === v;
     b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
-    $('tp-' + b.dataset.tv).hidden = !on;
+    if (b.dataset.tv === 'site' || b.dataset.tv === 'fb') $('tp-' + b.dataset.tv).hidden = !on;
   }
-  if (v === 'fb') renderFb(); else showSite(T.site, true);
+  $('analyticsFilters').hidden = v === 'fb';
+  $('tp-analysis').hidden = !analysisTab();
+  if (analysisTab()) $('tp-analysis').setAttribute('aria-labelledby', 'tv-' + v);
+  if (v === 'fb') renderFb(); else renderAnalytics();
   schedule();
 }
-function showSite(s, noSched) {
-  T.site = s;
-  for (const b of $('siteTabs').querySelectorAll('[data-site]')) { const on = b.dataset.site === s; b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); }
-  renderSite();
-  if (T.loadedAt[s] && Date.now() - T.loadedAt[s] < POLL_MS[s]) loadDrill(s);
-  if (!noSched) schedule();
+function showSite(value) {
+  T.site = value;
+  $('analyticsCustom').hidden = value !== 'custom';
+  updateFilters();
+  if (value === 'realtime' && T.rt) loadDrill('realtime');
 }
 // 外部（app.js）切到／切離趨勢
 export function setTrendsActive(on) { T.on = on; if (on) showView(T.view); else schedule(); }
@@ -639,10 +778,26 @@ export function initTrends({ canPost }) {
   initDrill('today', 'td');
   $('trTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tv]'); if (b) showView(b.dataset.tv); });
   $('trTabs').addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    e.preventDefault(); const v = T.view === 'fb' ? 'site' : 'fb'; showView(v); $('tv-' + v).focus();
+    const tabs = [...$('trTabs').querySelectorAll('[data-tv]')];
+    const index = tabs.indexOf(e.target);
+    const next = { ArrowRight:(index + 1) % tabs.length, ArrowLeft:(index + tabs.length - 1) % tabs.length, Home:0, End:tabs.length - 1 }[e.key];
+    if (next == null || index < 0) return;
+    e.preventDefault();
+    showView(tabs[next].dataset.tv);
+    tabs[next].focus();
   });
-  $('siteTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-site]'); if (b) showSite(b.dataset.site); });
+  $('siteTabs').addEventListener('change', (e) => showSite(e.target.value));
+  $('analyticsSource').addEventListener('change', (e) => chooseSource(e.target.value));
+  $('analyticsCustom').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const start = $('analyticsStart').value, end = $('analyticsEnd').value;
+    const duration = Date.parse(end + '+08:00') - Date.parse(start + '+08:00');
+    $('analyticsEnd').setCustomValidity(duration > 0 && duration <= 7 * 86400000 ? '' : '結束須晚於開始，且最多 7 天。');
+    if (!$('analyticsCustom').reportValidity()) return;
+    analytics.custom = { start: start + '+08:00', end: end + '+08:00' };
+    updateFilters();
+  });
+  $('analyticsCustom').addEventListener('input', () => $('analyticsEnd').setCustomValidity(''));
   $('rtSearch').addEventListener('input', renderRtTop);
   $('rtSort').addEventListener('change', renderRtTop);
   const chartMode = $('rtChartMode');
@@ -655,7 +810,7 @@ export function initTrends({ canPost }) {
       button.classList.toggle('is-on', selected);
       button.setAttribute('aria-pressed', String(selected));
     }
-    renderRtChart(T.rt);
+    if (T.rtPlotData) renderRtChart(T.rtPlotData);
   });
   const point = $('rtPoint'), plot = $('rtPlot');
   const pickPoint = (e) => {

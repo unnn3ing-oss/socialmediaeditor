@@ -49,6 +49,8 @@ async function newPage({ viewport = { width: 1280, height: 900 }, hasTouch = fal
     if (p === '/fb/access') return json({ mode: 'admin' });
     if (p === '/fb/me') return json(me);
     if (p === '/fb/trends/fb') { st.trend.push('fb'); return json(st.fb); }
+    if (p === '/fb/trends/live-articles' && st.live) return json(st.live);
+    if (p === '/fb/trends/history' && st.history) return json(st.history(url.searchParams));
     if (p === '/fb/trends/site') {
       const v = url.searchParams.get('view'), channel = url.searchParams.get('ch'), range = url.searchParams.get('r');
       if (channel) {
@@ -346,6 +348,8 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.match(await page.textContent('#rtState'), /低於常態 −15%.*7 日此時均值 2,704 PV／分/s);
   assert.equal(await page.locator('#rtSrc .c-social svg').count(), 0, '估算來源不顯示微型圖');
   assert.equal(await page.locator('#rtGraph .st-base-line').count(), 1);
+  assert.equal(await page.locator('#rtGraph .st-pv-bar').count(), 29);
+  await page.getByRole('button', { name: '折線', exact: true }).click();
   assert.equal((await page.locator('#rtGraph .st-pv-line').getAttribute('d')).match(/M/g).length, 2);
   const point = page.locator('#rtPoint');
   await point.focus();
@@ -378,7 +382,7 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.match(await page.textContent('#rtFoot'), /尚無回傳值/);
   await point.press('End');
   assert.match(await page.textContent('#rtFoot'), /本分鐘累計中.*640 PV/);
-  await page.click('#siteTabs [data-site="today"]');
+  await page.selectOption('#siteTabs', 'today');
   await page.waitForSelector('#siteToday:not([hidden])');
   assert.equal(await page.textContent('#tdTotal'), '138.6 萬');
   assert.match(await page.textContent('#tdState'), /符合常態 \+6%/);
@@ -390,7 +394,7 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
     await page.setViewportSize({ width: 390, height: 844 });
   }
   assert.equal(await page.locator('#tdRows .tr-sync').innerText(), '同步發文（2）');
-  await page.click('#siteTabs [data-site="realtime"]');
+  await page.selectOption('#siteTabs', 'realtime');
   assert.equal(await barMode.getAttribute('aria-pressed'), 'true', '切回即時保留圖型');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt-bars-m.png'), fullPage: true, animations: 'disabled' });
   await lineMode.click();
@@ -519,7 +523,7 @@ test('總站流量渠道明細：鍵盤開啟、粉專貼文、載入更多、�
   await first.filter({ hasText: '~1,110 PV' }).waitFor();
   assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbreports.siteRange')), '30');
 
-  await page.locator('#siteTabs [data-site="today"]').click();
+  await page.selectOption('#siteTabs', 'today');
   const td = page.locator('#siteToday .st-drill');
   await td.locator('.st-article').first().locator('.st-article-views').filter({ hasText: '13 萬 PV' }).waitFor();
   assert.equal(await td.getByRole('button', { name: '每分鐘' }).count(), 0);
@@ -562,9 +566,11 @@ test('總站流量渠道明細：手機寬度、保留渠道與時段', async ()
   const ranking = first.locator('.st-page-list');
   assert.ok(await ranking.evaluate((el) => el.scrollWidth <= el.clientWidth));
   assert.deepEqual(await ranking.locator(':scope > .st-posts .st-page-name').allTextContents(), ['新聞', '娛樂', '少康戰情室']);
-  const title = await first.locator('h4').boundingBox();
-  const views = await first.locator('.st-article-views').boundingBox();
-  assert.ok(views.y >= title.y + title.height, '手機版流量值排在標題下方');
+  assert.ok(await first.evaluate((card) => {
+    const title = card.querySelector('h4').getBoundingClientRect();
+    const views = card.querySelector('.st-article-views').getBoundingClientRect();
+    return views.top >= title.bottom - 0.5;
+  }), '手機版流量值排在標題下方');
   await first.locator('.st-posts summary').first().tap();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-channel-mobile.png'), animations: 'disabled' });
@@ -573,6 +579,45 @@ test('總站流量渠道明細：手機寬度、保留渠道與時段', async ()
   await page.locator('#rtSrc [data-channel="all"]').click();
   assert.equal(await rt.isHidden(), true);
   assert.equal(await page.locator('#rtOverviewRank').isVisible(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿用條件', async () => {
+  const { page, errors, st } = await newPage({ viewport: { width: 390, height: 844 } });
+  st.site = siteFixture();
+  const at = Date.now(), article = {
+    id: '4046330', href: 'https://news.tvbs.com.tw/politics/4046330', title: '台北耶誕季開跑',
+    category: '政治', views: 1100, recent: 210, previous: 100, shares: { fb: 0.5 }, pages: [{ name:'新聞', page:'111', share:0.35 }]
+  };
+  st.live = { at, items: [article] };
+  st.history = (query) => ({
+    at, range:query.get('range'), source:query.get('source'), start:at - 8 * 3600_000, end:at, timezone:'Asia/Taipei', granularity:'hour',
+    kpi:{ views:5000, social:3000, search:700, selected:2200, previous:null, growth:null },
+    series:[{ at:at - 8 * 3600_000, end:at - 7 * 3600_000, selected:700, previous:null }],
+    top:[{ ...article, views:2200, previous:null }], groups:[],
+    coverage:{ provisional:true, rankingLimit:50 }
+  });
+  await openTrend(page);
+  await page.click('#tv-site');
+  await page.waitForSelector('#rtTop .al-card');
+  assert.match(await page.locator('#rtTop').innerText(), /文章 ID 4046330/);
+  assert.match(await page.locator('#rtTop').innerText(), /升溫 \+110%/);
+  assert.equal(await page.locator('#rtTop a').getAttribute('href'), article.href);
+  await page.selectOption('#siteTabs', '8h');
+  await page.waitForSelector('#analyticsHistory:not([hidden])');
+  assert.match(await page.locator('#analyticsHistory').innerText(), /5,000 PV/);
+  await page.selectOption('#analyticsSource', 'fb');
+  await page.click('#tv-social');
+  await page.waitForSelector('#analyticsSection .as-article');
+  assert.match(await page.locator('#analyticsSection').innerText(), /平台導流文章排行/);
+  assert.match(await page.locator('#analyticsSection').innerText(), /2,200/);
+  await page.click('#tv-content');
+  assert.equal(await page.locator('#siteTabs').inputValue(), '8h');
+  assert.equal(await page.locator('#analyticsSource').inputValue(), 'fb');
+  await page.click('#tv-insights');
+  assert.ok(await page.locator('#tp-analysis').isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   await page.close();
 });

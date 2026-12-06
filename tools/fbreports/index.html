@@ -11,6 +11,8 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="../../ui/tokens.css">
 <link rel="stylesheet" href="fbreports.css">
+<link rel="stylesheet" href="analytics-sections.css">
+<link rel="stylesheet" href="analytics-live.css">
 <link rel="stylesheet" href="../../ui/fx.css">
 <link rel="stylesheet" href="../../ui/segslide.css">
 <script src="../../ui/segslide.js" defer></script>
@@ -69,7 +71,10 @@
   <section id="trendMain" class="tr" role="tabpanel" aria-labelledby="m-trend" hidden>
     <div class="tr-bar">
       <div class="seg seg-sm" role="tablist" aria-label="趨勢" id="trTabs">
-        <button type="button" role="tab" data-tv="site" id="tv-site" aria-controls="tp-site" aria-selected="false" tabindex="-1">總站流量</button>
+        <button type="button" role="tab" data-tv="site" id="tv-site" aria-controls="tp-site" aria-selected="false" tabindex="-1">即時數據監控</button>
+        <button type="button" role="tab" data-tv="content" id="tv-content" aria-controls="tp-analysis" aria-selected="false" tabindex="-1">內容成效分析</button>
+        <button type="button" role="tab" data-tv="social" id="tv-social" aria-controls="tp-analysis" aria-selected="false" tabindex="-1">社群成效分析</button>
+        <button type="button" role="tab" data-tv="insights" id="tv-insights" aria-controls="tp-analysis" aria-selected="false" tabindex="-1">智慧洞察</button>
         <button type="button" role="tab" data-tv="fb" id="tv-fb" aria-controls="tp-fb" aria-selected="true" class="is-on">臉書即時飆升</button>
       </div>
       <span class="grow"></span>
@@ -98,11 +103,31 @@
       <p class="hint tr-note">「還沒發」只比對各粉專 24 小時內已發佈的貼文；排程中、還沒發佈的不算。</p>
       <p class="hint tr-empty" id="trEmpty" hidden></p>
     </section>
+    <div class="analytics-filters" id="analyticsFilters" hidden>
+      <label class="f-inline">時間 <select id="siteTabs">
+        <option value="realtime">即時</option><option value="8h">近 8 小時</option>
+        <option value="24h">近 24 小時</option><option value="today">今天</option>
+        <option value="7d">近 7 天</option><option value="custom">自訂</option>
+      </select></label>
+      <label class="f-inline">來源 <select id="analyticsSource">
+        <option value="all">全站</option><option value="social">全部社群</option>
+        <option value="fb">Facebook</option><option value="threads">Threads</option><option value="ig">Instagram</option>
+        <option value="other_social">其他社群</option><option value="line">LINE</option>
+        <option value="line_news">LINE 新聞</option><option value="line_ent">LINE 娛樂</option>
+        <option value="search">自然搜尋</option><option value="direct">直接／其他</option>
+      </select></label>
+      <form id="analyticsCustom" class="analytics-custom" hidden>
+        <label class="f-inline">開始 <input type="datetime-local" id="analyticsStart" required></label>
+        <label class="f-inline">結束 <input type="datetime-local" id="analyticsEnd" required></label>
+        <button type="submit" class="btn btn-secondary btn-sm">查詢</button><span class="hint">台北時間</span>
+      </form>
+    </div>
+    <section id="tp-analysis" class="tr-col" role="tabpanel" aria-labelledby="tv-content" hidden>
+      <p id="analyticsStatus" class="tr-msg" role="status" hidden></p>
+      <div id="analyticsSection"></div>
+    </section>
     <section id="tp-site" role="tabpanel" aria-labelledby="tv-site" class="tr-col" hidden>
-      <div class="seg seg-sm" role="group" aria-label="總站流量" id="siteTabs">
-        <button type="button" data-site="realtime" class="is-on" aria-pressed="true">即時</button>
-        <button type="button" data-site="today" aria-pressed="false">今天</button>
-      </div>
+      <section id="analyticsHistory" class="tr-col" hidden></section>
       <p class="tr-msg" id="trSiteMsg" role="status" hidden></p>
       <template id="siteDrillTemplate">
         <section class="st-drill" hidden>
@@ -135,10 +160,10 @@
               <div class="st-chart-head">
                 <h3 id="rtChartTitle">近 30 分鐘流量</h3>
                 <div class="seg seg-sm st-chart-mode" id="rtChartMode" role="group" aria-label="每分鐘流量圖表類型">
-                  <button type="button" class="is-on" data-chart="line" aria-pressed="true" aria-controls="rtPlot">折線</button>
-                  <button type="button" data-chart="bars" aria-pressed="false" aria-controls="rtPlot">直條</button>
+                  <button type="button" data-chart="line" aria-pressed="false" aria-controls="rtPlot">折線</button>
+                  <button type="button" class="is-on" data-chart="bars" aria-pressed="true" aria-controls="rtPlot">直條</button>
                 </div>
-                <div class="st-legend" aria-hidden="true"><span>每分鐘 PV</span><span id="rtBaseline" hidden>7 日此時均值</span></div>
+                <div class="st-legend" aria-hidden="true"><span>每分鐘 PV · 台北時間</span><span id="rtBaseline" hidden>7 日此時均值</span></div>
               </div>
               <div class="st-chart">
                 <div class="st-y-axis" id="rtScale" aria-hidden="true"></div>
@@ -155,12 +180,13 @@
           </div>
         </div>
         <div class="box" id="rtOverviewRank">
-          <div class="c-head"><h2>即時熱門頁面</h2><span class="hint">依頁面標題彙總的近 30 分鐘 PV，最多 20 筆</span></div>
+          <div class="c-head"><h2>即時文章排行</h2><span class="hint" id="rtRankNote">依頁面標題彙總的近 30 分鐘 PV</span></div>
           <div class="st-rank-controls">
-            <label for="rtSearch" class="sr">搜尋熱門頁面標題</label>
-            <input type="search" id="rtSearch" placeholder="搜尋頁面標題">
+            <label for="rtSearch" class="sr">搜尋標題、分類或文章 ID</label>
+            <input type="search" id="rtSearch" placeholder="搜尋標題、分類或 ID">
             <label for="rtSort" class="sr">瀏覽量排序</label>
             <select id="rtSort">
+              <option value="speed">即時速度高到低</option>
               <option value="desc">PV 高到低</option>
               <option value="asc">PV 低到高</option>
             </select>
