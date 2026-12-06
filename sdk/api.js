@@ -18,7 +18,8 @@ export function createApi({ fetchFn = (...a) => globalThis.fetch(...a), storage 
     // binary：body（Blob／ArrayBuffer）原樣送出，回應照常解析 JSON
     async call(path, { method = 'GET', body, raw = false, binary = false } = {}) {
       const headers = {};
-      const cred = readCompany(storage, now());
+      const requestedAt = now();
+      const cred = readCompany(storage, requestedAt);
       if (cred) headers.Authorization = `Bearer ${cred.token}`;
       const init = { method, headers };
       if (body !== undefined) {
@@ -34,8 +35,11 @@ export function createApi({ fetchFn = (...a) => globalThis.fetch(...a), storage 
       let j;
       try { j = await res.json(); } catch { throw Object.assign(new Error('伺服器回應格式不對'), { code: 'bad_response' }); }
       if (!j || !j.ok) throw Object.assign(new Error(j?.error || '呼叫失敗'), { code: j?.code || `http_${res.status}`, detail: j?.detail });
-      if (j.data && j.data.renew && typeof j.data.renew.token === 'string') {
-        try { storage.setItem(COMPANY_KEY, JSON.stringify({ token: j.data.renew.token, exp: j.data.renew.exp })); } catch { /* 靜默 */ }
+      if (cred && typeof j.data?.renew?.token === 'string') {
+        const current = readCompany(storage, requestedAt);
+        if (current?.token === cred.token) {
+          try { storage.setItem(COMPANY_KEY, JSON.stringify({ ...current, token: j.data.renew.token, exp: j.data.renew.exp })); } catch { /* 靜默 */ }
+        }
       }
       return j.data;
     },

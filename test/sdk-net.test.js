@@ -21,7 +21,7 @@ function fakeTimers() {
 }
 function fakeStorage(init = {}) {
   const m = new Map(Object.entries(init));
-  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), raw: m };
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k), raw: m };
 }
 const jsonRes = (j, status = 200) => ({ ok: status < 400, status, json: async () => j });
 
@@ -108,6 +108,25 @@ test('api.call sends Bearer, skips expired token, saves renew', async () => {
   const api2 = createApi({ fetchFn, storage: expired, base: 'https://x', now: () => 1_000_000_000_000 });
   await api2.call('/y');
   assert.equal(calls[1][1].headers.Authorization, undefined);
+});
+
+test('api.call ignores a renewal received after logout or switching accounts', async () => {
+  const { createApi } = await import('../sdk/api.js');
+  const exp = 2000000000;
+  for (const replacement of [null, { token: 'other', exp }]) {
+    const storage = fakeStorage({ 'tbx.company': JSON.stringify({ token: 'old', exp }) });
+    let finish;
+    const api = createApi({
+      storage, base: 'https://x', now: () => 1_000_000_000_000,
+      fetchFn: () => new Promise((resolve) => { finish = resolve; }),
+    });
+    const response = api.call('/auth/status');
+    if (replacement) storage.setItem('tbx.company', JSON.stringify(replacement));
+    else storage.removeItem('tbx.company');
+    finish(jsonRes({ ok: true, data: { renew: { token: 'renewed-old', exp } } }));
+    await response;
+    assert.deepEqual(JSON.parse(storage.getItem('tbx.company')), replacement);
+  }
 });
 
 test('api.call rejects with code when ok:false', async () => {

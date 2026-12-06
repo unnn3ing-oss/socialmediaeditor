@@ -24,8 +24,8 @@ async function open(vp = { width: 1280, height: 820 }) {
   const page = await ctx.newPage();
   const api = { statusCode: 200, authDown: false, bodies: [], hosts: [], pwBodies: [], notices: null, retries: [], msgs: null, msgReads: [] };
   const staff = JSON.parse(JSON.stringify(STAFF));
-  await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: CATALOG }));
-  await page.route(/^https:\/\/toolbox-api(-dev)?\.19jpz-3\.workers\.dev\//, async (r) => {
+  await ctx.route('**/shell/catalog.json', (r) => r.fulfill({ json: CATALOG }));
+  await ctx.route(/^https:\/\/toolbox-api(-dev)?\.19jpz-3\.workers\.dev\//, async (r) => {
     const req = r.request();
     api.hosts.push(new URL(req.url()).host);
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
@@ -99,6 +99,39 @@ test('company tool hidden by default', async () => {
   assert.equal(await page.locator('#showcase .card[data-tool=secret]').count(), 0);
   assert.equal(await page.locator('#toolbar button[data-tool=secret]').count(), 0);
   assert.equal(await page.locator('#showcase .card[data-tool=alpha]').count(), 1);
+});
+
+test('側邊欄外殼已開啟時，網站登入、切換帳號及登出會立即同步', async () => {
+  const { page } = await open();
+  const panel = await page.context().newPage();
+  try {
+    await panel.goto(srv.url + 'panel.html?tool=secret');
+    await panel.locator('#panelLock').waitFor();
+    await panel.waitForFunction(() => typeof window.tbxShell?.__checkCompany === 'function');
+    await panel.locator('#company-btn').click();
+    await panel.locator('#company-dialog[open]').waitFor();
+    await unlock(page);
+    await panel.locator('#panelHost iframe').waitFor();
+    await panel.waitForFunction(() => window.tbxShell.company().staff?.id === 'A123');
+    assert.equal(await panel.locator('#company-dialog').evaluate((dialog) => dialog.open), false);
+    let finish;
+    const pending = new Promise((resolve) => { finish = resolve; });
+    await panel.route('**/auth/status', async (route) => {
+      await pending;
+      await route.fallback();
+    });
+    await page.evaluate(() => localStorage.setItem('tbx.company', JSON.stringify({
+      token: 'stf-S1', exp: Math.floor(Date.now() / 1000) + 86400, staff: { id: 'S1' },
+    })));
+    try {
+      await panel.waitForFunction(() => !window.tbxShell.company().unlocked);
+    } finally { finish(); }
+    await panel.waitForFunction(() => window.tbxShell.company().staff?.id === 'S1');
+    await page.evaluate(() => localStorage.removeItem('tbx.company'));
+    await panel.waitForFunction(() => !window.tbxShell.company().unlocked);
+    await panel.locator('.panel-lock').waitFor();
+    assert.equal(await panel.locator('#company-dialog').evaluate((dialog) => dialog.open), false);
+  } finally { await page.context().close(); }
 });
 
 test('登入：員工編號 → 下一步 → 密碼；右上角「公司模式 名字」；記住員工編號，下次直接到密碼', async () => {

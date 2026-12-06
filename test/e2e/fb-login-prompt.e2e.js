@@ -76,3 +76,42 @@ test('沒登入時，外殼登入成功就自動重新整理工具（不用自�
   assert.equal(calls, 2, '登入成功後工具重新整理、重新確認登入');
   await page.close();
 });
+
+test('排程發布側邊欄：登入後才收到舊的未登入回應，仍會重新確認登入', { timeout: 12000 }, async () => {
+  const ctx = await browser.newContext();
+  const site = await ctx.newPage();
+  const panel = await ctx.newPage();
+  let finish;
+  const waitForLogin = new Promise((resolve) => { finish = resolve; });
+  let sawGuest;
+  const guestRequest = new Promise((resolve) => { sawGuest = resolve; });
+  try {
+    await ctx.route(API_BASE + '/**', async (route) => {
+      const request = route.request();
+      const entry = new URL(request.url()).pathname;
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+      if (entry === '/auth/status') {
+        if (request.headers().authorization === 'Bearer signed-in') {
+          return route.fulfill({ headers: CORS, json: { ok: true, data: { company: true } } });
+        }
+        sawGuest();
+        await waitForLogin;
+        return route.fulfill({ status: 401, headers: CORS, json: { ok: false, code: 'unauthorized' } });
+      }
+      const reason = entry === '/fb/pages' ? '測試帳號未開通' : '';
+      return route.fulfill({ status: 403, headers: CORS, json: { ok: false, code: 'fb_forbidden', detail: { reason } } });
+    });
+    await site.goto(srv.url + 'panel.html?tool=none');
+    await panel.goto(srv.url + 'panel.html?tool=fbpost');
+    await guestRequest;
+    await site.evaluate(() => localStorage.setItem('tbx.company', JSON.stringify({
+      token: 'signed-in', exp: Math.floor(Date.now() / 1000) + 600,
+    })));
+    await panel.waitForFunction(() => window.tbxShell.company().unlocked);
+    finish();
+    await panel.frameLocator('#panelHost iframe').locator('#offReason', { hasText: '測試帳號未開通' }).waitFor();
+  } finally {
+    finish();
+    await ctx.close();
+  }
+});

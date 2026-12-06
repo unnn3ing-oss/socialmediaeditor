@@ -538,15 +538,20 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
       if (shell.company().unlocked) expire();
       return;
     }
-    const cred = readCompany(storage);
+    const checkedAt = Date.now();
+    const cred = readCompany(storage, checkedAt);
     if (!cred) { expire(); return; }
     try {
       const data = await api.call('/auth/status');
-      const now = readCompany(storage); // api.call 若收到 renew 會已更新
+      const current = readCompany(storage, checkedAt); // api.call 若收到 renew 會已更新
+      if (!current || (current.token !== cred.token && current.token !== data.renew?.token)) return;
+      if (current.exp * 1000 <= Date.now()) { expire(); return; }
       const staff = data.staff || null;
-      if (staff) { try { const c = readCompany(storage); if (c) storage.setItem(COMPANY_KEY, JSON.stringify({ ...c, staff })); } catch { /* 靜默 */ } }
-      unlocked(now ? now.exp : data.exp, staff, !!data.manage, !!data.admin);
+      if (staff) { try { storage.setItem(COMPANY_KEY, JSON.stringify({ ...current, staff })); } catch { /* 靜默 */ } }
+      unlocked(current.exp, staff, !!data.manage, !!data.admin);
+      if (!account && dlg.open) dlg.close();
     } catch (e) {
+      if (readCompany(storage, checkedAt)?.token !== cred.token) return;
       if (isNetworkFailure(e)) {
         if (!shell.company().unlocked) shell.setStatus('company', { state: 'warn', text: '無法確認登入狀態' });
         return;
@@ -557,6 +562,23 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
 
   window.addEventListener('tbx:company-login', (e) => openLogin(!(e.detail && e.detail.fresh)));
   window.addEventListener('tbx:company-logout', () => { if (shell.company().unlocked) openPop(); });
+  if (!account) window.addEventListener('storage', (e) => {
+    if (e.storageArea !== storage || (e.key !== COMPANY_KEY && e.key !== null)) return;
+    const current = readCompany(storage);
+    if (!current) {
+      locked();
+      setLocks(true);
+      return;
+    }
+    // 同一憑證補寫員工資料時不重查，避免其他分頁互相觸發。
+    const previous = readCompany({ getItem: () => e.oldValue });
+    const active = shell.company();
+    if (active.unlocked && current.token !== previous?.token && (!current.staff?.id || current.staff.id !== active.staff?.id)) {
+      locked();
+      setLocks(true);
+    }
+    if (previous?.token !== current.token || previous.exp !== current.exp) void check();
+  });
   shell.__checkCompany = check;
   setInterval(check, CHECK_INTERVAL);
   renderButton();

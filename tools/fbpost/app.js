@@ -43,7 +43,13 @@ const offOnly = (id) => { for (const b of document.querySelectorAll('#offMain .o
 function reloadOnLogin() {
   // 15 秒內只重新整理一次：外殼說已登入、工具自己查卻仍未登入時不會一直重整
   const again = () => { try { const k = 'tbx.loginReload', t = Number(sessionStorage.getItem(k)) || 0; if (Date.now() - t < 15000) return false; sessionStorage.setItem(k, String(Date.now())); } catch { /* 讀不到照樣重整 */ } return true; };
-  try { window.parent.tbxShell?.onCompany((c) => { if (c && c.unlocked && again()) location.reload(); }); } catch { /* 單獨開啟時沒有外殼 */ }
+  try {
+    const shell = window.parent.tbxShell;
+    if (!shell) return;
+    const onLogin = (c) => { if (c?.unlocked && again()) location.reload(); };
+    shell.onCompany(onLogin);
+    onLogin(shell.company()); // 網站可能已在這次未登入請求回來前完成登入
+  } catch { /* 單獨開啟時沒有外殼 */ }
 }
 const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden = false; };
 (async () => {
