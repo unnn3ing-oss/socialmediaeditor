@@ -280,9 +280,12 @@ test('趨勢：臉書即時飆升表格、標籤篩選、只看還沒發、粉�
   await row.locator('[data-pg="333"]').click();
   assert.equal(await page.locator('#trRows tr').first().locator('.tr-sync').innerText(), '同步發文（1）');
   assert.equal(await page.locator('#trRows tr').first().locator('[data-pg="333"]').getAttribute('aria-pressed'), 'false');
+  await page.addInitScript(() => {
+    if (location.pathname.includes('/fbpost/')) window.syncAtLoad = sessionStorage.getItem('tbx.fbpost.sync');
+  });
   await page.locator('#trRows tr').first().locator('.tr-sync').click();
   await page.waitForURL(/fbpost/);
-  const sync = JSON.parse(await page.evaluate(() => sessionStorage.getItem('tbx.fbpost.sync')));
+  const sync = JSON.parse(await page.evaluate(() => window.syncAtLoad));
   assert.equal(sync.url, 'https://news.tvbs.com.tw/politics/401');
   assert.deepEqual(sync.pages, ['222']);
   assert.ok(st.trend.includes('fb'));
