@@ -207,7 +207,7 @@
 
 ## 11. 實作範圍與順序
 
-1. 讀 CLAUDE.md、此規範與 handoff；確認最新 branch 差異，先列實作檔案。
+1. 讀 AGENTS.md、此規範與相關交接檔；確認最新 branch 差異，先列實作檔案。
 2. ui/tokens.css 定義／映射 tokens，盤點 ui 與各工具私有 base.css 對舊膠囊與陰影的覆寫。
 3. shell/toolbar.js 改分類 disclosure；shell/main.js 接既有 onOpen，shell/shell.css 單列 header 與浮層。檢查 shell/status.js、company.js 的窄屏狀態。
 4. shell/showcase.js 與樣式改緊湊 3／2／1 欄工具卡；工具資料沿用來源。
@@ -240,11 +240,11 @@ npm run e2e
 node build.js --check
 ```
 
-依 CLAUDE.md 的測試環境與分層規則執行。真實公司素材、Windows／Mac 助手、iPhone／LINE 內建瀏覽器需另列實機結果。不要下載公司資產進公開 repo，也不要為視覺驗收實際發文。
+依 AGENTS.md 的測試環境與分層規則執行。真實公司素材、Windows／Mac 助手、iPhone／LINE 內建瀏覽器需另列實機結果。不要下載公司資產進公開 repo，也不要為視覺驗收實際發文。
 
 ## 13. 接手指令
 
-> 請先讀 CLAUDE.md、docs/handoff/2026-11-18-ui-refresh-design.md 與本規範。此批次是「首頁方案 2＋工作介面方案 1＋選單 A」的設計文件交接，尚未改 UI。先回報打算修改的檔案與驗證方式，再依使用者的實作授權及倉庫流程開始。保留所有工具能力、公司權限、輸出圖片及 iframe 狀態；先做單列分類下拉與首頁，再同步做 pattern 桌面／手機試點；必讀 docs/design/2026-11-18-ui-refresh-mobile-spec.md，手機驗收未完成不得宣稱全站改版完成。不要再套用常駐第二層工作列、雙欄選單、圖像 mega menu 或 B 墨綠主題。更新同一份 handoff，完成後附截圖與測試結果；不要自行併入 main。
+> 請先讀 AGENTS.md、docs/handoff/2026-11-18-ui-refresh-design.md 與本規範。此批次是「首頁方案 2＋工作介面方案 1＋選單 A」的設計文件交接，尚未改 UI。先回報打算修改的檔案與驗證方式，再依使用者的實作授權及倉庫流程開始。保留所有工具能力、公司權限、輸出圖片及 iframe 狀態；先做單列分類下拉與首頁，再同步做 pattern 桌面／手機試點；必讀 docs/design/2026-11-18-ui-refresh-mobile-spec.md，手機驗收未完成不得宣稱全站改版完成。不要再套用常駐第二層工作列、雙欄選單、圖像 mega menu 或 B 墨綠主題。更新同一份 handoff，完成後附截圖與測試結果；不要自行併入 main。
 
 ## 14. 來源
 
