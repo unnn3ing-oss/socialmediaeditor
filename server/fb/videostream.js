@@ -154,7 +154,7 @@ export async function receiveChunkStream(env, request, uploadId, start, len) {
     } catch (e) {
       console.warn('video stream fail', r.kind, r.page, start, len, Date.now() - t0 + 'ms', String((e && e.message) || e).slice(0, 200));
       if (!(e instanceof GraphError)) throw e;
-      if (await recoverReelOffset(env, r, start, e)) return;
+      if (await recoverReelOffset(env, r, t.token, start, e)) return;
       if (retryable(e)) { retryMsg = retryMsg || errText(e); return; }   // 維持上傳中、位置不動，等前端重送
       await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', r.kind === 'reel' ? start : undefined);
     }

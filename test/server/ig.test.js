@@ -272,7 +272,8 @@ test('cachedIgNames：只讀 KV 快取對 IG 帳號名稱，不打臉書', async
 test('重新上傳 IG：上傳到一半失敗 → start 沿用同一個容器、從斷掉的位置接著傳；IG_CHUNK 16MB', async (t) => {
   assert.equal((await import('../../server/fb/ig.js')).IG_CHUNK, 16 * 1024 * 1024);
   let fail = false;
-  const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => (fail ? gErr(100, 400, 'bad chunk') : { success: true }) });
+  const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => (fail ? gErr(100, 400, 'bad chunk') : { success: true }),
+    'GET /5551': () => ({ status_code: 'IN_PROGRESS', video_status: { uploading_phase: { bytes_transferred: 4 } } }) });
   await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
   let r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(4));
   fail = true;
@@ -364,11 +365,76 @@ test('分段被拒時問 Instagram 收到多少：已收完＝成功、收到一
   assert.deepEqual(r.body.data.next, { start: 0, end: 10 }, 'Instagram 收到 0：從 0 接，不用自己記的 8');
 });
 
-test('IG 狀態沒有位元組數時不顯示 0 或強制重傳；真正的 0 仍有效', async (t) => {
-  let meta = { video_status: { uploading_phase: { bytes_transferred: null } } };
+test('IG 最後一段被拒，舊容器上傳階段報錯：重新上傳用新容器並保留協作者', async (t) => {
+  let creations = 0;
+  const newUrl = RU.replace(/5551$/, '5552');
+  const { env, headers, f } = await setup(t, {
+    ...IGACCT,
+    'POST /9001/media': () => (++creations === 1 ? { id: '5551', uri: RU } : { id: '5552', uri: newUrl }),
+    ['POST ' + RU]: (c) => c.headers.offset === '0' ? { success: true } : DBG(false, 'Request processing failed'),
+    'GET /5551': () => ({ status_code: 'IN_PROGRESS', video_status: { uploading_phase: { status: 'error', bytes_transferred: 0 } } }),
+    ['POST ' + newUrl]: () => ({ success: true })
+  });
+  const form = { ...START, size: 10, collaborators: ['editor123'] };
+  await call(env, headers, '/fb/ig/start', form);
+  await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(4));
+  const failed = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=4`, undefined, bytes(6));
+  assert.equal(failed.body.data.jobs[0].state, 'failed');
+  const restart = await call(env, headers, '/fb/ig/start', { ...form, collaborators: [], noUrl: true });
+  assert.deepEqual(restart.body.data.next, { start: 0, end: 10 });
+  assert.deepEqual(f.calls.filter((c) => c.path === '/9001/media').map((c) => JSON.parse(c.body.collaborators)), [['editor123'], ['editor123']]);
+  const finished = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(10));
+  assert.equal(finished.body.data.jobs[0].state, 'processing');
+  assert.equal(f.calls.filter((c) => c.path === newUrl).length, 1);
+});
+
+test('IG 收到排程失敗後重試同一容器：沿用已建立的工作與原排程時間', async (t) => {
   const { env, headers, f } = await setup(t, {
     ...IGACCT,
     'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => DBG(false),
+    'GET /5551': () => ({ status_code: 'IN_PROGRESS' })
+  });
+  await call(env, headers, '/fb/ig/start', START);
+  const failed = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(8));
+  assert.equal(failed.body.data.jobs[0].state, 'failed');
+  const { armJob } = await jobs();
+  const at = nowSec() + 600;
+  await armJob(env, JID, { kind: 'ig', at: nowSec() + 10, payload: { ref: UID, page: '111', igId: '9001', container: '5551', at } });
+  await env.DB.prepare('UPDATE fb_ig_jobs SET next_start = size WHERE ref = ? AND page = ?').bind(UID, '111').run();
+  const r = await call(env, headers, '/fb/ig/start', START);
+  assert.equal(r.body.data.jobs[0].state, 'scheduled');
+  assert.equal(r.body.data.jobs[0].at, at);
+  assert.equal(r.body.data.next, null);
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 1);
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media_publish').length, 0);
+});
+
+test('IG 重試：進度欄位不支援時改讀官方狀態，已發布的影片不重送', async (t) => {
+  let state = 'IN_PROGRESS';
+  const { env, headers, f } = await setup(t, {
+    ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => DBG(false),
+    'GET /5551': (c) => c.query.fields.includes('video_status') ? gErr(100, 400, 'Unsupported field') : { status_code: state }
+  });
+  await call(env, headers, '/fb/ig/start', START);
+  const failed = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(8));
+  assert.equal(failed.body.data.jobs[0].state, 'failed');
+  state = 'PUBLISHED';
+  const r = await call(env, headers, '/fb/ig/start', START);
+  assert.equal(r.body.data.jobs[0].state, 'published');
+  assert.equal(r.body.data.next, null);
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 1);
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media_publish').length, 0);
+});
+
+test('IG 狀態沒有位元組數時重建容器，診斷把未知和真正的 0 分開', async (t) => {
+  let creations = 0;
+  let meta = { video_status: { uploading_phase: { bytes_transferred: null } } };
+  const { env, headers, f } = await setup(t, {
+    ...IGACCT,
+    'POST /9001/media': () => ({ id: String(5551 + creations++), uri: RU }),
     ['POST ' + RU]: (c) => c.headers.offset === '0' ? { success: true } : DBG(false),
     'GET /5551': () => meta
   });
@@ -377,8 +443,8 @@ test('IG 狀態沒有位元組數時不顯示 0 或強制重傳；真正的 0 �
   const failed = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=4`, undefined, bytes(6));
   assert.match(failed.body.data.jobs[0].error, /未回報收到的位元組數/);
   const restart = await call(env, headers, '/fb/ig/start', { ...START, size: 10 });
-  assert.deepEqual(restart.body.data.next, { start: 4, end: 10 });
-  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 1);
+  assert.deepEqual(restart.body.data.next, { start: 0, end: 10 });
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 2);
   for (const value of ['', null, false, '0', 0, '17', 17]) {
     meta = { video_status: { uploading_phase: { bytes_transferred: value } } };
     assert.equal(await igMod.igTransferred(env, '5551', 'PT111'), typeof value === 'number' || value === '0' || value === '17' ? Number(value) : null);

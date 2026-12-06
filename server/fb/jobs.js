@@ -28,7 +28,9 @@ export const armJob = (env, id, { kind, at, payload }) => callJob(env, id, 'arm'
 export const cancelJob = (env, id) => callJob(env, id, 'cancel');
 export const jobStatus = (env, id) => callJob(env, id, 'status');
 
-const publicView = (j) => j ? { ok: true, id: j.id, kind: j.kind, at: j.at, status: j.status, tries: j.tries, ...(j.result ? { result: j.result } : {}), ...(j.error ? { error: j.error } : {}) } : { ok: true, status: 'none' };
+const publicView = (j) => j ? { ok: true, id: j.id, kind: j.kind, at: j.at, status: j.status, tries: j.tries,
+  ...(j.kind === 'ig' ? { container: j.payload?.container, publishAt: j.payload?.at ?? null } : {}),
+  ...(j.result ? { result: j.result } : {}), ...(j.error ? { error: j.error } : {}) } : { ok: true, status: 'none' };
 const ended = (j) => j.status === 'done' || j.status === 'failed' || j.status === 'canceled';
 
 // 由 FbCommentTimer.fetch 呼叫（action 以 'job-' 開頭）
@@ -38,6 +40,10 @@ export async function jobFetch(state, action, body) {
   if (action === 'job-arm') {
     const at = Number(body.at);
     if (!handlers.has(body.kind) || !Number.isInteger(at) || !body.id) return Response.json({ ok: false, error: '資料不完整' });
+    if (job?.kind === 'ig' && body.kind === 'ig' && body.payload?.container && job.payload?.container === body.payload.container
+        && (!ended(job) || job.status === 'done')) {
+      return Response.json({ ...publicView(job), alreadyArmed: true });
+    }
     if (job && !ended(job)) return Response.json({ ok: false, error: '已有同名工作在排程中' });
     const j = { id: String(body.id), kind: body.kind, at, payload: body.payload ?? null, state: {}, tries: 0, status: 'pending' };
     await s.put('job', j);

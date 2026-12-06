@@ -45,6 +45,7 @@ for (const stream of [false, true]) test(`Reels offset 412：只回退遭拒的�
     'POST /111/video_reels': () => ({ video_id: 'R1', upload_url: REEL('R1') }),
     'POST /222/video_reels': () => ({ video_id: 'R2', upload_url: REEL('R2') }),
     [`POST ${REEL('R1')}`]: () => ({ success: true }),
+    'GET /R2': () => ({ status: { uploading_phase: { bytes_transfered: '2' } } }),
     [`POST ${REEL('R2')}`]: (c) => {
       if (c.headers.offset !== '4' || !reject) return { success: true };
       reject = false;
@@ -56,11 +57,28 @@ for (const stream of [false, true]) test(`Reels offset 412：只回退遭拒的�
   await chunk(env, headers, 0, seq(4));
   const rejected = await chunk(env, headers, 4, seq(4, 4));
   assert.deepEqual(states(rejected), [['111', 'uploaded'], ['222', 'uploading']]);
-  assert.deepEqual(rejected.body.data.next, { start: 0, end: 8 });
-  const finished = await chunk(env, headers, 0, seq(8));
+  assert.deepEqual(rejected.body.data.next, { start: 2, end: 8 });
+  assert.equal(f.calls.find((c) => c.method === 'GET' && c.path === '/R2').query.fields, 'status');
+  const finished = await chunk(env, headers, 2, seq(6, 2));
   assert.deepEqual(states(finished), [['111', 'uploaded'], ['222', 'uploaded']]);
   assert.deepEqual(f.calls.filter((c) => c.path === REEL('R1')).map((c) => c.headers.offset), ['0', '4']);
-  assert.deepEqual(f.calls.filter((c) => c.path === REEL('R2')).map((c) => c.headers.offset), ['0', '4', '0']);
+  assert.deepEqual(f.calls.filter((c) => c.path === REEL('R2')).map((c) => c.headers.offset), ['0', '4', '2']);
+});
+
+test('Reels 412：狀態確認整支已收完時完成排程，無須再傳最後一段', async (t) => {
+  const { f, env, headers } = await setup(t, {
+    'POST /111/video_reels': (c) => c.body.upload_phase === 'start' ? { video_id: 'R1', upload_url: REEL('R1') } : { success: true },
+    [`POST ${REEL('R1')}`]: (c) => c.headers.offset === '0' ? { success: true }
+      : Response.json({ debug_info: { type: 'OffsetInvalidError', message: 'Request starting offset is invalid' } }, { status: 412 }),
+    'GET /R1': () => ({ status: { uploading_phase: { bytes_transfered: 8 } } })
+  });
+  await call(env, headers, '/fb/video/start', { uploadId: UID, size: 8, kind: 'reel', pages: ['111'] });
+  await call(env, headers, '/fb/video/publish', { uploadId: UID, title: '標題', description: '影片說明', pages: [{ page: '111', at: nowSec() + 3600 }] });
+  await chunk(env, headers, 0, seq(4));
+  const r = await chunk(env, headers, 4, seq(4, 4));
+  assert.deepEqual(states(r), [['111', 'scheduled']]);
+  assert.equal(r.body.data.next, null);
+  assert.equal(f.calls.filter((c) => c.path === '/111/video_reels' && c.body.upload_phase === 'finish').length, 1);
 });
 
 test('Reels offset 412：重複回退有上限，手動重傳只重開失敗粉專並保留台灣限制', async (t) => {

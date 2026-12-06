@@ -206,23 +206,36 @@ export function ruploadError(status, data) {
   return new GraphError(c, raw || c > 0 ? zhError(c, err.error_subcode, raw) : '臉書上傳失敗（HTTP ' + status + '）', status, err.error_subcode, false, raw);
 }
 
-// 超過上次卡住的位置才開啟新的回退額度；繞回同一段仍受次數限制。
-export async function recoverReelOffset(env, r, start, e) {
+// 412 以影片狀態為準；舊回應沒有上傳進度時才用拒絕訊息裡的位元組位置。
+export async function recoverReelOffset(env, r, token, start, e) {
   if (r.kind !== 'reel' || !e.offsetInvalid) return false;
-  const offset = e.maxOffset;
-  const valid = e.receivedOffset === start && Number.isSafeInteger(offset) && offset >= 0 && offset < start;
+  let status;
+  try {
+    const data = await graph(env, 'GET', '/' + r.video_id, { fields: 'status' }, token);
+    status = data?.status;
+  } catch (error) {
+    if (!(error instanceof GraphError)) throw error;
+  }
+  const reported = status?.uploading_phase?.bytes_transfered ?? status?.uploading_phase?.bytes_transferred;
+  const confirmed = typeof reported === 'number' || (typeof reported === 'string' && /^\d+$/.test(reported)) ? Number(reported) : NaN;
+  const usable = Number.isSafeInteger(confirmed) && confirmed >= 0 && confirmed <= r.size;
+  const fallback = e.receivedOffset === start && Number.isSafeInteger(e.maxOffset) && e.maxOffset >= 0 && e.maxOffset < start;
+  const active = !['expired', 'error'].includes(status?.video_status);
+  const offset = active && usable ? confirmed : active && fallback ? e.maxOffset : null;
+  const complete = offset === r.size;
   const attempts = start > r.reel_rewind_at ? 0 : r.reel_rewinds_at;
   const exhausted = attempts >= MAX_REWINDS_AT_OFFSET || r.reel_rewinds >= MAX_REWINDS_PER_UPLOAD;
-  const rewind = valid && !exhausted;
-  const fields = rewind
-    ? { next_start: offset, next_end: offset, reel_rewinds: r.reel_rewinds + 1, reel_rewind_at: Math.max(start, r.reel_rewind_at), reel_rewinds_at: attempts + 1 }
-    : { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}${valid && exhausted ? '（已達自動回退上限）' : ''}` };
+  const resume = offset !== null && !exhausted;
+  let fields;
+  if (complete) fields = { state: 'uploaded', next_start: r.size, next_end: r.size };
+  else if (resume) fields = { next_start: offset, next_end: offset, reel_rewinds: r.reel_rewinds + 1, reel_rewind_at: Math.max(start, r.reel_rewind_at), reel_rewinds_at: attempts + 1 };
+  else fields = { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}${offset !== null && exhausted ? '（已達自動續傳上限）' : ''}` };
   const changed = await updateIf(env, r, fields, 'uploading', start);
-  const outcome = !changed ? 'stale' : rewind ? 'rewound' : valid ? 'exhausted' : 'invalid_offset';
-  const detail = { upload: r.upload_id.slice(0, 8), page: r.page, outcome, requestOffset: start,
-    acceptedOffset: Number.isSafeInteger(offset) ? offset : null, totalBytes: r.size, rewinds: r.reel_rewinds, traceId: e.traceId ?? null };
+  const outcome = !changed ? 'stale' : complete ? 'confirmed_complete' : resume ? (offset < start ? 'rewound' : 'resumed') : offset !== null ? 'exhausted' : 'invalid_offset';
+  const detail = { upload: r.upload_id.slice(0, 8), page: r.page, outcome, requestOffset: start, acceptedOffset: offset,
+    offsetSource: offset === null ? null : usable ? 'video_status' : 'error_message', totalBytes: r.size, rewinds: r.reel_rewinds, traceId: e.traceId ?? null };
   console.warn('fb reel offset 412', detail);
-  if (changed && !rewind) {
+  if (changed && fields.state === 'failed') {
     try { await logEvent(env, 'fbvideo', 'reel_offset_412', r.page, JSON.stringify(detail), { ptype: 'reels' }); }
     catch { /* 即時日誌已有紀錄，不影響其他粉專 */ }
   }
@@ -271,7 +284,7 @@ export async function receiveChunk(env, uploadId, start, bytes) {
       }
     } catch (e) {
       if (!(e instanceof GraphError)) throw e;
-      if (await recoverReelOffset(env, r, start, e)) return;
+      if (await recoverReelOffset(env, r, t.token, start, e)) return;
       await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', r.kind === 'reel' ? start : undefined);
     }
   };
