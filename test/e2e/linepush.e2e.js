@@ -199,14 +199,14 @@ async function hoverCell(t, index = 0, cols = 3) {
   await t.frame.waitForSelector('#cellCopyBtn:not([hidden])');
 }
 
-test('Super8：畫面檢查送出本頁 JPG 與各格 UTM，確認回覆後才顯示成功', async () => {
+test('Super8：送出本頁 JPG 與各格 UTM，確認草稿回覆後才顯示成功', async () => {
   const t = await open({ viewport: { width: 400, height: 900 } });
   await t.frame.evaluate(() => {
     window.__super8 = [];
     window.addEventListener('message', ({ data }) => {
-      if (data?.source !== 'tbx-web' || data.op !== 'linepush.super8_fill') return;
+      if (data?.source !== 'tbx-web' || data.op !== 'linepush.super8_save_draft') return;
       window.__super8.push(data.payload);
-      window.postMessage({ source: 'tbx-ext', nonce: data.nonce, ok: true, data: { filled: window.__super8.length === 1 } }, '*');
+      window.postMessage({ source: 'tbx-ext', nonce: data.nonce, ok: true, data: window.__super8.length === 1 ? { saved: true } : { filled: true } }, '*');
     });
   });
   const action = t.frame.locator('#super8FillBtn');
@@ -221,7 +221,7 @@ test('Super8：畫面檢查送出本頁 JPG 與各格 UTM，確認回覆後才�
   const box = await action.boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 400 && box.height >= 44);
   await action.click();
-  await t.frame.waitForFunction(() => /已填入 Super8/.test(document.querySelector('#statusToast').textContent));
+  await t.frame.waitForFunction(() => /已存成 Super8 草稿/.test(document.querySelector('#statusToast').textContent));
   const result = await t.frame.evaluate(async () => {
     const { image, ...payload } = window.__super8[0];
     const img = new Image();
@@ -240,7 +240,7 @@ test('Super8：畫面檢查送出本頁 JPG 與各格 UTM，確認回覆後才�
   assert.ok(top.y + top.height <= lower.y && lower.y + lower.height === 800);
   await action.click();
   await t.frame.waitForFunction(() => document.querySelector('#statusToast').classList.contains('error'));
-  assert.match(await t.frame.textContent('#statusToast'), /無法確認 Super8 已填入/);
+  assert.match(await t.frame.textContent('#statusToast'), /無法確認 Super8 是否已儲存草稿/);
   await t.frame.click('.page-tab[data-page="1"]');
   assert.equal(await action.isHidden(), true);
   assert.deepEqual(t.errors, []);

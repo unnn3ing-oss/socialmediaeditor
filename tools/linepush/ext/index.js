@@ -1,4 +1,4 @@
-import { _fillEditor } from './super8-editor.js';
+import { _saveDraft } from './super8-editor.js';
 
 const ORIGIN = 'https://console.no8.io';
 const ACCESS = { origins: [ORIGIN + '/*'] };
@@ -32,7 +32,7 @@ export function _validatePayload(input) {
   return { image, width, height, areas: values };
 }
 
-export async function super8_fill(input, sender) {
+export async function super8_save_draft(input, sender) {
   const address = URL.canParse(sender?.url) ? new URL(sender.url) : null;
   if (address?.origin !== SOURCE_ORIGIN || ![SOURCE_PATH, SOURCE_PATH + 'index.html'].includes(address.pathname)
       || !Number.isInteger(sender?.tab?.id)) return fail('forbidden', '請從小編工具箱的 LINE 推播使用。');
@@ -46,18 +46,18 @@ export async function super8_fill(input, sender) {
   if (!tabs.length) return fail('super8_no_tab', '請在同一個 Chrome 視窗開啟 Super8 的空白「圖文訊息」編輯器。');
   if (tabs.length !== 1) return fail('super8_many_tabs', '請在這個 Chrome 視窗只保留要代填的一個 Super8 分頁。');
   const [tab] = tabs;
-  if (activeTabs.has(tab.id)) return fail('super8_busy', '正在填入 Super8，請稍候。');
+  if (activeTabs.has(tab.id)) return fail('super8_busy', '正在儲存 Super8 草稿，請稍候。');
   activeTabs.add(tab.id);
   try {
-    const [response] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: _fillEditor, args: [payload] });
-    if (response?.result?.filled === true) {
+    const [response] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: _saveDraft, args: [payload] });
+    if (response?.result?.saved === true) {
       await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
-      return { ok: true, data: { filled: true } };
+      return { ok: true, data: { saved: true } };
     }
     if (response?.result?.editor) await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
     return fail('super8_editor', response?.result?.message || '請開啟 Super8 的空白「圖文訊息」編輯器再試。');
   } catch {
-    return fail('super8_editor', '無法在這個 Super8 分頁填入，請確認分頁和圖文訊息編輯器仍開啟。');
+    return fail('super8_editor', '無法確認 Super8 是否已儲存草稿。請先查看 Super8 草稿，確認後再重試。');
   } finally {
     activeTabs.delete(tab.id);
   }

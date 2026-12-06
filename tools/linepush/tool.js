@@ -2793,7 +2793,7 @@ function pushLink(url) {
 }
 
 const super8FillBtn = document.getElementById('super8FillBtn');
-const SUPER8_EDITOR_HINT = '請先在 Super8 開啟空白的「圖文訊息」編輯頁。';
+const SUPER8_EDITOR_HINT = '請先在 Super8 填寫群發名稱並開啟空白的「圖文訊息」。';
 function super8BlockReason(pg) {
   if (pageMissingReport(pg).length) return '請先補齊本頁缺少的圖片與標題。';
   if (!pg.cards.some(card => pushLink(card.url))) return '請先用快速填入帶入本頁的文章網址。';
@@ -2848,20 +2848,19 @@ super8FillBtn.addEventListener('click', async () => {
   try {
     await ensureAssetsReady();
     if (!isLocked() || mode !== selectedMode || activePage() !== pg || super8BlockReason(pg)) {
-      throw new Error('目前頁面已切換或變更，請重新選用「填入 Super8」。');
+      throw new Error('目前頁面已切換或變更，請重新選用「存成 Super8 草稿」。');
     }
     const off = renderPageToOffscreen(pg, 'final');
     const { width, height } = off;
     const areas = super8Areas(pg, width, height);
-    const altText = `${L().name}推播圖 第 ${pageNumber} 頁`;
     const image = await super8Jpeg(off);
-    fx.busy(super8FillBtn, '填入 Super8 中');
-    const result = await tb.ext.call('linepush.super8_fill', { image, width, height, areas, altText }, { timeout: 60000 });
-    if (result?.filled !== true) throw new Error('無法確認 Super8 已填入，請查看圖文訊息編輯頁。');
-    statusEl.show(`第 ${pageNumber} 頁的圖片與 ${areas.length} 個連結已填入 Super8，請切換分頁確認。`, 'success');
-    fx.ok(super8FillBtn, '已填入', back);
+    fx.busy(super8FillBtn, '儲存 Super8 草稿中');
+    const result = await tb.ext.call('linepush.super8_save_draft', { image, width, height, areas }, { timeout: 85000 });
+    if (result?.saved !== true) throw new Error('無法確認 Super8 是否已儲存草稿，請先查看 Super8。');
+    statusEl.show(`第 ${pageNumber} 頁的圖片與 ${areas.length} 個連結已存成 Super8 草稿。`, 'success');
+    fx.ok(super8FillBtn, '草稿已儲存', back);
   } catch (err) {
-    const message = err?.code === 'no_extension' ? '未收到外掛回應，請確認已安裝並啟用小編工具箱外掛，再查看 Super8 編輯頁。'
+    const message = err?.code === 'no_extension' ? '未收到外掛回應。請先查看 Super8 草稿，再確認外掛已安裝並啟用。'
       : err?.code === 'unknown_op' ? '小編工具箱外掛尚未支援 Super8，請更新外掛後再試。'
         : err?.message || SUPER8_EDITOR_HINT;
     statusEl.show(message, 'error');

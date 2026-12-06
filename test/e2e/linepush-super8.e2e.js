@@ -10,26 +10,64 @@ const editor = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8">
     .rectangle { position:absolute;border:1px solid blue;box-sizing:border-box; }
     label { display:block;margin:8px; }
   </style>
+  <main>
+    <input placeholder="請輸入群發訊息名稱" value="測試推播">
+    <div id="preview"></div>
+    <button type="button" id="save">儲存草稿</button>
+    <button type="button" id="send">立即發送</button>
+    <button type="button" id="schedule">排程</button>
+  </main>
   <section role="dialog">
     <h2>圖文訊息</h2><button id="custom">自訂</button>
     <p>背景圖片</p><div id="surface"></div>
     <label>上傳背景圖片<input type="file" accept="image/jpeg"></label>
     <div id="rows"></div>
-    <button>取消</button><button id="confirm">確認</button>
+    <button type="button">取消</button><button type="button" id="confirm">確認</button>
   </section>
   <script>
     const surface = document.querySelector('#surface');
     const rows = document.querySelector('#rows');
+    const params = new URLSearchParams(location.search);
+    const clicks = window.actions = { confirm: 0, save: 0, send: 0, schedule: 0 };
+    const save = document.querySelector('#save');
     let custom = false;
     let start;
-    window.confirmed = 0;
+    if (params.has('noDraft')) save.remove();
+    document.querySelector('#send').onclick = () => { clicks.send++; };
+    document.querySelector('#schedule').onclick = () => { clicks.schedule++; };
+    save.onclick = () => {
+      clicks.save++;
+      if (params.has('unconfirmed')) return;
+      history.replaceState(null, '', location.pathname + '/FAKE1234');
+    };
     document.querySelector('#custom').onclick = () => { custom = true; };
-    document.querySelector('#confirm').onclick = () => { window.confirmed++; };
+    document.querySelector('#confirm').onclick = () => {
+      clicks.confirm++;
+      for (const input of rows.querySelectorAll('input[type=url]')) {
+        const link = document.createElement('a');
+        link.href = params.has('wrongPreview') ? 'https://example.test/wrong' : input.value;
+        link.textContent = '預覽';
+        document.querySelector('#preview').append(link);
+      }
+      if (params.has('replaceSave')) {
+        save.textContent = '排程發送';
+        save.onclick = () => { clicks.schedule++; };
+      }
+      if (params.has('misleadingSave')) {
+        save.setAttribute('aria-label', '立即發送');
+        save.onclick = () => { clicks.send++; };
+      }
+      if (params.has('duplicateSave')) save.after(save.cloneNode(true));
+      document.querySelector('[role=dialog]').hidden = true;
+    };
     document.querySelector('input[type=file]').onchange = ({target}) => {
       if (!custom) return;
       const image = document.createElement('img');
+      image.alt = 'Background';
       image.src = URL.createObjectURL(target.files[0]);
       surface.replaceChildren(image);
+      window.finishUpload = () => { image.src = '/assets/background.jpg'; };
+      if (!params.has('manualUpload')) setTimeout(window.finishUpload, 250);
     };
     surface.onmousedown = ({clientX, clientY}) => {
       start = {x:clientX, y:clientY};
@@ -46,19 +84,19 @@ const editor = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8">
       marks.append(marker);
       surface.append(marks);
       const row = document.createElement('article');
-      row.innerHTML = '<h3>項目'+n+'</h3><select><option>輸入 URL</option></select><input type="url"><input placeholder="輸入標籤">';
+      row.innerHTML = '<h3>項目'+n+'</h3><select><option>輸入 URL</option></select><input type="url" placeholder="輸入 URL"><input placeholder="輸入標籤">';
       rows.append(row);
       start = null;
     };
   </script></html>`;
 
-test('Super8 開啟的自訂圖文訊息可接收圖片、六個畫框和各自的 UTM，保留確認操作', async () => {
-  const { _fillEditor } = await import('../../tools/linepush/ext/super8-editor.js');
+async function withEditor(options, check) {
+  const { _saveDraft } = await import('../../tools/linepush/ext/super8-editor.js');
   const browser = await launch();
   try {
     const page = await browser.newPage();
     await page.route(ORIGIN + '/**', (route) => route.fulfill({ contentType: 'text/html', body: editor }));
-    await page.goto(ORIGIN + '/demo');
+    await page.goto(ORIGIN + '/broadcast/mock-org/create' + (options ? '?' + options : ''));
     const image = await page.evaluate(() => {
       const canvas = document.createElement('canvas');
       canvas.width = 1040;
@@ -66,10 +104,32 @@ test('Super8 開啟的自訂圖文訊息可接收圖片、六個畫框和各自�
       canvas.getContext('2d').fillRect(0, 0, 1040, 800);
       return canvas.toDataURL('image/jpeg').split(',')[1];
     });
+    await page.route('**/assets/background.jpg', (route) => route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(image, 'base64') }));
     const areas = [0, 1].flatMap((row) => [[0, 347], [347, 347], [694, 346]].map(([x, width], column) => ({
       x, y: row * 400, width, height: 400, url: 'https://news.example.com/' + (row * 3 + column + 1) + '?utm_medium=line',
     })));
-    const payload = { image, width: 1040, height: 800, areas };
+    await check(page, () => page.evaluate(_saveDraft, { image, width: 1040, height: 800, areas }), { image, areas });
+  } finally { await browser.close(); }
+}
+
+test('Super8 等待伺服器圖片，畫好六格並核對連結後只儲存草稿', () =>
+  withEditor('manualUpload', async (page, saveDraft, { areas }) => {
+    const result = saveDraft();
+    await page.waitForSelector('#surface img[src^="blob:"]');
+    assert.equal(await page.locator('.rectangle').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.actions), { confirm: 0, save: 0, send: 0, schedule: 0 });
+    await page.evaluate(() => window.finishUpload());
+    assert.deepEqual(await result, { saved: true });
+    assert.equal(await page.locator('.rectangle').count(), 6);
+    assert.deepEqual(await page.locator('#preview a').evaluateAll((links) => links.map((a) => a.href)), areas.map((area) => area.url));
+    assert.deepEqual(await page.evaluate(() => window.actions), { confirm: 1, save: 1, send: 0, schedule: 0 });
+    assert.match(page.url(), /\/create\/FAKE1234$/);
+    assert.equal((await saveDraft()).saved, false);
+    assert.equal(await page.evaluate(() => window.actions.save), 1);
+  }));
+
+test('Super8 代填保留既有圖片和網址', () =>
+  withEditor('', async (page, saveDraft, { image }) => {
     await page.locator('#surface').evaluate((surface, source) => {
       for (let i = 0; i < 2; i++) {
         const existing = document.createElement('img');
@@ -77,19 +137,54 @@ test('Super8 開啟的自訂圖文訊息可接收圖片、六個畫框和各自�
         surface.append(existing);
       }
     }, image);
-    const occupied = await page.evaluate(_fillEditor, payload);
-    assert.equal(occupied.filled, false);
+    const occupied = await saveDraft();
+    assert.equal(occupied.saved, false);
     assert.match(occupied.message, /已有其他背景圖片/);
     assert.equal(await page.locator('#surface img').count(), 2);
     await page.locator('#surface').evaluate((surface) => surface.replaceChildren());
-    assert.deepEqual(await page.evaluate(_fillEditor, payload), { filled: true });
-    assert.equal(await page.locator('.rectangle').count(), 6);
-    assert.deepEqual(await page.locator('input[type=url]').evaluateAll((inputs) => inputs.map((input) => input.value)), areas.map((area) => area.url));
-    assert.equal(await page.evaluate(() => window.confirmed), 0);
-    assert.deepEqual(await page.evaluate(_fillEditor, payload), { filled: true });
-    await page.locator('input[type=url]').first().fill('https://elsewhere.test/');
-    const result = await page.evaluate(_fillEditor, payload);
-    assert.equal(result.filled, false);
-    assert.equal(await page.locator('input[type=url]').first().inputValue(), 'https://elsewhere.test/');
-  } finally { await browser.close(); }
-});
+    await page.locator('#rows').evaluate((rows) => {
+      rows.innerHTML = '<article><h3>項目1</h3><input placeholder="輸入 URL" value="https://elsewhere.test/"></article>';
+    });
+    assert.match((await saveDraft()).message, /已有網址/);
+    assert.equal(await page.locator('input[placeholder="輸入 URL"]').inputValue(), 'https://elsewhere.test/');
+    assert.deepEqual(await page.evaluate(() => window.actions), { confirm: 0, save: 0, send: 0, schedule: 0 });
+  }));
+
+test('Super8 圖片只有本機預覽時不填網址或存檔', () =>
+  withEditor('manualUpload', async (page, saveDraft) => {
+    await page.clock.install();
+    const result = saveDraft();
+    await page.waitForSelector('#surface img[src^="blob:"]');
+    await page.clock.fastForward(26000);
+    assert.match((await result).message, /還無法確認 Super8 已上傳背景圖片/);
+    assert.equal(await page.locator('input[placeholder="輸入 URL"]').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.actions), { confirm: 0, save: 0, send: 0, schedule: 0 });
+  }));
+
+test('Super8 未回報存檔完成時只嘗試儲存一次', () =>
+  withEditor('unconfirmed', async (page, saveDraft) => {
+    await page.clock.install();
+    const result = saveDraft();
+    await page.waitForFunction(() => window.actions.save === 1);
+    await page.clock.fastForward(17000);
+    const outcome = await result;
+    assert.equal(outcome.saved, false);
+    assert.match(outcome.message, /已按「儲存草稿」，但無法確認結果/);
+    assert.deepEqual(await page.evaluate(() => window.actions), { confirm: 1, save: 1, send: 0, schedule: 0 });
+  }));
+
+for (const [scenario, message, confirmed] of [
+  ['noDraft', /請在可儲存草稿/, 0],
+  ['replaceSave', /找不到可用的「儲存草稿」/, 1],
+  ['misleadingSave', /找不到可用的「儲存草稿」/, 1],
+  ['duplicateSave', /找不到可用的「儲存草稿」/, 1],
+  ['wrongPreview', /無法在群發預覽中核對連結/, 1],
+]) {
+  test('Super8 有不安全或未確認的狀態時停止：' + scenario, () =>
+    withEditor(scenario, async (page, saveDraft) => {
+      const result = await saveDraft();
+      assert.equal(result.saved, false);
+      assert.match(result.message, message);
+      assert.deepEqual(await page.evaluate(() => window.actions), { confirm: confirmed, save: 0, send: 0, schedule: 0 });
+    }));
+}

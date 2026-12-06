@@ -17,7 +17,7 @@ test('Super8 傳輸驗證圖片尺寸、HTTPS 連結和畫框邊界', async () =
 });
 
 test('Super8 只接受 LINE 推播、選用網站權限及同視窗唯一目標', async () => {
-  const { super8_fill } = await import('../tools/linepush/ext/index.js');
+  const { super8_save_draft } = await import('../tools/linepush/ext/index.js');
   const seen = [];
   let grant = false, targets = [], reply = {};
   globalThis.chrome = {
@@ -31,20 +31,22 @@ test('Super8 只接受 LINE 推播、選用網站權限及同視窗唯一目標'
     scripting: { executeScript: async (request) => { seen.push(request); return [{ result: reply }]; } },
   };
   try {
-    assert.equal((await super8_fill(line, { ...source, url: 'https://elsewhere.test/' })).code, 'forbidden');
+    assert.equal((await super8_save_draft(line, { ...source, url: 'https://elsewhere.test/' })).code, 'forbidden');
     assert.equal(seen.length, 0);
-    assert.equal((await super8_fill(line, source)).code, 'super8_permission');
+    assert.equal((await super8_save_draft(line, source)).code, 'super8_permission');
     assert.equal(seen[1].url, 'chrome-extension://mock/tools/linepush/super8-access.html');
     grant = true;
-    assert.equal((await super8_fill(line, source)).code, 'super8_no_tab');
+    assert.equal((await super8_save_draft(line, source)).code, 'super8_no_tab');
     assert.equal(seen.at(-1).windowId, 3);
     targets = [{ id: 11 }, { id: 12 }];
-    assert.equal((await super8_fill(line, source)).code, 'super8_many_tabs');
+    assert.equal((await super8_save_draft(line, source)).code, 'super8_many_tabs');
     targets = [{ id: 12 }];
-    reply = { filled: false, editor: true, message: '請先設定畫框' };
-    assert.equal((await super8_fill(line, source)).error, '請先設定畫框');
+    reply = { saved: false, editor: true, message: '請先設定畫框' };
+    assert.equal((await super8_save_draft(line, source)).error, '請先設定畫框');
     reply = { filled: true };
-    assert.deepEqual(await super8_fill(line, source), { ok: true, data: { filled: true } });
+    assert.equal((await super8_save_draft(line, source)).code, 'super8_editor');
+    reply = { saved: true };
+    assert.deepEqual(await super8_save_draft(line, source), { ok: true, data: { saved: true } });
     assert.ok(seen.some((entry) => entry.target?.tabId === 12 && entry.args[0].areas[0].url === line.areas[0].url));
   } finally { delete globalThis.chrome; }
 });
