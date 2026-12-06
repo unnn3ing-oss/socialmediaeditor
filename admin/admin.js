@@ -1109,8 +1109,16 @@ if (window.top !== window.self) {
       .then(function () { fxEnd($('fbRefresh'), $('fbMsg'), '已讀取'); });
   };
   // ---- 影片設定（/admin/fb/video-settings）----
+  var vsYoutubeLoaded = '';
   function vsLines(id) { return $(id).value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean); }
-  function vsShow(d) { $('vsPre').value = d.prefixes.join('\n'); $('vsSuf').value = d.suffixes.join('\n'); $('vsReels').value = d.reelsTag; $('vsTags').value = d.tags.join('\n'); }
+  function vsShow(d) {
+    $('vsPre').value = d.prefixes.join('\n');
+    $('vsSuf').value = d.suffixes.join('\n');
+    $('vsReels').value = d.reelsTag;
+    $('vsTags').value = d.tags.join('\n');
+    vsYoutubeLoaded = typeof d.youtubeSource === 'string' ? d.youtubeSource : '';
+    $('vsYoutube').value = vsYoutubeLoaded;
+  }
   function vsLoad() {
     say($('vsMsg'), '讀取中');
     return api('/admin/fb/video-settings').then(function (res) {
@@ -1119,7 +1127,12 @@ if (window.top !== window.self) {
     }).catch(function (e) { say($('vsMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
   }
   $('vsSave').onclick = function () {
-    var body = { prefixes: vsLines('vsPre'), suffixes: vsLines('vsSuf'), reelsTag: $('vsReels').value.trim(), tags: vsLines('vsTags') };
+    var body = {
+      prefixes: vsLines('vsPre'), suffixes: vsLines('vsSuf'),
+      reelsTag: $('vsReels').value.trim(), tags: vsLines('vsTags'),
+    };
+    var youtubeSource = $('vsYoutube').value.trim();
+    if (youtubeSource !== vsYoutubeLoaded) body.youtubeSource = youtubeSource;
     if (body.prefixes.length > 20 || body.suffixes.length > 20 || body.tags.length > 20) return say($('vsMsg'), '前綴、後綴、hashtag 按鈕各最多 20 個。', 'err');
     fxStart($('vsSave'), '儲存中'); say($('vsMsg'), '儲存中');
     api('/admin/fb/video-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {

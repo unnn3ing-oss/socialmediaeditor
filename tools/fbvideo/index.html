@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
 <link rel="stylesheet" href="fbvideo.css">
+<link rel="stylesheet" href="company-yt.css">
 <link rel="stylesheet" href="../../ui/segslide.css">
 <script src="../../ui/segslide.js" defer></script>
 </head>
@@ -76,6 +77,16 @@
       </div>
       <p class="drop-hint">拖曳影片到這裡（mp4／mov，可多支）</p>
       <ul class="vq-list" id="vqList"></ul>
+      <section class="company-yt" id="companyYt" aria-labelledby="companyYtTitle" hidden>
+        <h2 id="companyYtTitle">公司 YouTube 影片</h2>
+        <fieldset class="company-yt-dest">
+          <legend>勾選上傳平台</legend>
+          <div class="company-yt-checks" id="companyYtDest"></div>
+        </fieldset>
+        <button type="button" class="btn btn-primary" id="companyYtPick" aria-haspopup="dialog" disabled>選取影片</button>
+        <p class="company-yt-hint" id="companyYtKeepOpen" hidden>切換工具時會繼續處理，請保持網站分頁開啟。</p>
+        <ul class="company-yt-jobs" id="companyYtJobs" aria-label="公司影片下載清單" hidden></ul>
+      </section>
     </aside>
     <section class="main" aria-label="影片內容">
       <div id="editors"></div>
@@ -106,6 +117,24 @@
     </div>
   </footer>
 </main>
+
+<dialog class="dialog company-yt-dialog" id="companyYtDialog" aria-labelledby="companyYtDialogTitle">
+  <h2 id="companyYtDialogTitle">選取公司影片</h2>
+  <p class="company-yt-hint" id="companyYtManaged" hidden></p>
+  <form class="company-yt-source" id="companyYtSourceForm">
+    <label class="field" id="companyYtSourceField">公司 YouTube 頻道或播放清單網址
+      <input type="url" id="companyYtSource" placeholder="https://www.youtube.com/@頻道" autocomplete="off" spellcheck="false" required>
+    </label>
+    <button class="btn btn-secondary" type="submit" id="companyYtLoad">讀取影片</button>
+  </form>
+  <p class="company-yt-hint" id="companyYtTargets"></p>
+  <p class="company-yt-hint" id="companyYtNote" role="status"></p>
+  <ul class="company-yt-checks company-yt-choices" id="companyYtVideos" aria-label="頻道影片" hidden></ul>
+  <div class="actions">
+    <button type="button" class="btn btn-secondary" id="companyYtClose">關閉</button>
+    <button type="button" class="btn btn-primary" id="companyYtConfirm" disabled>確認選取</button>
+  </div>
+</dialog>
 
 <!-- 每支影片的內容（隱藏切換，內容保留） -->
 <template id="edTpl">

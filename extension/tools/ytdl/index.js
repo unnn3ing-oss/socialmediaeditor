@@ -1,7 +1,7 @@
 // YT 批量下載：外掛背景模組（由工具箱核心載入，匯出的函式就是 op，網頁用 `ytdl.<名稱>` 呼叫）。
 // 負責 Native Messaging 連線與下載清單，網頁關著下載也照跑；網頁只是清單的畫面。
 // 協定見 tools/ytdl/PROTOCOL.md。模組最上層不碰 chrome.*，需要的都在 init() 裡。
-import { HOST_NAME } from "./lib/constants.js";
+import { HOST_NAME, WEB_ORIGIN, WEB_PATH } from "./lib/constants.js";
 import { classifyConnectError } from "./lib/platform.js";
 import { applyUpdate, collectUpdateInfo } from "./lib/update-pipeline.js";
 import { createCheckRunner, recordCheck, recordFailure } from "./lib/update-state.js";
@@ -10,6 +10,7 @@ import { OUTPUT_DIR_LOCKED_TEXT } from "./lib/queue.js";
 import { NOT_CONNECTED_TEXT, diagnosticsReply } from "./lib/diagnostics.js";
 import { injectBridge } from "./lib/inject.js";
 import { describeTab } from "./lib/page.js";
+import { isYouTubeUrl } from "./lib/urls.js";
 
 const NOT_READY = { ok: false, code: "not_ready", error: "下載功能還沒啟動，請重新整理頁面或重新載入外掛" };
 const NOT_CONNECTED = "尚未連線下載助手";
@@ -26,6 +27,7 @@ let checks = null;
 let checkedOnConnect = false;
 let requestSeq = 0;
 const waiting = new Map();
+const companyGrants = new Map(); // browser tab -> document and rows explicitly requested there
 
 const snapshot = () => ({ type: "status", ...status });
 const emit = (data) => { try { ctx?.push(data); } catch { /* 沒人訂閱 */ } };
@@ -38,6 +40,7 @@ function setStatus(next) {
 // ---- 對下載助手發的請求（reqId 前綴 "bg:"，和助手主動送的事件分開）----
 const host = {
   connected: () => Boolean(port) && status.state === "running",
+  companyTransfer: () => status.ready?.companyTransfer === true,
   version: () => status.ready?.hostVersion ?? null,
   outputDir: () => status.ready?.outputDir ?? null,
   send(message) {
@@ -74,7 +77,8 @@ function saveQueue(state) {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    try { Promise.resolve(chrome.storage.local.set({ [STORAGE_QUEUE]: latestQueue })).catch(() => {}); } catch { /* 存不了就算了 */ }
+    const items = latestQueue.items.map(({ fileTicket, ...item }) => item);
+    try { Promise.resolve(chrome.storage.local.set({ [STORAGE_QUEUE]: { ...latestQueue, items } })).catch(() => {}); } catch { /* 存不了就算了 */ }
   }, 500);
 }
 
@@ -284,6 +288,64 @@ export const queue_copy_text = queueOp((c, { uid }) => c.copyText(uid));
 export const queue_download_cover = queueOp((c, { uid }) => c.downloadCover(uid));
 export const settings_set = queueOp((c, { settings }) => { c.setSettings(settings); return { ok: true }; });
 
+// Company transfers must come from the published video tool and the tab that started the download.
+function companyDocument(sender) {
+  if (!Number.isInteger(sender?.tab?.id) || !sender.documentId || !URL.canParse(sender.url)) return null;
+  const address = new URL(sender.url);
+  const toolPath = WEB_PATH + "tools/fbvideo/";
+  return address.origin === WEB_ORIGIN && [toolPath, toolPath + "index.html"].includes(address.pathname)
+    ? { tabId: sender.tab.id, documentId: sender.documentId } : null;
+}
+const companyOp = (op) => async (payload = {}, sender) => withController(async (controller) => {
+  const document = companyDocument(sender);
+  if (!document) return { ok: false, code: "forbidden", error: "請從小編工具箱的影片發布使用" };
+  if (!host.connected()) return { ok: false, code: "host_disconnected", error: "請先連線下載助手" };
+  if (!host.companyTransfer()) return { ok: false, code: "host_outdated", error: "請先在 YT 批量下載更新下載助手" };
+  return fromReply(await op(payload, controller, document));
+});
+
+async function companyRequest(message, eventType, timeout) {
+  const event = await host.request(message, timeout);
+  if (event.type !== eventType) return { ok: false, code: event.code, error: event.message || "下載助手無法處理公司影片" };
+  const { type, reqId, ...result } = event;
+  return result;
+}
+
+export const company_list = companyOp(({ url, limit }) =>
+  companyRequest({ type: "company_list", url, limit }, "company_list_result", 118000));
+
+export const company_download = companyOp(({ url, title, retry }, controller, { tabId, documentId }) => {
+  const parsed = isYouTubeUrl(url) ? new URL(url) : null;
+  const id = parsed?.pathname === "/watch" && parsed.searchParams.get("v");
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id)) {
+    return { ok: false, code: "bad_request", error: "請選取有效的 YouTube 影片" };
+  }
+  return controller.addCompanyVideo({ id, title: typeof title === "string" ? title.slice(0, 500) : "", retry: retry === true }, (uid) => {
+    const previous = companyGrants.get(tabId);
+    const grants = previous?.documentId === documentId ? previous.grants : new Set();
+    const existing = new Set(controller.getState().items.map((item) => item.uid));
+    for (const previous of grants) if (!existing.has(previous)) grants.delete(previous);
+    grants.add(uid);
+    companyGrants.set(tabId, { documentId, grants });
+  });
+});
+
+function hasCompanyTicket(controller, { tabId, documentId }, ticket) {
+  const grant = companyGrants.get(tabId);
+  return grant?.documentId === documentId && typeof ticket === "string" && ticket.length > 0 && controller.getState().items.some(
+    (item) => item.fileTicket === ticket && grant.grants.has(item.uid),
+  );
+}
+const badTicket = { ok: false, code: "stale_ticket", error: "影片讀取期限已結束，請重新準備" };
+export const company_file_info = companyOp(({ ticket }, controller, tab) =>
+  hasCompanyTicket(controller, tab, ticket)
+    ? companyRequest({ type: "company_file_info", ticket }, "company_file_info_result")
+    : badTicket);
+export const company_file_read = companyOp(({ ticket, offset, length }, controller, tab) =>
+  hasCompanyTicket(controller, tab, ticket)
+    ? companyRequest({ type: "company_file_read", ticket, offset, length }, "company_file_read_result")
+    : badTicket);
+
 // ---- 目前分頁（側邊欄的「目前分頁」卡）：只回 YouTube／Instagram 網址的分頁；其他分頁回 null ----
 // 不需要 tabs 權限：這些網站已在 host 權限內，Chrome 才會給網址與標題。
 async function activeTab() {
@@ -349,6 +411,7 @@ export function init(context) {
     chrome.runtime.onStartup?.addListener(() => { injectBridge(chrome); checks?.trigger(); });
     chrome.alarms?.onAlarm?.addListener((alarm) => { if (alarm.name === UPDATE_ALARM) checks?.trigger(); });
     chrome.tabs?.onActivated?.addListener(pushTab);
+    chrome.tabs?.onRemoved?.addListener((tab) => companyGrants.delete(tab));
     chrome.windows?.onFocusChanged?.addListener(pushTab);
     chrome.tabs?.onUpdated?.addListener((_id, change, tab) => { if (tab?.active && (change.url || change.title || change.status === "complete")) pushTab(); });
   }

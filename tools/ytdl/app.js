@@ -46,6 +46,15 @@ let setupOverride = null; // null＝自動（沒連好才展開）；true／fals
 const deployed = () => isDeployed({ detected: client.detected(), status, hostOutdated: Boolean(queue?.hostOutdated) });
 
 const isSide = document.documentElement.classList.contains("is-side"); // 嵌在外掛側邊欄（?embed=side）
+const companyVideo = $("company-video");
+companyVideo.hidden = isSide;
+companyVideo.addEventListener("click", (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const shell = window.parent.tbxShell;
+  if (!shell?.focusTool) return;
+  event.preventDefault();
+  shell.focusTool("fbvideo");
+});
 const dialog = $("setup-card");
 let viewStep = null; // 使用者按上一步／下一步看的那一步；null＝跟著「現在該做」那一步
 let lastSuggested = 0;

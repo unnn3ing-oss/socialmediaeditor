@@ -262,7 +262,7 @@ def test_bad_ids_are_rejected(tmp_path, bad_id):
 
 
 def test_archive_record_failure_still_reports_done(tmp_path, monkeypatch):
-    def boom(self, vid, name):
+    def boom(self, vid, name, identity=None):
         raise PermissionError("locked by another process")
 
     monkeypatch.setattr(Archive, "record", boom)

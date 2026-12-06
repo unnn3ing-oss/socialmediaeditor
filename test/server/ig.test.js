@@ -528,3 +528,64 @@ test('/pubv：缺段或亂碼 404、HEAD 回長度、cron 清超過 1 天的暫�
   await pv.cleanupVideo(env, Date.now());
   assert.equal(env.FILES.store.size, 0);
 });
+
+test('公司 IG 影片可先上傳，只有明確送出才排工作，同一請求重試不會重發', async (t) => {
+  const { env, headers, f } = await setup(t, { ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => ({ success: true }),
+    'GET /5551': () => ({ status_code: 'FINISHED' }),
+    'POST /9001/media_publish': () => ({ id: 'M1' }),
+    'GET /M1': () => ({ permalink: 'https://www.instagram.com/reel/abc/' }) });
+  const release = { ref: UID, page: '111', at: null };
+  const draft = await call(env, headers, '/fb/ig/start', { ...START, draft: true });
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  assert.equal(draft.body.data.jobs[0].sent, false);
+  assert.equal((await call(env, headers, '/fb/ig/release', release)).status, 400);
+  const uploaded = await call(env, headers, '/fb/ig/chunk?u=' + UID + '&p=111&start=0', undefined, bytes(8));
+  assert.equal(uploaded.body.data.jobs[0].state, 'uploaded');
+  assert.equal(uploaded.body.data.jobs[0].sent, false);
+  assert.equal(uploaded.body.data.next, null);
+  assert.equal(env.FB_TIMER.instances.has('job:' + JID), false);
+  assert.equal((await call(env, headers, '/fb/ig/jobs')).body.data.length, 0);
+
+  const results = await Promise.all([call(env, headers, '/fb/ig/release', release), call(env, headers, '/fb/ig/release', release)]);
+  assert.ok(results.some((result) => result.status === 200));
+  const confirmed = await call(env, headers, '/fb/ig/release', release);
+  assert.equal(confirmed.body.data.jobs[0].state, 'processing');
+  assert.equal((await tick(env, JID)).status, 'done');
+  assert.equal((await call(env, headers, '/fb/ig/release', release)).body.data.jobs[0].state, 'published');
+  assert.equal(f.calls.filter((record) => record.path === '/9001/media_publish').length, 1);
+  assert.equal(f.calls.filter((record) => record.path === '/9001/media').length, 1);
+});
+
+test('取消已上傳的公司 IG 草稿後無法發布，普通工作也不能使用預傳發布端點', async (t) => {
+  const { env, headers } = await setup(t, { ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => ({ success: true }) });
+  const release = { ref: UID, page: '111', at: null };
+  await call(env, headers, '/fb/ig/start', { ...START, draft: true });
+  await call(env, headers, '/fb/ig/chunk?u=' + UID + '&p=111&start=0', undefined, bytes(8));
+  assert.equal((await call(env, headers, '/fb/ig/cancel', { ref: UID, page: '111' })).status, 200);
+  assert.equal((await call(env, headers, '/fb/ig/release', release)).status, 404);
+  assert.equal(env.FB_TIMER.instances.has('job:' + JID), false);
+
+  const ordinary = { ...START, ref: 'c'.repeat(32) };
+  await call(env, headers, '/fb/ig/start', ordinary);
+  assert.equal((await call(env, headers, '/fb/ig/release', { ...release, ref: ordinary.ref })).status, 404);
+});
+
+test('公司 IG 尚未發布的影片只允許上傳者操作，容器到期不排工作', async (t) => {
+  const { env, headers } = await setup(t, { ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => ({ success: true }) });
+  await call(env, headers, '/fb/ig/start', { ...START, draft: true });
+  assert.equal((await igMod.chunkIg(env, UID, '111', 0, bytes(8), { who: { uid: 'other' } })).error, 'forbidden');
+  assert.equal((await igMod.statusIg(env, UID, { who: { uid: 'other' } })).error, 'not_found');
+  assert.equal((await igMod.cancelIg(env, UID, '111', { who: { uid: 'other' } })).error, 'forbidden');
+  await call(env, headers, '/fb/ig/chunk?u=' + UID + '&p=111&start=0', undefined, bytes(8));
+  await env.DB.prepare('UPDATE fb_ig_jobs SET created = ? WHERE ref = ? AND page = ?')
+    .bind(Date.now() - 25 * 3600 * 1000, UID, '111').run();
+  const result = await call(env, headers, '/fb/ig/release', { ref: UID, page: '111', at: null });
+  assert.equal(result.body.code, 'fb_bad_time');
+  assert.equal(env.FB_TIMER.instances.has('job:' + JID), false);
+});

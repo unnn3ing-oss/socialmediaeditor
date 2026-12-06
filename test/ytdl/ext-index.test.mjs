@@ -11,6 +11,7 @@ const EXPECTED = [
   "get_status", "start", "set_output_dir", "doctor", "diagnostics", "update_engine", "update_info", "update_apply",
   "queue_get", "queue_add", "queue_remove", "queue_retry", "queue_clear", "queue_start", "queue_stop",
   "queue_copy_text", "queue_download_cover", "settings_set", "current_tab",
+  "company_list", "company_download", "company_file_info", "company_file_read",
 ].sort();
 
 test("op 在 init 之前被呼叫：回 {ok:false} 而不是拋例外", async () => {
@@ -205,4 +206,38 @@ test("current_tab：只回 YouTube／IG 分頁，其他分頁回 null", async ()
     env.chromeStub.tabs.query = async () => [{ id: 3 }]; // 沒權限的分頁拿不到網址
     assert.deepEqual(await mod.current_tab(), { ok: true, data: { tab: null } });
   } finally { delete globalThis.chrome; }
+});
+
+test("only the video publishing document that requested a company download can read its ticket", async () => {
+  const env = fakeChrome();
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, status: 500, headers: { get: () => null } });
+  globalThis.chrome = env.chromeStub;
+  const site = "https://unnn3ing-oss.github.io/socialmediaeditor/tools/fbvideo/index.html";
+  const sender = { tab: { id: 71 }, documentId: "doc-1", url: site };
+  try {
+    mod.init(fakeCtx().ctx);
+    await mod.start();
+    const native = env.nativePorts[0];
+    const receive = native.listeners.message[0];
+    receive({ type: "ready", hostVersion: "0.7.11", companyTransfer: true, outputDir: "/d" });
+    const selection = { url: "https://www.youtube.com/watch?v=abcdefghijk", title: "公司影片" };
+    assert.equal((await mod.company_download(selection, { ...sender, url: "http://localhost/tools/fbvideo/index.html" })).code, "forbidden");
+    const added = mod.company_download(selection, sender);
+    await settle();
+    const download = native.sent.find((message) => message.type === "download");
+    receive({ type: "started", reqId: download.reqId });
+    assert.equal((await added).ok, true);
+    receive({ type: "item_done", itemId: "abcdefghijk~company", skipped: true, fileTicket: "ticket" });
+    await settle();
+    const payload = { ticket: "ticket" };
+    assert.equal((await mod.company_file_info(payload, { ...sender, tab: { id: 72 } })).code, "stale_ticket");
+    assert.equal((await mod.company_file_info(payload, { ...sender, documentId: "doc-2" })).code, "stale_ticket");
+    const info = mod.company_file_info(payload, sender);
+    await settle();
+    const request = native.sent.find((message) => message.type === "company_file_info");
+    receive({ type: "company_file_info_result", reqId: request.reqId, name: "公司影片.mp4", size: 8 });
+    assert.deepEqual(await info, { ok: true, data: { name: "公司影片.mp4", size: 8 } });
+    native.listeners.disconnect[0]();
+  } finally { globalThis.fetch = oldFetch; delete globalThis.chrome; }
 });

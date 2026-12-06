@@ -1,3 +1,4 @@
+import base64
 import io
 import os
 import subprocess
@@ -125,6 +126,73 @@ def test_resolve_returns_items(tmp_path):
     h.wait(10)
     assert events[0]["type"] == "resolved" and events[0]["reqId"] == 3
     assert events[0]["items"][0]["title"] == "範例影片"
+
+
+def test_company_list_canonicalizes_channel_and_ignores_unavailable_entries(tmp_path, monkeypatch):
+    h, events = new_host(tmp_path)
+    channel = "https://www.youtube.com/@channel/videos"
+
+    def resolve_company(engine, urls, limit, log):
+        assert urls == [channel] and limit == 12
+        return [VideoRef("v1", "範例影片", URL, 222),
+                VideoRef("v2", "[Private video]", "https://www.youtube.com/watch?v=v2"),
+                VideoRef("v3", "外部影片", "https://example.com/watch?v=v3")]
+
+    monkeypatch.setattr(host_mod, "resolve", resolve_company)
+    h.handle({"type": "company_list", "url": "https://www.youtube.com/@channel?feature=shared", "limit": 12, "reqId": 4})
+    h.wait(10)
+    assert events == [{"type": "company_list_result", "reqId": 4,
+                       "items": [{"id": "v1", "title": "範例影片", "url": URL, "duration": 222}]}]
+    for url in (URL, "https://www.instagram.com/reel/ABC123", "https://www.youtube.com/redirect?q=test"):
+        h.handle({"type": "company_list", "url": url})
+        assert events[-1]["code"] == "bad_url"
+
+
+def test_company_transfer_recognizes_ordinary_download_in_same_job_and_reads_only_its_ticket(tmp_path):
+    h, events = new_host(tmp_path)
+    video = {"url": URL, "id": "v1", "title": "範例影片"}
+    h.handle({"type": "download", "quality": 720,
+              "items": [video, {**video, "key": "v1~company", "companyTransfer": True}]})
+    h.wait(10)
+    original, company = [event for event in events if event["type"] == "item_done"]
+    assert "fileTicket" not in original
+    assert company["skipped"] is True and company["itemId"] == "v1~company"
+    ticket = company["fileTicket"]
+
+    h.handle({"type": "company_file_info", "ticket": ticket})
+    assert events[-1] == {"type": "company_file_info_result", "name": "範例影片.mp4", "size": 1}
+    h.handle({"type": "company_file_read", "ticket": ticket, "offset": 0, "length": 1})
+    assert base64.b64decode(events[-1]["data"]) == b"x"
+    h.handle({"type": "company_file_read", "ticket": ticket, "offset": 0, "length": 512 * 1024 + 1})
+    assert events[-1]["code"] == "bad_range"
+    h.handle({"type": "company_file_read", "ticket": company["file"], "offset": 0, "length": 1})
+    assert events[-1]["code"] == "company_file_unavailable"
+
+    path = Path(company["file"])
+    path.unlink()
+    path.write_bytes(b"replacement")
+    h.handle({"type": "company_file_read", "ticket": ticket, "offset": 0, "length": 1})
+    assert events[-1]["code"] == "company_file_unavailable"
+    events.clear()
+    h.handle({"type": "download", "quality": 720, "items": [
+        {**video, "key": "v1~company", "companyTransfer": True}]})
+    h.wait(10)
+    new = next(event for event in events if event["type"] == "item_done")
+    assert new["skipped"] is False and Path(new["file"]) != path
+    assert path.read_bytes() == b"replacement"
+    h.handle({"type": "company_file_read", "ticket": new["fileTicket"], "offset": 0, "length": 1})
+    assert base64.b64decode(events[-1]["data"]) == b"x"
+
+
+def test_company_transfer_issues_ticket_for_fresh_video_and_rejects_mismatched_id(tmp_path):
+    h, events = new_host(tmp_path)
+    video = {"url": URL, "id": "v1", "title": "範例影片", "companyTransfer": True}
+    h.handle({"type": "download", "quality": 720, "items": [{**video, "id": "v2"}]})
+    assert events[-1]["code"] == "bad_company_video"
+    h.handle({"type": "download", "quality": 720, "items": [video]})
+    h.wait(10)
+    done = next(event for event in events if event["type"] == "item_done")
+    assert done["skipped"] is False and len(done["fileTicket"]) == 32
 
 
 def test_config_roundtrip(tmp_path):

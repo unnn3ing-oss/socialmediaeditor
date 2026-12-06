@@ -11,9 +11,10 @@ import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
 import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt, failureTime } from './util.js';
 import * as fx from '../../ui/fx.js';
-import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy } from './ig.js';
+import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy, uploadIgDraft, discardIgDraft, igJob, igJobs } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
 import { newTiming, addChunk } from './timing.js';
+import { initCompanyYt } from './company-yt.js';
 const KEEP_ON = false;   // 影片只傳一次（後端存 R2、IG 用 file_url）：暫停中
 
 tb.init('fbvideo');
@@ -30,6 +31,12 @@ const pageName = (id) => (S.pages.concat(S.igPages).find((p) => p.id === id) || 
 const wantPages = (v) => (v.checked ? v.ed.selected().filter((p) => !isIg(p)) : []);
 const isUploading = (v) => v.jobs.some((j) => j.state === 'uploading') && v.upload !== 'stopped' && v.upload !== 'error';
 const anyUploading = () => S.videos.some((v) => isUploading(v) || igBusy(v));
+const companyIgBusy = (v) => !!v.igDraft && !v.sent && igBusy(v);
+let companyPreparing = false;
+function setCompanyPreparing(active) {
+  companyPreparing = active;
+  updateBusy();
+}
 
 // ===== 分頁 =====
 function showTab(name) {
@@ -55,7 +62,7 @@ function reloadOnLogin() {
   try { window.parent.tbxShell?.onCompany((c) => { if (c && c.unlocked && again()) location.reload(); }); } catch { /* 單獨開啟時沒有外殼 */ }
 }
 const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden = false; };
-(async () => {
+const ready = (async () => {
   let st;
   // 連不上後端、沒登入：各自顯示專屬卡片，不顯示「功能停用」（免得以為被關閉）
   //   沒登入或憑證失效時後端回 401（unauthorized）會丟例外，要和連不上（沒有錯誤碼、5xx、回應格式不對）分開
@@ -92,13 +99,13 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   $('pagesState').textContent = `已連線 ${S.pages.length} 個粉專`;
   S.videos.forEach((v) => v.ed.renderPages());
   // Instagram：有連結 IG 的粉專多一列「〇〇 IG」（讀不到＝沒有選項，不影響臉書）
-  loadIgPages(tb, S.pages).then(({ list, problems }) => {
+  const igReady = loadIgPages(tb, S.pages).then(({ list, problems }) => {
     S.igPages = list;
     if (list.length) S.videos.forEach((v) => v.ed.renderPages());
     if (problems.length) $('pagesState').title = 'Instagram 無法使用：' + problems.join('；');
   });
   tb.api.call('/fb/access').then((a) => { if (a && a.mode === 'company') for (const el of document.querySelectorAll('.test-pill')) el.hidden = true; }).catch(() => {});
-  tb.api.call('/fb/me').then((me) => {
+  const postAccess = (me0 ? Promise.resolve(me0) : tb.api.call('/fb/me')).then((me) => {
     if (!me) return;
     const perms = me.admin ? ['vview', 'vpost'] : (me.perms || []);
     S.canPost = perms.includes('vpost');
@@ -106,14 +113,22 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     const who = me.admin ? '管理員' : [me.name, me.group].filter(Boolean).join('．');
     if (who) { $('whoAmI').textContent = who; $('whoAmI').hidden = false; }
     if (me.tokenWarn && me.tokenWarn.text) { const w = $('tokWarn'); w.textContent = me.tokenWarn.text; w.classList.toggle('bad', me.tokenWarn.level === 'bad'); w.hidden = false; }
+    return perms.includes('vview') && perms.includes('vpost');
   }).catch(() => {});
-  tb.api.call('/fb/video/settings').then((s) => {
+  const settingsReady = tb.api.call('/fb/video/settings').then((s) => {
     if (!s) return;
     S.settings = s;
     for (const v of S.videos) { v.ed.renderTags(); v.ed.renderTaiwanOption(); }
   }).catch(() => {});
   tb.api.call('/fb/presets').then((l) => { S.presets = Array.isArray(l) ? l : []; S.videos.forEach((v) => v.ed.refreshPresets()); }).catch(() => {});
+  const [allowed] = await Promise.all([postAccess, igReady, settingsReady]);
+  return allowed === true;
 })();
+
+export async function companyDestinations() {
+  if (!await ready) throw new Error('請使用開通「影片發布」上傳權限的公司帳號。');
+  return S.pages.concat(S.igPages).map(({ id, short, ig }) => ({ id, short, ig: !!ig }));
+}
 
 // ===== RD 開關 =====
 try { $('rdOn').checked = localStorage.getItem(RD_KEY) === '1'; } catch { /* 無痕等 */ }
@@ -128,26 +143,59 @@ drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.ad
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]); });
 
+function fileProblem(f) {
+  if (!/\.(mp4|mov)$/i.test(f.name) && !/^video\/(mp4|quicktime)$/.test(f.type)) return '只收 mp4／mov';
+  if (f.size > MAX_SIZE) return '超過 10GB';
+  return '';
+}
+
+function addVideo(f, { title = '', duration = NaN, dispose = null, selectOnAdd = true } = {}) {
+  const v = { id: newId(), file: f, url: URL.createObjectURL(f), name: f.name, size: f.size, width: 0, height: 0, duration, thumb: '',
+    sourceTitle: title, dispose, kind: autoKind(f.name, 0, 0), kindManual: false, checked: true, uploadId: newId(),
+    upload: 'idle', jobs: [], sent: false, rdDone: false, err: '' };
+  v.ed = createEditor(v, edCtx);
+  v.ed.renderPages();
+  $('editors').append(v.ed.el);
+  v.fxIn = true;
+  S.videos.push(v);
+  v.metaP = readMeta(v);
+  v.metaP.finally(() => { v.metaDone = true; renderQueue(); });
+  v.ed.kindInfo(); v.ed.renderUpload();
+  if (selectOnAdd || !S.cur) select(v);
+  else v.ed.el.hidden = true;
+  return v;
+}
+
 function addFiles(files) {
   const bad = [];
   for (const f of files) {
-    if (!/\.(mp4|mov)$/i.test(f.name) && !/^video\/(mp4|quicktime)$/.test(f.type)) { bad.push(f.name + '（只收 mp4／mov）'); continue; }
-    if (f.size > MAX_SIZE) { bad.push(f.name + '（超過 10GB）'); continue; }
-    const v = { id: newId(), file: f, url: URL.createObjectURL(f), name: f.name, size: f.size, width: 0, height: 0, duration: NaN, thumb: '',
-      kind: autoKind(f.name, 0, 0), kindManual: false, checked: true, uploadId: newId(), upload: 'idle', jobs: [], sent: false, rdDone: false, err: '' };
-    v.ed = createEditor(v, edCtx);
-    v.ed.renderPages();
-    $('editors').append(v.ed.el);
-    v.fxIn = true;   // 左側列表第一次畫出來時滑入
-    S.videos.push(v);
-    v.metaP = readMeta(v);
-    v.metaP.finally(() => { v.metaDone = true; renderQueue(); });   // 讀到縮圖前左側縮圖顯示骨架
-    v.ed.kindInfo(); v.ed.renderUpload();
-    select(v);
+    const problem = fileProblem(f);
+    if (problem) { bad.push(f.name + '（' + problem + '）'); continue; }
+    addVideo(f);
   }
   if (bad.length) toast('沒有加入：' + bad.join('、'));
   syncRd();
   renderQueue();
+}
+
+export async function addCompanyVideo({ file, title, duration, destinations, dispose }) {
+  if (!(file instanceof File) || !file.size) throw new Error('下載檔案是空的。');
+  const problem = fileProblem(file);
+  if (problem) throw new Error(problem);
+  const allowed = new Set((await companyDestinations()).map((p) => p.id));
+  if (!Array.isArray(destinations) || !destinations.length || destinations.some((id) => !allowed.has(id))) {
+    throw new Error('所選平台已無法使用，請重新勾選。');
+  }
+  const sourceTitle = String(title || '').replace(/\s+/g, ' ').trim();
+  const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false });
+  v.igDraft = { ref: newId(), caption: v.ed.descriptionText(), jobs: [] };
+  const pages = [...new Set(destinations)].map((page) => ({ page, mode: 'now', dt: '', cross: [] }));
+  v.ed.setPages(pages);
+  prepareCompanyIg(v, pages.filter(({ page }) => isIg(page)).map(({ page }) => page));
+  syncRd();
+  renderQueue();
+  void sync();
+  return v;
 }
 
 // 長寬、長度、縮圖：用不放進畫面的 <video> 讀；讀到後重判類型（沒手動改過、還沒開始上傳時）
@@ -231,15 +279,19 @@ const edCtx = {
   // 切換類型：上傳中擋；已開始上傳（還沒送出）就停掉舊的、用新類型重傳
   setKind(v, k) {
     if (v.sent) return false;
-    if (isUploading(v)) { toast('影片上傳中，等上傳完成才能切換類型（或先按「停止上傳」）'); return false; }
+    if (v.starting || isUploading(v)) { toast('影片上傳中，等上傳完成才能切換類型（或先按「停止上傳」）'); return false; }
     v.kind = k; v.kindManual = true;
     restartUpload(v, true);
     v.ed.kindInfo(); renderQueue();
     return true;
   },
   canUncheck(v, page) {
-    if (isIg(page)) return true;
-    if (isUploading(v)) { toast('影片上傳中，等上傳完成才能取消粉專（或先按「停止上傳」）'); return false; }
+    if (isIg(page)) {
+      if (!v.igDraft?.jobs.some((j) => j.page === page && j.state === 'uploading')) return true;
+      toast('Instagram 上傳中，請等上傳完成或先停止上傳。');
+      return false;
+    }
+    if (v.starting || isUploading(v)) { toast('影片上傳中，等上傳完成才能取消粉專（或先按「停止上傳」）'); return false; }
     return true;
   },
   async pagesChanged(v, page, on) {
@@ -254,7 +306,7 @@ const edCtx = {
     for (const o of S.videos) {
       if (o === v || o.sent) continue;
       const removing = o.ed.selected().filter((p) => !want.has(p));
-      if (removing.length && isUploading(o)) { skipped.push(o.ed.titleText() || o.name); continue; }
+      if (removing.length && (o.starting || isUploading(o) || companyIgBusy(o))) { skipped.push(o.ed.titleText() || o.name); continue; }
       o.ed.setPages(list, collab);
       for (const p of removing) dropPage(o, p);
     }
@@ -262,29 +314,39 @@ const edCtx = {
     sync();
   },
   restart: (v) => restartUpload(v, false),
-  canRestart: (v) => v.upload === 'error' || v.upload === 'stopped' || v.jobs.some((j) => j.state === 'failed'),
+  canRestart: (v) => !v.starting && (v.upload === 'error' || v.upload === 'stopped' || v.jobs.some((j) => j.state === 'failed')),
   retryIg: (v) => retryIgFor(v),
-  igRetryable,
+  igRetryable: (v) => v.sent ? igRetryable(v) : retryableDrafts(v).length > 0,
   footChanged: () => renderFoot()
 };
 // 已上傳但還沒送出的粉專：取消它的工作階段
 async function dropPage(v, page) {
+  if (!v.sent && isIg(page)) {
+    const j = v.igDraft?.jobs.find((job) => job.page === page && job.state !== 'canceled');
+    if (j) {
+      const done = discardIgDraft(tb, v.igDraft, j);
+      drawIg(v);
+      await done;
+    }
+    return;
+  }
   if (v.sent || !v.jobs.some((j) => j.page === page && ['uploaded', 'uploading'].includes(j.state))) return;
   try { apply(v, await tb.api.call('/fb/video/drop', { method: 'POST', body: { uploadId: v.uploadId, page } })); } catch { /* 沒送出就不會發布 */ }
 }
 const publishVideo = (body, taiwanOnly) => tb.api.call(taiwanOnly ? '/fb/video/publish/tw' : '/fb/video/publish', { method: 'POST', body });
 // 已送出的影片沿用工作 ID，只有失敗或停止的粉專會重開工作階段。
 async function restartUpload(v, quiet) {
-  if (v.sent) {
+  if (v.sent || (v.igDraft && !quiet && v.jobs.length)) {
     try {
       let r = await tb.api.call('/fb/video/status?u=' + v.uploadId);
-      const pages = r.jobs.filter((j) => ['failed', 'stopped'].includes(j.state)).map((j) => j.page);
+      const wanted = new Set(wantPages(v));
+      const pages = r.jobs.filter((j) => (v.sent || wanted.has(j.page)) && ['failed', 'stopped'].includes(j.state)).map((j) => j.page);
       if (pages.length) {
         r = await tb.api.call('/fb/video/retry', { method: 'POST', body: { uploadId: v.uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages } });
-        v.rdDone = false;
+        if (v.sent) v.rdDone = false;
       }
       const pending = new Set(r.jobs.filter((j) => !j.sent && ['uploading', 'uploaded'].includes(j.state)).map((j) => j.page));
-      const unsent = v.sentBody.pages.filter((x) => pending.has(x.page));
+      const unsent = (v.sentBody?.pages || []).filter((x) => pending.has(x.page));
       if (unsent.length) r = await publishVideo({ ...v.sentBody, pages: unsent }, v.sentTaiwanOnly);
       v.upload = 'idle'; v.err = ''; v.stopReq = false; v.next = r.next;
       apply(v, r); pump(); poll();
@@ -308,11 +370,11 @@ function select(v) {
 }
 // 底部只放總進度一行：「上傳中 42%・已上傳 1／3 支」；各粉專細節在每支影片自己的編輯區
 function renderFoot() {
-  const list = S.videos.filter((v) => (v.checked || v.sent) && v.jobs.some((j) => j.state !== 'canceled'));
+  const list = S.videos.filter((v) => (v.checked || v.sent) && visibleUploadJobs(v).length);
   const fill = $('stFill'), text = $('stText');
   let total = 0, done = 0, ok = 0, bad = 0;
   for (const v of list) {
-    const jobs = v.jobs.filter((j) => j.state !== 'canceled');
+    const jobs = visibleUploadJobs(v);
     const live = jobs.filter((j) => !['failed', 'unknown', 'stopped'].includes(j.state));
     total += v.size;
     done += live.length ? Math.min(...live.map((j) => (j.state === 'uploading' ? j.uploaded : j.size))) : 0;
@@ -320,7 +382,7 @@ function renderFoot() {
     else if (!jobs.some((j) => j.state === 'uploading')) ok++;
   }
   const pct = total ? Math.floor((done / total) * 100) : 0;
-  const up = S.videos.filter(isUploading).length;
+  const up = S.videos.filter((v) => isUploading(v) || companyIgBusy(v)).length;
   let msg = '';
   if (up) msg = `上傳中 ${pct}%・已上傳 ${ok}／${list.length} 支`;
   else if (list.length) msg = ok === list.length ? `上傳完成 ${ok}／${list.length} 支` : `已上傳 ${ok}／${list.length} 支`;
@@ -359,7 +421,7 @@ function renderQueue() {
     const file = document.createElement('span'); file.className = 'vq-file';
     file.textContent = [v.name, sizeText(v.size), v.width ? `${v.width}×${v.height}` : ''].filter(Boolean).join('．');
     tx.append(nm, file, meta);
-    const errs = v.jobs.filter((j) => ['failed', 'unknown'].includes(j.state)).map((j) => `${pageName(j.page)}：${j.error || STATE_TEXT[j.state]}`);
+    const errs = visibleUploadJobs(v).filter((j) => ['failed', 'unknown'].includes(j.state)).map((j) => `${pageName(j.page)}：${j.error || STATE_TEXT[j.state]}`);
     if (v.upload === 'error' && v.err) errs.unshift(v.err);
     if (errs.length) { const er = document.createElement('span'); er.className = 'vq-err'; er.textContent = errs[0] + (errs.length > 1 ? `（另 ${errs.length - 1} 項）` : ''); er.title = errs.join('\n'); tx.append(er); }
     const pct = uploadPct(v);
@@ -369,7 +431,7 @@ function renderQueue() {
     const side = document.createElement('span'); side.className = 'vq-side';
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = v.checked; cb.disabled = v.sent; cb.setAttribute('aria-label', `送出第 ${i + 1} 支：${v.name}`);
     cb.addEventListener('change', () => {
-      if (!cb.checked && isUploading(v)) { cb.checked = true; toast('影片上傳中，等上傳完成才能取消勾選（或先按「停止上傳」）'); return; }
+      if (!cb.checked && (v.starting || isUploading(v) || companyIgBusy(v))) { cb.checked = true; toast('影片上傳中，等上傳完成才能取消勾選（或先按「停止上傳」）'); return; }
       v.checked = cb.checked; v.ed.renderUpload(); renderQueue(); sync();
     });
     const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'vq-rm'; rm.textContent = '移除'; rm.setAttribute('aria-label', '移除 ' + v.name);
@@ -381,8 +443,9 @@ function renderQueue() {
   $('vqSum').textContent = `影片 ${S.videos.length} 支` + (S.videos.length ? `（勾選 ${S.videos.filter((v) => v.checked).length}）` : '');
   updateFoot();
 }
+const visibleUploadJobs = (v) => v.jobs.concat(v.igDraft && !v.sent ? igJobs(v) : []).filter((j) => j.state !== 'canceled');
 function uploadPct(v) {
-  const jobs = v.jobs.filter((j) => j.state !== 'canceled');
+  const jobs = visibleUploadJobs(v);
   if (!jobs.length) return null;
   return Math.floor((Math.min(...jobs.map((j) => (j.state === 'uploading' ? j.uploaded : j.size))) / Math.max(1, v.size)) * 100);
 }
@@ -391,22 +454,24 @@ function queueState(v) {
   if (v.upload === 'stopped') return '已停止';
   if (v.upload === 'error') return '上傳失敗';
   if (v.sent) return [...new Set(v.jobs.filter((j) => j.sent).map((j) => STATE_TEXT[j.state] || j.state))].join('／') || '已送出';
-  if (isUploading(v)) return `上傳中 ${uploadPct(v)}%`;
-  if (v.jobs.some((j) => j.state === 'uploaded')) return '已上傳';
+  if (isUploading(v) || companyIgBusy(v)) return `上傳中 ${uploadPct(v)}%`;
+  if (visibleUploadJobs(v).some((j) => j.state === 'uploaded')) return '已上傳';
   return v.ed.selected().length ? '' : '未選粉專';   // 含 Instagram（只發 IG 也算選了）
 }
 async function removeVideo(v) {
-  if (isUploading(v)) { if (v.li) fx.shake(v.li); toast('影片上傳中，等上傳完成才能移除（或先按「停止上傳」）'); return; }
+  if (v.starting || isUploading(v) || igBusy(v)) { if (v.li) fx.shake(v.li); toast('影片上傳中，等上傳完成才能移除（或先按「停止上傳」）'); return; }
   if (v.removing) return;
   v.removing = true;
   if (v.li) { const rm = v.li.querySelector('.vq-rm'); if (rm) { rm.disabled = true; rm.textContent = '移除中'; } }
   if (v.jobs.length && !v.sent) { try { await tb.api.call('/fb/video/stop', { method: 'POST', body: { uploadId: v.uploadId } }); } catch { /* 沒送出就不會發布 */ } }
+  if (v.igDraft && !v.sent) await Promise.all(v.igDraft.jobs.map((j) => discardIgDraft(tb, v.igDraft, j)));
   await fx.collapse(v.li);   // 那一列收合後才拿掉
   const i = S.videos.indexOf(v);
   S.videos.splice(i, 1);
   v.ed.el.remove();
   URL.revokeObjectURL(v.url);
   if (v.cover) URL.revokeObjectURL(v.cover.url);
+  if (v.dispose) void Promise.resolve().then(v.dispose).catch(() => {});
   if (S.cur === v) S.cur = null;
   if (!S.cur && S.videos.length) select(S.videos[Math.min(i, S.videos.length - 1)]);
   if (!S.videos.length) renderFoot();
@@ -427,16 +492,28 @@ function apply(v, r) {
 // 開工作階段（便宜，全部影片一起）；分段上傳一次一支
 async function ensureStarted(v) {
   const pages = wantPages(v).filter((p) => !v.jobs.some((j) => j.page === p && !['stopped', 'failed', 'canceled'].includes(j.state)));
-  if (!pages.length || v.upload === 'stopped' || v.upload === 'error' || v.sent || v.starting) return;
+  if (!pages.length || v.stopReq || v.upload === 'stopped' || v.upload === 'error' || v.sent || v.starting || v.removing) return;
   v.starting = true;
+  updateBusy();
   try {
     if (v.metaP) { await v.metaP; v.metaP = null; }
-    const r = await tb.api.call('/fb/video/start', { method: 'POST', body: { uploadId: v.uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages } });
+    if (v.stopReq) return;
+    const uploadId = v.uploadId;
+    const r = await tb.api.call('/fb/video/start', { method: 'POST', body: { uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages } });
+    if (v.stopReq) {
+      const stopped = await tb.api.call('/fb/video/stop', { method: 'POST', body: { uploadId } });
+      apply(v, stopped);
+      return;
+    }
     apply(v, r);
     v.next = r.next;
   } catch (e) {
+    if (v.stopReq) return;
     v.upload = 'error'; v.errorAt = Date.now(); v.err = errText(e); v.ed.renderUpload(); renderQueue();
-  } finally { v.starting = false; }
+  } finally {
+    v.starting = false;
+    if (v.stopReq) { v.ed.renderUpload(); renderQueue(); updateBusy(); }
+  }
 }
 // 一次上傳 PARALLEL 支影片（2026-11-27 改 1：兩支長影片同時傳容易失敗）；每支一段一段傳（臉書要依 offset 順序）
 // 單段遇到連線／HTTP 錯誤自動重試 CHUNK_RETRY 次（間隔 2、4 秒）；後端回的粉專失敗不在這裡重試（後端已試過）
@@ -498,34 +575,49 @@ function pump() {
   updateBusy();
 }
 async function sync() {
+  for (const v of S.videos) if (v.checked && !v.sent && !v.removing && v.igDraft) prepareCompanyIg(v, v.ed.selected().filter(isIg));
   await Promise.all(S.videos.filter((v) => v.checked).map(ensureStarted));
   pump();
   updateFoot();
 }
 
 // 停止上傳：上傳中的全部停（已送出但還沒傳完的也會停，不會發布）
+const canStopFb = (v) => !v.stopReq && (v.starting || isUploading(v));
+const canStopUpload = (v) => canStopFb(v) || companyIgBusy(v);
 $('stopBtn').addEventListener('click', async () => {
-  const list = S.videos.filter(isUploading);
+  const list = S.videos.filter(canStopUpload);
   if (!list.length) return;
   const sentOnes = list.filter((v) => v.sent).length;
   const ok = await confirmBox('停止上傳？', `會停止 ${list.length} 支影片的上傳${sentOnes ? `（其中 ${sentOnes} 支已按送出，停止後不會發布）` : ''}。影片與文字會留著，可以按「重新上傳」。`, '停止上傳');
   if (!ok) return;
   const sb = $('stopBtn');
   fx.busy(sb, '停止中');
-  for (const v of list) {
-    v.stopReq = true; v.next = null;
+  const stopFb = list.filter(canStopFb);
+  const fb = stopFb.filter(isUploading);
+  for (const v of stopFb) {
+    v.stopReq = true;
+    v.next = null;
+    if (!fb.includes(v)) { v.upload = 'stopped'; v.ed.renderUpload(); }
+  }
+  const stops = fb.map(async (v) => {
     try { apply(v, await tb.api.call('/fb/video/stop', { method: 'POST', body: { uploadId: v.uploadId } })); } catch { /* 忽略 */ }
     v.upload = 'stopped'; v.ed.renderUpload();
+  });
+  for (const v of list.filter(companyIgBusy)) {
+    const draft = v.igDraft;
+    for (const j of draft.jobs.filter((j) => j.state === 'uploading')) stops.push(discardIgDraft(tb, draft, j, 'stopped'));
+    drawIg(v);
   }
+  await Promise.all(stops);
   fx.idle(sb, '停止上傳');
   renderQueue(); updateBusy();
   toast(`已停止 ${list.length} 支影片的上傳，可以按「重新上傳」`);
 });
 
 function updateBusy() {
-  const busy = anyUploading();
-  tb.busy(busy ? BUSY_MSG : null);
-  $('stopBtn').hidden = !busy;
+  const busy = anyUploading() || S.videos.some((v) => v.starting && !v.stopReq);
+  tb.busy(busy ? BUSY_MSG : companyPreparing ? '公司影片下載或準備中，離開會中斷這次工作。' : null);
+  $('stopBtn').hidden = !S.videos.some(canStopUpload);
 }
 
 // ===== 送出 =====
@@ -568,6 +660,7 @@ $('sendBtn').addEventListener('click', async () => {
     if (c.error) { select(v); toast(label + '：' + c.error); return; }
     const p = v.ed.pagesForSend();
     if (p.error) { select(v); v.ed.el.querySelector('.pg-dd').open = true; toast(label + '：' + p.error); return; }
+    if (companyIgBusy(v)) { select(v); toast(label + '：Instagram 還在上傳，完成後就能送出。'); return; }
     if (v.upload === 'stopped' || v.upload === 'error') { select(v); toast(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
     const fbPages = p.pages.filter((x) => !isIg(x.page));   // 只勾 Instagram 時 fbPages 空：不呼叫臉書，直接走 IG 流程
     forms.push({ v, taiwanOnly: p.taiwanOnly, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });
@@ -624,9 +717,47 @@ $('sendBtn').addEventListener('click', async () => {
 
 // Instagram：臉書送出成功後在背景傳（一次一支影片）；進度、結果顯示在編輯區上傳狀態與送出紀錄
 let igChain = Promise.resolve();
+function drawIg(v) { v.ed.renderUpload(); renderQueue(); updateBusy(); }
+function retryableDrafts(v) {
+  const selected = new Set(v.ed.selected());
+  return (v.igDraft?.jobs || []).filter((j) => ['failed', 'stopped'].includes(j.state) && selected.has(j.page) && !j.ineligible);
+}
+function queueIgDraft(v, j) {
+  const draft = v.igDraft;
+  const task = igChain.then(async () => {
+    if (v.metaP) await v.metaP;
+    if (j.stopRequested) return;
+    const why = igWhy(v);
+    if (why) {
+      Object.assign(j, { state: 'failed', ineligible: true, error: why });
+      drawIg(v);
+      return;
+    }
+    j.waiting = false;
+    drawIg(v);
+    await uploadIgDraft(tb, v, draft, j, () => drawIg(v));
+  });
+  j.pending = task;
+  igChain = task.catch(() => {});
+  return task;
+}
+function prepareCompanyIg(v, pages) {
+  const draft = v.igDraft;
+  for (const page of pages) {
+    const old = draft.jobs.find((j) => j.page === page);
+    if (old && old.state !== 'canceled') continue;
+    if (old) draft.jobs.splice(draft.jobs.indexOf(old), 1);
+    const job = { ...igJob(v, page), waiting: true, sent: false };
+    draft.jobs.push(job);
+    if (old?.discarding) igChain = igChain.then(() => old.discarding);
+    queueIgDraft(v, job);
+  }
+  drawIg(v);
+}
+
 function startIg(v, items, caption) {
   igChain = igChain.then(async () => {
-    const draw = () => { v.ed.renderUpload(); renderQueue(); updateBusy(); };
+    const draw = () => drawIg(v);
     // 臉書那份還在傳：等它傳完（停止或失敗也結束等待，後端會改回瀏覽器分段）
     const waitFb = v.jobs.length ? async () => { while (isUploading(v) || v.pumping) await sleep(1000); } : null;
     await runIg(tb, v, items, { caption, onChange: draw, waitFb });
@@ -635,10 +766,23 @@ function startIg(v, items, caption) {
 }
 // 重新上傳 IG（編輯區按鈕）：排在同一條 IG 佇列；回傳的 promise 在傳完（還沒追蹤處理進度）時結束，按鈕才不會一直轉圈
 function retryIgFor(v) {
+  if (!v.sent) {
+    const tasks = retryableDrafts(v).filter((j) => !j.retrying).map(async (j) => {
+      j.retrying = true;
+      try {
+        await j.discarding;
+        if (v.removing || v.sent || !retryableDrafts(v).includes(j)) return;
+        Object.assign(j, { stopRequested: false, state: 'uploading', waiting: true, error: '', failedAt: null, t: null });
+        drawIg(v);
+        await queueIgDraft(v, j);
+      } finally { j.retrying = false; }
+    });
+    return Promise.all(tasks);
+  }
   let uploaded;
   const done = new Promise((res) => { uploaded = res; });
   igChain = igChain.then(async () => {
-    const draw = () => { v.ed.renderUpload(); renderQueue(); updateBusy(); };
+    const draw = () => drawIg(v);
     try { await retryIg(tb, v, draw); } finally { uploaded(); }
     await igDone(v, draw);
   }).catch(() => {});
@@ -753,7 +897,8 @@ function logCard(list) {
   const txt = document.createElement('span'); txt.className = 'log-txt';
   const h = document.createElement('span'); h.className = 'log-title'; h.textContent = j0.title || j0.name;
   const m = document.createElement('span'); m.className = 'log-meta';
-  m.textContent = [j0.kind === 'reel' ? 'Reels' : '橫式影片', '送出 ' + fmt(j0.created), sizeText(j0.size)].join('．');
+  const format = { reel: 'Reels', ig: 'Instagram Reels' }[j0.kind] || '橫式影片';
+  m.textContent = [format, '送出 ' + fmt(j0.created), sizeText(j0.size)].join('．');
   txt.append(h, m);
   // 膠囊：各粉專＋多文目標的狀態數量
   const counts = new Map();
@@ -823,15 +968,23 @@ async function loadLog() {
   try {
     const jobs = await tb.api.call('/fb/video/jobs');
     const groups = new Map();
-    for (const j of jobs) { if (!groups.has(j.uploadId)) groups.set(j.uploadId, []); groups.get(j.uploadId).push(j); }
-    // Instagram 工作（同一支影片的 uploadId）接在各粉專後面一起列；讀不到不影響臉書紀錄
-    try { for (const j of await tb.api.call('/fb/ig/jobs')) { const g = groups.get(j.uploadId); if (g) g.push(j); } } catch { /* 沒有 IG 或舊後端 */ }
+    const add = (job) => {
+      if (!groups.has(job.uploadId)) groups.set(job.uploadId, []);
+      groups.get(job.uploadId).push(job);
+    };
+    for (const job of jobs) add(job);
+    try { for (const job of await tb.api.call('/fb/ig/jobs')) add(job); } catch { /* 沒有 IG 或舊後端 */ }
     const ul = $('logList'); ul.textContent = '';
-    for (const list of groups.values()) ul.append(logCard(list));
-    $('logHint').textContent = groups.size ? `最近 7 天 ${groups.size} 支影片` : '最近 7 天沒有送出的影片';
+    for (const list of [...groups.values()].sort((a, b) => b[0].created - a[0].created)) ul.append(logCard(list));
+    $('logHint').textContent = groups.size ? `最近 7 天 ${groups.size} 筆送出紀錄` : '最近 7 天沒有送出的影片';
     okLoad = true;
   } catch (e) { $('logHint').textContent = '讀取失敗：' + errText(e) + (keep.length ? '（保留上次的內容）' : ''); $('logList').replaceChildren(...keep); }
   finally { if (okLoad) fx.ok(b, '已更新', '刷新'); else fx.fail(b, '刷新'); }
 }
 $('logReload').addEventListener('click', loadLog);
 updateFoot();
+
+initCompanyYt({
+  tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
+  getCompanySource: () => S.settings.youtubeSource,
+});

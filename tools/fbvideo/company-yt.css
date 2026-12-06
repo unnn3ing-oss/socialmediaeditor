@@ -1,0 +1,134 @@
+.company-yt {
+  display: grid;
+  gap: var(--space-tight);
+  margin-block-start: var(--space-default);
+  padding-block-start: var(--space-tight);
+  border-block-start: 1px solid var(--line);
+}
+.company-yt h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+.company-yt-dest {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.company-yt-dest legend {
+  padding: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.company-yt-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-default);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.company-yt-checks label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-tight);
+  min-block-size: 44px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.company-yt-checks input {
+  flex: none;
+  margin: 0;
+  inline-size: 20px;
+  block-size: 20px;
+  accent-color: var(--accent);
+}
+.company-yt-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.company-yt-hint:empty {
+  display: none;
+}
+.company-yt-hint[data-error="true"] {
+  color: var(--danger-strong);
+}
+.company-yt-jobs {
+  display: grid;
+  gap: var(--space-tight);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.company-yt-jobs li {
+  display: grid;
+  gap: var(--space-micro);
+  padding-block: var(--space-tight);
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.company-yt-jobs progress {
+  inline-size: 100%;
+  accent-color: var(--accent);
+}
+.company-yt-jobs .btn {
+  justify-self: start;
+}
+.company-yt-dialog {
+  box-sizing: border-box;
+  inline-size: min(600px, calc(100% - 2 * var(--space-default)));
+  max-block-size: calc(100dvh - 2 * var(--space-default));
+  padding: var(--space-comfortable);
+  font: inherit;
+}
+.company-yt-dialog h2 {
+  margin-block-end: var(--space-default);
+  font-size: var(--fs-xl);
+}
+.company-yt-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-tight);
+  margin-block-end: var(--space-default);
+}
+.company-yt-source .field {
+  gap: var(--space-micro);
+}
+.company-yt-source.is-managed {
+  display: flex;
+  margin-block-start: var(--space-tight);
+}
+.company-yt-source input {
+  box-sizing: border-box;
+  padding-inline: var(--space-snug);
+  padding-block: var(--space-tight);
+}
+.company-yt-dialog .company-yt-hint + .company-yt-hint:not(:empty) {
+  margin-block-start: var(--space-tight);
+}
+.company-yt-choices {
+  display: grid;
+  max-block-size: min(38dvh, 360px);
+  overflow: auto;
+  margin-block-start: var(--space-tight);
+  border-block-end: 1px solid var(--line);
+}
+.company-yt-choices li {
+  border-block-start: 1px solid var(--line);
+}
+.company-yt-choices label {
+  padding: var(--space-micro) var(--space-tight);
+  box-sizing: border-box;
+}
+.company-yt-dialog .actions {
+  flex-wrap: wrap;
+  gap: var(--space-tight);
+  margin-block-start: var(--space-default);
+}
+@media (max-width: 520px) {
+  .company-yt-dialog { padding: var(--space-default); }
+  .company-yt-source { grid-template-columns: minmax(0, 1fr); }
+}

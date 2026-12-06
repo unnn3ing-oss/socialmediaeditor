@@ -3,7 +3,7 @@
 import * as fx from '../../ui/fx.js';
 import { createWarnPicker } from '../../ui/warnings.js';
 import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, stripLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
-import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators } from './ig.js';
+import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators, igJobs } from './ig.js';
 import { segmented, sizeText, fmt, failureTime, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
 import { timingText, dur, speed } from './timing.js';
 
@@ -42,7 +42,7 @@ export function createEditor(v, ctx) {
   renderTaiwanOption();
 
   const st = ctx.settings();
-  const t0 = titleFromName(v.name, st);
+  const t0 = v.sourceTitle || titleFromName(v.name, st);
   title.value = t0;
   msg.value = defaultText(t0, isReelsName(v.name) && st.reelsTag ? st.reelsTag : '');
   slug.placeholder = slugOf('', t0) || '依標題自動';
@@ -349,10 +349,10 @@ export function createEditor(v, ctx) {
   const upIgRetry = q('.up-ig-retry');
   upIgRetry.addEventListener('click', async () => {
     fx.busy(upIgRetry, '重新上傳中');
-    try { await ctx.retryIg(v); } finally { if ((v.ig || []).some((j) => j.state === 'failed')) fx.fail(upIgRetry, '重新上傳 IG'); else fx.idle(upIgRetry, '重新上傳 IG'); renderUpload(); }
+    try { await ctx.retryIg(v); } finally { if (ctx.igRetryable(v)) fx.fail(upIgRetry, '重新上傳 IG'); else fx.idle(upIgRetry, '重新上傳 IG'); renderUpload(); }
   });
   function renderUpload() {
-    const igJobs = (v.ig || []).filter((j) => j.state !== 'canceled');
+    const ig = igJobs(v).filter((j) => j.state !== 'canceled');
     const jobs = v.jobs.filter((j) => j.state !== 'canceled');
     const up = jobs.filter((j) => j.state === 'uploading');
     const failed = jobs.filter((j) => j.state === 'failed').length;
@@ -382,13 +382,14 @@ export function createEditor(v, ctx) {
         + (j.cross || []).map((c) => `．${ctx.pageName(c.page)} ${CROSS_TEXT[c.status] || c.status}${c.error ? '：' + c.error : ''}`).join('');
       upList.append(li);
     }
-    for (const j of igJobs) {
+    for (const j of ig) {
       const li = document.createElement('li');
       li.className = ['failed', 'unknown'].includes(j.state) ? 'bad' : '';
       const busy = j.state === 'uploading';
       const igT = j.t && j.t.n ? ['', (busy ? '已花 ' : '耗時 ') + dur((busy ? Date.now() : j.t.t1) - j.t.t0), speed(j.t.bytes, j.t.t1 - j.t.t0)].filter((x, i) => !i || x).join('．') : '';
-      const via = j.waiting ? '（等臉書傳完，Instagram 再從伺服器取片）' : j.via === 'url' ? '（Instagram 從伺服器取片，不用再傳）' : j.urlError ? '（' + j.urlError + '）' : '';
-      li.textContent = ctx.pageName(j.page) + '：' + (j.waiting ? '等待中' : jobText(j)) + via + igT
+      const waiting = j.waiting && j.state === 'uploading';
+      const via = waiting && j.sent ? '（等臉書傳完，Instagram 再從伺服器取片）' : j.via === 'url' ? '（Instagram 從伺服器取片，不用再傳）' : j.urlError ? '（' + j.urlError + '）' : '';
+      li.textContent = ctx.pageName(j.page) + '：' + (waiting ? '等待上傳' : jobText(j)) + via + igT
         + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用' + (j.coverError ? '：' + j.coverError : '') + '）' : '');
       if (j.state === 'published' && j.permalink) {
         const a = document.createElement('a'); a.href = j.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '開啟 IG 貼文 ↗'; a.className = 'log-open';
@@ -396,15 +397,16 @@ export function createEditor(v, ctx) {
       }
       upList.append(li);
     }
-    if (igJobs.length) {
-      const igFailed = igJobs.filter((j) => j.state === 'failed').length;
-      const igUnknown = igJobs.filter((j) => j.state === 'unknown').length;
-      if (igFailed || igUnknown) {
+    if (ig.length) {
+      const igFailed = ig.filter((j) => j.state === 'failed').length;
+      const igUnknown = ig.filter((j) => j.state === 'unknown').length;
+      const igStopped = ig.filter((j) => j.state === 'stopped').length;
+      if (igFailed || igUnknown || igStopped) {
         upMsg.classList.add('bad');
-        upMsg.textContent = [text === '上傳完成' ? 'Facebook 上傳完成' : text, igFailed && `Instagram ${igFailed} 個帳號失敗`, igUnknown && `Instagram ${igUnknown} 個帳號結果待確認`].filter(Boolean).join('・');
-      } else if (!text) upMsg.textContent = igJobs.some((j) => j.state === 'uploading') ? 'Instagram 上傳中' : 'Instagram 已送出';
+        upMsg.textContent = [text === '上傳完成' ? 'Facebook 上傳完成' : text, igFailed && `Instagram ${igFailed} 個帳號失敗`, igUnknown && `Instagram ${igUnknown} 個帳號結果待確認`, igStopped && `Instagram ${igStopped} 個帳號已停止`].filter(Boolean).join('・');
+      } else if (!text) upMsg.textContent = ig.some((j) => j.state === 'uploading') ? 'Instagram 上傳中' : v.sent ? 'Instagram 已送出' : 'Instagram 已上傳，等送出';
     }
-    upBox.hidden = !upMsg.textContent && !jobs.length && !igJobs.length;
+    upBox.hidden = !upMsg.textContent && !jobs.length && !ig.length;
     upRestart.hidden = !ctx.canRestart(v) && upRestart.getAttribute('aria-busy') !== 'true';
     if (!upIgRetry.classList.contains('fx-busy') && upIgRetry.getAttribute('aria-busy') !== 'true') upIgRetry.hidden = !ctx.igRetryable(v);
     ctx.footChanged();
@@ -435,12 +437,14 @@ export function createEditor(v, ctx) {
   });
   renderCover();
 
+  const descriptionText = () => stripLead(msg.value).replace(/\s+$/, '');
   return {
     el,
     kindInfo() { kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover, renderTaiwanOption,
     setMeta() { renderCover(); },
     refreshPresets() { cmList.querySelectorAll('select.preset').forEach(presetOptions); },
     titleText: () => title.value.trim(),
+    descriptionText,
     slugText: () => slugOf(slug.value, title.value),
     selected: () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id),
     // 發布方式全套用：[{ page, mode, dt, cross }]
@@ -521,7 +525,7 @@ export function createEditor(v, ctx) {
     collect() {
       const t = title.value.trim();
       if (!t) return { error: '沒有影片標題' };
-      const description = stripLead(msg.value).replace(/\s+$/, '');
+      const description = descriptionText();
       if (!description) return { error: '沒有影片內文' };
       const comments = [];
       for (const [i, row] of [...cmList.children].entries()) {

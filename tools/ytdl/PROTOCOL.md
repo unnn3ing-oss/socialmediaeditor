@@ -47,6 +47,12 @@
 | `queue_copy_text` / `queue_download_cover` | `{ uid }` | 舊版回覆（`{ text }` 等） | 30000 |
 | `settings_set` | `{ settings }` | `{}` | 5000 |
 | `current_tab` | – | `{ tab }`：作用中分頁是 YouTube／IG 網址時 `{ url, kind, chip, title }`，否則 `null`（外掛 3.10 起，給側邊欄「目前分頁」卡） | 5000 |
+| `company_list` | `{ url, limit }` | `{ items:[{ id, url, title, duration }] }`，公司頻道或播放清單的近期影片 | 120000 |
+| `company_download` | `{ url, title, retry? }` | `{ uid }`，背景排入單支 YouTube 影片；完成時佇列項目帶 `fileTicket` | 25000 |
+| `company_file_info` | `{ ticket }` | `{ name, size }` | 30000 |
+| `company_file_read` | `{ ticket, offset, length }` | `{ data }`，單段最多 512 KiB，base64 編碼 | 30000 |
+
+公司影片 op 僅接受正式網站的影片發布頁，檔案限由要求該筆下載的瀏覽器分頁讀取。下載助手重啟後舊票證失效，可重新排入以沿用本機封存。下載助手的 `ready.companyTransfer` 表示支援這些操作。
 
 拿掉：`ping`（用核心的 `ping`）、`deploy_installer`（網頁直接連到安裝檔）、`update_check/stage/commit/rollback`（只在背景內部用）、外掛資料夾相關（`extupdate`、`deploy`、`folder-store`、`installer`）。
 
@@ -63,6 +69,7 @@
 - 拿掉 `update_ext_*`（外掛檔案由工具箱更新）。
 - `update_check`／`update_stage` 的 `files` 名稱是 `tools/ytdl/host/` 底下的檔名（不含路徑），下載位址 `https://raw.githubusercontent.com/unnn3ing-oss/socialmediaeditor/<commit>/tools/ytdl/host/<name>`。
 - `doctor` 的 `extensionId` 用來檢查 `allowed_origins`。
+- 公司影片的原生命令為 `company_list`、`company_file_info`、`company_file_read`，回覆類型各以 `_result` 結尾。`download`／`enqueue` 的影片可帶 `companyTransfer:true`，成功完成的 `item_done` 才會提供該檔案的讀取票證。
 
 ## 實作後的補充（2026-11-15，A／B／C 回報）
 - `ext/lib/page.js` 保留（`queue.js` 用到 `classifyTabUrl`）。
