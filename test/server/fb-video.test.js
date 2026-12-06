@@ -261,6 +261,31 @@ test('影片設定：管理頁存讀、驗證；工具讀得到', async (t) => {
   assert.equal((await call(env, adm, '/admin/fb/video-settings', { prefixes: ['x'.repeat(31)] })).status, 400);
 });
 
+test('公司 YouTube 來源由管理頁設定，驗證網址且保留舊管理頁未送的欄位', async (t) => {
+  const { env, headers } = await setup(t, {});
+  const { signToken } = await tok();
+  const adm = { authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'admin', nowSec() + 600)) };
+  const route = '/admin/fb/video-settings';
+  const source = 'https://www.youtube.com/@company/videos';
+  const saved = await call(env, adm, route, { youtubeSource: ' https://m.youtube.com/@company?si=share ' });
+  assert.equal(saved.body.data.youtubeSource, source);
+  assert.equal((await call(env, headers, '/fb/video/settings')).body.data.youtubeSource, source);
+  assert.equal((await call(env, {}, route, { youtubeSource: '' })).status, 401);
+  for (const bad of ['https://youtube.com.evil.test/@company', 'https://www.youtube.com/watch?v=abcdefghijk',
+    'https://user@www.youtube.com/@company', 'https://www.youtube.com:8080/@company', 'https://www.youtube.com/playlist?list=one&list=two',
+    'https://www.youtube.com/@' + '測'.repeat(250)]) {
+    const result = await call(env, adm, route, { youtubeSource: bad });
+    assert.equal(result.status, 400, bad);
+  }
+  const older = await call(env, adm, route, { tags: ['#保留設定'] });
+  assert.equal(older.body.data.youtubeSource, source);
+  assert.deepEqual(older.body.data.tags, ['#保留設定']);
+  const playlist = await call(env, adm, route, { youtubeSource: 'https://youtube.com/playlist?list=PL_company&si=share' });
+  assert.equal(playlist.body.data.youtubeSource, 'https://www.youtube.com/playlist?list=PL_company');
+  assert.equal((await call(env, adm, route, { youtubeSource: '' })).body.data.youtubeSource, '');
+  assert.equal((await call(env, headers, '/fb/video/settings')).body.data.youtubeSource, '');
+});
+
 test('RD：style 只收 video', async () => {
   const { rundownBody } = await import('../../server/fb/rundown.js');
   const e = { page: 'news', date: '2026-11-18', time: '12:00', text: '純影/SLUG' };

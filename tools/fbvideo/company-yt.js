@@ -84,7 +84,7 @@ function helperMessage(error, fallback) {
   return error?.message || fallback;
 }
 
-export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, onActive = () => {} }) {
+export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySource, onActive = () => {} }) {
   const $ = (id) => document.getElementById('companyYt' + id);
   const section = $(''), dest = $('Dest'), dialog = $('Dialog'), pick = $('Pick'), choices = $('Videos'), confirm = $('Confirm');
   const source = $('Source'), form = $('SourceForm'), load = $('Load'), sourceNote = $('Note'), jobsList = $('Jobs');
@@ -92,6 +92,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, onActi
   const jobs = new Map();
   let videos = new Map();
   let loadedSource = '';
+  let companySource = '';
   let loading = false;
   let pushRevision = 0;
   let pollTimer;
@@ -114,6 +115,16 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, onActi
   try { source.value = localStorage.getItem(SOURCE_KEY) || ''; } catch { /* 設定可不儲存 */ }
 
   Promise.resolve().then(companyDestinations).then((list) => {
+    companySource = getCompanySource?.() || '';
+    if (companySource) {
+      const managed = $('Managed');
+      managed.textContent = companySource;
+      managed.hidden = false;
+      $('SourceField').hidden = true;
+      source.disabled = true;
+      form.classList.add('is-managed');
+      load.textContent = '重新讀取';
+    }
     for (const platform of list) {
       destinations.set(String(platform.id), platform.short);
       dest.append(choice(String(platform.id), platform.short));
@@ -155,7 +166,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, onActi
 
   async function loadVideos() {
     if (loading) return;
-    const url = source.value.trim();
+    const url = companySource || source.value.trim();
     if (!isYouTubeUrl(url)) {
       setNote('請輸入公司 YouTube 頻道或播放清單網址。', true);
       return;
@@ -176,14 +187,16 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, onActi
         videos.set(item.id, { id: item.id, title: item.title?.trim() || item.id, url: canonical, duration: item.duration });
       }
       loadedSource = url;
-      try { localStorage.setItem(SOURCE_KEY, url); } catch { /* 仍可選影片 */ }
+      if (!companySource) {
+        try { localStorage.setItem(SOURCE_KEY, url); } catch { /* 仍可選影片 */ }
+      }
       setNote(videos.size ? '' : '這個頻道或播放清單目前沒有可選的影片。');
     } catch (error) {
       setNote(helperMessage(error, '讀取影片失敗，請重試。'), true);
     } finally {
       loading = false;
-      source.disabled = false;
-      fx.idle(load, '讀取影片');
+      source.disabled = Boolean(companySource);
+      fx.idle(load, companySource ? '重新讀取' : '讀取影片');
       renderChoices();
     }
   }
@@ -200,7 +213,8 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, onActi
   pick.addEventListener('click', () => {
     $('Targets').textContent = '上傳平台：' + checked(dest).map((id) => destinations.get(id)).join('、');
     dialog.showModal();
-    if (source.value.trim() && source.value.trim() !== loadedSource) void loadVideos();
+    const url = companySource || source.value.trim();
+    if (url && url !== loadedSource) void loadVideos();
   });
   $('Close').addEventListener('click', () => dialog.close());
 

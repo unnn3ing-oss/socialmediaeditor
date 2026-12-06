@@ -250,6 +250,7 @@ test('影片發布／數據報表／Rundown 的權限：vview／vpost／report �
   assert.equal(await code(onlyView, rpt), 'fb_no_perm');
   const vv = await mk('O2', ['vview']);
   assert.notEqual(await code(vv, '/fb/video/settings'), 'fb_no_perm');
+  assert.equal(await code(vv, '/admin/fb/video-settings', 'POST', { youtubeSource: '' }), 'forbidden');
   assert.equal(await code(vv, '/fb/video/start', 'POST', {}), 'fb_no_perm', '只有檢視不能上傳');
   assert.equal(await code(vv, '/rundown', 'POST', { items: [] }), 'fb_no_perm');
   const vp = await mk('O3', ['vpost']);

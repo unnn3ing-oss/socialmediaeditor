@@ -120,8 +120,9 @@
 
 <dialog class="dialog company-yt-dialog" id="companyYtDialog" aria-labelledby="companyYtDialogTitle">
   <h2 id="companyYtDialogTitle">選取公司影片</h2>
+  <p class="company-yt-hint" id="companyYtManaged" hidden></p>
   <form class="company-yt-source" id="companyYtSourceForm">
-    <label class="field">公司 YouTube 頻道或播放清單網址
+    <label class="field" id="companyYtSourceField">公司 YouTube 頻道或播放清單網址
       <input type="url" id="companyYtSource" placeholder="https://www.youtube.com/@頻道" autocomplete="off" spellcheck="false" required>
     </label>
     <button class="btn btn-secondary" type="submit" id="companyYtLoad">讀取影片</button>

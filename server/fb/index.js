@@ -19,7 +19,7 @@ import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
 import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, saveCover, MAX_COVER } from './video.js';
-import { getVideoSettings, validVideoSettings, saveVideoSettings } from './videoset.js';
+import { getVideoSettings, normalizeYouTubeSource, validVideoSettings, saveVideoSettings } from './videoset.js';
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
 import { registerReports } from './reports.js';
@@ -391,7 +391,11 @@ adminRoute('GET', /^\/admin\/fb\/conn$/, async (request, env) => {
 adminRoute('GET', /^\/admin\/fb\/webhook$/, async (request, env) => ok(request, env, await webhookState(request, env)));
 adminRoute('GET', /^\/admin\/fb\/video-settings$/, async (request, env) => ok(request, env, await getVideoSettings(env)));
 adminRoute('POST', /^\/admin\/fb\/video-settings$/, async (request, env) => {
-  const v = validVideoSettings(await readJsonBody(request, 16384));
+  const body = await readJsonBody(request, 16384);
+  if (body?.youtubeSource !== undefined && normalizeYouTubeSource(body.youtubeSource) === null) {
+    return fail(request, env, 'bad_request', '請輸入有效的 YouTube 頻道或播放清單網址。');
+  }
+  const v = validVideoSettings(body);
   if (!v) return fail(request, env, 'bad_request', '前後綴每項最多 30 字、hashtag 按鈕每個最多 50 字，各最多 20 個，不能換行。');
   await saveVideoSettings(env, v);
   return ok(request, env, await getVideoSettings(env));

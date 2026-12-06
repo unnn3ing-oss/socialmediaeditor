@@ -984,4 +984,7 @@ async function loadLog() {
 $('logReload').addEventListener('click', loadLog);
 updateFoot();
 
-initCompanyYt({ tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing });
+initCompanyYt({
+  tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
+  getCompanySource: () => S.settings.youtubeSource,
+});

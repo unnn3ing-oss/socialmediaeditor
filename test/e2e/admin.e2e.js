@@ -109,8 +109,8 @@ const DATA = {
   'POST /admin/fb/warnings': (b) => (warnings = { revision: b.revision + 1, groups: b.groups }),
   'GET /admin/fb/presets': [{ name: '雙11抽獎', body: '雙11活動連結 https://example.com/a' }, { name: '訂閱', body: '歡迎訂閱' }],
   'POST /admin/fb/presets': (b) => { PS_SAVED = b; return b.presets; },
-  'GET /admin/fb/video-settings': { prefixes: ['1118_'], suffixes: [], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際'] },
-  'POST /admin/fb/video-settings': (b) => { VS_SAVED = b; return b; },
+  'GET /admin/fb/video-settings': () => VS_SAVED ?? { prefixes: ['1118_'], suffixes: [], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際'] },
+  'POST /admin/fb/video-settings': (b) => (VS_SAVED = { ...VS_SAVED, ...b }),
   'GET /admin/ga4/conn': () => GA,
   'POST /admin/ga4/app': (b) => { GA = { ...GA, clientId: b.clientId, property: b.property, hasSecret: true }; return GA; },
   'GET /admin/ga4/auth': { url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' },
@@ -488,18 +488,35 @@ test('Rundown 分類：測試連線打 /admin/rundown/ping 並顯示試算表名
   assert.ok(calls.some((c) => c.key === 'POST /admin/rundown/ping' && c.auth === 'Bearer T'));
 });
 
-test('影片設定：讀到既有設定；每行一個，儲存時去空白行', async () => {
+test('影片設定：保留原設定，儲存、讀取與清除公司 YouTube 來源', async () => {
   VS_SAVED = null;
+  const youtubeSource = 'https://www.youtube.com/@company';
   const { page } = await open({ width: 1280, height: 860 }, '#fb');
   await login(page);
   await show(page, 'vsCard');
   await page.waitForFunction(() => document.getElementById('vsReels').value === '#焦點新聞影音都在TVBS');
   assert.equal(await page.inputValue('#vsPre'), '1118_');
+  assert.equal(await page.inputValue('#vsYoutube'), '');
   await page.fill('#vsSuf', '_v2\n\n_final ');
   await page.fill('#vsTags', '#國際\n#TVBS新聞');
+  await page.getByLabel('公司 YouTube 頻道或播放清單網址').fill(' ' + youtubeSource + ' ');
   await page.click('#vsSave');
   await page.waitForFunction(() => document.getElementById('vsMsg').textContent === '已儲存');
-  assert.deepEqual(VS_SAVED, { prefixes: ['1118_'], suffixes: ['_v2', '_final'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'] });
+  assert.deepEqual(VS_SAVED, { prefixes: ['1118_'], suffixes: ['_v2', '_final'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], youtubeSource });
+
+  const { page: reopened } = await open({ width: 390, height: 860 }, '#fb');
+  await login(reopened);
+  await show(reopened, 'vsCard');
+  await reopened.waitForFunction((url) => document.getElementById('vsYoutube').value === url, youtubeSource);
+  assert.ok((await reopened.locator('#vsYoutube').boundingBox()).height >= 44);
+  VS_SAVED.youtubeSource = 'https://www.youtube.com/@new-source';
+  await reopened.fill('#vsTags', '#更新');
+  await reopened.click('#vsSave');
+  await reopened.waitForFunction(() => document.getElementById('vsYoutube').value === 'https://www.youtube.com/@new-source');
+  await reopened.fill('#vsYoutube', '');
+  await reopened.click('#vsSave');
+  await reopened.waitForFunction(() => document.getElementById('vsMsg').textContent === '已儲存');
+  assert.equal(VS_SAVED.youtubeSource, '');
 });
 
 test('警語：新增、刪除、儲存後重新載入', async () => {

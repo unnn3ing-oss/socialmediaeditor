@@ -48,7 +48,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/access') return json({ mode: 'admin' });
     if (p === '/fb/me') return json(opts.me || { admin: true, perms: ['view', 'post', 'edit', 'delete'] });
     if (p === '/fb/presets') return json([{ name: '抽獎', body: '留言抽獎！' }]);
-    if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], ...(opts.taiwanOnly ? { taiwanOnly: true } : {}) });
+    if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], youtubeSource: opts.youtubeSource, ...(opts.taiwanOnly ? { taiwanOnly: true } : {}) });
     if (p === '/fb/video/start') {
       const b = JSON.parse(req.postData()); api.start.push(b);
       if (!ups.has(b.uploadId)) ups.set(b.uploadId, { size: b.size, kind: b.kind, name: b.name, pages: {} });
@@ -130,18 +130,23 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
   });
   if (!opts.noToken) await page.addInitScript(() => { try { localStorage.setItem('tbx.company', JSON.stringify({ token: 't', exp: Math.floor(Date.now() / 1000) + 3600 })); } catch {} });
-  if (opts.companyYt) await page.addInitScript(({ content }) => {
+  if (opts.companyYt) await page.addInitScript(({ content, managed }) => {
     const id = 'abcdefghijk';
     const bytes = atob(content);
     const state = { running: false, hostConnected: true, items: [] };
     window.companyDownloadRequests = 0;
+    window.companySources = [];
+    if (managed) localStorage.setItem('tbx.fbvideo.companyYoutubeSource', 'https://www.youtube.com/@previous');
     window.addEventListener('message', ({ data: message }) => {
       if (message?.source !== 'tbx-web' || !message.nonce) return;
       let data;
       const payload = message.payload;
       switch (message.op) {
         case 'ytdl.get_status': data = { state: 'running', ready: { companyTransfer: true } }; break;
-        case 'ytdl.company_list': data = { items: [{ id, title: '公司影片測試', duration: 30 }] }; break;
+        case 'ytdl.company_list':
+          window.companySources.push(payload.url);
+          data = { items: [{ id, title: '公司影片測試', duration: 30 }] };
+          break;
         case 'ytdl.company_download':
           window.companyDownloadRequests++;
           data = { uid: 1 };
@@ -160,7 +165,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       }
       window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: true, data }, '*');
     });
-  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64') });
+  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64'), managed: Boolean(opts.youtubeSource) });
   await page.goto(srv.url + (opts.shell ? '#fbvideo' : 'tools/fbvideo/index.html'));
   return { page, errors, api, ups, setHold: (pr) => { hold = pr; }, setStopHold: (pr) => { stopHold = pr; }, failChunk: (n = 3) => { failN = n; } };
 }
@@ -917,7 +922,8 @@ test('Instagram：全套用只帶立即／排程（草稿跳過）；排程超�
 });
 
 test('公司影片在背景上傳到勾選的 Facebook 和 Instagram，明確送出才發布', async () => {
-  const { page, api, errors } = await newPage('admin', { width: 390, height: 844 }, { ig: IGA, companyYt: true, shell: true });
+  const youtubeSource = 'https://www.youtube.com/@company/videos';
+  const { page, api, errors } = await newPage('admin', { width: 390, height: 844 }, { ig: IGA, companyYt: true, shell: true, youtubeSource });
   try {
     const tool = page.frameLocator('[data-tool="fbvideo"] iframe');
     const picker = tool.locator('#companyYt');
@@ -928,9 +934,9 @@ test('公司影片在背景上傳到勾選的 Facebook 和 Instagram，明確送
     await picker.getByRole('checkbox', { name: '新聞 IG', exact: true }).check();
     await pick.press('Enter');
     const dialog = tool.getByRole('dialog', { name: '選取公司影片' });
-    await dialog.getByRole('textbox').fill('https://www.youtube.com/@company/videos');
-    await dialog.getByRole('button', { name: '讀取影片' }).click();
     await dialog.getByRole('checkbox', { name: '公司影片測試' }).check();
+    assert.equal(await dialog.locator('#companyYtSource').isHidden(), true);
+    assert.deepEqual(await dialog.evaluate(() => window.companySources), [youtubeSource]);
     assert.equal(await picker.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.equal(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
     if (SHOT) await dialog.screenshot({ path: SHOT + '/company-youtube-mobile.png' });

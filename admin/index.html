@@ -150,6 +150,10 @@
         <label>要去掉的後綴（例：<code>_v2</code>）<textarea id="vsSuf" rows="3"></textarea></label>
         <label>Reels 自動 hashtag（空白＝不加）<input type="text" id="vsReels" maxlength="100"></label>
         <label>hashtag 按鈕（每行一個，例：<code>#國際</code>）<textarea id="vsTags" rows="4"></textarea></label>
+        <label class="field">公司 YouTube 頻道或播放清單網址
+          <input type="url" id="vsYoutube" spellcheck="false" autocomplete="off" maxlength="2048" aria-describedby="vsYoutubeHint" placeholder="https://www.youtube.com/@頻道">
+        </label>
+        <p class="fb-hint" id="vsYoutubeHint">影片發布會直接讀取這個來源。留空時，同事可以在「選取影片」自行輸入網址。</p>
         <div class="row"><button id="vsSave" class="primary" type="button">儲存</button></div>
       </section>
       <section class="card" id="trCard" data-card="trend">

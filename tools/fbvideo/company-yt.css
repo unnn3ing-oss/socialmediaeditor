@@ -97,6 +97,10 @@
 .company-yt-source .field {
   gap: var(--space-micro);
 }
+.company-yt-source.is-managed {
+  display: flex;
+  margin-block-start: var(--space-tight);
+}
 .company-yt-source input {
   box-sizing: border-box;
   padding-inline: var(--space-snug);
