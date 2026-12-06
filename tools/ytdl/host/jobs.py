@@ -12,6 +12,7 @@ from collections import deque
 from pathlib import Path
 from typing import Callable
 
+from company import CompanyFiles, completed_identity
 from hidden import hide
 from hostlog import tail_lines
 from naming import PARTIAL_DIR, partial_dir, resolve_target
@@ -59,27 +60,47 @@ class Archive:
     """Hidden per-folder record of video id -> file name, used only for resuming."""
 
     FILENAME = ".ytdl-archive.json"
+    COMPLETED_FILES = "~completed"
 
     def __init__(self, directory: Path):
         self.directory = Path(directory)
         self.path = self.directory / self.FILENAME
 
-    def mapping(self) -> dict[str, str]:
+    def _read(self) -> dict:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        if not isinstance(data, dict):
-            return {}
-        return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+        return data if isinstance(data, dict) else {}
+
+    def mapping(self) -> dict[str, str]:
+        return {k: v for k, v in self._read().items() if k != self.COMPLETED_FILES and isinstance(v, str)}
 
     def lookup(self, video_id: str) -> str | None:
         name = self.mapping().get(video_id)
         return name if name and (self.directory / name).exists() else None
 
-    def record(self, video_id: str, filename: str) -> None:
-        data = self.mapping()
+    def completed_identity(self, video_id: str, filename: str) -> tuple | None:
+        records = self._read().get(self.COMPLETED_FILES)
+        entry = records.get(video_id) if isinstance(records, dict) else None
+        if not isinstance(entry, dict) or entry.get("name") != filename or not isinstance(entry.get("identity"), list):
+            return None
+        return tuple(entry["identity"])
+
+    def record(self, video_id: str, filename: str, identity: tuple | None = None) -> None:
+        data = self._read()
         data[video_id] = filename
+        records = data.get(self.COMPLETED_FILES)
+        if not isinstance(records, dict):
+            records = {}
+        if identity:
+            records[video_id] = {"name": filename, "identity": identity}
+        else:
+            records.pop(video_id, None)
+        if records:
+            data[self.COMPLETED_FILES] = records
+        else:
+            data.pop(self.COMPLETED_FILES, None)
         self.directory.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -118,7 +139,9 @@ def _item_audio(it: dict, default: str | None) -> str | None:
 def _seen_key(it: dict, default: str | None) -> str | None:
     vid = it.get("id")
     audio = _item_audio(it, default)
-    return f"{vid}.{audio_extension(audio)}" if audio and vid else vid
+    if audio and vid:
+        return f"{vid}.{audio_extension(audio)}"
+    return f"{vid}~company" if it.get("companyTransfer") is True and vid else vid
 
 
 class JobRunner:
@@ -140,6 +163,7 @@ class JobRunner:
         self._closing = False
         self._current: tuple[str | None, threading.Event] | None = None
         self.running = False
+        self.company_files = CompanyFiles()
         self.last_job: dict | None = None  # what the last finished job did (the diagnostics bundle shows it)
 
     def start(self, job_id: str, items: list[dict], quality: int, output_dir: Path,
@@ -352,25 +376,37 @@ class JobRunner:
             fail(str(item_id), "bad_id", "影片資料不正確，已略過")
             return "failed"
         eid = it["key"] if isinstance(it.get("key"), str) and it["key"] else vid
+        company_transfer = it.get("companyTransfer") is True and not audio
         ext = audio_extension(audio) if audio else "mp4"
         key = f"{vid}.{ext}" if audio else vid  # a video and its audio are different downloads (the video keeps its old key)
-        if key in seen:
+        seen_key = f"{key}~company" if company_transfer else key
+        if seen_key in seen:
             return "duplicate"
-        seen.add(key)
+        seen.add(seen_key)
         placeholder = PLACEHOLDER_TITLES.get(title.strip().lower())
         if placeholder:
             fail(eid, *placeholder)
             return "failed"
         existing = archive.lookup(key)
         if existing:
-            self._emit({"type": "item_done", "jobId": job_id, "itemId": eid,
-                        "file": str(output_dir / existing), "height": None, "codec": None,
-                        "audio": audio, "skipped": True})
-            return "skipped"
+            identity = archive.completed_identity(key, existing) if company_transfer else None
+            ticket = self.company_files.remember(output_dir, existing, identity) if identity else None
+            if ticket or not company_transfer:
+                event = {"type": "item_done", "jobId": job_id, "itemId": eid,
+                         "file": str(output_dir / existing), "height": None, "codec": None,
+                         "audio": audio, "skipped": True}
+                if ticket:
+                    event["fileTicket"] = ticket
+                self._emit(event)
+                return "skipped"
         try:
-            target = safe_output_path(
-                output_dir, resolve_target(output_dir, override or title, vid, ext,
-                                           {vid: archive.mapping()[key]} if key in archive.mapping() else {}).name)
+            known = archive.mapping() if not company_transfer else {}
+            candidate = resolve_target(output_dir, override or title, vid, ext,
+                                       {vid: known[key]} if key in known else {})
+            if company_transfer and (candidate.exists() or candidate.is_symlink()):
+                fail(eid, "bad_path", "下載目的地有同名檔案，請更換資料夾後重試")
+                return "failed"
+            target = safe_output_path(output_dir, candidate.name)
         except ValueError as exc:
             fail(eid, "bad_path", f"輸出路徑太長：{exc}")
             return "failed"
@@ -409,6 +445,9 @@ class JobRunner:
             # "Title.f140.m4a" apart instead of "Title.mp4"
             fail(eid, "merge_failed", "影片已下載但沒有合併成功（ffmpeg 可能無法使用），請按「檢查環境」", result.stderr)
             return "failed"
+        if company_transfer and info.video_id != vid:
+            fail(eid, "bad_company_video", "下載的影片與選取的影片不符")
+            return "failed"
         codec = info.codec
         if not audio and is_instagram_url(url) and not is_h264(codec):
             # Instagram's best video is VP9: QuickTime, Finder previews and many editors cannot play it in an mp4
@@ -428,12 +467,18 @@ class JobRunner:
             (output_dir / PARTIAL_DIR).rmdir()  # only goes while no other video has unfinished files in it
         except OSError:
             pass
+        identity = completed_identity(target.parent, target.name) if not audio and not is_instagram_url(url) and info.video_id == vid else None
         try:
-            archive.record(key, target.name)
+            archive.record(key, target.name, identity)
         except OSError:
             pass  # file is on disk; a locked record file only means a rerun cannot skip it
         self._log(f"item_done item={vid} height={info.height if info else None}")
-        self._emit({"type": "item_done", "jobId": job_id, "itemId": eid, "file": str(target),
-                    "height": info.height if info else None, "codec": codec,
-                    "audio": audio, "skipped": False})
+        event = {"type": "item_done", "jobId": job_id, "itemId": eid, "file": str(target),
+                 "height": info.height if info else None, "codec": codec,
+                 "audio": audio, "skipped": False}
+        if company_transfer and identity:
+            ticket = self.company_files.remember(target.parent, target.name, identity)
+            if ticket:
+                event["fileTicket"] = ticket
+        self._emit(event)
         return "ok"

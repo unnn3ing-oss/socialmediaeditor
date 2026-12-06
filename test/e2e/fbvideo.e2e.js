@@ -21,7 +21,7 @@ const file = (name, src = 'wide') => ({ name, mimeType: 'video/mp4', buffer: fs.
 
 async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, opts = {}) {
   const page = await browser.newPage({ viewport });
-  const errors = [], api = { start: [], retry: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [] };
+  const errors = [], api = { start: [], retry: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [], igRelease: [] };
   const igJobs = new Map();   // Instagram 替身：ref:page -> 工作
   const ups = new Map();
   let hold = null;   // 設成 Promise 時，分段請求等它（測試上傳中）
@@ -98,7 +98,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       const b = JSON.parse(req.postData()); api.igStart.push(b);
       const old = igJobs.get(b.ref + ':' + b.page);
       if (old && old.state === 'uploading') return json({ jobs: [{ ...old, uploaded: old.next }], next: { start: old.next, end: Math.min(old.next + CH, old.size) } });   // 接著傳
-      const j = { uploadId: b.ref, page: 'ig:' + b.page, igPage: b.page, kind: 'ig', name: b.name, size: b.size, state: 'uploading', next: 0, at: b.at ?? null, error: '', permalink: '', cover: 'done', created: Date.now(), sent: true };
+      const j = { uploadId: b.ref, page: 'ig:' + b.page, igPage: b.page, kind: 'ig', name: b.name, size: b.size, state: 'uploading', next: 0, at: b.at ?? null, error: '', permalink: '', cover: 'done', created: Date.now(), sent: !b.draft };
       igJobs.set(b.ref + ':' + b.page, j);
       // 影片只傳一次（opts.igUrl）：臉書每段都帶 keep 且已傳完 → 後端用 file_url，不回 next
       const kept = api.chunk.filter((c) => c[0] === b.ref);
@@ -114,8 +114,15 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       const bad = (opts.igFail || []).find((x) => x.start === s && !x.used);
       if (bad) { bad.used = true; return json({ ok: false, code: bad.code, error: bad.code === 'busy' ? '伺服器暫時忙碌，請稍後再試。' : '需要登入。' }, bad.code === 'busy' ? 503 : 401); }
       const j = igJobs.get(id + ':' + pg); j.next = s + len;
-      if (j.next >= j.size) j.state = j.at ? 'scheduled' : 'processing';
+      if (j.next >= j.size) j.state = !j.sent ? 'uploaded' : j.at ? 'scheduled' : 'processing';
       return json({ jobs: [{ ...j, uploaded: j.state === 'uploading' ? j.next : j.size }], next: j.state === 'uploading' ? { start: j.next, end: Math.min(j.next + CH, j.size) } : null });
+    }
+    if (p === '/fb/ig/release') {
+      const b = JSON.parse(req.postData()); api.igRelease.push(b);
+      const j = igJobs.get(b.ref + ':' + b.page);
+      if (!j || j.state !== 'uploaded') return json({ ok: false, code: 'bad_request' }, 400);
+      Object.assign(j, { state: 'processing', sent: true, at: b.at });
+      return json({ jobs: [{ ...j, uploaded: j.size }], next: null });
     }
     if (p === '/fb/ig/status') { const id = url.searchParams.get('ids'); return json({ jobs: [...igJobs.values()].filter((j) => j.uploadId === id).map((j) => { if (j.state === 'processing') { j.state = 'published'; j.permalink = 'https://www.instagram.com/reel/abc/'; } return { ...j, uploaded: j.size }; }), next: null }); }
     if (p === '/fb/ig/jobs') return json([...igJobs.values()].map((j) => ({ ...j, uploaded: j.size })));
@@ -123,7 +130,38 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
   });
   if (!opts.noToken) await page.addInitScript(() => { try { localStorage.setItem('tbx.company', JSON.stringify({ token: 't', exp: Math.floor(Date.now() / 1000) + 3600 })); } catch {} });
-  await page.goto(srv.url + 'tools/fbvideo/index.html');
+  if (opts.companyYt) await page.addInitScript(({ content }) => {
+    const id = 'abcdefghijk';
+    const bytes = atob(content);
+    const state = { running: false, hostConnected: true, items: [] };
+    window.companyDownloadRequests = 0;
+    window.addEventListener('message', ({ data: message }) => {
+      if (message?.source !== 'tbx-web' || !message.nonce) return;
+      let data;
+      const payload = message.payload;
+      switch (message.op) {
+        case 'ytdl.get_status': data = { state: 'running', ready: { companyTransfer: true } }; break;
+        case 'ytdl.company_list': data = { items: [{ id, title: '公司影片測試', duration: 30 }] }; break;
+        case 'ytdl.company_download':
+          window.companyDownloadRequests++;
+          data = { uid: 1 };
+          state.items = [{ uid: 1, status: 'downloading', percent: 40 }];
+          state.running = true;
+          setTimeout(() => {
+            state.items = [{ uid: 1, status: 'done', fileTicket: 'ticket' }];
+            state.running = false;
+            window.postMessage({ source: 'tbx-ext', tool: 'ytdl', type: 'push', data: { type: 'queue_state', state } }, '*');
+          }, 350);
+          break;
+        case 'ytdl.queue_get': data = { state }; break;
+        case 'ytdl.company_file_info': data = { name: 'Reels_測試.mp4', size: bytes.length }; break;
+        case 'ytdl.company_file_read': data = { data: btoa(bytes.slice(payload.offset, payload.offset + payload.length)) }; break;
+        default: return;
+      }
+      window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: true, data }, '*');
+    });
+  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64') });
+  await page.goto(srv.url + (opts.shell ? '#fbvideo' : 'tools/fbvideo/index.html'));
   return { page, errors, api, ups, setHold: (pr) => { hold = pr; }, setStopHold: (pr) => { stopHold = pr; }, failChunk: (n = 3) => { failN = n; } };
 }
 const msg = (page) => page.locator('.ed:not([hidden]) .msg').inputValue();
@@ -413,7 +451,7 @@ test('封面：從影片選一格 → 類型右側與左欄縮圖換成封面；
   assert.equal(api.cover.length, 1);
   assert.equal(api.cover[0][0], api.publish[0].uploadId);
   assert.equal(api.cover[0][2], true, 'JPG');
-  assert.equal(await page.isDisabled(ED + ' .cover-btn'), true, '送出後鎖住');
+  await page.locator(ED + ' .cover-btn:disabled').waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -876,4 +914,76 @@ test('Instagram：全套用只帶立即／排程（草稿跳過）；排程超�
   assert.equal(api.igStart.length, 0);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('公司影片在背景上傳到勾選的 Facebook 和 Instagram，明確送出才發布', async () => {
+  const { page, api, errors } = await newPage('admin', { width: 390, height: 844 }, { ig: IGA, companyYt: true, shell: true });
+  try {
+    const tool = page.frameLocator('[data-tool="fbvideo"] iframe');
+    const picker = tool.locator('#companyYt');
+    const pick = picker.getByRole('button', { name: '選取影片', exact: true });
+    await pick.waitFor();
+    assert.equal(await pick.isDisabled(), true);
+    await picker.getByRole('checkbox', { name: '新聞', exact: true }).check();
+    await picker.getByRole('checkbox', { name: '新聞 IG', exact: true }).check();
+    await pick.press('Enter');
+    const dialog = tool.getByRole('dialog', { name: '選取公司影片' });
+    await dialog.getByRole('textbox').fill('https://www.youtube.com/@company/videos');
+    await dialog.getByRole('button', { name: '讀取影片' }).click();
+    await dialog.getByRole('checkbox', { name: '公司影片測試' }).check();
+    assert.equal(await picker.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.equal(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
+    if (SHOT) await dialog.screenshot({ path: SHOT + '/company-youtube-mobile.png' });
+    await dialog.getByRole('button', { name: '確認選取' }).press('Enter');
+    await page.evaluate(() => window.tbxShell.focusTool('resize'));
+    await page.locator('[data-tool="resize"] iframe').waitFor();
+    assert.ok(await until(() => {
+      const allBytes = (chunks, size) => chunks.reduce((sum, chunk) => sum + chunk.at(-1), 0) === size;
+      return allBytes(api.igChunk, api.igStart[0]?.size) && api.chunk.reduce((sum, chunk) => sum + chunk[2], 0) === api.start[0]?.size;
+    }, 10000));
+    assert.equal(api.publish.length, 0);
+    assert.equal(api.igRelease.length, 0);
+    assert.equal(await picker.evaluate(() => window.companyDownloadRequests), 1);
+    assert.deepEqual(api.start[0].pages, ['111']);
+    assert.deepEqual(api.igStart.map((job) => [job.page, job.draft]), [['111', true]]);
+    await page.evaluate(() => window.tbxShell.focusTool('fbvideo'));
+    await tool.locator('#companyYtJobs').getByText('已加入影片發布清單').waitFor();
+    assert.match(await tool.locator(ED + ' .msg').inputValue(), /公司影片測試/);
+    await tool.getByRole('button', { name: '全部送出' }).click();
+    assert.ok(await until(() => api.igRelease.length === 1 && api.publish.length === 1, 12000));
+    assert.equal(api.igStart.length, 1, '沿用已上傳的 Instagram 容器');
+    assert.deepEqual(api.igRelease[0], { ref: api.igStart[0].ref, page: '111', at: null });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('公司影片 Instagram 上傳失敗時可只重試該平台，保留成功的 Facebook 上傳', async () => {
+  const { page, api, errors } = await newPage('admin', { width: 1280, height: 900 }, {
+    ig: IGA, companyYt: true, igFail: [{ start: 0, code: 'unauthorized' }]
+  });
+  try {
+    const picker = page.locator('#companyYt');
+    await picker.getByRole('checkbox', { name: '新聞', exact: true }).check();
+    await picker.getByRole('checkbox', { name: '新聞 IG', exact: true }).check();
+    await picker.getByRole('button', { name: '選取影片', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill('https://www.youtube.com/@company/videos');
+    await dialog.getByRole('button', { name: '讀取影片' }).click();
+    await dialog.getByRole('checkbox', { name: '公司影片測試' }).check();
+    if (SHOT) await dialog.screenshot({ path: SHOT + '/company-youtube-desktop.png' });
+    await dialog.getByRole('button', { name: '確認選取' }).click();
+
+    const igRetry = page.getByRole('button', { name: '重新上傳 IG' });
+    await igRetry.waitFor();
+    assert.ok(await until(() => [...api.chunk].reduce((sum, chunk) => sum + chunk[2], 0) === api.start[0]?.size));
+    const fbChunks = api.chunk.length;
+    await igRetry.click();
+    assert.ok(await until(() => api.igStart.length === 2 && api.igChunk.length >= 2));
+    assert.equal(api.igStart[0].ref, api.igStart[1].ref);
+    assert.equal(api.start.length, 1);
+    assert.equal(api.chunk.length, fbChunks);
+    assert.equal(api.igRelease.length, 0);
+    assert.equal(api.publish.length, 0);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });

@@ -17,9 +17,10 @@ from typing import BinaryIO, Callable
 import diagnostics
 import hostlog
 import selfupdate
+from company import MAX_CHUNK, list_url, video_id
 from config import ConfigStore
 from covers import CoverError, save_cover
-from jobs import JobRunner
+from jobs import JobRunner, PLACEHOLDER_TITLES
 from protocol import BadMessage, ProtocolError, read_message, write_message
 from quality import parse_audio, parse_quality
 from security import VIDEO_ID, is_allowed_url
@@ -30,7 +31,8 @@ import winengine
 from ytdlp import Engine, ResolveError, fetch_meta, resolve, run_capture
 
 HANDLED = {"ping", "resolve", "download", "cancel", "get_config", "set_config", "update_engine",
-           "update_check", "update_stage", "update_commit", "update_rollback", "save_cover", "meta", "enqueue", "remove", "doctor", "diagnostics"}
+           "update_check", "update_stage", "update_commit", "update_rollback", "save_cover", "meta", "enqueue", "remove", "doctor", "diagnostics",
+           "company_list", "company_file_info", "company_file_read"}
 MAX_LIMIT = 1000
 ITEM_KEY = re.compile(r"[A-Za-z0-9_~.-]{1,40}")  # what the extension calls a row: a video id, or `<id>~mp3`
 MAX_COOLDOWN = 300
@@ -106,7 +108,7 @@ class Host:
         return {"type": "ready", "hostVersion": VERSION, "ytdlpVersion": self._version(),
                 "ffmpegOk": self.engine.ffmpeg_dir is not None,
                 "jsRuntimeOk": self.engine.js_runtime is not None,
-                "outputDir": str(self.config.output_dir)}
+                "outputDir": str(self.config.output_dir), "companyTransfer": True}
 
     def wait(self, timeout: float | None = None) -> None:
         for thread in list(self._threads):
@@ -182,6 +184,62 @@ class Host:
 
         self._background(msg, work)
 
+    def _on_company_list(self, msg: dict) -> None:
+        url = list_url(msg.get("url"))
+        if not url:
+            self._error(msg, "bad_url", "請輸入 YouTube 頻道或播放清單網址")
+            return
+        limit = msg.get("limit", 24)
+        if type(limit) is not int or not 1 <= limit <= 50:
+            self._error(msg, "bad_limit", "影片清單一次最多讀取 50 支")
+            return
+        if not self._engine_present():
+            self._error(msg, "engine_missing", "找不到下載引擎，請重新執行安裝檔")
+            return
+
+        def work() -> None:
+            try:
+                refs = resolve(self.engine, [url], limit, log=self.log)
+            except ResolveError as exc:
+                self._error(msg, exc.code, exc.message)
+                return
+            items = [{"id": r.id, "title": r.title[:500], "url": r.url, "duration": r.duration}
+                     for r in refs if isinstance(r.id, str) and VIDEO_ID.fullmatch(r.id) and video_id(r.url) == r.id
+                     and isinstance(r.title, str) and r.title.strip().lower() not in PLACEHOLDER_TITLES]
+            self._reply(msg, {"type": "company_list_result", "items": items})
+
+        self._background(msg, work)
+
+    def _on_company_file_info(self, msg: dict) -> None:
+        try:
+            with self.runner.company_files.open(msg.get("ticket")) as (name, size, _):
+                info = {"type": "company_file_info_result", "name": name, "size": size}
+        except (OSError, ValueError):
+            self._error(msg, "company_file_unavailable", "找不到可上傳的影片，請重新選取影片")
+            return
+        self._reply(msg, info)
+
+    def _on_company_file_read(self, msg: dict) -> None:
+        offset, length = msg.get("offset"), msg.get("length")
+        if type(offset) is not int or type(length) is not int or offset < 0 or not 1 <= length <= MAX_CHUNK:
+            self._error(msg, "bad_range", "影片讀取範圍不正確")
+            return
+        try:
+            with self.runner.company_files.open(msg.get("ticket")) as (_, size, file):
+                data = None
+                if offset + length <= size:
+                    file.seek(offset)
+                    data = file.read(length)
+                    if len(data) != length:
+                        raise ValueError("incomplete file read")
+        except (OSError, ValueError):
+            self._error(msg, "company_file_unavailable", "找不到可上傳的影片，請重新選取影片")
+            return
+        if data is None:
+            self._error(msg, "bad_range", "影片讀取範圍不正確")
+            return
+        self._reply(msg, {"type": "company_file_read_result", "data": base64.b64encode(data).decode("ascii")})
+
     def _on_meta(self, msg: dict) -> None:
         url = msg.get("url")
         if not is_allowed_url(url):
@@ -213,13 +271,18 @@ class Host:
             return False
         for item in items:
             try:
-                parse_audio(item.get("audio"))
+                audio = parse_audio(item.get("audio"))
             except ValueError:
                 self._error(msg, "bad_audio", "音訊格式只能是 MP3 或 AAC")
                 return False
             if "key" in item and not (isinstance(item["key"], str) and ITEM_KEY.fullmatch(item["key"])):
                 self._error(msg, "bad_key", "項目代號不正確")
                 return False
+            if item.get("companyTransfer") is True:
+                vid = video_id(item.get("url"))
+                if audio or not vid or item.get("id", vid) != vid:
+                    self._error(msg, "bad_company_video", "只能上傳選取的 YouTube 影片")
+                    return False
         return True
 
     def _on_download(self, msg: dict) -> None:

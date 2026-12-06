@@ -29,6 +29,7 @@ export const IG_MAX_LEAD = 23 * 3600;              // 排程最多 23 小時（c
 export const IG_MIN_LEAD = 300;
 export const IG_CAPTION_MAX = 2200, IG_TAGS_MAX = 30;
 export const KEEP_DAYS = 7;
+const IG_TIME_MESSAGE = 'Instagram 排程最多 23 小時內（Instagram 沒有原生排程，影片 24 小時沒發布就會過期），至少 5 分鐘後。';
 const ACCT_TTL = 3600;
 const nowSec = () => Math.floor(Date.now() / 1000);
 const PERM_HINT = '（Instagram 權限：權杖要有 instagram_basic、instagram_content_publish）';
@@ -114,8 +115,7 @@ async function ensure(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS fb_ig_jobs (ref TEXT NOT NULL, page TEXT NOT NULL, ig_id TEXT NOT NULL, username TEXT NOT NULL DEFAULT '', container TEXT NOT NULL DEFAULT '', upload_url TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, next_start INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, at INTEGER, error TEXT NOT NULL DEFAULT '', permalink TEXT NOT NULL DEFAULT '', media_id TEXT NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '', cover_name TEXT NOT NULL DEFAULT '', cover_error TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (ref, page))"),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS fb_ig_jobs_updated ON fb_ig_jobs(updated)')
   ]);
-  // 舊表補欄位：collab（協作者）、via（url＝Instagram 從網址抓）、url_error（網址上傳失敗、改瀏覽器分段的原因）
-  for (const col of ["collab TEXT NOT NULL DEFAULT '[]'", "via TEXT NOT NULL DEFAULT ''", "url_error TEXT NOT NULL DEFAULT ''", 'failed_at INTEGER NOT NULL DEFAULT 0']) {
+  for (const col of ["collab TEXT NOT NULL DEFAULT '[]'", "via TEXT NOT NULL DEFAULT ''", "url_error TEXT NOT NULL DEFAULT ''", 'failed_at INTEGER NOT NULL DEFAULT 0', 'draft INTEGER NOT NULL DEFAULT 0']) {
     try { await env.DB.prepare('ALTER TABLE fb_ig_jobs ADD COLUMN ' + col).run(); }
     catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
@@ -136,13 +136,26 @@ async function upd(env, r, fields) {
     .bind(...keys.map((k) => fields[k]), r.updated, r.ref, r.page).run();
 }
 const whoOf = (r) => { try { const w = JSON.parse(r.who); return { uid: String(w.uid || ''), name: String(w.name || '') }; } catch { return { uid: '', name: '' }; } };
+// draft = 0：原有流程，1：預先上傳，2：已明確送出。
+const mayUseDraft = (r, me) => !r.draft || me?.admin || (me?.who?.uid && String(me.who.uid) === whoOf(r).uid);
+async function updateDraft(env, r, fields) {
+  const keys = Object.keys(fields);
+  const updated = Date.now();
+  const result = await env.DB.prepare(`UPDATE fb_ig_jobs SET ${keys.map((k) => k + ' = ?').join(', ')}, updated = ?
+    WHERE ref = ? AND page = ? AND container = ? AND state = ? AND next_start = ? AND draft = ? AND updated = ?`)
+    .bind(...keys.map((k) => fields[k]), updated, r.ref, r.page, r.container, r.state, r.next_start, r.draft, r.updated).run();
+  if (!result.meta?.changes) return false;
+  Object.assign(r, fields, { updated });
+  return true;
+}
 // 給前端的樣子：和影片工作（video.js view）同欄位，page 加 'ig:' 前綴
 export const view = (r) => ({
   uploadId: r.ref, page: 'ig:' + r.page, igPage: r.page, kind: 'ig', username: r.username, name: r.name, size: r.size,
-  state: r.state, uploaded: r.state === 'uploading' ? r.next_start : r.size, at: r.at ?? null, error: r.error || '', failedAt: r.state === 'failed' ? r.failed_at || null : null,
-  cover: r.cover || '', coverError: r.cover_error || '', permalink: /^https:\/\/(www\.)?instagram\.com\//.test(r.permalink || '') ? r.permalink : '', created: r.created, sent: true, via: r.via || '', urlError: r.url_error || ''
+  state: r.state, uploaded: r.state === 'uploading' || r.draft === 1 ? r.next_start : r.size, at: r.at ?? null, error: r.error || '', failedAt: r.state === 'failed' ? r.failed_at || null : null,
+  cover: r.cover || '', coverError: r.cover_error || '', permalink: /^https:\/\/(www\.)?instagram\.com\//.test(r.permalink || '') ? r.permalink : '', created: r.created, sent: r.draft !== 1, via: r.via || '', urlError: r.url_error || ''
 });
 const jobId = (r) => 'ig:' + r.ref + ':' + r.page;
+const partReply = (r) => ({ jobs: [view(r)], next: r.state === 'uploading' ? { start: r.next_start, end: Math.min(r.size, r.next_start + IG_CHUNK) } : null });
 
 // ===== 輸入檢查 =====
 export function parseStart(b) {
@@ -156,13 +169,15 @@ export function parseStart(b) {
   if (b.duration !== undefined && b.duration !== null && (!Number.isFinite(b.duration) || b.duration < IG_MIN_SEC || b.duration > IG_MAX_SEC)) return { error: 'bad_request', message: 'Instagram Reels 長度要 3 秒到 15 分鐘。' };
   const at = b.at === undefined ? null : b.at;
   if (at !== null && !Number.isInteger(at)) return { error: 'bad_request' };
-  if (!igTimeOk(at)) return { error: 'fb_bad_time', message: 'Instagram 排程最多 23 小時內（Instagram 沒有原生排程，影片 24 小時沒發布就會過期），至少 5 分鐘後。' };
+  if (!igTimeOk(at)) return { error: 'fb_bad_time', message: IG_TIME_MESSAGE };
   const raw = b.collaborators === undefined ? [] : b.collaborators;
   if (!Array.isArray(raw) || raw.length > 3 || raw.some((s) => typeof s !== 'string' || !/^[A-Za-z0-9_.]{1,30}$/.test(s))) {
     return { error: 'bad_request', message: 'Instagram 協作者最多 3 個，帳號限 1～30 個英數字、底線或句點。' };
   }
   const collaborators = [...new Set(raw.map((s) => s.toLowerCase()))];
-  return { ref: b.ref, page: String(b.page), size: b.size, caption, at, collaborators, name: typeof b.name === 'string' ? b.name.slice(0, 200) : '', noUrl: b.noUrl === true };
+  const draft = b.draft === true;
+  if (draft && (at !== null || collaborators.length)) return { error: 'bad_request', message: '預先上傳只接受影片內文，請在發布時確認排程。' };
+  return { ref: b.ref, page: String(b.page), size: b.size, caption, at, collaborators, name: typeof b.name === 'string' ? b.name.slice(0, 200) : '', noUrl: b.noUrl === true, ...(draft ? { draft } : {}) };
 }
 export const igTimeOk = (at, now = nowSec()) => at === null || (Number.isInteger(at) && at >= now + IG_MIN_LEAD && at <= now + IG_MAX_LEAD);
 
@@ -180,15 +195,17 @@ async function prepareCover(env, ref, origin) {
 }
 const dropCover = async (env, r) => { if (r.cover_name) { try { await dropPublic(env, r.cover_name); } catch { /* cron 會清 */ } } };
 
-export async function startIg(env, form, who, origin = '') {
+export async function startIg(env, form, who, origin = '', admin = false) {
+  const old = (await rows(env, form.ref, form.page))[0];
+  if (old && !mayUseDraft(old, { who, admin })) return { error: 'forbidden' };
+  if (old && Boolean(old.draft) !== Boolean(form.draft)) return { error: 'bad_request', message: '請為這筆上傳使用新的影片識別碼。' };
   const tokens = await pageTokens(env);
   const t = tokens.get(form.page);
   if (!t) return { error: 'bad_request', message: '找不到這個粉專（token 沒有管理權限）' };
-  const old = (await rows(env, form.ref, form.page))[0];
-  if (old && !['failed', 'canceled'].includes(old.state)) return { jobs: [view(old)], next: old.state === 'uploading' ? { start: old.next_start, end: Math.min(old.size, old.next_start + IG_CHUNK) } : null };
+  if (old && (old.draft === 2 || !['failed', 'canceled'].includes(old.state))) return partReply(old);
   // 以 Meta 的容器狀態和已收位元組判斷是否可續傳；沒有確認的進度就重建容器。
   if (old?.state === 'failed' && old.container && old.size === form.size) {
-    if (old.next_start === old.size) {
+    if (old.next_start === old.size && !old.draft) {
       // 整支已收完但排程回應可能遺失：先確認原工作，避免重開容器造成重複發布。
       let job;
       try { job = await jobStatus(env, jobId(old)); } catch { /* 排程狀態無法確認 */ }
@@ -199,17 +216,15 @@ export async function startIg(env, form, who, origin = '') {
     }
     const status = await igUploadStatus(env, old.container, t.token);
     if (status.status === 'PUBLISHED') {
-      await upd(env, old, { state: 'published', error: '', next_start: old.size });
-      return { jobs: [view(old)], next: null };
+      return updateUpload(env, old, { state: 'published', error: '', next_start: old.size });
     }
     const deadline = Math.floor(old.created / 1000) + IG_MAX_LEAD;
     if (nowSec() < deadline && (form.at === null || form.at <= deadline)) {
       if (status.status === 'FINISHED' || (igCanResume(status) && (status.bytes === old.size || (old.next_start === old.size && status.status === 'IN_PROGRESS')))) {
-        return finishUploaded(env, old, form.at);
+        return completeUpload(env, old, form.at);
       }
       if (old.upload_url && igCanResume(status) && status.bytes !== null && status.bytes < old.size) {
-        await upd(env, old, { state: 'uploading', error: '', url_error: '', at: form.at, next_start: status.bytes });
-        return { jobs: [view(old)], next: { start: status.bytes, end: Math.min(old.size, status.bytes + IG_CHUNK) } };
+        return updateUpload(env, old, { state: 'uploading', error: '', url_error: '', at: form.at, next_start: status.bytes });
       }
     }
     if (old.next_start === old.size && !status.status) return { error: 'busy', message: '無法確認 Instagram 容器狀態，請稍後再試。' };
@@ -222,8 +237,8 @@ export async function startIg(env, form, who, origin = '') {
   if (collaborators.length && !acct.username) return { error: 'bad_request', message: '未取得 Instagram 發布主帳號名稱，請到進階設定重新讀取粉專與 IG。' };
   if (collaborators.includes(acct.username.toLowerCase())) return { error: 'bad_request', message: 'Instagram 發布主帳號不能邀請自己協作。' };
   const now = Date.now();
-  const row = { ref: form.ref, page: form.page, ig_id: acct.id, username: acct.username, container: '', upload_url: '', name: form.name, size: form.size, next_start: 0, state: 'uploading', at: form.at, error: '', failed_at: 0, permalink: '', media_id: '', cover: '', cover_name: '', cover_error: '', via: '', url_error: '', collab: JSON.stringify(collaborators), who: JSON.stringify({ uid: String(who && who.uid || ''), name: String(who && who.name || '') }), created: now, updated: now };
-  const cv = await prepareCover(env, form.ref, origin);
+  const row = { ref: form.ref, page: form.page, ig_id: acct.id, username: acct.username, container: '', upload_url: '', name: form.name, size: form.size, next_start: 0, state: 'uploading', at: form.at, error: '', failed_at: 0, permalink: '', media_id: '', cover: '', cover_name: '', cover_error: '', via: '', url_error: '', collab: JSON.stringify(collaborators), who: old?.draft ? old.who : JSON.stringify({ uid: String(who && who.uid || ''), name: String(who && who.name || '') }), created: now, updated: now, draft: form.draft ? 1 : 0 };
+  const cv = form.draft ? {} : await prepareCover(env, form.ref, origin);
   if (cv.note) { row.cover = 'failed'; row.cover_error = cv.note; }
   const create = (cover) => graph(env, 'POST', '/' + acct.id + '/media', { media_type: 'REELS', upload_type: 'resumable', caption: form.caption, share_to_feed: 'true', ...(cover ? { cover_url: cover } : {}), ...(collaborators.length ? { collaborators } : {}) }, t.token);
   try {
@@ -247,15 +262,25 @@ export async function startIg(env, form, who, origin = '') {
     await dropCover(env, row); row.cover_name = '';
   }
   const cols = Object.keys(row);
-  await env.DB.prepare(`INSERT INTO fb_ig_jobs (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT(ref, page) DO UPDATE SET ${cols.filter((c) => c !== 'ref' && c !== 'page').map((c) => c + ' = excluded.' + c).join(', ')}`)
-    .bind(...cols.map((c) => row[c])).run();
+  const replace = row.draft
+    ? "fb_ig_jobs.draft = 1 AND fb_ig_jobs.state = ? AND fb_ig_jobs.updated = ? AND fb_ig_jobs.container = ?"
+    : 'fb_ig_jobs.draft = 0';
+  const expected = row.draft ? [old?.state ?? '', old?.updated ?? 0, old?.container ?? ''] : [];
+  const stored = await env.DB.prepare(`INSERT INTO fb_ig_jobs (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT(ref, page) DO UPDATE SET ${cols.filter((c) => c !== 'ref' && c !== 'page').map((c) => c + ' = excluded.' + c).join(', ')} WHERE ${replace}`)
+    .bind(...cols.map((c) => row[c]), ...expected).run();
+  if (!stored.meta?.changes) {
+    await dropCover(env, row);
+    const current = (await rows(env, form.ref, form.page))[0];
+    if (!current || Boolean(current.draft) !== Boolean(form.draft) || !mayUseDraft(current, { who, admin })) return { error: 'busy' };
+    return partReply(current);
+  }
   if (old?.cover_name && old.cover_name !== row.cover_name) await dropCover(env, old);
   // 影片只傳一次：臉書上傳時已把整支存在 R2 → 叫 Instagram 用 file_url 自己來抓；失敗或沒有完整暫存才改回瀏覽器分段（noUrl＝前端「重新上傳 IG」指定不用網址）
-  if (row.state === 'uploading' && !form.noUrl && origin) {
+  if (row.state === 'uploading' && !form.draft && !form.noUrl && origin) {
     const done = await uploadByUrl(env, row, t.token, origin);
     if (done) return done;
   }
-  return { jobs: [view(row)], next: row.state === 'uploading' ? { start: 0, end: Math.min(row.size, IG_CHUNK) } : null };
+  return partReply(row);
 }
 
 // Instagram 上傳階段與已收位元組；欄位缺失或無效時保持未知。
@@ -306,6 +331,7 @@ async function finishUploaded(env, r, at = r.at ?? null) {
     armed = await armJob(env, jobId(r), { kind: 'ig', at: nowSec() + 10, payload: { ref: r.ref, page: r.page, igId: r.ig_id, container: r.container, at, who: whoOf(r) } });
   } catch (e) {
     // 請求失敗時排程仍可能已建立，先保留封面供原工作使用。
+    if (r.draft === 2) return { error: 'busy', message: '暫時無法確認 Instagram 發布工作，請用原設定重試。' };
     await upd(env, r, { next_start: r.size, at, state: 'failed', error: 'Instagram 排程工作建立失敗：' + errText(e) });
     return wrap();
   }
@@ -315,23 +341,66 @@ async function applyArmedIg(env, r, at, armed) {
   if (armed.status === 'done') {
     await syncRow(env, r, armed);
   } else {
-    await upd(env, r, { next_start: r.size, at, state: at !== null ? 'scheduled' : 'processing', error: '' });
+    const reply = await updateUpload(env, r, { next_start: r.size, at, state: at !== null ? 'scheduled' : 'processing', error: '' });
     if (!armed.alreadyArmed) await audit(env, whoOf(r), at !== null ? 'ig_schedule' : 'ig_publish', r.page, r.container, at !== null ? 'at=' + at : '');
+    return reply;
   }
   return { jobs: [view(r)], next: null };
 }
 
+async function updateUpload(env, r, fields) {
+  if (!r.draft) {
+    await upd(env, r, fields);
+    return partReply(r);
+  }
+  const change = fields.state === 'failed' ? { ...fields, failed_at: Date.now() } : fields;
+  if (await updateDraft(env, r, change)) return partReply(r);
+  const current = (await rows(env, r.ref, r.page))[0];
+  if (!current || current.container !== r.container) return { error: 'busy' };
+  return partReply(current);
+}
+const completeUpload = (env, r, at) => r.draft === 1
+  ? updateUpload(env, r, { next_start: r.size, state: 'uploaded', error: '' })
+  : finishUploaded(env, r, at);
+
+const RELEASE_LEASE_MS = 15000;
+async function releaseIg(env, ref, page, at, me) {
+  const r = (await rows(env, ref, page))[0];
+  if (!r?.draft || r.state === 'canceled') return { error: 'not_found' };
+  if (!mayUseDraft(r, me)) return { error: 'forbidden' };
+  if (r.draft === 2) {
+    if (at !== r.at) return { error: 'bad_request', message: '這支影片已選定發布時間。' };
+    if (r.state !== 'releasing') return partReply(r);
+    let job;
+    try { job = await jobStatus(env, jobId(r)); } catch { /* 排程狀態還無法確認 */ }
+    if (job?.container === r.container && ['pending', 'running', 'done'].includes(job.status)) {
+      return applyArmedIg(env, r, job.publishAt, { ...job, alreadyArmed: true });
+    }
+    // 原請求逾時後可用同一容器與時間重試，排程工作也會依容器識別碼去重。
+    if (Date.now() - r.updated < RELEASE_LEASE_MS) return { error: 'busy' };
+  } else {
+    if (r.state !== 'uploaded') return { error: 'bad_request', message: 'Instagram 影片還沒上傳完成。' };
+    const now = nowSec(), created = Math.floor(r.created / 1000);
+    if (now >= created + 24 * 3600) return { error: 'fb_bad_time', message: '這支 Instagram 預先上傳的影片已過期，請重新上傳。' };
+    if (!igTimeOk(at, now)) return { error: 'fb_bad_time', message: IG_TIME_MESSAGE };
+    if (at !== null && at > created + IG_MAX_LEAD) return { error: 'fb_bad_time', message: '發布時間超過這支 Instagram 影片可保留期限，請改時間或重新上傳。' };
+  }
+  if (!await updateDraft(env, r, { draft: 2, state: 'releasing', at })) return { error: 'busy' };
+  return finishUploaded(env, r, at);
+}
+
 // ===== chunk：offset 相符才轉給 rupload；最後一段傳完自動排工作 =====
 const retryable = (e) => e instanceof GraphError && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
-export async function chunkIg(env, ref, page, start, bytes) {
+export async function chunkIg(env, ref, page, start, bytes, me) {
   const r = (await rows(env, ref, page))[0];
   if (!r) return { error: 'not_found' };
-  const wrap = () => ({ jobs: [view(r)], next: r.state === 'uploading' ? { start: r.next_start, end: Math.min(r.size, r.next_start + IG_CHUNK) } : null });
+  if (!mayUseDraft(r, me)) return { error: 'forbidden' };
+  const wrap = () => partReply(r);
   if (r.state !== 'uploading') return wrap();
   if (start < r.next_start) return wrap();                      // 重送已收下的段：不再轉，讓前端依 next 接著傳
   if (start > r.next_start || start + bytes.length > r.size) return { error: 'bad_request', message: '上傳位置不符。' };
   const t = (await pageTokens(env).catch(() => new Map())).get(r.page);
-  if (!t) { await upd(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' }); return wrap(); }
+  if (!t) return updateUpload(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' });
   const end = start + bytes.length;
   try {
     try { await ruploadPart(r, t.token, start, bytes); } catch (e) { if (!retryable(e)) throw e; await ruploadPart(r, t.token, start, bytes); }
@@ -341,24 +410,21 @@ export async function chunkIg(env, ref, page, start, bytes) {
     const { bytes: reported, ...status } = await igUploadStatus(env, r.container, t.token);
     const bt = reported !== null && reported <= r.size ? reported : null;
     if (status.status === 'PUBLISHED') {
-      await upd(env, r, { state: 'published', error: '', next_start: r.size });
-      return wrap();
+      return updateUpload(env, r, { state: 'published', error: '', next_start: r.size });
     }
-    if (status.status === 'FINISHED') return finishUploaded(env, r);
+    if (status.status === 'FINISHED') return completeUpload(env, r);
     if (igCanResume(status) && bt !== null && bt > start) {
-      if (bt === r.size) return finishUploaded(env, r);
-      await upd(env, r, { next_start: bt });
-      return wrap();
+      if (bt === r.size) return completeUpload(env, r);
+      return updateUpload(env, r, { next_start: bt });
     }
     console.warn('ig upload rejected', { offset: start, chunkBytes: bytes.length, totalBytes: r.size, finalChunk: end === r.size,
       http: e.status, code: e.code, subcode: e.subcode ?? null, retriable: e.retriable === true, traceId: e.traceId ?? null, receivedBytes: bt, ...status });
     // 保留封面供有效容器續傳；若重開容器，由 startIg 清掉舊封面。
     const received = bt === null ? 'Instagram 未回報收到的位元組數' : bt < 1048576 ? `Instagram 已收到 ${bt} 位元組` : `Instagram 已收到 ${(bt / 1048576).toFixed(1)}MB`;
-    await upd(env, r, { state: 'failed', error: `Instagram ${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}（${received}）` });
-    return wrap();
+    return updateUpload(env, r, { state: 'failed', error: `Instagram ${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}（${received}）` });
   }
-  if (end < r.size) { await upd(env, r, { next_start: end }); return wrap(); }
-  return finishUploaded(env, r);
+  if (end < r.size) return updateUpload(env, r, { next_start: end });
+  return completeUpload(env, r);
 }
 
 // ===== 工作（jobs.js）：輪詢 status_code → 到點 media_publish → 讀 permalink =====
@@ -421,8 +487,8 @@ async function dropVideoIfDone(env, ref, justPage = '') {
 }
 
 // ===== 狀態、取消、列表 =====
-export async function statusIg(env, ref) {
-  const list = await rows(env, ref);
+export async function statusIg(env, ref, me) {
+  const list = (await rows(env, ref)).filter((r) => r.draft !== 1 || mayUseDraft(r, me));
   if (!list.length) return { error: 'not_found' };
   for (const r of list) {
     if (!['processing', 'scheduled'].includes(r.state)) continue;
@@ -430,10 +496,16 @@ export async function statusIg(env, ref) {
   }
   return { jobs: list.map(view), next: null };
 }
-export async function cancelIg(env, ref, page = null) {
-  const list = (await rows(env, ref)).filter((r) => !page || r.page === page);
+export async function cancelIg(env, ref, page = null, me) {
+  const list = await rows(env, ref, page);
   if (!list.length) return { error: 'not_found' };
+  if (list.some((r) => !mayUseDraft(r, me))) return { error: 'forbidden' };
   for (const r of list) {
+    if (r.state === 'releasing') return { error: 'busy', message: '正在確認 Instagram 發布工作，請稍後再試。' };
+    if (r.draft === 1 && ['uploading', 'uploaded', 'failed'].includes(r.state)) {
+      if (!await updateDraft(env, r, { state: 'canceled', error: '' })) return { error: 'busy' };
+      continue;
+    }
     if (!['uploading', 'processing', 'scheduled'].includes(r.state)) continue;
     if (r.state !== 'uploading') {
       try { await cancelJob(env, jobId(r)); } catch { /* 取消失敗：不改狀態 */ continue; }
@@ -447,7 +519,7 @@ export async function cancelIg(env, ref, page = null) {
 export async function listIgJobs(env) {
   await ensure(env);
   try { await env.DB.prepare('DELETE FROM fb_ig_jobs WHERE updated < ?').bind(Date.now() - KEEP_DAYS * 86400000).run(); } catch { /* 靜默 */ }
-  const { results } = await env.DB.prepare('SELECT * FROM fb_ig_jobs ORDER BY created DESC, page LIMIT 300').all();
+  const { results } = await env.DB.prepare('SELECT * FROM fb_ig_jobs WHERE draft <> 1 ORDER BY created DESC, page LIMIT 300').all();
   return (results || []).map(view);
 }
 
@@ -467,9 +539,9 @@ export function registerIg(route) {
   route('POST', /^\/fb\/ig\/start$/, guarded(async (request, env, ctx, m, me) => {
     const form = parseStart(await body(request, 20000));
     if (form.error) return fail(request, env, form.error, form.message);
-    return out(request, env, await startIg(env, form, me.who, new URL(request.url).origin));
+    return out(request, env, await startIg(env, form, me.who, new URL(request.url).origin, me.admin));
   }), 'vpost');
-  route('POST', /^\/fb\/ig\/chunk$/, guarded(async (request, env) => {
+  route('POST', /^\/fb\/ig\/chunk$/, guarded(async (request, env, ctx, m, me) => {
     const q = new URL(request.url).searchParams;
     const ref = q.get('u') || '', page = q.get('p') || '', start = Number(q.get('start'));
     if (!validUploadId(ref) || !/^\d{1,30}$/.test(page) || !Number.isInteger(start) || start < 0) return fail(request, env, 'bad_request');
@@ -478,18 +550,25 @@ export function registerIg(route) {
     if (!buf) return fail(request, env, 'too_large');
     if (!buf.length) return fail(request, env, 'bad_request');
     const t1 = Date.now();
-    const r = await chunkIg(env, ref, page, start, buf);
+    const r = await chunkIg(env, ref, page, start, buf, me);
     return out(request, env, r && !r.error ? { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } } : r);
   }), 'vpost');
-  route('GET', /^\/fb\/ig\/status$/, guarded(async (request, env) => {
+  route('POST', /^\/fb\/ig\/release$/, guarded(async (request, env, ctx, m, me) => {
+    const b = await body(request, 4096);
+    if (!b || !validUploadId(b.ref) || !/^\d{1,30}$/.test(String(b.page || '')) || (b.at != null && !Number.isInteger(b.at))) {
+      return fail(request, env, 'bad_request');
+    }
+    return out(request, env, await releaseIg(env, b.ref, String(b.page), b.at ?? null, me));
+  }), 'vpost');
+  route('GET', /^\/fb\/ig\/status$/, guarded(async (request, env, ctx, m, me) => {
     const u = new URL(request.url).searchParams.get('ids') || '';
     if (!validUploadId(u)) return fail(request, env, 'bad_request');
-    return out(request, env, await statusIg(env, u));
+    return out(request, env, await statusIg(env, u, me));
   }), 'vview');
-  route('POST', /^\/fb\/ig\/cancel$/, guarded(async (request, env) => {
+  route('POST', /^\/fb\/ig\/cancel$/, guarded(async (request, env, ctx, m, me) => {
     const b = await body(request, 4096);
     if (!b || !validUploadId(b.ref) || (b.page !== undefined && !/^\d{1,30}$/.test(String(b.page)))) return fail(request, env, 'bad_request');
-    return out(request, env, await cancelIg(env, b.ref, b.page === undefined ? null : String(b.page)));
+    return out(request, env, await cancelIg(env, b.ref, b.page === undefined ? null : String(b.page), me));
   }), 'vpost');
   route('GET', /^\/fb\/ig\/jobs$/, guarded(async (request, env) => ok(request, env, await listIgJobs(env))), 'vview');
 }

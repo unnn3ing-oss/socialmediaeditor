@@ -73,7 +73,10 @@ function coverText(cover) {
 
 // What a row is called toward the host and in its events: a video and the sound of the same video are different
 // downloads, and each audio format is one too. A video is still just its id.
-export const itemKey = (item) => (item.audio ? `${item.id}~${item.audio}` : item.id);
+export const itemKey = (item) => {
+  if (item.companyTransfer) return `${item.id}~company`;
+  return item.audio ? `${item.id}~${item.audio}` : item.id;
+};
 
 const titleKey = (title) => String(title ?? "").normalize("NFKC").trim().toLowerCase();
 
@@ -131,6 +134,12 @@ export function createState(saved = null) {
     const outDir = typeof raw.outDir === "string" && raw.outDir ? raw.outDir : null;
     const audio = Object.hasOwn(AUDIO_LABELS, raw.audio) ? raw.audio : null;
     let item = { ...blankItem(raw.uid, raw), audio, sent: false, retryAt: null, autoRetried: raw.autoRetried === true, cover: cleanCover(raw.cover), limitHit, outDir }; // a restart ends the host's job
+    if (item.companyTransfer) {
+      delete item.fileTicket;
+      if (["waiting", "downloading"].includes(item.status)) {
+        item = { ...item, status: "failed", error: "下載中斷，請重新選取影片", percent: null, speed: null, eta: null };
+      }
+    }
     // tags kept by an older version were cut at three, channel tags included: they are read again
     if (item.tagsV !== TAGS_VERSION || !Array.isArray(item.tags)) item = { ...item, tags: null, tagsV: null };
     item = { ...item, textError: null }; // a failed read is tried again after a restart
@@ -156,6 +165,21 @@ export function addPlaceholder(state, url) {
   const audio = state.settings.mode === "audio" ? state.settings.audioFormat : null;
   const item = blankItem(uid, { url, title: url, status: "fetching", audio });
   return { state: { ...withItems(state, [...state.items, item]), nextUid: uid + 1 }, uid };
+}
+
+export function queueCompanyVideo(state, { id, title, retry, active }) {
+  const existing = state.items.find((item) => item.companyTransfer && item.id === id);
+  if (existing?.status === "downloading" || existing?.sent
+      || (active && (existing?.status === "waiting" || existing?.retryAt))
+      || (existing?.fileTicket && !retry)) {
+    return { state, uid: existing.uid };
+  }
+  if (!existing && state.items.length >= MAX_ITEMS) throw new QueueError("queue_full", `清單已滿（上限 ${MAX_ITEMS} 筆）`);
+  const uid = existing?.uid ?? state.nextUid;
+  const url = `https://www.youtube.com/watch?v=${id}`;
+  const item = blankItem(uid, { id, url, title: title || id, companyTransfer: true });
+  const items = existing ? state.items.map((row) => row.uid === uid ? item : row) : [...state.items, item];
+  return { state: { ...withItems(state, items), nextUid: existing ? state.nextUid : uid + 1 }, uid };
 }
 
 const indexOfPlaceholder = (state, uid) => state.items.findIndex((i) => i.uid === uid && i.status === "fetching");
@@ -246,16 +270,27 @@ export const clearAll = (state) => (canClearAll(state) ? withItems(state, []) : 
 
 export const pendingDownloads = (state) => state.items
   .filter((i) => i.status === "waiting" && !i.dupOf && i.id)
-  .map((i) => ({ id: i.id, key: itemKey(i), ...(i.audio ? { audio: i.audio } : {}), url: i.url, title: i.title }));
+  .map((i) => ({
+    id: i.id, key: itemKey(i), ...(i.audio ? { audio: i.audio } : {}),
+    ...(i.companyTransfer ? { companyTransfer: true } : {}), url: i.url, title: i.title,
+  }));
 
 // The host's job is over: rows it was still working on go back to waiting, and nothing counts as sent any more.
-const resetInterrupted = (items) => items.map((i) => {
+const resetInterrupted = (items, companyError) => items.map((i) => {
+  if (i.companyTransfer && companyError && ["waiting", "downloading"].includes(i.status)) {
+    return { ...i, status: "failed", error: companyError, percent: null, speed: null, eta: null, sent: false };
+  }
   if (i.status === "downloading") return { ...i, status: "waiting", percent: null, speed: null, eta: null, sent: false };
   return i.sent ? { ...i, sent: false } : i;
 });
 
 export function hostLost(state) {
-  return { ...cancelAutoRetries(state), running: false, cooldown: null, hostConnected: false, hostOutdated: false, items: resetInterrupted(state.items) };
+  const items = resetInterrupted(state.items, "與下載助手的連線中斷").map((item) => {
+    if (!item.fileTicket) return item;
+    const { fileTicket, ...rest } = item;
+    return rest;
+  });
+  return { ...cancelAutoRetries(state), running: false, cooldown: null, hostConnected: false, hostOutdated: false, items };
 }
 
 export function applyHostEvent(state, event, now) {
@@ -280,6 +315,7 @@ export function applyHostEvent(state, event, now) {
       const fields = event.skipped
         ? { status: "skipped", file: event.file ?? null, outDir, percent: null, speed: null, eta: null, sent: false }
         : { status: "done", percent: 100, speed: null, eta: null, file: event.file ?? null, outDir, height: event.height ?? null, audio: event.audio ?? null, sent: false };
+      if (live(event.itemId)?.companyTransfer && typeof event.fileTicket === "string") fields.fileTicket = event.fileTicket;
       const items = patch(event.itemId, fields);
       return items ? { ...state, items, cooldown: endCooldown(event.itemId) } : state;
     }
@@ -294,8 +330,11 @@ export function applyHostEvent(state, event, now) {
     }
     case "cooldown":
       return { ...state, cooldown: { until: now + Number(event.seconds) * 1000, nextId: event.nextId } };
-    case "done": // rows the host never got to (it stopped on purpose) were not touched: they stay waiting
-      return { ...state, running: false, cooldown: null, aborted: cleanAborted(event.summary?.aborted), items: resetInterrupted(state.items) };
+    case "done": {
+      const aborted = cleanAborted(event.summary?.aborted);
+      const companyError = aborted?.message || (event.companyStopped ? "下載已停止" : null);
+      return { ...state, running: false, cooldown: null, aborted, items: resetInterrupted(state.items, companyError) };
+    }
     default:
       return state;
   }

@@ -2,7 +2,7 @@
 // The background script owns one controller; the side panel and the web page only see its state.
 import {
   addPlaceholder, applyHostEvent, applyResolveFailed, applyResolved, createState, hostLost, markRunning,
-  applyAutoRetry, cancelAutoRetries, canAutoRetry, scheduleAutoRetry, canClearAll, clearAll, itemKey, setTagsError, markSent, outputDirLocked, pendingDownloads, removeItem, retryItem, setCover, setHostConnected, setSettings, setTags, QueueError,
+  applyAutoRetry, cancelAutoRetries, canAutoRetry, scheduleAutoRetry, canClearAll, clearAll, itemKey, setTagsError, markSent, outputDirLocked, pendingDownloads, queueCompanyVideo, removeItem, retryItem, setCover, setHostConnected, setSettings, setTags, QueueError,
 } from "./queue.js";
 import { KEEP_TAGS, MAX_TAGS, buildCopyText, extractHashtags, pickTags } from "./copytext.js";
 import { coverBaseName, coverName } from "./covername.js";
@@ -25,11 +25,13 @@ export function createController({ host, save, notify, fetchFn = fetch, download
   pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   let state = createState(initial);
   const sentIds = new Set(); // video ids the host already has in its current job
+  const companyTargets = new Set(); // active company selections, cleared when the host is disconnected
   const resolving = new Set(); // uids with a resolve request in flight
   const expectRemoved = new Set(); // video ids the host was told to cancel mid-download; it will confirm each once
   const tasks = new Set();
   let jobDir = null; // the output folder the host's current job was started with (it writes the whole job there)
   let starting = false;
+  let companyOnly = false;
   let restartAfterDone = false;
   let stopRequested = false;
   let stopAfterStart = false; // stop pressed while the start request was still waiting for the host's answer
@@ -49,6 +51,18 @@ export function createController({ host, save, notify, fetchFn = fetch, download
     while (tasks.size) await Promise.all([...tasks]);
   };
   const hostUsable = () => host.connected() && versionAtLeast(host.version(), MIN_HOST_VERSION);
+  const activeDownloads = () => pendingDownloads(state).filter(
+    (item) => item.companyTransfer ? companyTargets.has(item.id) : !companyOnly,
+  );
+  function failCompanyDownloads(items, reason) {
+    let next = state;
+    for (const item of items) {
+      if (!item.companyTransfer) continue;
+      companyTargets.delete(item.id);
+      next = applyHostEvent(next, { type: "item_failed", itemId: item.key, reason }, now());
+    }
+    if (next !== state) commit(next);
+  }
   const hostOutdated = () => host.connected() && !versionAtLeast(host.version(), MIN_HOST_VERSION);
   const syncHostFlag = () => {
     if (state.hostConnected !== host.connected() || state.hostOutdated !== hostOutdated()) {
@@ -149,6 +163,11 @@ export function createController({ host, save, notify, fetchFn = fetch, download
       ids.forEach((id) => sentIds.delete(id));
       commit(markSent(state, ids, false));
     };
+    const failed = (reason) => {
+      unsend();
+      failCompanyDownloads(activeDownloads(), reason);
+      return fail(reason);
+    };
     try {
       // "busy" while we think nothing runs means the host is still wrapping up the previous job: wait a moment.
       for (let attempt = 0; ; attempt += 1) {
@@ -161,23 +180,20 @@ export function createController({ host, save, notify, fetchFn = fetch, download
           break;
         }
         if (event.code !== "busy") {
-          unsend();
-          return fail(event.message ?? "無法開始下載");
+          return failed(event.message ?? "無法開始下載");
         }
         if (state.running) { // a job really is running: its events update the list, and these rows join it below
           unsend();
           break;
         }
         if (attempt >= 2) {
-          unsend();
-          return fail(event.message ?? "無法開始下載");
+          return failed(event.message ?? "無法開始下載");
         }
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
       }
       if (stopAfterStart) cancelJob(); // the job exists now, so there is something to cancel
     } catch (error) {
-      unsend();
-      return fail(error.message);
+      return failed(error.message);
     } finally {
       starting = false;
       stopAfterStart = false;
@@ -205,7 +221,7 @@ export function createController({ host, save, notify, fetchFn = fetch, download
       sentIds.delete(itemKey(item));
       if (state.running) syncRun();
       else if (!starting) {
-        const items = pendingDownloads(state);
+        const items = activeDownloads();
         if (items.length) track(startRun(items));
       }
     });
@@ -276,7 +292,7 @@ export function createController({ host, save, notify, fetchFn = fetch, download
   // While a job runs, anything that became startable (new rows, retries, promoted duplicates) joins it.
   function syncRun() {
     if (!state.running || !host.connected()) return;
-    const items = pendingDownloads(state).filter((i) => !sentIds.has(i.key));
+    const items = activeDownloads().filter((i) => !sentIds.has(i.key));
     if (!items.length) return;
     const ids = items.map((i) => i.key);
     ids.forEach((id) => sentIds.add(id));
@@ -291,9 +307,11 @@ export function createController({ host, save, notify, fetchFn = fetch, download
         if (event.type === "error") {
           unsend();
           if (event.code === "not_running") restartWhenFree();
+          else failCompanyDownloads(items, event.message ?? "無法排入下載");
         }
-      } catch {
+      } catch (error) {
         unsend();
+        failCompanyDownloads(items, error.message);
       }
     })());
   }
@@ -305,7 +323,7 @@ export function createController({ host, save, notify, fetchFn = fetch, download
       restartAfterDone = true;
       return;
     }
-    const items = pendingDownloads(state);
+    const items = activeDownloads();
     if (items.length && !starting) track(startRun(items));
   }
 
@@ -331,9 +349,28 @@ export function createController({ host, save, notify, fetchFn = fetch, download
       return { ok: true };
     },
 
+    async addCompanyVideo(video, grantAccess) {
+      if (stopRequested && state.running) return fail("正在停止下載，請稍後再試");
+      const added = queueCompanyVideo(state, { ...video, active: companyTargets.has(video.id) });
+      companyTargets.add(video.id);
+      grantAccess(added.uid);
+      if (added.state !== state) commit(added.state);
+      if (state.running) syncRun();
+      else if (!starting) {
+        companyOnly = true;
+        const items = activeDownloads();
+        if (items.length) {
+          const result = await startRun(items);
+          if (!result.ok) return result;
+        }
+      }
+      return { ok: true, uid: added.uid };
+    },
+
     remove(uid) {
       const item = find(uid);
       if (!item) return;
+      if (item.companyTransfer) companyTargets.delete(item.id);
       const live = item.status === "waiting" || item.status === "downloading";
       const key = itemKey(item);
       if (live && item.id && !item.dupOf && state.running && sentIds.has(key)) {
@@ -351,12 +388,14 @@ export function createController({ host, save, notify, fetchFn = fetch, download
     clearAll() {
       if (!canClearAll(state)) return fail("清單裡還有影片沒有處理完");
       sentIds.clear();
+      companyTargets.clear();
       commit(clearAll(state));
       return { ok: true };
     },
 
     retry(uid) {
       const item = find(uid);
+      if (item?.companyTransfer && host.companyTransfer?.()) companyTargets.add(item.id);
       commit(retryItem(state, uid));
       if (item?.id) sentIds.delete(itemKey(item));
       syncRun();
@@ -366,8 +405,10 @@ export function createController({ host, save, notify, fetchFn = fetch, download
       syncHostFlag();
       if (!host.connected()) return fail("請先連線下載助手");
       if (!versionAtLeast(host.version(), MIN_HOST_VERSION)) return fail("請先更新下載助手");
-      if (state.running || starting) return { ok: true };
-      const items = pendingDownloads(state);
+      companyOnly = false;
+      if (state.running) { syncRun(); return { ok: true }; }
+      if (starting) return { ok: true };
+      const items = activeDownloads();
       if (!items.length) return fail("沒有可下載的影片");
       return startRun(items);
     },
@@ -393,6 +434,7 @@ export function createController({ host, save, notify, fetchFn = fetch, download
     onHostDisconnected() {
       jobDir = null;
       sentIds.clear();
+      companyTargets.clear();
       starting = false;
       restartAfterDone = false;
       expectRemoved.clear();
@@ -403,7 +445,8 @@ export function createController({ host, save, notify, fetchFn = fetch, download
       if (event.type === "item_removed" && expectRemoved.delete(event.itemId)) return;
       if (event.type === "started") jobDir = host.outputDir?.() ?? null;
       // a video's folder is the one its job started with (a late event of a job we never saw start: the folder as it is now)
-      const seen = event.type === "item_done" ? { ...event, outDir: jobDir ?? host.outputDir?.() ?? null } : event;
+      const seen = event.type === "item_done" ? { ...event, outDir: jobDir ?? host.outputDir?.() ?? null }
+        : event.type === "done" && stopRequested ? { ...event, companyStopped: true } : event;
       const next = applyHostEvent(state, seen, now());
       if (next !== state) commit(next);
       if (event.type === "item_failed" || event.type === "item_removed") sentIds.delete(event.itemId);
@@ -418,16 +461,20 @@ export function createController({ host, save, notify, fetchFn = fetch, download
         const covered = finished && state.items.some((i) => i.id === finished.id && i.uid !== finished.uid && i.cover);
         if (finished && !covered) queueCover(finished.uid);
       }
+      if (event.type === "item_done" && typeof event.itemId === "string" && event.itemId.endsWith("~company")) {
+        companyTargets.delete(event.itemId.slice(0, -8));
+      }
       if (event.type === "started" || event.type === "done") pumpTags(); // (it waits while the host stopped the job on purpose)
       if (event.type === "done") {
         sentIds.clear();
         // a job the host stopped on purpose (failures in a row, disk full) would only stop again: the person restarts it
         const again = restartAfterDone && !stopRequested && !state.aborted;
+        if (stopRequested || state.aborted) companyTargets.clear();
         restartAfterDone = false;
         stopRequested = false;
         jobDir = null;
-        const items = again ? pendingDownloads(state) : [];
-        if (items.length) track(startRun(items));
+        const items = activeDownloads().filter((item) => again || item.companyTransfer);
+        if (items.length && !starting) track(startRun(items));
       }
     },
 

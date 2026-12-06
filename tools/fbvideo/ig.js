@@ -48,10 +48,18 @@ export async function loadIgPages(tb, pages) {
 //   後端沒有完整暫存或網址上傳失敗，會自動改回瀏覽器分段（回 next）
 export async function runIg(tb, v, items, { caption, onChange, waitFb }) {
   v.igCaption = caption;
-  v.ig = items.map((x) => ({ page: x.page, igPage: x.page.slice(IG_PREFIX.length), kind: 'ig', state: 'uploading', uploaded: 0, size: v.size, error: '', permalink: '', at: x.at || null, collaborators: x.collaborators, sent: true, waiting: !!waitFb }));
+  const draft = v.igDraft;
+  const reuse = draft && draft.caption === caption && !v.cover;
+  v.ig = items.map((x) => {
+    const source = reuse && !x.collaborators?.length && draft.jobs.find((j) => j.page === x.page && j.state === 'uploaded');
+    return { ...igJob(v, x.page), at: x.at || null, collaborators: x.collaborators, sent: true, waiting: !!waitFb,
+      releaseRef: source ? draft.ref : null };
+  });
   onChange();
   if (waitFb) { await waitFb(); for (const j of v.ig) j.waiting = false; onChange(); }
-  for (const j of v.ig) await uploadOne(tb, v, j, onChange);
+  const keep = new Set(v.ig.filter((j) => j.releaseRef).map((j) => j.page));
+  for (const j of draft?.jobs || []) if (!keep.has(j.page)) await discardIgDraft(tb, draft, j);
+  for (const j of v.ig) await publishOne(tb, v, j, onChange);
 }
 // 重新上傳 IG：只重跑失敗的。後端還在上傳階段（或上傳到一半失敗）就從斷掉的位置接著傳，不重發臉書
 export async function retryIg(tb, v, onChange) {
@@ -59,9 +67,9 @@ export async function retryIg(tb, v, onChange) {
   for (const j of list) {
     Object.assign(j, { state: 'uploading', error: '', failedAt: null, t: null, via: '', urlError: '' });   // 計時重新算
     // 排程時間已經過了：改成立即發布（後端不收過去的時間）
-    if (j.at && j.at * 1000 < Date.now() + IG_MIN_LEAD * 1000) j.at = null;
+    if (!j.releaseRef && j.at && j.at * 1000 < Date.now() + IG_MIN_LEAD * 1000) j.at = null;
     onChange();
-    await uploadOne(tb, v, j, onChange, { noUrl: true });   // 重新上傳一律由瀏覽器傳（網址那條可能就是失敗原因）
+    await publishOne(tb, v, j, onChange, { noUrl: true });
   }
 }
 export const igRetryable = (v) => !!(v.ig && v.igCaption && v.ig.some((j) => j.state === 'failed'));
@@ -77,28 +85,110 @@ async function withRetry(fn, onOk) {
   }
   throw err;
 }
-async function uploadOne(tb, v, j, onChange, { noUrl = false } = {}) {
-  const ref = v.sentRef || v.uploadId;
-  const set = (r) => { const n = (r && r.jobs && r.jobs[0]) || null; if (n) Object.assign(j, n, { page: j.page }); onChange(); return r; };
+export const igJob = (v, page) => ({ page, igPage: page.slice(IG_PREFIX.length), kind: 'ig', state: 'uploading', uploaded: 0, size: v.size, error: '', permalink: '' });
+export const igJobs = (v) => v.sent ? (v.ig || []) : (v.igDraft?.jobs || []);
+export const igBusy = (v) => igJobs(v).some((j) => j.state === 'uploading');
+
+function applyJob(j, r) {
+  const next = r?.jobs?.[0];
+  if (next) Object.assign(j, next, { page: j.page });
+  return r;
+}
+function failJob(j, e) {
+  Object.assign(j, { state: 'failed', failedAt: Date.now(), error: e?.message || '上傳失敗' });
+}
+
+async function publishOne(tb, v, j, onChange, options) {
+  if (j.releaseRef) {
+    try {
+      const r = await withRetry(async () => {
+        try {
+          const response = await tb.api.call('/fb/ig/release', {
+            method: 'POST', body: { ref: j.releaseRef, page: j.igPage, at: j.at }
+          });
+          if (!response?.jobs?.[0]) throw new Error('無法確認 Instagram 是否已送出。');
+          return response;
+        } catch (e) {
+          if (!hardErr(e)) j.releaseUncertain = true;
+          throw e;
+        }
+      });
+      applyJob(j, r);
+      onChange();
+      return;
+    } catch (e) {
+      // 已確認原容器無法用才重傳。網路超時可能已經排程，保留識別碼以同一請求重試。
+      if (j.releaseUncertain || !['not_found', 'fb_bad_time'].includes(e?.code)) {
+        failJob(j, e);
+        onChange();
+        return;
+      }
+      const draft = v.igDraft;
+      const old = draft?.jobs.find((job) => job.page === j.page);
+      if (old) await discardIgDraft(tb, draft, old);
+      j.releaseRef = null;
+    }
+  }
+  await uploadOne(tb, v, j, onChange, options);
+}
+
+export async function uploadIgDraft(tb, v, draft, j, onChange) {
+  await uploadOne(tb, v, j, onChange, { draft, noUrl: true });
+}
+
+export async function discardIgDraft(tb, draft, j, state = 'canceled') {
+  if (j.discarding) return j.discarding;
+  j.stopRequested = true;
+  j.state = state;
+  j.discarding = (async () => {
+    await j.pending;
+    if (!j.started) return;
+    try {
+      await withRetry(() => tb.api.call('/fb/ig/cancel', { method: 'POST', body: { ref: draft.ref, page: j.igPage } }));
+    } catch { /* 未送出的容器不會發布，自動到期。 */ }
+  })().finally(() => { j.discarding = null; });
+  return j.discarding;
+}
+
+async function uploadOne(tb, v, j, onChange, { noUrl = false, draft } = {}) {
+  const ref = draft?.ref || v.sentRef || v.uploadId;
+  const set = (r) => { if (!j.stopRequested) { applyJob(j, r); onChange(); } return r; };
   try {
-    let r = set(await withRetry(() => tb.api.call('/fb/ig/start', { method: 'POST', body: { ref, page: j.igPage, name: v.name, size: v.size, caption: v.igCaption, at: j.at || null, collaborators: j.collaborators, duration: Number.isFinite(v.duration) ? v.duration : undefined, ...(noUrl ? { noUrl: true } : {}) } })));
+    const duration = Number.isFinite(v.duration) ? v.duration : undefined;
+    const body = { ref, page: j.igPage, name: v.name, size: v.size, caption: draft?.caption ?? v.igCaption, at: j.at || null,
+      collaborators: j.collaborators, duration, ...(noUrl ? { noUrl: true } : {}), ...(draft ? { draft: true } : {}) };
+    let r = set(await withRetry(() => {
+      if (j.stopRequested) return {};
+      j.started = true;
+      return tb.api.call('/fb/ig/start', { method: 'POST', body });
+    }));
     let guard = 0;
-    while (r.next && j.state === 'uploading') {
+    while (r.next && j.state === 'uploading' && !j.stopRequested) {
       if (++guard > 5000) throw new Error('上傳段數太多');
       const { start, end } = r.next;
       if (!j.t) j.t = newTiming();   // 計時：從第一段開始（重新上傳 IG 會重算）
-      r = set(await withRetry(() => tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true }),
+      r = set(await withRetry(() => j.stopRequested ? {} : tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true }),
         (res, total, k) => addChunk(j.t, { bytes: end - start, total, ms: res && res.ms, retries: k })));
     }
-  } catch (e) { j.state = 'failed'; j.failedAt = Date.now(); j.error = (e && e.message) || '上傳失敗'; onChange(); }
+    if (j.state === 'uploading' && !j.stopRequested) throw new Error('Instagram 沒有回傳完整的上傳結果。');
+  } catch (e) { if (!j.stopRequested) { failJob(j, e); onChange(); } }
 }
 // 送出後追蹤：還在處理／排程的每 8 秒問一次（排程的只問到確定進入「已排程」為止，不一直等到發布）
 export async function pollIg(tb, v, onChange) {
-  const ref = v.sentRef || v.uploadId;
   const t0 = Date.now();
   while (v.ig && v.ig.some((j) => j.state === 'processing') && Date.now() - t0 < 20 * 60000) {
     await new Promise((res) => setTimeout(res, 8000));
-    try { const r = await tb.api.call('/fb/ig/status?ids=' + ref); for (const n of r.jobs || []) { const j = v.ig.find((x) => x.igPage === n.igPage); if (j) Object.assign(j, n, { page: j.page }); } onChange(); } catch { /* 下次再問 */ }
+    const refFor = (j) => j.releaseRef || v.sentRef || v.uploadId;
+    const refs = new Set(v.ig.filter((j) => j.state === 'processing').map(refFor));
+    for (const ref of refs) {
+      try {
+        const r = await tb.api.call('/fb/ig/status?ids=' + ref);
+        for (const n of r.jobs || []) {
+          const j = v.ig.find((x) => x.igPage === n.igPage && refFor(x) === ref);
+          if (j) Object.assign(j, n, { page: j.page });
+        }
+        onChange();
+      } catch { /* 下次再問 */ }
+    }
   }
 }
-export const igBusy = (v) => !!(v.ig && v.ig.some((j) => j.state === 'uploading'));

@@ -1086,3 +1086,35 @@ test("an Instagram reel's description is never read for tags, and its row has no
   assert.deepEqual([result.ok, result.error], [false, "Instagram 貼文沒有可複製的內文"]);
   assert.deepEqual(host.of("meta"), []);
 });
+
+test("company selection starts only company rows, even when the same video is waiting in the manual queue", async () => {
+  const id = "abcdefghijk";
+  const { host, ctl } = await withVideos([id, "manual"]);
+  const grants = [];
+  const selected = { id, title: "公司影片" };
+  const first = await ctl.addCompanyVideo(selected, (uid) => grants.push(uid));
+  const second = await ctl.addCompanyVideo(selected, (uid) => grants.push(uid));
+  assert.deepEqual(second, first);
+  assert.deepEqual(grants, [first.uid, first.uid]);
+  assert.deepEqual(host.of("download")[0].items.map((item) => [item.key, item.companyTransfer]), [[id + "~company", true]]);
+  ctl.onHostEvent({ type: "item_done", itemId: id + "~company", skipped: true, fileTicket: "ticket" });
+  ctl.onHostEvent({ type: "done", summary: {} });
+  assert.equal(ctl.getState().items.find((item) => item.uid === first.uid).fileTicket, "ticket");
+  assert.equal(byId(ctl, id).status, "waiting");
+  ctl.onHostDisconnected();
+  assert.equal(ctl.getState().items.find((item) => item.uid === first.uid).fileTicket, undefined);
+  await ctl.start();
+  assert.deepEqual(host.of("download")[1].items.map((item) => item.key), [id, "manual"]);
+});
+
+test("concurrent company selections report a failed start instead of staying in the queue", async () => {
+  const { host, ctl } = setup();
+  let complete;
+  host.replies.download = () => new Promise((resolve) => { complete = resolve; });
+  const first = ctl.addCompanyVideo({ id: "abcdefghijk", title: "公司影片一" }, () => {});
+  const second = await ctl.addCompanyVideo({ id: "bcdefghijkl", title: "公司影片二" }, () => {});
+  assert.equal(second.ok, true);
+  complete({ type: "error", code: "disk_full", message: "空間不足" });
+  assert.equal((await first).ok, false);
+  assert.deepEqual(ctl.getState().items.map((item) => [item.status, item.error]), [["failed", "空間不足"], ["failed", "空間不足"]]);
+});
