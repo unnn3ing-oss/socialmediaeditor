@@ -264,11 +264,11 @@ export async function receiveChunk(env, uploadId, start, bytes) {
   const blobOf = (want) => { if (!blobs.has(want)) blobs.set(want, new Blob([bytes.subarray(0, want - start)])); return blobs.get(want); };
   const one = async (r) => {
     const t = tokens.get(r.page);
-    if (!t) { await update(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' }); return; }
+    if (!t) { await updateIf(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' }, 'uploading', start); return; }
     try {
       if (r.kind === 'video') {
         const want = r.next_end > start ? r.next_end : end;
-        if (want > end) { await updateIf(env, r, { state: 'failed', error: '臉書要求的分段太大（超過 32MB），無法轉送' }, 'uploading'); return; }   // 不失敗的話前端會一直收到同一段而無限重傳
+        if (want > end) { await updateIf(env, r, { state: 'failed', error: '臉書要求的分段太大（超過 32MB），無法轉送' }, 'uploading', start); return; }   // 不失敗的話前端會一直收到同一段而無限重傳
         const d = await withRetry(() => {
           const fd = new FormData();
           fd.set('upload_phase', 'transfer');
@@ -279,8 +279,8 @@ export async function receiveChunk(env, uploadId, start, bytes) {
         });
         const ns = Number(d.start_offset), ne = Number(d.end_offset);
         if (!Number.isFinite(ns) || !Number.isFinite(ne)) throw new GraphError(-1, '臉書沒有回傳下一段位置', 200);
-        if (ns >= r.size || ns === ne) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading');
-        else await updateIf(env, r, { next_start: ns, next_end: ne }, 'uploading');
+        if (ns >= r.size || ns === ne) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
+        else await updateIf(env, r, { next_start: ns, next_end: ne }, 'uploading', start);
       } else {
         await withRetry(() => ruploadPart(r, t.token, start, bytes));
         if (end >= r.size) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
@@ -289,7 +289,7 @@ export async function receiveChunk(env, uploadId, start, bytes) {
     } catch (e) {
       if (!(e instanceof GraphError)) throw e;
       if (await recoverReelOffset(env, r, t.token, start, e)) return;
-      await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', r.kind === 'reel' ? start : undefined);
+      await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', start);
     }
   };
   await Promise.all(list.filter((r) => r.state === 'uploading' && r.next_start === start).map(one));
@@ -558,12 +558,16 @@ export async function stopUpload(env, uploadId, page = null) {
   for (const r of list) {
     if (page && r.page !== page) continue;
     if (!['uploading', 'uploaded'].includes(r.state)) continue;
-    if (page && r.sent) continue;   // 單一粉專取消只在還沒送出時
+    if (page) {
+      const saved = await env.DB.prepare("UPDATE fb_video_jobs SET state = 'canceled', updated = ? WHERE upload_id = ? AND page = ? AND video_id = ? AND sent = 0 AND state IN ('uploading', 'uploaded')")
+        .bind(Date.now(), uploadId, page, r.video_id).run();
+      if (!saved.meta?.changes) continue;
+    }
     const t = tokens.get(r.page);
     if (r.kind === 'video' && r.session_id && t) {
       try { await graphVideo(env, 'POST', '/' + r.page + '/videos', { upload_phase: 'cancel', upload_session_id: r.session_id }, t.token); } catch { /* 取消失敗不影響：沒 finish 就不會發布 */ }
     }
-    await update(env, r, { state: page ? 'canceled' : 'stopped' });
+    if (!page) await update(env, r, { state: 'stopped' });
   }
   return result(env, uploadId);
 }

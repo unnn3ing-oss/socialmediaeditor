@@ -210,17 +210,27 @@ export function createEditor(v, ctx) {
 
       const r = { li, cb, open, panel, mode, dt, schedule, crossPanel, crossChoices, crossNote, cross: [], initialMode, ig: !!p.ig };
       rows.set(p.id, r);
-      cb.addEventListener('change', () => {
-        if (!cb.checked && !ctx.canUncheck(v, p.id)) { cb.checked = true; return; }
-        if (cb.checked) {
+      cb.addEventListener('change', async () => {
+        if (!ctx.canChangePages(v)) { cb.checked = !cb.checked; return; }
+        const picked = cb.checked;
+        if (picked) {
           v.pagesPicked = true;
           dropTarget(p.id);
           const free = new Set(crossFree(p.id));
           r.cross = r.cross.filter((page) => free.has(page));
           if (!activePage) activePage = p.id;
-        } else if (activePage === p.id) activePage = '';
+        } else {
+          r.canceling = true;
+          cb.disabled = true;
+          if (activePage === p.id) activePage = '';
+        }
         summary();
-        void ctx.pagesChanged(v, p.id, cb.checked);
+        try { await ctx.pagesChanged(v, p.id, picked); } finally {
+          if (!picked) {
+            r.canceling = false;
+            cb.disabled = r.ig && !!igWhy(v);
+          }
+        }
       });
       open.addEventListener('click', () => {
         activePage = activePage === p.id ? '' : p.id;
@@ -254,7 +264,7 @@ export function createEditor(v, ctx) {
     const why = igWhy(v);
     for (const r of rows.values()) {
       if (!r.ig) continue;
-      r.cb.disabled = !!why;
+      r.cb.disabled = !!why || !!r.canceling;
       r.li.title = why;
       if (why) r.cb.checked = false;
     }
@@ -524,10 +534,18 @@ export function createEditor(v, ctx) {
     descriptionText,
     slugText: () => slugOf(slug.value, title.value),
     selected: () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id),
+    cancelPending: () => [...rows.values()].some((r) => r.canceling),
     // 發布方式全套用：[{ page, mode, dt, cross }]
     getPages: () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([page, r]) => ({ page, mode: r.mode.value, dt: r.dt.value, cross: [...r.cross] })),
     getIgCollab: () => ({ enabled: igMerge.checked && pickedIg().length > 0, main: igMain.value, input: igInput.value }),
     openPicker,
+    restorePage(id) {
+      const r = rows.get(id);
+      if (!r) return;
+      r.cb.checked = true;
+      dropTarget(id);
+      summary();
+    },
     setPages(list, collab) {
       if (list.length) v.pagesPicked = true;
       const settings = new Map(list.map((item) => [item.page, item]));

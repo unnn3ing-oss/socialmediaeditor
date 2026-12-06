@@ -21,7 +21,7 @@ const file = (name, src = 'wide') => ({ name, mimeType: 'video/mp4', buffer: fs.
 
 async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, opts = {}) {
   const page = await browser.newPage({ viewport });
-  const errors = [], api = { start: [], retry: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [], igRelease: [] };
+  const errors = [], api = { start: [], retry: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [], igRelease: [], igCancel: [] };
   const igJobs = new Map();   // Instagram 替身：ref:page -> 工作
   const ups = new Map();
   let hold = null;   // 設成 Promise 時，分段請求等它（測試上傳中）
@@ -51,6 +51,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], youtubeSource: opts.youtubeSource, youtubeSources: opts.youtubeSources, ...(opts.taiwanOnly ? { taiwanOnly: true } : {}) });
     if (p === '/fb/video/start') {
       const b = JSON.parse(req.postData()); api.start.push(b);
+      if (opts.startHold) await opts.startHold;
       if (!ups.has(b.uploadId)) ups.set(b.uploadId, { size: b.size, kind: b.kind, name: b.name, pages: {} });
       const u = ups.get(b.uploadId);
       for (const pg of b.pages) if (!u.pages[pg] || ['stopped', 'canceled'].includes(u.pages[pg].state)) u.pages[pg] = { state: 'uploading', next: 0 };
@@ -111,11 +112,18 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/ig/chunk') {
       const id = url.searchParams.get('u'), pg = url.searchParams.get('p'), s = Number(url.searchParams.get('start')), len = req.postDataBuffer().length;
       api.igChunk.push([id, pg, s, len]);
+      if (opts.igHold) await opts.igHold;
       const bad = (opts.igFail || []).find((x) => x.start === s && !x.used);
       if (bad) { bad.used = true; return json({ ok: false, code: bad.code, error: bad.code === 'busy' ? '伺服器暫時忙碌，請稍後再試。' : '需要登入。' }, bad.code === 'busy' ? 503 : 401); }
       const j = igJobs.get(id + ':' + pg); j.next = s + len;
       if (j.next >= j.size) j.state = !j.sent ? 'uploaded' : j.at ? 'scheduled' : 'processing';
       return json({ jobs: [{ ...j, uploaded: j.state === 'uploading' ? j.next : j.size }], next: j.state === 'uploading' ? { start: j.next, end: Math.min(j.next + CH, j.size) } : null });
+    }
+    if (p === '/fb/ig/cancel') {
+      const b = JSON.parse(req.postData()); api.igCancel.push(b);
+      const j = igJobs.get(b.ref + ':' + b.page);
+      if (j && !j.sent) j.state = 'canceled';
+      return json({ jobs: j ? [j] : [], next: null });
     }
     if (p === '/fb/ig/release') {
       const b = JSON.parse(req.postData()); api.igRelease.push(b);
@@ -361,7 +369,7 @@ test('類型判斷；每支各自粉專與排程；套用到全部影片；RD �
   await page.close();
 });
 
-test('上傳中：擋取消粉專、移除影片、切類型；關分頁要確認；停止上傳後可重新上傳', async () => {
+test('上傳中：擋移除影片與切類型；關分頁要確認；停止上傳後可重新上傳', async () => {
   const { page, errors, api, setHold } = await newPage();
   await page.waitForSelector('#app:not([hidden])');
   let release; setHold(new Promise((r) => { release = r; }));
@@ -369,10 +377,6 @@ test('上傳中：擋取消粉專、移除影片、切類型；關分頁要確�
   await pickPage(page, '111');
   await until(() => api.chunk.length >= 1);
   await page.waitForSelector('#stopBtn:not([hidden])');
-  await page.click(`${ED} .pg input[data-page="111"]`);
-  await page.waitForSelector('#toast:not([hidden])');
-  assert.match(await page.textContent('#toast'), /等上傳完成才能取消粉專/);
-  assert.equal(await page.isChecked(`${ED} .pg input[data-page="111"]`), true);
   await page.click('.vq-rm');
   assert.match(await page.textContent('#toast'), /等上傳完成才能移除/);
   assert.equal(await page.locator('.vq-item').count(), 1);
@@ -395,6 +399,87 @@ test('上傳中：擋取消粉專、移除影片、切類型；關分頁要確�
   await until(() => api.drop.length === 1);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('上傳中可取消誤選的 Facebook 粉專，保留其他粉專的上傳與送出', async () => {
+  const { page, api, ups, setHold, errors } = await newPage();
+  let release;
+  setHold(new Promise((resolve) => { release = resolve; }));
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await page.setInputFiles('#fileIn', file('橫式.mp4'));
+    await pickPage(page, '111');
+    await pickPage(page, '222');
+    assert.ok(await until(() => api.chunk.length && ups.get(api.chunk[0][0]).pages['222']));
+    const canceled = page.locator(`${ED} .pg input[data-page="111"]`);
+    await canceled.uncheck();
+    assert.equal(await canceled.isChecked(), false);
+    assert.equal(await canceled.isDisabled(), true);
+    assert.equal(await page.locator(`${ED} .pg input[data-page="222"]`).isEnabled(), true);
+    assert.equal(await page.locator('#sendBtn').isDisabled(), true);
+    assert.equal(api.chunk.length, 1, '只送出當前這段');
+    release();
+    assert.ok(await until(() => api.drop.length === 1));
+    await page.waitForSelector('#stText:has-text("上傳完成")');
+    assert.equal(await canceled.isEnabled(), true);
+    const uploadId = api.start[0].uploadId;
+    assert.deepEqual(api.drop, [{ uploadId, page: '111' }]);
+    assert.deepEqual(Object.values(ups.get(uploadId).pages).map((j) => j.state), ['canceled', 'uploaded']);
+    assert.deepEqual(api.stop, []);
+    await page.click('#sendBtn');
+    assert.ok(await until(() => api.publish.length === 1));
+    assert.deepEqual(api.publish[0].pages.map((entry) => entry.page), ['222']);
+    assert.deepEqual(errors, []);
+  } finally { release(); await page.close(); }
+});
+
+test('上傳中可取消公司影片的 Instagram 預傳，Facebook 仍可完成', async () => {
+  let release;
+  const igHold = new Promise((resolve) => { release = resolve; });
+  const { page, api, errors } = await newPage('admin', undefined, {
+    companyYt: true, youtubeSource: 'https://www.youtube.com/@company/videos', ig: IGA, igHold,
+  });
+  try {
+    await page.getByRole('tab', { name: 'YouTube 影片' }).click();
+    await page.locator('.yt-card').filter({ hasText: '公司影片測試' }).getByRole('button', { name: '＋ 加入排序' }).click();
+    await page.getByRole('tab', { name: '發佈列表' }).click();
+    await pickPage(page, '111');
+    await pickPage(page, 'ig:111');
+    assert.ok(await until(() => api.igChunk.length === 1));
+    const ig = page.locator(`${ED} .pg input[data-page="ig:111"]`);
+    await ig.uncheck();
+    assert.equal(await ig.isChecked(), false);
+    release();
+    assert.ok(await until(() => api.igCancel.length === 1));
+    assert.equal(api.igChunk.length, 1);
+    assert.deepEqual(api.igCancel[0], { ref: api.igStart[0].ref, page: '111' });
+    await page.waitForSelector('#stText:has-text("上傳完成")');
+    await page.click('#sendBtn');
+    assert.ok(await until(() => api.publish.length === 1));
+    assert.deepEqual(api.publish[0].pages.map((entry) => entry.page), ['111']);
+    assert.deepEqual(api.igRelease, []);
+    assert.deepEqual(errors, []);
+  } finally { release(); await page.close(); }
+});
+
+test('開啟上傳工作時取消唯一粉專，待工作回應後不送任何分段', async () => {
+  let release;
+  const startHold = new Promise((resolve) => { release = resolve; });
+  const { page, api, errors } = await newPage('admin', undefined, { startHold });
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await page.setInputFiles('#fileIn', file('橫式.mp4'));
+    await pickPage(page, '111');
+    assert.ok(await until(() => api.start.length === 1));
+    const target = page.locator(`${ED} .pg input[data-page="111"]`);
+    await target.uncheck();
+    assert.equal(await target.isChecked(), false);
+    release();
+    assert.ok(await until(() => api.drop.length === 1 && target.isEnabled()));
+    assert.deepEqual(api.chunk, []);
+    assert.deepEqual(api.stop, []);
+    assert.deepEqual(errors, []);
+  } finally { release(); await page.close(); }
 });
 
 test('送出後上傳請求失敗：重新上傳以原工作續傳', async () => {

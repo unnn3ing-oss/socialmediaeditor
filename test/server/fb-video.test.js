@@ -208,6 +208,42 @@ test('上傳失敗只影響那個粉專；停止上傳送 cancel；drop 只取�
   assert.deepEqual(states(r), [['111', 'failed'], ['222', 'canceled']]);
 });
 
+test('取消單一粉專後重新選取，遲到的舊分段回應不會更新新工作', async (t) => {
+  const arrived = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let starts = 0;
+  const { env, headers } = await setup(t, {
+    'POST video:/111/videos': async (c) => {
+      if (c.body.upload_phase === 'start') {
+        starts++;
+        return { upload_session_id: 'S' + starts, video_id: 'V' + starts, start_offset: '0', end_offset: '4' };
+      }
+      if (c.body.upload_phase === 'transfer') {
+        arrived.resolve();
+        await release.promise;
+        return { start_offset: '4', end_offset: '4' };
+      }
+      return { success: true };
+    },
+    'POST video:/222/videos': (c) => c.body.upload_phase === 'start'
+      ? { upload_session_id: 'S222', video_id: 'V222', start_offset: '0', end_offset: '4' }
+      : { start_offset: '4', end_offset: '4' }
+  });
+  const form = { uploadId: UID, name: 'a.mp4', size: 4, kind: 'video', pages: ['111', '222'] };
+  await call(env, headers, '/fb/video/start', form);
+  const chunk = call(env, headers, '/fb/video/chunk?u=' + UID + '&start=0', undefined, bytes(4));
+  try {
+    await arrived.promise;
+    const canceled = await call(env, headers, '/fb/video/drop', { uploadId: UID, page: '111' });
+    assert.equal(canceled.body.data.jobs[0].state, 'canceled');
+    await call(env, headers, '/fb/video/start', { ...form, pages: ['111'] });
+  } finally { release.resolve(); }
+  const end = await chunk;
+  assert.deepEqual(states(end), [['111', 'uploading'], ['222', 'uploaded']]);
+  assert.equal(end.body.data.jobs[0].videoId, 'V2');
+  assert.equal(end.body.data.jobs[0].uploaded, 0);
+});
+
 test('驗證：start／publish 表單', async () => {
   const { parseStart, parsePublish, timeOkFor } = await vm();
   const ok = { uploadId: UID, name: 'a.mp4', size: 10, kind: 'video', pages: ['111'] };

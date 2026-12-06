@@ -7,7 +7,7 @@
 import { GRAPH_VIDEO, GraphError, graphFetch } from './graph.js';
 import { pageTokens } from './pages.js';
 import { normOpts, STAFF_RE, MAX_LAB_STAFF } from './comment.js';
-import { rows, update, updateIf, finishReady, result, errText, ruploadPart, recoverReelOffset } from './video.js';
+import { rows, updateIf, finishReady, result, errText, ruploadPart, recoverReelOffset } from './video.js';
 import { ensureSettings, cached, forget } from '../core/once.js';
 
 // ---- 設定 ----
@@ -128,7 +128,7 @@ export async function receiveChunkStream(env, request, uploadId, start, len) {
   for (const r of targets) {
     const t = tokens.get(r.page);
     if (t) ready.push([r, t]);
-    else await update(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' });
+    else await updateIf(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' }, 'uploading', start);
   }
   if (!ready.length) { await request.body.cancel().catch(() => {}); await finishReady(env, uploadId); return result(env, uploadId); }
 
@@ -142,8 +142,8 @@ export async function receiveChunkStream(env, request, uploadId, start, len) {
         const d = await sendWith(mp, () => graphFetch(env, GRAPH_VIDEO + '/' + r.page + '/videos', { method: 'POST', headers: { 'Content-Type': mp.type }, body: mp.body, ...mp.init }, t.token));
         const ns = Number(d.start_offset), ne = Number(d.end_offset);
         if (!Number.isFinite(ns) || !Number.isFinite(ne)) throw new GraphError(-1, '臉書沒有回傳下一段位置', 200);
-        if (ns >= r.size || ns === ne) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading');
-        else await updateIf(env, r, { next_start: ns, next_end: ne }, 'uploading');
+        if (ns >= r.size || ns === ne) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
+        else await updateIf(env, r, { next_start: ns, next_end: ne }, 'uploading', start);
       } else {
         const p = rawBody(branch, len);
         await sendWith(p, () => ruploadPart(r, t.token, start, p.body, p.init));
@@ -156,7 +156,7 @@ export async function receiveChunkStream(env, request, uploadId, start, len) {
       if (!(e instanceof GraphError)) throw e;
       if (await recoverReelOffset(env, r, t.token, start, e)) return;
       if (retryable(e)) { retryMsg = retryMsg || errText(e); return; }   // 維持上傳中、位置不動，等前端重送
-      await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', r.kind === 'reel' ? start : undefined);
+      await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', start);
     }
   };
   await Promise.all(ready.map((x, i) => one(x, branches[i])));
