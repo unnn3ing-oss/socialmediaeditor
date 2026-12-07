@@ -24,7 +24,7 @@
 
 ## 測試
 - 新增 `test/server/fb-postlog.test.js` 3 項、`test/fbpost-postlog.test.js` 2 項、`test/postlog-gs.test.js` 3 項（模擬試算表），全數通過。模擬測試抓到並修正「指令碼屬性不存在時 `Number(null)`＝0，不會接續現有序號」的錯誤。
-- `test/e2e/fbpost.e2e.js` 新增 2 項（寫入內容與 RD 位置、失敗與未設定）。
+- `test/e2e/fbpost.e2e.js` 新增 2 項（寫入內容與 RD 位置、失敗與未設定）通過。fbpost／threads／wide 三檔共 95 通過、8 失敗；這 8 項在 main `2899c28` 同樣失敗（第 2、3 則留言、警語留言選單、側邊欄 360px、新增發文位置、幫直出多圖、照片框多張、多圖發多粉專、側邊欄不分步，皆卡在等待元素出現），與本次改動無關。
 - `npm test` 1032 通過，3 項失敗與 main 相同。`node build.js --check` 通過。
 - **未驗證**：真實 Apps Script 與試算表寫入。官方 Apps Script 文件主機在此環境連不上，用到的 API 未逐項核對。
 
