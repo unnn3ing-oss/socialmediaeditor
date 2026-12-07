@@ -56,3 +56,25 @@ test('發文紀錄：沒設定回 postlog_off；Apps Script 失敗回 postlog_fa
   assert.equal(bad.body.code, 'postlog_failed');
   assert.match(bad.body.error, /金鑰不符/);
 });
+
+test('發文紀錄：Threads 列帶 jobId 不轉給 Apps Script，記下格子等發布完成補連結；補連結核對序號', async (t) => {
+  let calls = 0;
+  const { f, env, call } = await setup(t, (c) => (++calls === 1
+    ? { ok: true, results: [{ ok: true, serial: '工具箱-0007', cell: '2026.12!A8' }] }
+    : { ok: true, results: [{ ok: true }] }));
+  const r = await call({ rows: [ROW({ page: '新聞 Threads', postUrl: '', jobId: 'th-111-abc' })] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal('jobId' in f.calls[0].body.rows[0], false, '工作 ID 不寫進試算表');
+  assert.deepEqual(JSON.parse(await env.CACHE.get('postlog:th:th-111-abc')), { cell: '2026.12!A8', serial: '工具箱-0007' });
+  const { postlogLinkJob } = await import('../../server/fb/postlog.js');
+  assert.equal(await postlogLinkJob(env, 'th-111-abc', 'https://evil.test/x'), false, '不是 Threads 網址不補');
+  assert.equal(await postlogLinkJob(env, 'th-111-abc', 'https://www.threads.com/@tvbs/post/ABC123'), true);
+  assert.deepEqual(f.calls.at(-1).body, { token: 'log-token-123456', action: 'link', rows: [{ cell: '2026.12!A8', serial: '工具箱-0007', postUrl: 'https://www.threads.com/@tvbs/post/ABC123' }] });
+  assert.equal(await env.CACHE.get('postlog:th:th-111-abc'), null);
+  // 已經有 Threads 網址（立即發布等到結果）：直接寫，不記
+  const r2 = await call({ rows: [ROW({ page: '新聞 Threads', postUrl: 'https://www.threads.com/@tvbs/post/XYZ', jobId: 'th-111-def' })] });
+  assert.equal(r2.status, 200);
+  assert.equal(await env.CACHE.get('postlog:th:th-111-def'), null);
+  const bad = await call({ rows: [ROW({ jobId: 'a b' })] });
+  assert.equal(bad.status, 400);
+});

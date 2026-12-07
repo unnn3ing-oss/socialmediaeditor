@@ -12,7 +12,10 @@ function fakeBook(sheets) {
       name, rows: rows.map((r) => [...r]), formats: {},
       getName: () => sh.name, setName: (n) => { sh.name = n; return sh; },
       getLastRow: () => sh.rows.length,
-      getRange: (r, c, nr, nc) => ({
+      getRange: (r, c, nr = 1, nc = 1) => ({
+        getValue: () => (sh.rows[r - 1] || [])[c - 1],
+        setValue: (v) => { sh.rows[r - 1][c - 1] = v; },
+        setNumberFormat: (f) => { sh.formats[r + ':' + c] = f; },
         getValues: () => sh.rows.slice(r - 1, r - 1 + nr).map((row) => row.slice(c - 1, c - 1 + nc)),
         setNumberFormats: (f) => { sh.formats[r] = f[0]; },
         setValues: (v) => { sh.rows[r - 1] = v[0]; },
@@ -81,4 +84,13 @@ test('金鑰不符、不支援的動作、太多列都拒絕', () => {
   assert.equal(ctx.postlogHandle_({ token: 'x', action: 'log', rows: [row()] }).ok, false);
   assert.match(ctx.postlogHandle_({ token: 'tk', action: 'add', rows: [row()] }).error, /不支援/);
   assert.equal(ctx.postlogHandle_({ token: 'tk', action: 'log', rows: Array(21).fill(row()) }).ok, false);
+});
+
+test('補連結：序號相符才寫貼文連結（H 欄）；列被刪或換掉回 gone', () => {
+  const { ctx, book } = load({ '2026.12': [HEAD, ['工具箱-0001', '', '新聞 Threads', '', '', '', '', '', '', '']], '空白表單': [HEAD] });
+  const r = ctx.postlogHandle_({ token: 'tk', action: 'link', rows: [{ cell: '2026.12!A2', serial: '工具箱-0001', postUrl: 'https://www.threads.com/@a/post/X' }, { cell: '2026.12!A2', serial: '工具箱-0002', postUrl: 'u' }, { cell: '2026.11!A2', serial: '工具箱-0001', postUrl: 'u' }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(r.results.map((x) => [x.ok, !!x.gone]))), [[true, false], [false, true], [false, true]]);
+  const sh = book.order.find((s) => s.name === '2026.12');
+  assert.equal(sh.rows[1][7], 'https://www.threads.com/@a/post/X');
+  assert.equal(sh.formats['2:8'], '@');
 });

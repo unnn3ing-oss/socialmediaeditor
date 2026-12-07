@@ -1,5 +1,6 @@
 // 發文紀錄試算表：臉書送出成功（立即或排程）就寫一列，序號「工具箱-NNNN」由 Apps Script 編（2026-12-07）
-// 只記臉書粉專（Threads 不記）；先前已送出（dup）不重寫；後端沒設定就略過不顯示
+// 臉書粉專與 Threads 都記；先前已送出（dup）不重寫；後端沒設定就略過不顯示
+// Threads：送出當下還沒有貼文網址，帶 jobId 給後端，發布完成時由後端補「貼文連結」
 import { articleId } from './slug.js';
 
 const cleanLink = (u) => {
@@ -7,13 +8,17 @@ const cleanLink = (u) => {
 };
 const oneLine = (s) => String(s || '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
 const postUrl = (id) => (/^[\w.-]{1,80}$/.test(String(id || '')) ? 'https://www.facebook.com/' + id : '');
+const isThreads = (r) => !!r.threads || String(r.page).startsWith('th:');
+const THREADS_URL = /^https:\/\/(?:www\.)?threads\.(?:com|net)\/@[\w.]{1,40}\/post\/[\w-]{1,40}\/?$/;
 
 // results：/fb/post 的結果；pageOf(id) -> { rd, short }；cells：{ RD 區段代碼: 'yyyy.MM!F123' }
 // 回傳要顯示的文字（陣列）
 export function postlogRows({ results, pageOf, link, title, msg, sentAt, cells = {} }) {
   const rows = [];
   for (const r of results) {
-    if (!r.ok || r.dup || r.threads || String(r.page).startsWith('th:')) continue;
+    if (!r.ok || r.dup) continue;
+    const th = isThreads(r);
+    if (th && !r.jobId) continue;
     const p = pageOf(r.page);
     rows.push({
       page: (p && p.short) || String(r.page),
@@ -22,8 +27,9 @@ export function postlogRows({ results, pageOf, link, title, msg, sentAt, cells =
       title: oneLine(title).slice(0, 300),
       message: String(msg || '').slice(0, 5000),
       link: cleanLink(link),
-      postUrl: postUrl(r.postId),
+      postUrl: th ? (THREADS_URL.test(String(r.permalink || '')) ? r.permalink : '') : postUrl(r.postId),
       rd: (p && p.rd && cells[p.rd]) || '',
+      ...(th ? { jobId: String(r.jobId) } : {}),
     });
   }
   return rows;

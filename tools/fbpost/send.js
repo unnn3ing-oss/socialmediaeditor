@@ -221,7 +221,8 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     const NONE = { lines: [], failed: null, missing: null };
     const rdOut0 = !polls.length || now1.some((r) => r.ok) ? await rd.write({ results: now1, ...rdArgs }) : NONE;   // 只有等結果的 Threads：等結果出來再寫
     // 發文紀錄試算表：臉書送出成功就寫（RD 位置用剛寫入的格子）
-    const logLines = await writePostlog(tb, { results, pageOf: targets.page, link: p.link, title: p.title, msg: p.msg, sentAt, cells: rdOut0.cells || {} });
+    const logArgs = { pageOf: targets.page, link: p.link, title: p.title, msg: p.msg, sentAt };
+    const logLines = await writePostlog(tb, { results: now1, ...logArgs, cells: rdOut0.cells || {} });   // 立即發布的 Threads 等結果出來再寫
     const rdOut = logLines.length ? { ...rdOut0, lines: [...rdOut0.lines, ...logLines] } : rdOut0;
     const timing = { fb: tFb - sentAt, ...(thAll.length ? { th: tTh - tFb } : {}), rd: Date.now() - tTh, total: Date.now() - sentAt };
     const finish = (res, rdx) => {
@@ -240,7 +241,8 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       const fin2 = forRd(fin);
       const rd2 = rdOut.missing || !fin2.some((r) => r.ok && !r.dup) ? NONE : await rd.write({ results: fin2, ...rdArgs });
       const lines = rdOut.lines.length ? rd2.lines.filter((l) => !/^RD：(成功的粉專都沒有設定 RD 區段|先前已送出)/.test(l)) : rd2.lines;
-      return finish(res, { lines: [...rdOut.lines, ...lines], failed: mergeRd(rdOut.failed, rd2.failed), missing: rdOut.missing || rd2.missing });
+      const log2 = await writePostlog(tb, { results: fin2, ...logArgs, cells: rd2.cells || {} });
+      return finish(res, { lines: [...rdOut.lines, ...lines, ...log2], failed: mergeRd(rdOut.failed, rd2.failed), missing: rdOut.missing || rd2.missing });
     })();
     return { ...out, rdPending: [...waiting], tail };   // rdPending 會跟著這則存進 IndexedDB
   }
@@ -283,7 +285,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       let st = null;
       try { st = ((await tb.api.call(`/fb/threads/status?ids=${encodeURIComponent(d.jobId)}`)) || {})[d.jobId]; } catch { /* 下次再問 */ }
       if (!st) continue;
-      if (st.status === 'done') return res({ ok: true, jobId: d.jobId, th: 'done', replyErrors: (st.result && st.result.replyErrors) || [] });
+      if (st.status === 'done') return res({ ok: true, jobId: d.jobId, th: 'done', replyErrors: (st.result && st.result.replyErrors) || [], ...(st.result && st.result.permalink ? { permalink: st.result.permalink } : {}) });
       if (st.status === 'failed' || st.status === 'canceled') return res({ ok: false, jobId: d.jobId, error: st.error || '發布失敗' });
     }
     return res({ ok: true, jobId: d.jobId, th: 'running' });

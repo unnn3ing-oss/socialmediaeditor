@@ -27,3 +27,18 @@ test('沒有成功的臉書粉專：不呼叫後端', async () => {
   assert.deepEqual(out, []);
   assert.equal(called, 0);
 });
+
+test('Threads：有工作 ID 才記，帶 jobId；立即發布完成帶 Threads 網址，排程留空等後端補', async () => {
+  const { postlogRows } = await load();
+  const pg = { 'th:9': { short: '新聞 Threads', rd: 'threads' } };
+  const rows = postlogRows({ ...args([
+    { page: 'th:9', threads: true, ok: true, jobId: 'th-9-a', scheduled: true, at: 1765100000, th: 'queued' },
+    { page: 'th:9', threads: true, ok: true, jobId: 'th-9-b', th: 'done', permalink: 'https://www.threads.com/@tvbs/post/ABC' },
+    { page: 'th:9', threads: true, ok: true, dup: true },
+    { page: 'th:9', threads: true, ok: false, jobId: 'th-9-c' },
+  ]), pageOf: (id) => pg[id], cells: { threads: '2026.12!X5' } });
+  assert.deepEqual(rows.map((r) => [r.page, r.at, r.postUrl, r.rd, r.jobId]), [
+    ['新聞 Threads', 1765100000, '', '2026.12!X5', 'th-9-a'],
+    ['新聞 Threads', Math.floor(Date.UTC(2026, 11, 7, 1, 0, 0) / 1000), 'https://www.threads.com/@tvbs/post/ABC', '2026.12!X5', 'th-9-b'],
+  ]);
+});

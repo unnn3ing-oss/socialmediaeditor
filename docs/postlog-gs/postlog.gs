@@ -2,6 +2,8 @@
 // 綁在「發文紀錄」試算表（擴充功能 → Apps Script），整份貼上、設指令碼屬性 TOKEN、部署成網頁應用程式（誰可以存取：所有人）。
 // 後端 toolbox-api 的 POST /fb/postlog 補 token 後轉來：{ token, action:'log', rows:[{ page, at, articleId, title, message, link, postUrl, rd, by }] }
 // 回傳 { ok:true, results:[{ ok, serial, cell }] }
+// Threads 發布完成補連結：{ token, action:'link', rows:[{ cell:'2026.12!A5', serial:'工具箱-0005', postUrl }] }
+//   該列 A 欄還是同一個序號才寫 H 欄（貼文連結）；列被刪掉或移動回 { ok:false, gone:true }
 //
 // 規則
 // - 分頁：依發文時間（台北）的「yyyy.MM」，沒有就複製「空白表單」並改名，放最前面。
@@ -22,6 +24,7 @@ function doPost(e) {
 function postlogHandle_(body) {
   var token = String(PropertiesService.getScriptProperties().getProperty('TOKEN') || '').trim();
   if (!token || body.token !== token) return { ok: false, error: '金鑰不符' };
+  if (body.action === 'link') return postlogLink_(body.rows);
   if (body.action !== 'log') return { ok: false, error: '不支援的動作' };
   var rows = body.rows;
   if (!rows || !rows.length || rows.length > 20) return { ok: false, error: '沒有要寫的資料' };
@@ -56,6 +59,25 @@ function postlogHandle_(body) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function postlogLink_(rows) {
+  if (!rows || !rows.length || rows.length > 20) return { ok: false, error: '沒有要寫的資料' };
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), results = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var m = /^(.+)!A(\d+)$/.exec(String(r.cell || ''));
+    var sh = m && ss.getSheetByName(m[1]);
+    if (!sh || Number(m[2]) > sh.getLastRow() || String(sh.getRange(Number(m[2]), 1).getValue()) !== String(r.serial || '')) {
+      results.push({ ok: false, gone: true, error: '找不到這一列（序號不符）' });
+      continue;
+    }
+    var cell = sh.getRange(Number(m[2]), 8);
+    cell.setNumberFormat('@');
+    cell.setValue(String(r.postUrl || ''));
+    results.push({ ok: true });
+  }
+  return { ok: true, results: results };
 }
 
 // 指令碼屬性的計數：沒設定或不是整數回 null（Number(null) 會變 0，不能直接用）

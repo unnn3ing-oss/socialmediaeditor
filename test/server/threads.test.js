@@ -119,6 +119,7 @@ const threadsFake = (extra = {}) => {
     if (c.method === 'POST' && c.path === '/v1.0/me/threads') return { id: 'C' + ++n };
     if (c.method === 'POST' && c.path === '/v1.0/me/threads_publish') return { id: 'P' + c.params.creation_id };
     if (c.method === 'GET' && /^\/v1\.0\/C/.test(c.path)) return { status: 'FINISHED' };
+    if (c.method === 'GET' && /^\/v1\.0\/P/.test(c.path) && c.params.fields === 'permalink') return { permalink: 'https://www.threads.com/@tbx/post/' + c.path.slice(6) };
     throw new Error('unexpected ' + c.method + c.path);
   };
 };
@@ -131,6 +132,7 @@ test('發文工作：文字貼文→連結回覆→警語→第 2 則，每則 r
   assert.equal(job.status, 'done');
   assert.equal(job.result.postId, 'PC1');
   assert.equal(job.result.replies, 3);
+  assert.equal(job.result.permalink, 'https://www.threads.com/@tbx/post/PC1', '完成時查貼文網址（發文紀錄用）');
   const creates = f.calls.filter((c) => c.method === 'POST' && c.path === '/v1.0/me/threads');
   assert.equal(creates[0].params.media_type, 'TEXT'); assert.equal(creates[0].params.text, '你好');
   assert.equal(creates[0].params.reply_to_id, undefined);
@@ -326,4 +328,22 @@ test('解除安裝／刪除回呼：簽章對才刪帳號；刪除回 url＋conf
   await addAccount(env, '555');
   assert.equal((await post('/threads/uninstall', sig + '.' + payload)).status, 200);
   assert.equal((await listAccounts(env)).length, 0);
+});
+
+test('發文紀錄：Threads 發布完成時補上送出時寫的那一列的貼文連結；沒有紀錄不呼叫', async (t) => {
+  await load();
+  const GAS = 'https://script.google.com/macros/s/AKfy_log-456/exec';
+  const env = mkEnv({ POSTLOG_URL: GAS, POSTLOG_TOKEN: 'log-token' }); await addAccount(env);
+  const links = [];
+  const f = stub((c) => (c.path.includes('/macros/') ? (links.push(c), { ok: true, results: [{ ok: true }] }) : threadsFake()(c)));
+  t.after(f.restore);
+  const job0 = mkJob({ account: '111', username: 'tbx', text: '你好', images: [], replies: [] });
+  await env.CACHE.put('postlog:th:' + job0.id, JSON.stringify({ cell: '2026.12!A9', serial: '工具箱-0009' }));
+  const job = await drive(env, job0);
+  assert.equal(job.status, 'done');
+  assert.equal(links.length, 1);
+  assert.equal(await env.CACHE.get('postlog:th:' + job0.id), null, '補完清掉');
+  const again = await drive(env, mkJob({ account: '111', username: 'tbx', text: '再一則', images: [], replies: [] }));
+  assert.equal(again.status, 'done');
+  assert.equal(links.length, 1, '沒有紀錄就不補');
 });
