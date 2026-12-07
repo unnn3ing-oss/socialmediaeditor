@@ -2868,6 +2868,69 @@ super8FillBtn.addEventListener('click', async () => {
   }
 });
 
+const super8CreateBtn = document.getElementById('super8CreateBtn');
+const super8Dialog = document.getElementById('super8DraftDialog');
+const super8Target = document.getElementById('super8Target');
+const super8DraftName = document.getElementById('super8DraftName');
+let super8Mode;
+function templateProblem() {
+  const slots = mode === 'news' ? 6 : 4;
+  for (const [i, pg] of pages.entries()) {
+    if (pageMissingReport(pg).length || pg.cards.filter((card) => pushLink(card.url)).length !== slots) {
+      return `請先補齊第 ${i + 1} 頁的圖片、標題與 ${slots} 則網址。`;
+    }
+  }
+  return '';
+}
+super8CreateBtn.addEventListener('click', () => {
+  if (!isLocked() || super8CreateBtn.disabled || !['news', 'ent'].includes(mode)) return;
+  const problem = templateProblem();
+  if (problem) { statusEl.show(problem, 'error'); return; }
+  super8Mode = mode;
+  const slots = mode === 'news' ? 6 : 4;
+  document.getElementById('super8DraftSlots').textContent = `${L().name} · 兩張圖卡，各 ${slots} 則網址已齊全。`;
+  try { super8Target.value = localStorage.getItem('tbx.linepush.s8.' + mode) || ''; } catch { super8Target.value = ''; }
+  super8DraftName.value = '';
+  super8Dialog.showModal();
+});
+document.getElementById('super8Cancel').onclick = () => super8Dialog.close();
+document.getElementById('super8DraftForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const url = new URL(super8Target.value);
+  if (url.origin !== 'https://console.no8.io' || !/^\/broadcast\/[A-Za-z0-9_-]{4,40}\/?$/.test(url.pathname)
+      || url.username || url.password || url.search || url.hash) {
+    super8Target.setCustomValidity('請貼上 Super8 的群發列表網址。');
+    super8Target.reportValidity();
+    return;
+  }
+  const draftName = super8DraftName.value.trim();
+  if (!draftName) { super8DraftName.focus(); return; }
+  const target = url.href;
+  try { localStorage.setItem('tbx.linepush.s8.' + super8Mode, target); } catch { /* 仍可建立這次草稿 */ }
+  super8Dialog.close();
+  const back = fx.restLabel(super8CreateBtn);
+  fx.busy(super8CreateBtn, '準備兩張圖卡');
+  try {
+    await ensureAssetsReady();
+    if (!isLocked() || mode !== super8Mode || templateProblem()) throw new Error('圖卡已變更，請重新檢查兩頁。');
+    const cards = await Promise.all(pages.map(async (pg) => {
+      const off = renderPageToOffscreen(pg, 'final');
+      const { width, height } = off;
+      const areas = super8Areas(pg, width, height);
+      return { image: await super8Jpeg(off), width, height, areas };
+    }));
+    fx.busy(super8CreateBtn, '建立 Super8 草稿中');
+    const result = await tb.ext.call('linepush.super8_create_draft', { target, name: draftName, mode: super8Mode, cards }, { timeout: 145000 });
+    if (result?.saved !== true) throw new Error('無法確認草稿結果，請先查看 Super8。');
+    statusEl.show(`已儲存 Super8 草稿「${draftName}」。`, 'success');
+    fx.ok(super8CreateBtn, '草稿已儲存', back);
+  } catch (error) {
+    statusEl.show(error.code === 'unknown_op' ? '請更新小編工具箱外掛後再試。' : error.message, 'error');
+    fx.fail(super8CreateBtn, back);
+  }
+});
+super8Target.addEventListener('input', () => super8Target.setCustomValidity(''));
+
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* 使用舊版複製方式 */ }
   const input = document.createElement('textarea');
@@ -3113,6 +3176,7 @@ function syncDockContext() {
   if (blank) next.dataset.tip = NEXT_BLANK_TIP; else delete next.dataset.tip;
   $('downloadJpgBtn').hidden = !(checking && pageIsEdited(activePage()));
   super8FillBtn.hidden = $('downloadJpgBtn').hidden;
+  super8CreateBtn.hidden = super8FillBtn.hidden || !['news', 'ent'].includes(mode);
   const super8Blocked = super8FillBtn.hidden ? '' : super8BlockReason(activePage());
   super8FillBtn.classList.toggle('is-disabled', Boolean(super8Blocked));
   super8FillBtn.setAttribute('aria-disabled', String(Boolean(super8Blocked)));

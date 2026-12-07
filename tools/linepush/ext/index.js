@@ -1,4 +1,5 @@
 import { _saveDraft } from './super8-editor.js';
+import { _createDraft } from './super8-template.js';
 
 const ORIGIN = 'https://console.no8.io';
 const ACCESS = { origins: [ORIGIN + '/*'] };
@@ -60,5 +61,63 @@ export async function super8_save_draft(input, sender) {
     return fail('super8_editor', '無法確認 Super8 是否已儲存草稿。請先查看 Super8 草稿，確認後再重試。');
   } finally {
     activeTabs.delete(tab.id);
+  }
+}
+
+export function _templatePayload(input) {
+  const { target, name, mode, cards } = input || {};
+  if (typeof target !== 'string' || target.length > 150 || !URL.canParse(target)) return null;
+  const url = new URL(target);
+  const match = /^\/broadcast\/([A-Za-z0-9_-]{4,40})\/?$/.exec(url.pathname);
+  if (url.origin !== ORIGIN || url.username || url.password || !match || url.search || url.hash) return null;
+  const slots = mode === 'news' ? 6 : mode === 'ent' ? 4 : 0;
+  if (!slots || typeof name !== 'string' || !name.trim() || name.length > 80 || /[\x00-\x1f]/.test(name)
+      || !Array.isArray(cards) || cards.length !== 2) return null;
+  const checked = cards.map(_validatePayload);
+  if (checked.some((card) => !card || card.areas.length !== slots)) return null;
+  return { org: match[1], name: name.trim(), cards: checked.map((card) => ({ image: card.image, urls: card.areas.map(({ url }) => url) })) };
+}
+
+let creatingTemplateDraft = false;
+export async function super8_create_draft(input, sender) {
+  const address = URL.canParse(sender?.url) ? new URL(sender.url) : null;
+  if (address?.origin !== SOURCE_ORIGIN || ![SOURCE_PATH, SOURCE_PATH + 'index.html'].includes(address.pathname)
+      || !Number.isInteger(sender?.tab?.id)) return fail('forbidden', '請從小編工具箱的 LINE 推播使用。');
+  const payload = _templatePayload(input);
+  if (!payload) return fail('bad_request', '請確認群發列表網址、名稱及兩頁的完整圖卡和網址。');
+  if (creatingTemplateDraft) return fail('super8_busy', '正在建立 Super8 草稿，請稍候。');
+  creatingTemplateDraft = true;
+  let tab;
+  try {
+    if (!await chrome.permissions.contains(ACCESS)) {
+      await chrome.tabs.create({ url: chrome.runtime.getURL('tools/linepush/super8-access.html'), windowId: sender.tab.windowId });
+      return fail('super8_permission', '請在新分頁完成首次授權，再回 LINE 推播開始建立草稿。');
+    }
+    const url = ORIGIN + '/broadcast/' + payload.org;
+    tab = await chrome.tabs.create({ url, windowId: sender.tab.windowId });
+    if (!Number.isInteger(tab?.id)) return fail('super8_tab', '無法開啟 Super8 群發分頁。');
+    activeTabs.add(tab.id);
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const current = await chrome.tabs.get(tab.id);
+      if (current.status === 'complete' && current.url) {
+        const destination = new URL(current.url);
+        if (destination.origin === ORIGIN && destination.pathname.replace(/\/$/, '') === new URL(url).pathname) {
+          const [response] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: _createDraft, args: [payload] });
+          return response?.result?.saved === true ? { ok: true, data: { saved: true } }
+            : fail('super8_draft', response?.result?.message || '無法確認草稿結果，請先查看 Super8。');
+        }
+        if (destination.origin === ORIGIN && /\/login(?:\/|$)/.test(destination.pathname)) {
+          return fail('super8_login', '請先登入 Super8，再回 LINE 推播重新建立草稿。');
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return fail('super8_tab', '指定的 Super8 群發列表未載入，請檢查登入和權限。');
+  } catch {
+    return fail('super8_draft', '無法確認草稿結果，請先查看 Super8，再決定是否重試。');
+  } finally {
+    if (tab?.id != null) activeTabs.delete(tab.id);
+    creatingTemplateDraft = false;
   }
 }

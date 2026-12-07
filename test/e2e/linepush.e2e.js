@@ -218,6 +218,9 @@ test('Super8：送出本頁 JPG 與各格 UTM，確認草稿回覆後才顯示�
     await setLine(t.frame, i, '第二行', 1);
   }
   await t.frame.click('#nextStepBtn');
+  await t.frame.click('#super8CreateBtn');
+  await t.frame.waitForFunction(() => /請先補齊第/.test(document.querySelector('#statusToast').textContent));
+  assert.equal(await t.frame.locator('#super8DraftDialog').isVisible(), false);
   const box = await action.boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 400 && box.height >= 44);
   await action.click();

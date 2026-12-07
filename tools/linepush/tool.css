@@ -656,3 +656,15 @@ canvas {
   .dock-pop .dock-colors { display: flex; gap: 16px; }
   .dock-pop .dock-colors[hidden] { display: none; }
 }
+
+#super8DraftDialog {
+  width: min(520px, calc(100% - 32px));
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-card, 16px);
+  padding: var(--space-6, 24px);
+}
+#super8DraftDialog::backdrop { background: #0f172a80; }
+#super8DraftDialog label { display: grid; gap: 8px; margin-block: 16px; }
+#super8DraftDialog input, .super8-draft-actions button { min-height: 44px; }
+.super8-draft-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }

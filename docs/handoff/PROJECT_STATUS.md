@@ -4,7 +4,9 @@
 
 ## 目前進度
 
-- **Super8 編輯頁右側欄已交接**。群發名稱、快速回覆與推播通知的互動預覽待確認，雙頁自動代填保留在本機工作區。此次提交僅更新文件。[Super8 交接](docs/handoff/2026-12-06-video-youtube-super8.md)。
+- **帶入 S8 建立草稿**。外掛 3.60 自動開啟指定的 Super8 群發列表，依範本更新兩張圖卡及連結，只儲存草稿。31 項相關測試通過，正式 Super8 待登入實測。[交接](docs/handoff/2026-12-06-video-youtube-super8.md)。
+
+- **Super8 編輯頁右側欄已交接**。群發名稱、快速回覆與推播通知的互動預覽待確認。[Super8 交接](docs/handoff/2026-12-06-video-youtube-super8.md)。
 
 - **Super8 自動開頁代填待接續**。已補記同事工具的實際操作與附件參考，目標是同一次操作開啟群發頁、帶入兩張圖卡與連結，最後只儲存草稿。自動開頁代填尚未實作。[Super8 交接](docs/handoff/2026-12-06-video-youtube-super8.md)
 

@@ -50,3 +50,34 @@ test('Super8 只接受 LINE 推播、選用網站權限及同視窗唯一目標'
     assert.ok(seen.some((entry) => entry.target?.tabId === 12 && entry.args[0].areas[0].url === line.areas[0].url));
   } finally { delete globalThis.chrome; }
 });
+
+test('Super8 雙頁草稿固定開啟目標組織，登入頁不注入', async () => {
+  const { _templatePayload, super8_create_draft } = await import('../tools/linepush/ext/index.js');
+  const areas = Array.from({ length: 4 }, (_, i) => ({ ...line.areas[0], x: i * 250, width: 250 }));
+  const target = 'https://console.no8.io/broadcast/mock-org';
+  const input = { target, name: '群發草稿', mode: 'ent', cards: [{ ...line, areas }, { ...line, areas }] };
+  assert.equal(_templatePayload(input).cards.length, 2);
+  assert.equal(_templatePayload({ ...input, cards: input.cards.slice(1) }), null);
+  assert.equal(_templatePayload({ ...input, target: target + '/create' }), null);
+  let current = 'https://console.no8.io/login', injected = 0;
+  globalThis.chrome = {
+    permissions: { contains: async () => true },
+    tabs: {
+      create: async (options) => { assert.deepEqual(options, { url: target, windowId: 3 }); return { id: 11 }; },
+      get: async () => ({ status: 'complete', url: current }),
+    },
+    scripting: { executeScript: async ({ target: tab, args }) => {
+      assert.equal(tab.tabId, 11);
+      assert.equal(args[0].org, 'mock-org');
+      injected++;
+      return [{ result: { saved: true } }];
+    } },
+  };
+  try {
+    assert.equal((await super8_create_draft(input, source)).code, 'super8_login');
+    assert.equal(injected, 0);
+    current = target;
+    assert.deepEqual(await super8_create_draft(input, source), { ok:true, data:{ saved:true } });
+    assert.equal(injected, 1);
+  } finally { delete globalThis.chrome; }
+});

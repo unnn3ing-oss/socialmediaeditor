@@ -188,3 +188,60 @@ for (const [scenario, message, confirmed] of [
       assert.deepEqual(await page.evaluate(() => window.actions), { confirm: confirmed, save: 0, send: 0, schedule: 0 });
     }));
 }
+
+test('Super8 新分頁範本：兩張圖依序帶入，格數不符時不儲存，也不發送', async () => {
+  const { _createDraft } = await import('../../tools/linepush/ext/super8-template.js');
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    const jpeg = await page.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]);
+    await page.route(ORIGIN + '/**', (route) => route.fulfill({ contentType: 'text/html', body: `
+      <meta charset="utf-8">
+      <main><article>已發送 多則訊息<button class="linglong-actions-button">操作</button></article></main>
+      <script>
+        window.actions = { draft:0, send:0, schedule:0 };
+        const main = document.querySelector('main');
+        const wrong = location.search.includes('wrong');
+        main.querySelector('button').onclick = () => {
+          const menu = document.createElement('button');
+          menu.setAttribute('role','menuitem');
+          menu.textContent = '複製群發訊息';
+          main.append(menu);
+          menu.onclick = () => {
+            history.replaceState(null,'','/broadcast/mock-org/create');
+            main.innerHTML = '<input placeholder="請輸入群發訊息名稱"><input placeholder="編輯圖文訊息"><input placeholder="編輯圖文訊息"><button>儲存草稿</button><button>立即發送</button><button>排程</button>';
+            const buttons = main.querySelectorAll('button');
+            buttons[0].onclick = () => { actions.draft++; history.replaceState(null,'','/broadcast/mock-org/create/MOCK1234'); };
+            buttons[1].onclick = () => actions.send++;
+            buttons[2].onclick = () => actions.schedule++;
+            [...main.querySelectorAll('input')].slice(1).forEach((el,index) => el.onclick = () => {
+              const dlg = document.createElement('section');
+              dlg.setAttribute('role','dialog');
+              dlg.innerHTML = '<img alt="Background" src="/before.jpg"><input type="file">' + '<input placeholder="輸入 URL">'.repeat(wrong && index === 1 ? 3 : 4) + '<button>確認</button>';
+              document.body.append(dlg);
+              const pic = dlg.querySelector('img');
+              dlg.querySelector('input[type=file]').onchange = () => { pic.src = '/after-' + index + '.jpg'; };
+              dlg.querySelector('button').onclick = () => {
+                main.append(pic);
+                dlg.querySelectorAll('input[placeholder="輸入 URL"]').forEach(input => {
+                  const a = document.createElement('a'); a.href=input.value; a.textContent='預覽'; main.append(a);
+                });
+                dlg.remove();
+              };
+            });
+          };
+        };
+      </script>` }));
+    await page.route('**/*.jpg', (route) => route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(jpeg,'base64') }));
+    const cards = [0, 1].map((page) => ({
+      image: jpeg, urls: Array.from({ length: 4 }, (_, i) => 'https://example.test/' + page + '/' + i)
+    }));
+    for (const wrong of [false, true]) {
+      await page.goto(ORIGIN + '/broadcast/mock-org' + (wrong ? '?wrong' : ''));
+      const result = await page.evaluate(_createDraft, { org:'mock-org', name:'測試草稿', cards });
+      assert.equal(result.saved, !wrong, result.message);
+      if (wrong) assert.match(result.message, /熱區格數不符/);
+      assert.deepEqual(await page.evaluate(() => window.actions), { draft: wrong ? 0 : 1, send:0, schedule:0 });
+    }
+  } finally { await browser.close(); }
+});

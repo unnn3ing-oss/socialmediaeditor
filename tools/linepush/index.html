@@ -108,7 +108,8 @@
     <button type="button" class="primary" id="nextStepBtn">下一步：畫面檢查 →</button>
     <button type="button" class="light" id="downloadJpgBtn" hidden>下載這張</button>
     <button type="button" class="primary" id="downloadAllBtn" hidden>全部下載</button>
-    <button type="button" class="primary" id="super8FillBtn" title="先在 Super8 填寫群發名稱並開啟空白圖文訊息" hidden>存成 Super8 草稿</button>
+    <button type="button" class="primary" id="super8CreateBtn" hidden>帶入 S8 建立草稿</button>
+    <button type="button" class="primary" id="super8FillBtn" title="先在 Super8 填寫群發名稱並開啟空白圖文訊息" hidden>代填已開啟的 Super8</button>
     <div class="dl-confirm" id="dlConfirm" role="dialog" aria-label="下載前確認" hidden>
       <div class="dl-confirm-text">已確認無錯字、圖片無露白？</div>
       <div class="dl-confirm-actions">
@@ -169,5 +170,17 @@
 </div>
 
 <script type="module" src="tool.js"></script>
+<dialog id="super8DraftDialog" aria-labelledby="super8DraftTitle">
+  <form id="super8DraftForm">
+    <h2 id="super8DraftTitle">帶入 S8 建立群發草稿</h2>
+    <p id="super8DraftSlots"></p>
+    <label>目標粉專的 Super8 群發列表網址
+      <input id="super8Target" type="url" required maxlength="150" placeholder="https://console.no8.io/broadcast/…">
+    </label>
+    <label>群發訊息名稱<input id="super8DraftName" required maxlength="80"></label>
+    <p>開啟新分頁，複製相符的群發範本，更新兩張圖卡與連結，最後儲存草稿。發送時間沿用範本。</p>
+    <div class="super8-draft-actions"><button type="button" id="super8Cancel">取消</button><button type="submit" class="primary">開始帶入 S8 建立草稿</button></div>
+  </form>
+</dialog>
 </body>
 </html>
