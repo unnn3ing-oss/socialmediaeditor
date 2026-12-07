@@ -379,7 +379,7 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
     function openDialog(entry) {
       const dlg = document.createElement('div');
       dlg.setAttribute('role', 'dialog');
-      dlg.innerHTML = '<h2>圖文訊息</h2><div class="layouts"><div><svg><rect></rect></svg></div><div><svg><rect></rect><text><tspan>自訂</tspan></text></svg></div></div>'
+      dlg.innerHTML = '<h2>圖文訊息</h2><div class="layouts">' + '<div><svg><rect></rect></svg></div>'.repeat(4) + '<div><svg><rect></rect><text><tspan>自訂</tspan></text></svg></div></div>'
         + '<p class="hint">請上傳尺寸為 1040 x 1040 的 jpeg/png 圖片</p><div id="MenuContent-content"></div><input type="file" hidden accept=".jpg,.jpeg,.png">'
         + '<div class="rows"></div><button type="button">取消</button><button type="button" class="ok" disabled>確認</button>';
       document.body.append(dlg);
@@ -415,6 +415,13 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
       boxes.push({ top: 0, left: 0, width: 320, height: 320 });
       render();
       dlg.querySelector('.layouts').lastChild.onclick = () => { dlg.querySelector('.hint').textContent = '請上傳寬度為 1040，高度為 520~2080 內的 jpeg/png 圖片'; };
+      // 內建四格版型：Super8 自己放好左上、右上、左下、右下四個框（沒有「刪除連結範圍」）
+      dlg.querySelector('.layouts').children[3].onclick = () => {
+        window.actions.layouts = (window.actions.layouts || 0) + 1;
+        boxes.splice(0, boxes.length, ...[0, 1, 2, 3].map((i) => ({ left: (i % 2) * 160, top: Math.floor(i / 2) * 160, width: 160, height: 160 })));
+        render();
+        surface.querySelectorAll('.MenuContentBox-delete').forEach((el) => el.remove());
+      };
       dlg.querySelector('input[type=file]').onchange = ({ target }) => {
         (window.fileNames ||= []).push(target.files[0].name);
         const img = document.createElement('img');
@@ -508,5 +515,36 @@ test('Super8 新增群發：兩則自訂圖文訊息畫好熱區、填網址、�
     assert.equal(stopped.saved, false);
     assert.match(stopped.message, /無法改成「輸入 URL」/);
     assert.deepEqual(await page.evaluate(() => [actions.save, actions.send]), [0, 0]);
+  } finally { await browser.close(); }
+});
+
+test('Super8 新增群發：娛樂 1040×1040 四格直接選內建四格版型，不畫框，填四格網址後儲存草稿', async () => {
+  const { _composeDraft } = await import('../../tools/linepush/ext/super8-compose.js');
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const jpeg = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1040; canvas.height = 1040;
+      canvas.getContext('2d').fillRect(0, 0, 1040, 1040);
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    await page.route(ORIGIN + '/**', (route) => /\.jpg$/.test(route.request().url())
+      ? route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(jpeg, 'base64') })
+      : route.fulfill({ contentType: 'text/html', body: composePage }));
+    const cards = [0, 1].map((p) => ({ image: jpeg, width: 1040, height: 1040, areas: [0, 1, 2, 3].map((i) => ({
+      x: (i % 2) * 520, y: Math.floor(i / 2) * 520, width: 520, height: 520, url: 'https://ent.example.com/' + (p * 4 + i + 1),
+    })) }));
+    await page.goto(ORIGIN + '/broadcast/mock-org');
+    const result = await page.evaluate(_composeDraft, { org: 'mock-org', orgName: '', name: '261207晚', cards, notice: '', quickReplies: [] });
+    assert.deepEqual(result, { saved: true }, result.message);
+    const state = await page.evaluate(() => ({ actions: window.actions, links: [...document.querySelectorAll('#preview a')].map((a) => a.href),
+      qrOn: document.querySelector('#qrOn').checked, notice: document.querySelectorAll('.public-DraftEditor-content')[0].innerText.trim() }));
+    assert.equal(state.actions.layouts, 2, '兩則都選內建四格版型');
+    assert.deepEqual(state.actions.boxes, [], '沒有自己畫框');
+    assert.deepEqual(state.links, cards.flatMap((c) => c.areas.map((a) => a.url)));
+    assert.deepEqual([state.actions.save, state.actions.send], [1, 0]);
+    assert.equal(state.qrOn, false, '沒填快速回覆就不開');
+    assert.equal(state.notice, '', '推播通知留空不填');
   } finally { await browser.close(); }
 });

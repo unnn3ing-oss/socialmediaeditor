@@ -119,9 +119,20 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
     const dialog = await wait(modal);
     if (!dialog) return fail('無法確認圖文訊息編輯視窗，草稿尚未儲存。');
 
-    // 3a. 版型選「自訂」（才可上傳 1040 寬、520～2080 高的圖片並自行畫框）
+    // 3a. 版型：1040×1040 平均切四格（娛樂）直接選內建四格版型（第 4 個），其餘選「自訂」自行畫框
+    //     （自訂才可上傳 1040 寬、520～2080 高的圖片）
+    const quarters = card.width === 1040 && card.height === 1040 && card.areas.length === 4
+      && card.areas.every((a, i) => Math.abs(a.x - (i % 2) * 520) <= 1 && Math.abs(a.y - Math.floor(i / 2) * 520) <= 1
+        && Math.abs(a.width - 520) <= 1 && Math.abs(a.height - 520) <= 1);
     const custom = one(find(dialog, 'svg').filter((svg) => text(svg) === '自訂'))?.parentElement;
-    if (!custom || !click(custom) || !await wait(() => /520\s*~\s*2080/.test(dialog.textContent))) {
+    const tiles = custom ? [...custom.parentElement.children] : [];
+    if (tiles.length !== 5 || tiles[4] !== custom) return fail('圖文訊息的版型選項和預期不同，草稿尚未儲存。');
+    if (quarters) {
+      if (!click(tiles[3]) || !await wait(() => /1040\s*x\s*1040/.test(dialog.textContent)
+          && [0, 1, 2, 3].every((i) => dialog.querySelector('#action-setting-' + i)) && !dialog.querySelector('#action-setting-4'))) {
+        return fail('無法選擇內建四格版型，草稿尚未儲存。');
+      }
+    } else if (!click(custom) || !await wait(() => /520\s*~\s*2080/.test(dialog.textContent))) {
       return fail('圖文訊息找不到「自訂」版型，草稿尚未儲存。');
     }
     // 3b. 上傳背景圖片（Super8 檔名只收中文、英文、數字）
@@ -141,30 +152,33 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
     if (!photo) return fail('背景圖片上傳未完成，草稿尚未儲存。');
     uploaded.push(photo.src);
     await sleep(300);
-    // 3c. 清掉預設框，依圖卡格子畫框（預覽座標四捨五入，相鄰格共用邊線，不重疊也不留縫）
-    for (const box of boxes(surface)) if (text(box.del) === '刪除連結範圍') box.del.click();
-    if (!await wait(() => boxes(surface).length === 0, 3000)) return fail('無法清除預設的連結範圍，草稿尚未儲存。');
-    surface.scrollIntoView({ block: 'center' });
-    await sleep(200);
-    const scale = surface.clientWidth / card.width;
-    for (const [i, area] of card.areas.entries()) {
-      const x1 = Math.round(area.x * scale), y1 = Math.round(area.y * scale);
-      const x2 = Math.min(surface.clientWidth, Math.round((area.x + area.width) * scale));
-      const y2 = Math.min(surface.clientHeight, Math.round((area.y + area.height) * scale));
-      const rect = surface.getBoundingClientRect();
-      // 從格子左上角拖到右下角；用內縮半格的點確認起點沒被既有的框蓋住
-      // 滑鼠座標是整數像素，視窗座標四捨五入後誤差不超過 1 個預覽像素（下方再核對 ±2）
-      const sx = Math.round(rect.left + x1), sy = Math.round(rect.top + y1), ex = Math.round(rect.left + x2), ey = Math.round(rect.top + y2);
-      const target = document.elementFromPoint(sx + 0.5, sy + 0.5);
-      if (!target || !surface.contains(target) || target.closest('.MenuContentBox-delete')
-          || boxes(surface).some((b) => b.inner.contains(target))) return fail(`第 ${index + 1} 頁第 ${i + 1} 格的位置被擋住，草稿尚未儲存。`);
-      mouse(target, 'mousedown', sx, sy);
-      for (const step of [0.25, 0.5, 0.75, 1]) mouse(target, 'mousemove', sx + (ex - sx) * step, sy + (ey - sy) * step);
-      mouse(target, 'mouseup', ex, ey);
-      const drawn = await wait(() => boxes(surface).length === i + 1 && boxes(surface)[i], 3000);
-      if (!drawn || Math.abs(drawn.left - x1) > 2 || Math.abs(drawn.top - y1) > 2
-          || Math.abs(drawn.width - (x2 - x1)) > 2 || Math.abs(drawn.height - (y2 - y1)) > 2) {
-        return fail(`第 ${index + 1} 頁第 ${i + 1} 格的連結範圍畫得不準，草稿尚未儲存。`);
+    // 3c. 自訂版型：清掉預設框，依圖卡格子畫框（預覽座標四捨五入，相鄰格共用邊線，不重疊也不留縫）
+    //     內建四格版型的框由 Super8 決定（左上、右上、左下、右下），和圖卡四格一致，不用畫
+    if (!quarters) {
+      for (const box of boxes(surface)) if (text(box.del) === '刪除連結範圍') box.del.click();
+      if (!await wait(() => boxes(surface).length === 0, 3000)) return fail('無法清除預設的連結範圍，草稿尚未儲存。');
+      surface.scrollIntoView({ block: 'center' });
+      await sleep(200);
+      const scale = surface.clientWidth / card.width;
+      for (const [i, area] of card.areas.entries()) {
+        const x1 = Math.round(area.x * scale), y1 = Math.round(area.y * scale);
+        const x2 = Math.min(surface.clientWidth, Math.round((area.x + area.width) * scale));
+        const y2 = Math.min(surface.clientHeight, Math.round((area.y + area.height) * scale));
+        const rect = surface.getBoundingClientRect();
+        // 從格子左上角拖到右下角；用內縮半格的點確認起點沒被既有的框蓋住
+        // 滑鼠座標是整數像素，視窗座標四捨五入後誤差不超過 1 個預覽像素（下方再核對 ±2）
+        const sx = Math.round(rect.left + x1), sy = Math.round(rect.top + y1), ex = Math.round(rect.left + x2), ey = Math.round(rect.top + y2);
+        const target = document.elementFromPoint(sx + 0.5, sy + 0.5);
+        if (!target || !surface.contains(target) || target.closest('.MenuContentBox-delete')
+            || boxes(surface).some((b) => b.inner.contains(target))) return fail(`第 ${index + 1} 頁第 ${i + 1} 格的位置被擋住，草稿尚未儲存。`);
+        mouse(target, 'mousedown', sx, sy);
+        for (const step of [0.25, 0.5, 0.75, 1]) mouse(target, 'mousemove', sx + (ex - sx) * step, sy + (ey - sy) * step);
+        mouse(target, 'mouseup', ex, ey);
+        const drawn = await wait(() => boxes(surface).length === i + 1 && boxes(surface)[i], 3000);
+        if (!drawn || Math.abs(drawn.left - x1) > 2 || Math.abs(drawn.top - y1) > 2
+            || Math.abs(drawn.width - (x2 - x1)) > 2 || Math.abs(drawn.height - (y2 - y1)) > 2) {
+          return fail(`第 ${index + 1} 頁第 ${i + 1} 格的連結範圍畫得不準，草稿尚未儲存。`);
+        }
       }
     }
     // 3d. 每格動作改「輸入 URL」並填網址
@@ -186,7 +200,7 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
     }
     await sleep(200);
     const read = () => card.areas.map((_, i) => dialog.querySelector('#action-setting-' + i + ' input[placeholder="輸入 URL"]')?.value);
-    if (JSON.stringify(read()) !== JSON.stringify(card.areas.map((a) => a.url)) || boxes(surface).length !== card.areas.length) {
+    if (JSON.stringify(read()) !== JSON.stringify(card.areas.map((a) => a.url)) || (!quarters && boxes(surface).length !== card.areas.length)) {
       return fail('圖文網址或連結範圍核對失敗，草稿尚未儲存。');
     }
     if (!click(exact(dialog, '確認'))) return fail('圖文訊息的「確認」按鈕無法使用，草稿尚未儲存。');
