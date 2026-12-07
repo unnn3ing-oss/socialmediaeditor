@@ -714,6 +714,19 @@ test('放待排 2359：只有直式能選；排到今天 23:59；RD 用送出當
   await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('now');
   const opt = settings('111') + ' .pg-mode option[value="q2359"]';
   assert.deepEqual(await page.$eval(opt, (o) => [o.hidden, o.disabled]), [true, true]);
+  // 檔名是 Reels_ 但畫面是橫的：看長寬，不能選
+  await page.setInputFiles('#fileIn', [file('Reels_橫畫面.mp4', 'wide')]);
+  await pickPage(page, '111');
+  await until(async () => /橫式畫面|檔名/.test(await page.textContent(ED + ' .kind-why')));
+  await until(async () => page.$eval(opt, (o) => o.hidden));
+  assert.equal(await page.getAttribute(ED + ' .kind [data-kind=reel]', 'aria-pressed'), 'true', '類型仍照檔名＝Reels');
+  assert.deepEqual(await page.$eval(opt, (o) => [o.hidden, o.disabled]), [true, true]);
+  await page.locator('.vq-item').nth(1).locator('.vq-x, .vq-del, button:has-text("移除")').first().click();
+  // 沒有前綴的直式畫面：可以選
+  await page.setInputFiles('#fileIn', [file('直式畫面.mp4', 'tall')]);
+  await pickPage(page, '111');
+  assert.ok(await until(async () => page.$eval(opt, (o) => !o.hidden && !o.disabled)), '直式畫面可選');
+  await page.locator('.vq-item').nth(1).locator('button:has-text("移除")').first().click();
   // 直式（Shorts_）
   await page.setInputFiles('#fileIn', [file('Shorts_短.mp4', 'tall')]);
   await pickPage(page, '111');

@@ -340,22 +340,24 @@ export function createEditor(v, ctx) {
   }
 
   function syncKind() {
-    const reel = v.kind === 'reel';
+    const reel = v.kind === 'reel', tall = isTall();
     for (const r of rows.values()) {
       if (r.ig) continue;
       if (reel) r.cross = [];
-      else if (r.mode.value === 'q2359') r.mode.value = 'now';
+      if (!tall && r.mode.value === 'q2359') r.mode.value = 'now';
     }
     syncQ();
   }
+  // 放待排 2359 只給直式：讀到長寬就看長寬（高＞寬），不看檔名；讀不到長寬才退回類型
+  function isTall() { return v.width > 0 && v.height > 0 ? v.height > v.width : v.kind === 'reel'; }
   function syncQ() {
-    const reel = v.kind === 'reel', late = q2359At(Date.now(), MIN_S) === null;
+    const tall = isTall(), late = q2359At(Date.now(), MIN_S) === null;
     for (const r of rows.values()) {
       if (r.ig) continue;
       const option = r.mode.querySelector('option[value="q2359"]');
-      option.hidden = !reel;
-      option.disabled = !reel || late;
-      option.textContent = reel && late ? Q_TEXT + '（已過 23:49）' : Q_TEXT;
+      option.hidden = !tall;
+      option.disabled = !tall || late;
+      option.textContent = tall && late ? Q_TEXT + '（已過 23:49）' : Q_TEXT;
     }
   }
   const modeText = (r) => r.mode.value === 'sched' && r.dt.value ? '排程 ' + fmt(Date.parse(r.dt.value))
@@ -568,7 +570,7 @@ export function createEditor(v, ctx) {
         r.cross = [];
         if (!x) continue;
         const wanted = x.mode ?? r.mode.value ?? r.initialMode;
-        r.mode.value = MODE_NAMES.has(wanted) && (wanted !== 'q2359' || v.kind === 'reel') ? wanted : 'now';
+        r.mode.value = MODE_NAMES.has(wanted) && (wanted !== 'q2359' || isTall()) ? wanted : 'now';
         if (x.dt !== undefined) r.dt.value = x.dt;
         if (!r.ig && v.kind !== 'reel') {
           for (const c of x.cross || []) {
@@ -614,7 +616,7 @@ export function createEditor(v, ctx) {
         const destinations = cross.length ? { page, cross } : { page };
         if (r.mode.value === 'draft') { out.push({ ...destinations, at: null, draft: true }); continue; }
         if (r.mode.value === 'q2359') {
-          if (v.kind !== 'reel') return { error: `${ctx.pageName(page)}：放待排 2359 只能用在直式影片` };
+          if (!isTall()) return { error: `${ctx.pageName(page)}：放待排 2359 只能用在直式（高大於寬）影片` };
           const at = q2359At(Date.now(), MIN_S);
           if (at === null) return { page, error: `${ctx.pageName(page)}：已過 23:49，不能放待排 2359（臉書排程至少要提前 10 分鐘）` };
           out.push({ page, at, q2359: true });
