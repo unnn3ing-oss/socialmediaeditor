@@ -2931,6 +2931,7 @@ function s8DateName(slot) {
 }
 // 目標群發列表：管理頁「LINE 推播設定」依版面各設一個（/linepush/settings，要公司員工登入）
 let s8Targets = null;   // { news, ent }；null＝還沒讀到
+let s8OrgNames = { news: '', ent: '' };   // Super8 右上角組織名稱，外掛用來切換組織
 let s8TargetError = '';
 function s8TargetUrl() {
   const url = s8Targets?.[mode] || '';
@@ -2940,6 +2941,7 @@ async function s8LoadTargets() {
   try {
     const data = await tb.api.call('/linepush/settings');
     s8Targets = { news: data?.super8?.news || '', ent: data?.super8?.ent || '' };
+    s8OrgNames = { news: data?.orgName?.news || '', ent: data?.orgName?.ent || '' };
     s8TargetError = '';
   } catch (error) {
     s8Targets = null;
@@ -2951,7 +2953,8 @@ function s8TargetText() {
   if (s8TargetError) return s8TargetError;
   if (!s8Targets) return '讀取管理頁設定中…';
   const url = s8TargetUrl();
-  return url ? url.replace('https://', '') : `管理頁尚未設定${L().name}的 Super8 群發列表，請管理員到「管理頁 → 發文設定 → LINE 推播設定」填寫。`;
+  const org = s8OrgNames[mode];
+  return url ? (org ? org + '｜' : '') + url.replace('https://', '') : `管理頁尚未設定${L().name}的 Super8 群發列表，請管理員到「管理頁 → 發文設定 → LINE 推播設定」填寫。`;
 }
 function s8BlockReason() {
   if (!s8TargetUrl()) return s8TargetText();
@@ -3035,6 +3038,7 @@ super8CreateBtn.addEventListener('click', async () => {
     return;
   }
   const target = s8TargetUrl();
+  const orgName = s8OrgNames[mode] || '';
   const startMode = mode;
   s8Busy = true;
   const back = fx.restLabel(super8CreateBtn);
@@ -3049,7 +3053,7 @@ super8CreateBtn.addEventListener('click', async () => {
       return { image: await super8Jpeg(off), width, height, areas };
     }));
     fx.busy(super8CreateBtn, '建立 Super8 草稿中');
-    const result = await tb.ext.call('linepush.super8_create_draft', { target, name: draftName, mode: startMode, cards }, { timeout: 145000 });
+    const result = await tb.ext.call('linepush.super8_create_draft', { target, orgName, name: draftName, mode: startMode, cards }, { timeout: 200000 });
     if (result?.saved !== true) throw new Error('無法確認草稿結果，請先查看 Super8。');
     statusEl.show(`已儲存 Super8 草稿「${draftName}」。`, 'success');
     fx.ok(super8CreateBtn, '草稿已儲存', back);

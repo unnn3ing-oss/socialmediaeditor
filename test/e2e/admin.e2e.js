@@ -30,7 +30,7 @@ function bgReset() {
 }
 bgReset();
 let VS_SAVED = null;
-let LP = { super8: { news: 'https://console.no8.io/broadcast/news01', ent: '' } }, LP_POSTS = [];
+let LP = { super8: { news: 'https://console.no8.io/broadcast/news01', ent: '' }, orgName: { news: '測試新聞', ent: '' } }, LP_POSTS = [];
 let TOK_SAVED = null;
 let AC = { mode: 'admin', reason: '' };
 const PAGES = [
@@ -355,10 +355,12 @@ test('LINE 推播設定：讀取新聞／娛樂的 Super8 群發列表網址並�
   await page.waitForSelector('#lpCard:not(.sub-off)');
   await page.waitForFunction(() => document.getElementById('lpNews').value.includes('news01'));
   assert.equal(await page.inputValue('#lpEnt'), '');
+  assert.equal(await page.inputValue('#lpNewsOrg'), '測試新聞');
   await page.fill('#lpEnt', ' https://console.no8.io/broadcast/ent02 ');
+  await page.fill('#lpEntOrg', ' 測試娛樂 ');
   await page.click('#lpSave');
   await page.waitForFunction(() => document.getElementById('lpMsg').textContent === '已儲存');
-  assert.deepEqual(LP_POSTS.at(-1), { super8: { news: 'https://console.no8.io/broadcast/news01', ent: 'https://console.no8.io/broadcast/ent02' } });
+  assert.deepEqual(LP_POSTS.at(-1), { super8: { news: 'https://console.no8.io/broadcast/news01', ent: 'https://console.no8.io/broadcast/ent02' }, orgName: { news: '測試新聞', ent: '測試娛樂' } });
   if (SHOT) await page.locator('#lpCard').screenshot({ path: path.join(SHOT, 'admin-linepush.png') });
 });
 

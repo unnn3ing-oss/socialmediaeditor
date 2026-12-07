@@ -220,7 +220,10 @@ test('Super8 新分頁範本：兩張圖依序帶入，格數不符時不儲存�
               dlg.innerHTML = '<img alt="Background" src="/before.jpg"><input type="file">' + '<input placeholder="輸入 URL">'.repeat(wrong && index === 1 ? 3 : 4) + '<button>確認</button>';
               document.body.append(dlg);
               const pic = dlg.querySelector('img');
-              dlg.querySelector('input[type=file]').onchange = () => { pic.src = '/after-' + index + '.jpg'; };
+              dlg.querySelector('input[type=file]').onchange = ({ target }) => {
+                (window.fileNames ||= []).push(target.files[0].name);
+                pic.src = '/after-' + index + '.jpg';
+              };
               dlg.querySelector('button').onclick = () => {
                 main.append(pic);
                 dlg.querySelectorAll('input[placeholder="輸入 URL"]').forEach(input => {
@@ -242,6 +245,68 @@ test('Super8 新分頁範本：兩張圖依序帶入，格數不符時不儲存�
       assert.equal(result.saved, !wrong, result.message);
       if (wrong) assert.match(result.message, /熱區格數不符/);
       assert.deepEqual(await page.evaluate(() => window.actions), { draft: wrong ? 0 : 1, send:0, schedule:0 });
+      // Super8 檔名只收中文、英文、數字，不能有 - 或 _
+      for (const fileName of await page.evaluate(() => window.fileNames)) assert.match(fileName, /^[A-Za-z0-9\u4e00-\u9fff]+\.jpg$/);
     }
+  } finally { await browser.close(); }
+});
+
+// 模擬 Super8 外殼：右上角組織選單、左側「群發訊息」；網址組織和目前組織不同時，Super8 會導回目前組織
+const shell = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8">
+  <header><div class="org"><span id="org"></span><img alt="chevron" width="10" height="10" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>
+    <div id="menu" hidden><p>新增組織</p><p>組織基本資訊</p><ul><li><button type="button" data-id="news-org">測試新聞</button></li><li><button type="button" data-id="ent-org">測試娛樂</button></li></ul></div></header>
+  <nav><div class="MuiListItem-button" role="button" id="nav">群發訊息</div></nav>
+  <main></main>
+  <script>
+    const names = { 'news-org': '測試新聞', 'ent-org': '測試娛樂' };
+    const active = () => localStorage.org || 'ent-org';
+    const main = document.querySelector('main');
+    const render = () => {
+      document.querySelector('#org').textContent = names[active()];
+      const onList = location.pathname === '/broadcast/' + active();
+      main.innerHTML = onList ? '<div role="tab" aria-selected="false">全部</div><article>已發送 多則訊息<button class="linglong-actions-button">操作</button></article>' : '<p>總覽</p>';
+      const tab = main.querySelector('[role=tab]');
+      if (tab) tab.onclick = () => tab.setAttribute('aria-selected', 'true');
+    };
+    const go = (path) => { history.pushState(null, '', path); render(); };
+    const m = /^\\/broadcast\\/([^/]+)/.exec(location.pathname);
+    if (m && m[1] !== active()) history.replaceState(null, '', '/broadcast/' + active());
+    render();
+    document.querySelector('#org').onclick = () => { document.querySelector('#menu').hidden = false; };
+    document.querySelectorAll('#menu button').forEach((b) => b.onclick = () => {
+      localStorage.org = b.dataset.id;
+      document.querySelector('#menu').hidden = true;
+      setTimeout(() => go('/overview/' + b.dataset.id), 200);
+    });
+    document.querySelector('#nav').onclick = () => setTimeout(() => go('/broadcast/' + active()), 200);
+  </script></html>`;
+
+test('Super8 停在娛樂組織時，先用右上角選單切到新聞，再從左側回到新聞群發列表', async () => {
+  const { _openTemplateList } = await import('../../tools/linepush/ext/super8-template.js');
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.route(ORIGIN + '/**', (route) => route.fulfill({ contentType: 'text/html', body: shell }));
+    const open = async (orgName) => {
+      await page.goto(ORIGIN + '/');
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(ORIGIN + '/broadcast/news-org');
+      assert.equal(new URL(page.url()).pathname, '/broadcast/ent-org', '模擬 Super8 導回上次的娛樂組織');
+      return page.evaluate(_openTemplateList, { org: 'news-org', orgName });
+    };
+    assert.deepEqual(await open('測試新聞'), { ready: true });
+    assert.equal(new URL(page.url()).pathname, '/broadcast/news-org');
+    assert.equal(await page.textContent('#org'), '測試新聞');
+    assert.equal(await page.getAttribute('[role=tab]', 'aria-selected'), 'true');
+
+    const unnamed = await open('');
+    assert.equal(unnamed.ready, false);
+    assert.match(unnamed.message, /停在「測試娛樂」.*組織名稱/);
+    assert.equal(new URL(page.url()).pathname, '/broadcast/ent-org', '沒有組織名稱就不亂切');
+
+    const missing = await open('不存在的組織');
+    assert.equal(missing.ready, false);
+    assert.match(missing.message, /找不到「不存在的組織」/);
+    assert.equal(await page.textContent('#org'), '測試娛樂');
   } finally { await browser.close(); }
 });

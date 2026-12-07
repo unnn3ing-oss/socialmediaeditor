@@ -1194,6 +1194,9 @@ if (window.top !== window.self) {
     var s = (d && d.super8) || {};
     $('lpNews').value = s.news || '';
     $('lpEnt').value = s.ent || '';
+    var n = (d && d.orgName) || {};
+    $('lpNewsOrg').value = n.news || '';
+    $('lpEntOrg').value = n.ent || '';
   }
   function lpLoad() {
     say($('lpMsg'), '讀取中');
@@ -1203,7 +1206,8 @@ if (window.top !== window.self) {
     }).catch(function (e) { say($('lpMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
   }
   $('lpSave').onclick = function () {
-    var body = { super8: { news: $('lpNews').value.trim(), ent: $('lpEnt').value.trim() } };
+    var body = { super8: { news: $('lpNews').value.trim(), ent: $('lpEnt').value.trim() },
+      orgName: { news: $('lpNewsOrg').value.trim(), ent: $('lpEntOrg').value.trim() } };
     fxStart($('lpSave'), '儲存中'); say($('lpMsg'), '儲存中');
     api('/admin/linepush/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
       if (res.ok) { lpShow(res.data); say($('lpMsg'), '已儲存', 'good'); }
