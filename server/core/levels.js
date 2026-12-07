@@ -15,6 +15,7 @@ export const CARDS = [
   { key: 'pages', name: '粉專設定' },
   { key: 'presets', name: '活動留言' },
   { key: 'video', name: '影片設定' },
+  { key: 'linepush', name: 'LINE 推播設定' },
   { key: 'bg', name: '文字背景' },
   { key: 'trend', name: '趨勢設定' },
   { key: 'thacct', name: 'Threads 帳號' },

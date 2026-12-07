@@ -67,3 +67,13 @@
 - **受阻**：快速回覆（5 個）與推播通知（100 字）的欄位已放進側欄，但目前停用，送出時沿用範本。Super8 群發編輯頁這兩區的實際 DOM（標籤、placeholder、新增按鈕）沒有可靠來源，help.no8.io 從雲端環境連不上，附件 LINE Helper 的 `s8-console-runner.js` 也不在 repo。需要使用者提供該區截圖或 runner 原始碼，才能寫外掛代填（屆時外掛升版）。
 - 驗證：LINE 推播 e2e 加 Super8 e2e 共 31 項通過（新增格子網址同步、側欄版面 1280／1024／390、雙頁送出三項；舊的 Super8 測試改為檢查側欄停用原因）。`node build.js --check` 通過。`npm test` 1018 過 3 失敗，三項在改動前就失敗（noindex、管理頁 IG 快取、sidepanel 開站）。正式 Super8 未實測。
 - 下一步：拿到 Super8 快速回覆／推播通知的 DOM 依據後，在 `super8-template.js` 明確定位並驗證寫入，開放兩個欄位，外掛升 3.70。
+
+### 2026-12-07 Claude Code：目標群發列表改由管理頁設定、移除舊單頁代填
+
+- 使用者要求：「目標粉專的 Super8 群發列表網址」移到管理頁設定，依新聞／娛樂帶入對應網址；「代填已開啟的 Super8」與「帶入 S8 建立草稿」重複，只留後者。
+- 後端：新增 `server/core/linepushset.js`，D1 `fb_settings` k='linepush' 存 `{super8:{news,ent}}`，只收 `https://console.no8.io/broadcast/<組織>`。`GET /linepush/settings` 要公司員工憑證；`GET／POST /admin/linepush/settings` 走新卡片 `linepush`（LINE 推播設定，可勾進權限組，歸在「管理頁：發文設定」）。無需資料庫遷移。
+- 管理頁：發文設定新增「LINE 推播」分頁（`#lpCard`），新聞、娛樂各一個網址欄。
+- LINE 推播：側欄只在公司登入後的新聞／娛樂顯示，目標改讀管理頁設定，不再存在本機；沒設定時停用建立鈕並提示到管理頁設定。移除底部「代填已開啟的 Super8」與畫面檢查的相關提示（外掛的 `super8_save_draft` 保留未動）。
+- 驗證：`npm test` 1021 過、3 項既有失敗；後端新增 3 項。LINE 推播與 Super8 e2e 30 項、管理頁 e2e 54 項通過。`node build.js --check` 通過。
+- 部署：要部署 Worker（新路由）和網站才生效；部署後由管理員在「管理頁 → 發文設定 → LINE 推播」填網址。系統管理者以外的員工要在權限組勾「LINE 推播設定」才看得到卡片。
+

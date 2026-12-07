@@ -22,6 +22,7 @@ import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.j
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
 import { ensureSettings } from './core/once.js';
 import { adminGa4, handleGa4Callback } from './core/ga4.js';
+import { handleLinepush, adminLinepush } from './core/linepushset.js';
 
 // 每日清理一天最多一次：fb_settings k='daily_run' 記 UTC 日期，先寫再跑
 async function dailyOnce(env, now) {
@@ -33,7 +34,7 @@ async function dailyOnce(env, now) {
   } catch { return true; }   // 記不了就照跑（清理本身可重複執行）
 }
 
-adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads, adminGa4);
+adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads, adminGa4, adminLinepush);
 
 const TOOL_PREFIX = /^\/t\/([a-z][a-z0-9-]{1,30})(\/.*)?$/;
 
@@ -41,6 +42,7 @@ const TOOL_PREFIX = /^\/t\/([a-z][a-z0-9-]{1,30})(\/.*)?$/;
 const modules = [
   (req, env, ctx, path) => handleAuth(req, env, path),
   (req, env, ctx, path) => handleSiteVis(req, env, path),
+  (req, env, ctx, path) => handleLinepush(req, env, path),
   (req, env, ctx, path) => handleAssets(req, env, path),
   (req, env, ctx, path) => handleLogs(req, env, path),
   (req, env, ctx, path) => handleFetch(req, env, path),

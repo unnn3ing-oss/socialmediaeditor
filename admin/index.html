@@ -178,6 +178,15 @@
         </section>
         <div class="row"><button id="vsSave" class="primary" type="button">儲存</button></div>
       </section>
+      <section class="card" id="lpCard" data-card="linepush">
+        <h2>LINE 推播設定（Super8）</h2>
+        <p>LINE 推播「帶入 S8 建立草稿」會依選擇的版面，開啟對應粉專的 Super8 群發列表，複製最近一則已發送的多則訊息當範本，只儲存草稿。</p>
+        <p class="msg" id="lpMsg" role="status"></p>
+        <label>新聞：目標粉專的 Super8 群發列表網址<input type="url" id="lpNews" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
+        <label>娛樂：目標粉專的 Super8 群發列表網址<input type="url" id="lpEnt" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
+        <p class="fb-hint">在 Super8 打開該粉專的「群發訊息」列表，複製網址列貼上。留空＝這個版面不能建立草稿。</p>
+        <div class="row"><button id="lpSave" class="primary" type="button">儲存</button></div>
+      </section>
       <section class="card" id="trCard" data-card="trend">
         <h2>趨勢設定（數據報表）</h2>
         <p>開啟後，後端每 4 分鐘讀一次各粉專近 24 小時的貼文與互動，算出哪些貼文正在衝（數據報表「趨勢」）。剛發的貼文瀏覽數還沒入帳時先看互動（心情＋留言＋分享），入帳後改看瀏覽。</p>

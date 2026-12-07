@@ -21,7 +21,7 @@ a{color:var(--accent)}
 code{background:var(--fill);color:var(--text);padding:1px 7px;border-radius:6px;font-size:.9em}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:var(--space-default) 18px;margin:var(--space-snug) 0;box-shadow:var(--shadow)}
 label{display:block;font-weight:500;margin:var(--space-tight) 0 var(--space-micro);color:var(--text);font-size:13px}
-input[type=text],input[type=password],input[type=number],select,textarea{width:100%;min-height:36px;padding:var(--space-tight) var(--space-snug);border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:14px}
+input[type=text],input[type=url],input[type=password],input[type=number],select,textarea{width:100%;min-height:36px;padding:var(--space-tight) var(--space-snug);border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;font-size:14px}
 input::placeholder,textarea::placeholder{color:var(--placeholder)}
 textarea{min-height:60px;resize:vertical}
 input[type=file]{width:100%;min-height:36px;padding:var(--space-tight) 0;font:inherit}
@@ -219,7 +219,7 @@ textarea{width:100%;min-height:72px;padding:var(--space-tight) var(--space-snug)
 .fs-list{list-style:none;margin:var(--space-tight) 0 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--space-tight)}.fs-list li{border:1px solid var(--line);border-radius:99px;padding:2px var(--space-snug);font-size:13px}.fs-list li.bad{border-color:var(--bad-line);color:var(--bad-text)}
 /* 手機：控制項維持好按的大小 */
 @media (max-width:820px){
-  input[type=text],input[type=password],input[type=number],select{min-height:40px}
+  input[type=text],input[type=url],input[type=password],input[type=number],select{min-height:40px}
   button{min-height:40px}
   .card{padding:var(--space-default)}
 }

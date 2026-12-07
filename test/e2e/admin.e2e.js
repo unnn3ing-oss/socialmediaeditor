@@ -30,6 +30,7 @@ function bgReset() {
 }
 bgReset();
 let VS_SAVED = null;
+let LP = { super8: { news: 'https://console.no8.io/broadcast/news01', ent: '' } }, LP_POSTS = [];
 let TOK_SAVED = null;
 let AC = { mode: 'admin', reason: '' };
 const PAGES = [
@@ -111,6 +112,8 @@ const DATA = {
   'POST /admin/fb/presets': (b) => { PS_SAVED = b; return b.presets; },
   'GET /admin/fb/video-settings': () => VS_SAVED ?? { prefixes: ['1118_'], suffixes: [], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際'] },
   'POST /admin/fb/video-settings': (b) => (VS_SAVED = { ...VS_SAVED, ...b }),
+  'GET /admin/linepush/settings': () => LP,
+  'POST /admin/linepush/settings': (b) => { LP_POSTS.push(b); LP = b; return LP; },
   'GET /admin/ga4/conn': () => GA,
   'POST /admin/ga4/app': (b) => { GA = { ...GA, clientId: b.clientId, property: b.property, hasSecret: true }; return GA; },
   'GET /admin/ga4/auth': { url: 'https://accounts.google.com/o/oauth2/v2/auth?x=1' },
@@ -199,7 +202,7 @@ function resetStaff() {
     { id: 'A003', name: '林主管', group: 'lead', enabled: false, created: 1, lastLogin: null, pw: 'set', locked: true }];
 }
 
-const ALL_CARDS = ['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'ga4conn', 'thacct', 'labs', 'toolvis', 'selfreg', 'guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'bg', 'trend', 'staff', 'groups', 'audit', 'rundown', 'assets', 'logs'];
+const ALL_CARDS = ['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'ga4conn', 'thacct', 'labs', 'toolvis', 'selfreg', 'guard', 'fbstate', 'usage', 'pages', 'presets', 'video', 'linepush', 'bg', 'trend', 'staff', 'groups', 'audit', 'rundown', 'assets', 'logs'];
 const SYS = { role: 'sys', roleName: '系統管理者', unlocked: true, cards: ALL_CARDS, name: '系統管理者' };
 // front：首頁登入存在 localStorage 的憑證（{ token, me }），/admin/me 依 Authorization 回身分；'T'＝管理頁密碼登入（系統管理者已解鎖）
 async function open(viewport, hash = '', front = null) {
@@ -344,6 +347,19 @@ test('趨勢設定：讀摘要（入帳延遲）、開啟並改倍數後儲存',
   await page.click('#trSave');
   await page.waitForFunction(() => document.getElementById('trMsg').textContent === '已儲存');
   assert.deepEqual(TR.posts.at(-1), { on: true, surgeX: 4, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8 });
+});
+
+test('LINE 推播設定：讀取新聞／娛樂的 Super8 群發列表網址並儲存', async () => {
+  const { page } = await open({ width: 1280, height: 860 }, '#post/linepush');
+  await login(page);
+  await page.waitForSelector('#lpCard:not(.sub-off)');
+  await page.waitForFunction(() => document.getElementById('lpNews').value.includes('news01'));
+  assert.equal(await page.inputValue('#lpEnt'), '');
+  await page.fill('#lpEnt', ' https://console.no8.io/broadcast/ent02 ');
+  await page.click('#lpSave');
+  await page.waitForFunction(() => document.getElementById('lpMsg').textContent === '已儲存');
+  assert.deepEqual(LP_POSTS.at(-1), { super8: { news: 'https://console.no8.io/broadcast/news01', ent: 'https://console.no8.io/broadcast/ent02' } });
+  if (SHOT) await page.locator('#lpCard').screenshot({ path: path.join(SHOT, 'admin-linepush.png') });
 });
 
 test('頁面不用 emoji 或箭頭', async () => {
@@ -1398,7 +1414,7 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#pgCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', 'Threads 帳號', '活動留言', '警語', '文字背景', '影片設定', '趨勢設定']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', 'Threads 帳號', '活動留言', '警語', '文字背景', '影片設定', 'LINE 推播', '趨勢設定']);
   // 依功能分群：換群組的第一個前面有分隔線（帳號｜留言｜素材）
   assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['活動留言', '文字背景']);
   // 目前分類一直展開，標出目前功能

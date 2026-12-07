@@ -16,7 +16,7 @@ import { ensureSettings } from './once.js';
 export const BASE_PERMS = ['view', 'post', 'edit', 'delete', 'vview', 'vpost', 'report', 'bypass', 'notify'];
 export const CARD_PREFIX = 'card:';
 // 卡片權限依管理頁分類順序排列（和 PERM_SECTIONS 一致）
-const CARD_ORDER = ['pages', 'presets', 'video', 'bg', 'trend', 'thacct', 'guard', 'staff', 'fbstate', 'rundown', 'usage', 'assets', 'audit', 'logs'];
+const CARD_ORDER = ['pages', 'presets', 'video', 'linepush', 'bg', 'trend', 'thacct', 'guard', 'staff', 'fbstate', 'rundown', 'usage', 'assets', 'audit', 'logs'];
 export const CARD_PERMS = CARD_ORDER.filter((k) => GRANTABLE.includes(k)).map((k) => CARD_PREFIX + k);
 // 首頁儀表板項目 dash:<key>（2026-11-23）
 export const DASH_PREFIX = 'dash:';
@@ -35,7 +35,7 @@ export const PERM_SECTIONS = [
   { name: '影片發布', keys: ['vview', 'vpost'] },
   { name: '數據報表', keys: ['report'] },
   { name: '共用', keys: ['bypass', 'notify'] },
-  { name: '管理頁：發文設定', keys: ['card:pages', 'card:presets', 'card:video', 'card:bg', 'card:trend', 'card:thacct'] },
+  { name: '管理頁：發文設定', keys: ['card:pages', 'card:presets', 'card:video', 'card:linepush', 'card:bg', 'card:trend', 'card:thacct'] },
   { name: '管理頁：留言管理', keys: ['card:guard'] },
   { name: '管理頁：人員與權限', keys: ['card:staff'] },
   { name: '管理頁：連接狀態', keys: ['card:fbstate', 'card:rundown', 'card:usage'] },

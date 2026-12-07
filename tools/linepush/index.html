@@ -84,6 +84,10 @@
   <aside class="s8p" id="s8Panel" aria-labelledby="s8pTitle" hidden>
     <div class="s8p-head"><h2 id="s8pTitle">Super8 草稿</h2><span class="s8p-chip" id="s8pChip"></span></div>
     <div class="s8p-sec">
+      <div class="s8p-lab"><span>目標群發列表</span><small>管理頁設定</small></div>
+      <p class="s8p-target" id="s8pTarget"></p>
+    </div>
+    <div class="s8p-sec">
       <div class="s8p-lab"><label for="s8pName">群發訊息名稱</label><span class="s8p-count" id="s8pNameCount">0/80</span></div>
       <div class="s8p-row">
         <input type="text" id="s8pName" maxlength="80" autocomplete="off" placeholder="例：261207早">
@@ -94,7 +98,7 @@
       </div>
     </div>
     <details class="s8p-fold" id="s8pFold" open>
-      <summary>快速回覆、推播通知、目標群發列表</summary>
+      <summary>快速回覆、推播通知</summary>
       <div class="s8p-more">
         <fieldset class="s8p-sec s8p-pending" id="s8pQrSec" disabled>
           <legend class="s8p-lab"><span>快速回覆</span><small>最多 5 個・每個 20 字</small></legend>
@@ -106,10 +110,6 @@
           <textarea id="s8pNotice" maxlength="100" placeholder="手機鎖定畫面顯示的通知文字"></textarea>
         </fieldset>
         <p class="s8p-wait" id="s8pWait">快速回覆與推播通知要先核對 Super8 實際欄位才會寫入，目前建立草稿時沿用範本。</p>
-        <div class="s8p-sec">
-          <div class="s8p-lab"><label for="s8pTarget">目標群發列表網址</label><small>只存在這台電腦</small></div>
-          <input type="url" id="s8pTarget" maxlength="150" autocomplete="off" placeholder="https://console.no8.io/broadcast/…">
-        </div>
       </div>
     </details>
     <div class="s8p-foot">
@@ -146,7 +146,6 @@
     <button type="button" class="primary" id="nextStepBtn">下一步：畫面檢查 →</button>
     <button type="button" class="light" id="downloadJpgBtn" hidden>下載這張</button>
     <button type="button" class="primary" id="downloadAllBtn" hidden>全部下載</button>
-    <button type="button" class="primary" id="super8FillBtn" title="先在 Super8 填寫群發名稱並開啟空白圖文訊息" hidden>代填已開啟的 Super8</button>
     <div class="dl-confirm" id="dlConfirm" role="dialog" aria-label="下載前確認" hidden>
       <div class="dl-confirm-text">已確認無錯字、圖片無露白？</div>
       <div class="dl-confirm-actions">

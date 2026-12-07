@@ -641,7 +641,6 @@ canvas {
   .dock.checking #downloadRow { flex-wrap: wrap; }
   #downloadRow button { min-height: 44px; padding: 8px 12px; }
   #downloadRow #nextStepBtn, #downloadRow #downloadAllBtn { flex: 1 1 auto; }
-  #downloadRow #super8FillBtn { flex: 1 1 auto; }
   #stkBtn { display: inline-flex; align-items: center; flex: none; }
   #stkBtn[hidden] { display: none; }
   #stkBtn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
@@ -692,7 +691,8 @@ canvas {
 .s8p-seg button { min-height: 32px; min-width: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-weight: 700; color: var(--muted, #5f6b82); cursor: pointer; }
 .s8p-seg button[aria-pressed=true] { background: #fff; color: var(--accent, #155EEF); box-shadow: 0 1px 2px rgba(16,24,40,.08); }
 .s8p-target { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #F5F7FA; border-radius: var(--radius-control, 12px); font-size: 13px; color: var(--muted, #5f6b82); }
-.s8p-target span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s8p-target { margin: 0; overflow-wrap: anywhere; }
+.s8p-target.is-missing { color: #93370d; background: #fffaeb; }
 .s8p-link { border: 0; background: none; padding: 4px; color: var(--accent, #155EEF); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; flex: none; }
 .s8p-qr { display: flex; flex-direction: column; gap: 8px; counter-reset: qr; margin: 0; padding: 0; }
 .s8p-qr li { list-style: none; display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center; counter-increment: qr; }

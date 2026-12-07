@@ -525,6 +525,7 @@ if (window.top !== window.self) {
     if (can('pages')) jobs.push(pgLoad());
     if (can('presets')) jobs.push(psLoad(), wnLoad());
     if (can('video')) jobs.push(vsLoad());
+    if (can('linepush')) jobs.push(lpLoad());
     if (can('trend')) jobs.push(trLoad());
     if (can('bg')) jobs.push(bgLoad());
     if (can('webhook')) jobs.push(whLoad());
@@ -1186,6 +1187,30 @@ if (window.top !== window.self) {
       else say($('vsMsg'), res.error || '儲存失敗。', 'err');
     }).catch(function () { say($('vsMsg'), '連不上後端，請稍後再試。', 'err'); })
       .then(function () { fxEnd($('vsSave'), $('vsMsg'), '已儲存'); });
+  };
+
+  // ---- LINE 推播設定（/admin/linepush/settings）----
+  function lpShow(d) {
+    var s = (d && d.super8) || {};
+    $('lpNews').value = s.news || '';
+    $('lpEnt').value = s.ent || '';
+  }
+  function lpLoad() {
+    say($('lpMsg'), '讀取中');
+    return api('/admin/linepush/settings').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      lpShow(res.data); say($('lpMsg'), '');
+    }).catch(function (e) { say($('lpMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('lpSave').onclick = function () {
+    var body = { super8: { news: $('lpNews').value.trim(), ent: $('lpEnt').value.trim() } };
+    fxStart($('lpSave'), '儲存中'); say($('lpMsg'), '儲存中');
+    api('/admin/linepush/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      if (res.ok) { lpShow(res.data); say($('lpMsg'), '已儲存', 'good'); }
+      else if (res.code === 'unauthorized') expired();
+      else say($('lpMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('lpMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd($('lpSave'), $('lpMsg'), '已儲存'); });
   };
 
   // ---- 趨勢設定（/admin/fb/trend）----
@@ -2125,7 +2150,7 @@ if (window.top !== window.self) {
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
   // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
-    post: [['pages', '粉專設定', 'pgCard', 1], ['threads', 'Threads 帳號', 'thCard', 1], ['presets', '活動留言', 'psCard', 2], ['warnings', '警語', 'wnCard', 2], ['bg', '文字背景', 'bgCard', 3], ['video', '影片設定', 'vsCard', 3], ['trend', '趨勢設定', 'trCard', 3]],
+    post: [['pages', '粉專設定', 'pgCard', 1], ['threads', 'Threads 帳號', 'thCard', 1], ['presets', '活動留言', 'psCard', 2], ['warnings', '警語', 'wnCard', 2], ['bg', '文字背景', 'bgCard', 3], ['video', '影片設定', 'vsCard', 3], ['linepush', 'LINE 推播', 'lpCard', 3], ['trend', '趨勢設定', 'trCard', 3]],
     guard: [['set', '設定', 'gdCard', 1], ['log', '紀錄', 'gdLogCard', 1]],
     people: [['staff', '授權名單', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
     conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],

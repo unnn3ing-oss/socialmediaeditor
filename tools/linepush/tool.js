@@ -2864,14 +2864,6 @@ function pushLink(url) {
   return `${base}?utm_source=LineNewsPush&utm_medium=${mode === 'news' ? 'push' : 'enewsline'}`;
 }
 
-const super8FillBtn = document.getElementById('super8FillBtn');
-const SUPER8_EDITOR_HINT = '請先在 Super8 填寫群發名稱並開啟空白的「圖文訊息」。';
-function super8BlockReason(pg) {
-  if (pageMissingReport(pg).length) return '請先補齊本頁缺少的圖片與標題。';
-  if (!pg.cards.some(card => pushLink(card.url))) return '請先用快速填入帶入本頁的文章網址。';
-  return '';
-}
-
 function super8Areas(pg, width, height) {
   return pg.cards.flatMap((card, i) => {
     const url = pushLink(card.url);
@@ -2910,41 +2902,10 @@ async function super8Jpeg(off) {
   throw new Error('圖片仍超過 Super8 的 2 MB 上限，請調整照片後再試。');
 }
 
-super8FillBtn.addEventListener('click', async () => {
-  if (!isLocked() || super8FillBtn.disabled) return;
-  const pg = activePage(), selectedMode = mode, pageNumber = activePageIndex + 1;
-  const blocked = super8BlockReason(pg);
-  if (blocked) { statusEl.show(blocked, 'error'); return; }
-  const back = fx.restLabel(super8FillBtn);
-  fx.busy(super8FillBtn, '準備圖片');
-  try {
-    await ensureAssetsReady();
-    if (!isLocked() || mode !== selectedMode || activePage() !== pg || super8BlockReason(pg)) {
-      throw new Error('目前頁面已切換或變更，請重新選用「存成 Super8 草稿」。');
-    }
-    const off = renderPageToOffscreen(pg, 'final');
-    const { width, height } = off;
-    const areas = super8Areas(pg, width, height);
-    const image = await super8Jpeg(off);
-    fx.busy(super8FillBtn, '儲存 Super8 草稿中');
-    const result = await tb.ext.call('linepush.super8_save_draft', { image, width, height, areas }, { timeout: 85000 });
-    if (result?.saved !== true) throw new Error('無法確認 Super8 是否已儲存草稿，請先查看 Super8。');
-    statusEl.show(`第 ${pageNumber} 頁的圖片與 ${areas.length} 個連結已存成 Super8 草稿。`, 'success');
-    fx.ok(super8FillBtn, '草稿已儲存', back);
-  } catch (err) {
-    const message = err?.code === 'no_extension' ? '未收到外掛回應。請先查看 Super8 草稿，再確認外掛已安裝並啟用。'
-      : err?.code === 'unknown_op' ? '小編工具箱外掛尚未支援 Super8，請更新外掛後再試。'
-        : err?.message || SUPER8_EDITOR_HINT;
-    statusEl.show(message, 'error');
-    fx.fail(super8FillBtn, back);
-  }
-});
-
 // ── Super8 草稿側欄：新聞／娛樂顯示；桌面在圖卡右側，手機在圖卡下方 ──
 const super8CreateBtn = document.getElementById('super8CreateBtn');
 const s8Panel = document.getElementById('s8Panel');
 const s8Name = document.getElementById('s8pName');
-const s8Target = document.getElementById('s8pTarget');
 const s8Why = document.getElementById('s8pWhy');
 const S8_NAME_MAX = 80;
 let s8Busy = false;
@@ -2968,30 +2929,46 @@ function s8DateName(slot) {
     .formatToParts(new Date()).map((x) => [x.type, x.value]));
   return `${p.year}${p.month}${p.day}${slot}`;
 }
+// 目標群發列表：管理頁「LINE 推播設定」依版面各設一個（/linepush/settings，要公司員工登入）
+let s8Targets = null;   // { news, ent }；null＝還沒讀到
+let s8TargetError = '';
 function s8TargetUrl() {
-  if (!URL.canParse(s8Target.value.trim())) return '';
-  const url = new URL(s8Target.value.trim());
-  if (url.origin !== 'https://console.no8.io' || !/^\/broadcast\/[A-Za-z0-9_-]{4,40}\/?$/.test(url.pathname)
-      || url.username || url.password || url.search || url.hash) return '';
-  return url.href;
+  const url = s8Targets?.[mode] || '';
+  return /^https:\/\/console\.no8\.io\/broadcast\/[A-Za-z0-9_-]{4,40}$/.test(url) ? url : '';
 }
-function s8LoadTarget() {
-  try { s8Target.value = localStorage.getItem('tbx.linepush.s8.' + mode) || ''; } catch { s8Target.value = ''; }
+async function s8LoadTargets() {
+  try {
+    const data = await tb.api.call('/linepush/settings');
+    s8Targets = { news: data?.super8?.news || '', ent: data?.super8?.ent || '' };
+    s8TargetError = '';
+  } catch (error) {
+    s8Targets = null;
+    s8TargetError = error?.code === 'unauthorized' ? '請先登入公司帳號，才能讀取管理頁設定的 Super8 群發列表。' : '讀不到管理頁的 Super8 設定，請重新整理後再試。';
+  }
+  syncS8Panel();
+}
+function s8TargetText() {
+  if (s8TargetError) return s8TargetError;
+  if (!s8Targets) return '讀取管理頁設定中…';
+  const url = s8TargetUrl();
+  return url ? url.replace('https://', '') : `管理頁尚未設定${L().name}的 Super8 群發列表，請管理員到「管理頁 → 發文設定 → LINE 推播設定」填寫。`;
 }
 function s8BlockReason() {
+  if (!s8TargetUrl()) return s8TargetText();
   if (!isLocked()) return '先按「下一步：畫面檢查」，兩頁都通過後才能建立。';
   return templateProblem();
 }
-let s8TargetMode = null;
 function syncS8Panel() {
-  const on = ['news', 'ent'].includes(mode);
-  if (on && s8TargetMode !== mode) { s8TargetMode = mode; s8LoadTarget(); }
+  const on = COMPANY && ['news', 'ent'].includes(mode);
   s8Panel.hidden = !on;
   const stage = document.getElementById('stage');
   if (stage.classList.contains('has-s8p') !== on) { stage.classList.toggle('has-s8p', on); alignFloatStack(); }
   if (!on) return;
   const slots = mode === 'news' ? 6 : 4;
   document.getElementById('s8pChip').textContent = `${L().name}・兩頁各 ${slots} 格`;
+  const target = document.getElementById('s8pTarget');
+  target.textContent = s8TargetText();
+  target.classList.toggle('is-missing', !s8TargetUrl());
   if (s8Busy) return;
   const why = s8BlockReason();
   s8Why.hidden = !why;
@@ -3008,11 +2985,7 @@ s8Panel.querySelectorAll('.s8p-seg button').forEach((b) => b.addEventListener('c
   s8Count(s8Name, document.getElementById('s8pNameCount'), S8_NAME_MAX);
   s8Panel.querySelectorAll('.s8p-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
 }));
-s8Target.addEventListener('input', () => s8Target.setCustomValidity(''));
-s8Target.addEventListener('change', () => {
-  const target = s8TargetUrl();
-  if (target) { try { localStorage.setItem('tbx.linepush.s8.' + mode, target); } catch { /* 仍可建立這次草稿 */ } }
-});
+if (COMPANY) s8LoadTargets();
 // 快速回覆（5 個）與推播通知：Super8 欄位核對前先停用，送出時沿用範本
 (function buildS8QuickReplies() {
   const list = document.getElementById('s8pQr');
@@ -3062,13 +3035,6 @@ super8CreateBtn.addEventListener('click', async () => {
     return;
   }
   const target = s8TargetUrl();
-  if (!target) {
-    s8Fold.open = true;
-    s8Target.setCustomValidity('請貼上 Super8 的群發列表網址。');
-    s8Target.reportValidity();
-    return;
-  }
-  try { localStorage.setItem('tbx.linepush.s8.' + mode, target); } catch { /* 仍可建立這次草稿 */ }
   const startMode = mode;
   s8Busy = true;
   const back = fx.restLabel(super8CreateBtn);
@@ -3214,12 +3180,6 @@ function renderCheckPanel() {
       ? '黃色「!」＝圖片疑似露白，仍可下載，下載前會再確認；要調整請按下方「返回編輯」。'
       : (mode === 'grid4' ? '每格都有圖。' : '每格都有圖、有標題。'));
   panel.appendChild(note);
-  if (pageIsEdited(pg) && !super8BlockReason(pg)) {
-    const hint = document.createElement('p');
-    hint.className = 'check-note';
-    hint.textContent = SUPER8_EDITOR_HINT;
-    panel.appendChild(hint);
-  }
   // The other page counts too: 全部下載 needs both pages complete.
   const otherIdx = 1 - activePageIndex;
   const other = pages[otherIdx];
@@ -3342,11 +3302,6 @@ function syncDockContext() {
   next.setAttribute('aria-disabled', blank ? 'true' : 'false');
   if (blank) next.dataset.tip = NEXT_BLANK_TIP; else delete next.dataset.tip;
   $('downloadJpgBtn').hidden = !(checking && pageIsEdited(activePage()));
-  super8FillBtn.hidden = $('downloadJpgBtn').hidden;
-  const super8Blocked = super8FillBtn.hidden ? '' : super8BlockReason(activePage());
-  super8FillBtn.classList.toggle('is-disabled', Boolean(super8Blocked));
-  super8FillBtn.setAttribute('aria-disabled', String(Boolean(super8Blocked)));
-  if (super8Blocked) super8FillBtn.dataset.tip = super8Blocked; else delete super8FillBtn.dataset.tip;
   syncS8Panel();
 }
 const NEXT_BLANK_TIP = '請先貼上快速填入或放入照片';
