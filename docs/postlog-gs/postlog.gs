@@ -1,5 +1,8 @@
 // 小編工具箱：發文紀錄試算表的 Apps Script（2026-12-07）
-// 綁在「發文紀錄」試算表（擴充功能 → Apps Script），整份貼上、設指令碼屬性 TOKEN、部署成網頁應用程式（誰可以存取：所有人）。
+// 兩種放法（設定步驟見 docs/postlog-gs/README.md）：
+//   建議：另一個帳號在 script.google.com 建「獨立專案」，指令碼屬性設 SHEET_ID＝試算表 ID（網址 /d/ 與 /edit 之間）。
+//   或：綁在「發文紀錄」試算表（擴充功能 → Apps Script），不設 SHEET_ID。共用試算表的編輯者都看得到程式與 TOKEN。
+// 都要設指令碼屬性 TOKEN、部署成網頁應用程式（執行身分：我；誰可以存取：所有人）。
 // 後端 toolbox-api 的 POST /fb/postlog 補 token 後轉來：{ token, action:'log', rows:[{ page, at, articleId, title, message, link, postUrl, rd, by }] }
 // 回傳 { ok:true, results:[{ ok, serial, cell }] }
 // Threads 發布完成補連結：{ token, action:'link', rows:[{ cell:'2026.12!A5', serial:'工具箱-0005', postUrl }] }
@@ -31,7 +34,7 @@ function postlogHandle_(body) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return { ok: false, error: '試算表忙碌中，請稍後再試' };
   try {
-    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var ss = postlogBook_();
     var props = PropertiesService.getScriptProperties();
     var seq = postlogSeq_(props.getProperty(POSTLOG.seqKey));
     if (seq === null) seq = postlogScanMax_(ss);
@@ -63,7 +66,7 @@ function postlogHandle_(body) {
 
 function postlogLink_(rows) {
   if (!rows || !rows.length || rows.length > 20) return { ok: false, error: '沒有要寫的資料' };
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), results = [];
+  var ss = postlogBook_(), results = [];
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
     var m = /^(.+)!A(\d+)$/.exec(String(r.cell || ''));
@@ -78,6 +81,15 @@ function postlogLink_(rows) {
     results.push({ ok: true });
   }
   return { ok: true, results: results };
+}
+
+// 要寫的試算表：有 SHEET_ID 就用 ID 開（獨立專案），否則用綁定的試算表
+function postlogBook_() {
+  var id = String(PropertiesService.getScriptProperties().getProperty('SHEET_ID') || '').trim();
+  if (id) return SpreadsheetApp.openById(id);
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('獨立專案要在指令碼屬性設定 SHEET_ID');
+  return ss;
 }
 
 // 指令碼屬性的計數：沒設定或不是整數回 null（Number(null) 會變 0，不能直接用）
@@ -120,7 +132,7 @@ function postlogSheet_(ss, name) {
 
 // 在編輯器手動執行一次：授權並檢查序號（不寫入）
 function postlogCheck() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = postlogBook_();
   var seq = postlogSeq_(PropertiesService.getScriptProperties().getProperty(POSTLOG.seqKey));
   var cur = seq === null ? postlogScanMax_(ss) : seq;
   Logger.log('目前序號：' + cur + (seq === null ? '（未設定，依現有分頁掃描）' : '') + '；下一號：' + postlogSerial_(cur + 1));

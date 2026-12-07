@@ -37,8 +37,9 @@ function fakeBook(sheets) {
 function load(sheets, props = {}) {
   const store = { TOKEN: 'tk', ...props };
   const { ss, book } = fakeBook(sheets);
+  const opened = [];
   const ctx = vm.createContext({
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() {} },
+    SpreadsheetApp: { getActiveSpreadsheet: () => (props.SHEET_ID ? null : ss), openById: (id) => { opened.push(id); return ss; }, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in store ? store[k] : null), setProperty: (k, v) => { store[k] = v; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     Utilities: { formatDate: (d, tz, f) => { const t = new Date(d.getTime() + 8 * 3600e3); return f === 'yyyy.MM' ? `${t.getUTCFullYear()}.${String(t.getUTCMonth() + 1).padStart(2, '0')}` : ''; } },
@@ -46,7 +47,7 @@ function load(sheets, props = {}) {
     Logger: { log() {} },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../docs/postlog-gs/postlog.gs'), 'utf8'), ctx);
-  return { ctx, store, book };
+  return { ctx, store, book, opened };
 }
 const HEAD = ['序號', '文章ID', '粉專', '發文時間', '標題', '小編文', '原文連結', '貼文連結', 'RD位置', '發文者'];
 const row = (o = {}) => ({ page: '少康', at: Date.parse('2026-12-07T09:10:00Z') / 1000, articleId: '4061147', title: '標題', message: '=1+1', link: 'https://news.tvbs.com.tw/local/4061147', postUrl: 'https://www.facebook.com/1_2', rd: '2026.12!F10', by: 'az38837', ...o });
@@ -93,4 +94,13 @@ test('補連結：序號相符才寫貼文連結（H 欄）；列被刪或換掉
   const sh = book.order.find((s) => s.name === '2026.12');
   assert.equal(sh.rows[1][7], 'https://www.threads.com/@a/post/X');
   assert.equal(sh.formats['2:8'], '@');
+});
+
+test('獨立專案：有 SHEET_ID 就用 openById 開；沒有也沒綁定就回錯誤', () => {
+  const { ctx, opened } = load({ '2026.12': [HEAD], '空白表單': [HEAD] }, { SHEET_ID: ' abc123 ' });
+  const r = ctx.postlogHandle_({ token: 'tk', action: 'log', rows: [row()] });
+  assert.equal(r.results[0].serial, '工具箱-0001');
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), ['abc123']);
+  const bound = load({ '空白表單': [HEAD] });
+  assert.equal(bound.ctx.postlogBook_() !== null, true, '綁定的試算表不用 SHEET_ID');
 });
