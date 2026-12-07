@@ -15,6 +15,7 @@ import { commentText, MAX_LEAD as MAX_COMMENT_LEAD } from './comment.js';
 import { parseExtras, parseWarn, timeOk, MAX_IMAGE, MAX_IMAGES, MAX_IMAGES_TOTAL } from './post.js';
 import { audit } from '../core/staff.js';
 import { logEvent } from '../core/logs.js';
+import { postlogLinkJob } from './postlog.js';
 import { ADMIN_URL } from '../core/admin.js';
 
 export const TH_BASE = 'https://graph.threads.com';
@@ -349,7 +350,11 @@ async function step(job, token) {
     }
     S.rc = null; S.ri++;
   }
-  return { done: true, result: { postId: S.postId, replies: S.okReplies || 0, ...(S.errs.length ? { replyErrors: S.errs } : {}) } };
+  // 貼文網址（發文紀錄試算表用）：查不到不影響發文
+  if (S.permalink === undefined) {
+    try { S.permalink = String((await th('GET', '/v1.0/' + S.postId, { fields: 'permalink' }, token)).permalink || ''); } catch { S.permalink = ''; }
+  }
+  return { done: true, result: { postId: S.postId, replies: S.okReplies || 0, ...(S.permalink ? { permalink: S.permalink } : {}), ...(S.errs.length ? { replyErrors: S.errs } : {}) } };
 }
 
 registerJob('threads', {
@@ -372,6 +377,8 @@ registerJob('threads', {
   },
   async ended(env, job) {
     for (const im of (job.payload && job.payload.images) || []) await dropPublic(env, im.name);
+    // 發文紀錄：送出時已寫的那一列補上貼文連結（沒有紀錄就略過）
+    if (job.status === 'done' && job.result && job.result.permalink) await postlogLinkJob(env, job.id, job.result.permalink).catch(() => {});
     const P = job.payload || {};
     if (job.status === 'failed') await logEvent(env, 'fbpost', 'threads_failed', '', '@' + (P.username || P.account) + '：' + (job.error || ''), { title: P.title, ptype: P.kind }).catch(() => {});
     else if (job.state && job.state.errs && job.state.errs.length) await logEvent(env, 'fbpost', 'threads_reply_failed', '', '@' + (P.username || P.account) + '：' + job.state.errs.map((x) => '第' + x.n + '則 ' + x.error).join('；'), { post: job.state.postId, title: P.title, ptype: P.kind }).catch(() => {});

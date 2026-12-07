@@ -17,7 +17,7 @@ const SHOT = process.env.SHOT_DIR;
 
 async function newPage(viewport = { width: 1280, height: 900 }, { threads = [{ id: '999', short: '新聞', username: 'tbxnews', rd: 'threads' }], side = false } = {}) {
   const page = await browser.newPage({ viewport });
-  const errors = [], api = { fb: [], th: [], status: [], rd: [] };
+  const errors = [], api = { fb: [], th: [], status: [], rd: [], log: [] };
   page.on('pageerror', (e) => errors.push(String(e)));
   await presetDuty(page, []);
   const soon = Math.floor(Date.now() / 1000) + 7200;
@@ -31,7 +31,8 @@ async function newPage(viewport = { width: 1280, height: 900 }, { threads = [{ i
     if (p === '/fb/pages') return json(PAGES);
     if (p === '/fb/threads/accounts') return json(threads);
     if (p === '/fb/threads/post') { api.th.push(req.postData() || ''); return json({ ok: true, jobId: 'th-999-aaaaaaaaaaaa', scheduled: false }); }
-    if (p === '/fb/threads/status') { api.status.push(1); return json({ 'th-999-aaaaaaaaaaaa': { ok: true, status: 'done', result: { postId: 'P1', replies: 1 } } }); }
+    if (p === '/fb/threads/status') { api.status.push(1); return json({ 'th-999-aaaaaaaaaaaa': { ok: true, status: 'done', result: { postId: 'P1', replies: 1, permalink: 'https://www.threads.com/@tbxnews/post/ABC' } } }); }
+    if (p === '/fb/postlog') { const b = JSON.parse(req.postData() || '{}'); api.log.push(b); return json({ results: b.rows.map((x, i) => ({ ok: true, serial: '工具箱-' + String(api.log.length * 10 + i).padStart(4, '0'), cell: '2026.12!A2' })) }); }
     if (p === '/fb/post') { api.fb.push(req.postData() || ''); const t = JSON.parse(/name="targets"\r\n\r\n([^\r]*)\r\n/.exec(req.postData())[1]); return json({ results: t.map((x) => ({ page: x.page, ok: true, postId: x.page + '_9', scheduled: false, comment: 'done' })) }); }
     if (p === '/rundown') { const b = JSON.parse(req.postData() || '{}'); api.rd.push(b); return json({ results: (b.entries || []).map((e) => ({ ok: true, page: e.page, time: e.time, cell: 'AE1370', how: '插入' })) }); }
     if (p === '/fb/scheduled') return json([]);
@@ -116,6 +117,26 @@ test('排入 RD：Threads 帳號 RD 區段＝新聞脆，與主粉各寫一筆�
   const entries = api.rd.flatMap((b) => b.entries || []);
   assert.deepEqual(entries.map((e) => e.page).sort(), ['news', 'threads']);
   for (const e of entries) assert.equal(e.text, '4059358/文字/巴菲特辭世');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('發文紀錄：FB 送出就寫；立即發布的 Threads 等結果出來（寫完 RD）再寫，帶 Threads 網址與工作 ID', async () => {
+  const { page, api, errors } = await newPage();
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await textMode(page, '巴菲特辭世', 'https://news.tvbs.com.tw/world/4059358');
+  await page.click(chip('111') + ' .chip-l');
+  await page.click(chip('th:999') + ' .chip-l');
+  await page.evaluate(() => { const s = document.getElementById('rdOn'); if (!s.checked) s.click(); });
+  await page.fill('#rdSlug', '巴菲特辭世');
+  await sendAndWait(page);
+  for (let i = 0; i < 100 && api.log.length < 2; i++) await page.waitForTimeout(100);
+  assert.equal(api.log.length, 2);
+  assert.deepEqual(api.log[0].rows.map((r) => [r.page, r.postUrl, r.jobId]), [['新聞', 'https://www.facebook.com/111_9', undefined]]);
+  assert.deepEqual(api.log[1].rows.map((r) => [r.page, r.postUrl, r.rd, r.jobId, r.articleId]), [['新聞 Threads', 'https://www.threads.com/@tbxnews/post/ABC', 'AE1370', 'th-999-aaaaaaaaaaaa', '4059358']]);
+  const rdAt = api.rd.findIndex((b) => (b.entries || []).some((e) => e.page === 'threads'));
+  assert.ok(rdAt >= 0, 'Threads 的 RD 有寫');
   assert.deepEqual(errors, []);
   await page.close();
 });

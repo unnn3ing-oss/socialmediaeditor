@@ -17,7 +17,8 @@ export function createRd({ tb }) {
   // 回傳 { lines：要顯示的文字（空＝沒開或沒有要寫的）, missing：組不出 RD 格式的原因, failed：{ text, where[] } 寫入失敗要手動貼的 }
   // on／slug：背景送出時用送出當下的值（沒給就讀畫面）
   async function write({ results, pageOf, link, title, sentAt, mode, on = sw.checked, slug: slugIn = $('rdSlug').value }) {   // mode：text＝純文字（寫「文字」）
-    const out = (lines, extra) => ({ lines, missing: null, failed: null, ...extra });
+    const cells = {};   // RD 區段代碼 → 寫入的格子（發文紀錄的 RD位置）
+    const out = (lines, extra) => ({ lines, missing: null, failed: null, cells, ...extra });
     if (!on) return out([]);
     const id = articleId(link);
     if (!id) { const m = 'RD：沒有文章 ID（網址最後要是新聞編號），未寫入'; return out([m], { missing: m }); }
@@ -38,6 +39,7 @@ export function createRd({ tb }) {
         const d = await tb.api.call('/rundown', { method: 'POST', body: { entries: batch } });
         const rs = d.results || [];
         lines.push(...rs.map(line));
+        rs.forEach((x, i) => { if (x.ok && x.cell) cells[x.page || (batch[i] || {}).page] = String(x.cell); });
         rs.forEach((x, i) => { if (!x.ok) where.push(at({ page: x.page || (batch[i] || {}).page, time: x.time || (batch[i] || {}).time })); });
         if (rs.length < batch.length) for (const e of batch.slice(rs.length)) where.push(at(e));   // 沒回結果的當失敗
       } catch (e) {
