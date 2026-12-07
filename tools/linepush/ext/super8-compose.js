@@ -90,6 +90,10 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
     return { del, inner, left: parseFloat(outer?.style.left), top: parseFloat(outer?.style.top),
       width: parseFloat(inner?.style.width), height: parseFloat(inner?.style.height) };
   });
+  // 預覽區尺寸：Super8 直接寫在 #MenuContent-content 的 style（例：320px × 246px）。
+  // clientWidth／clientHeight 會扣掉框線與捲軸（實測 320×320 量成 312×318），不能拿來算比例或座標
+  const dims = (surface) => ({ w: parseFloat(surface.style.width) || surface.offsetWidth, h: parseFloat(surface.style.height) || surface.offsetHeight });
+  const ratioOk = (surface, card) => { const { w, h } = dims(surface); return w > 0 && Math.abs(h - w * card.height / card.width) <= 2; };
   // 模擬真人拖拉：每一步同時送 pointer 與 mouse 事件，步驟之間等一下，讓 Super8（React）先更新按下時的狀態
   const pointer = async (target, kind, x, y) => {
     const init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y,
@@ -152,20 +156,26 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
     const photo = await wait(() => {
       const img = surface.querySelector('img[alt="Background"]');
       return img && img.src !== before && /^https:\/\//.test(img.src) && img.complete && img.naturalWidth > 0
-        && Math.abs(surface.clientHeight - surface.clientWidth * card.height / card.width) <= 2 && img;
+        && ratioOk(surface, card) && img;
     }, 25000);
-    if (!photo) return fail(`背景圖片上傳未完成或預覽比例不符（預覽 ${surface.clientWidth}×${surface.clientHeight}），草稿尚未儲存。`);
+    if (!photo) {
+      const img = surface.querySelector('img[alt="Background"]');
+      const { w, h } = dims(surface);
+      return fail(img && /^https:\/\//.test(img.src) && img.naturalWidth > 0
+        ? `背景圖片已上傳，但預覽比例不符（預覽 ${w}×${h}，圖片 ${img.naturalWidth}×${img.naturalHeight}），草稿尚未儲存。`
+        : '背景圖片上傳未完成，草稿尚未儲存。');
+    }
     uploaded.push(photo.src);
     // Super8 要先讀到背景圖片比例、調整好預覽區才能畫格：等預覽區寬高連續 0.5 秒不變
     let size = '', steady = 0;
     for (let tries = 0; tries < 40 && steady < 4; tries++) {
       await sleep(150);
-      const now = surface.clientWidth + 'x' + surface.clientHeight;
+      const now = dims(surface).w + 'x' + dims(surface).h;
       steady = now === size ? steady + 1 : 0;
       size = now;
     }
-    if (steady < 4 || Math.abs(surface.clientHeight - surface.clientWidth * card.height / card.width) > 2) {
-      return fail(`背景圖片的預覽比例沒有穩定（預覽 ${surface.clientWidth}×${surface.clientHeight}），草稿尚未儲存。`);
+    if (steady < 4 || !ratioOk(surface, card)) {
+      return fail(`背景圖片的預覽比例沒有穩定（預覽 ${dims(surface).w}×${dims(surface).h}），草稿尚未儲存。`);
     }
     // 3c. 自訂版型：清掉預設框，依圖卡格子畫框（預覽座標四捨五入，相鄰格共用邊線，不重疊也不留縫）
     //     內建四格版型的框由 Super8 決定（左上、右上、左下、右下），和圖卡四格一致，不用畫
@@ -174,25 +184,31 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
       if (!await wait(() => boxes(surface).length === 0, 3000)) return fail('無法清除預設的連結範圍，草稿尚未儲存。');
       surface.scrollIntoView({ block: 'center' });
       await sleep(200);
-      const scale = surface.clientWidth / card.width;
+      const { w: surfaceW, h: surfaceH } = dims(surface);
+      const scale = surfaceW / card.width;
       for (const [i, area] of card.areas.entries()) {
         const x1 = Math.round(area.x * scale), y1 = Math.round(area.y * scale);
-        const x2 = Math.min(surface.clientWidth, Math.round((area.x + area.width) * scale));
-        const y2 = Math.min(surface.clientHeight, Math.round((area.y + area.height) * scale));
-        const rect = surface.getBoundingClientRect();
-        // 從格子左上角拖到右下角；用內縮半格的點確認起點沒被既有的框蓋住
+        // 終點不超過看得到的可畫範圍（扣掉框線與捲軸，例：320 寬的預覽實際可畫到 312）
+        const x2 = Math.min(surfaceW, surface.clientWidth, Math.round((area.x + area.width) * scale));
+        const y2 = Math.min(surfaceH, surface.clientHeight, Math.round((area.y + area.height) * scale));
+        // 框的座標從預覽區框線內側算起
+        const outer = surface.getBoundingClientRect();
+        const rect = { left: outer.left + surface.clientLeft, top: outer.top + surface.clientTop };
+        // 從格子左上角拖到右下角；先確認起點附近沒被既有的框蓋住
         // 滑鼠座標是整數像素，視窗座標四捨五入後誤差不超過 1 個預覽像素（下方再核對 ±2）
         const sx = Math.round(rect.left + x1), sy = Math.round(rect.top + y1), ex = Math.round(rect.left + x2), ey = Math.round(rect.top + y2);
-        const target = document.elementFromPoint(sx + 0.5, sy + 0.5);
+        // 相鄰框可能因框線或四捨五入重疊 1px，檢查點內縮 3px（格子至少 30px）
+        const target = document.elementFromPoint(sx + 3, sy + 3);
         if (!target || !surface.contains(target) || target.closest('.MenuContentBox-delete')
             || boxes(surface).some((b) => b.inner.contains(target))) return fail(`第 ${index + 1} 頁第 ${i + 1} 格的位置被擋住，草稿尚未儲存。`);
         await pointer(target, 'over', sx, sy);
         await pointer(target, 'down', sx, sy);
+        const under = (x, y) => { const el = document.elementFromPoint(x - 0.5, y - 0.5); return el && surface.contains(el) ? el : surface; };
         for (let step = 1; step <= 8; step++) {
           const mx = Math.round(sx + (ex - sx) * step / 8), my = Math.round(sy + (ey - sy) * step / 8);
-          await pointer(document.elementFromPoint(mx - 0.5, my - 0.5) || target, 'move', mx, my);
+          await pointer(under(mx, my), 'move', mx, my);
         }
-        await pointer(document.elementFromPoint(ex - 0.5, ey - 0.5) || target, 'up', ex, ey);
+        await pointer(under(ex, ey), 'up', ex, ey);
         const drawn = await wait(() => boxes(surface).length === i + 1 && boxes(surface)[i], 3000);
         if (!drawn) {
           return fail(`第 ${index + 1} 頁第 ${i + 1} 格沒有畫出連結範圍（目前 ${boxes(surface).length} 個框，預期 ${i + 1} 個），草稿尚未儲存。`);

@@ -317,7 +317,7 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
   <style>
     body { margin:0; font:14px sans-serif; }
     [role=dialog] { position:fixed; inset:0; background:#fff; overflow:auto; z-index:5; }
-    #MenuContent-content { position:relative; width:320px; height:320px; background:#9cf; }
+    #MenuContent-content { position:relative; box-sizing:border-box; border:1px solid #39f; overflow-y:auto; background:#9cf; }
     #MenuContent-content img { position:absolute; inset:0; width:100%; height:100%; }
     .box { position:absolute; z-index:2; }
     .box > div { border:1px solid blue; box-sizing:border-box; }
@@ -380,7 +380,7 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
       const dlg = document.createElement('div');
       dlg.setAttribute('role', 'dialog');
       dlg.innerHTML = '<h2>圖文訊息</h2><div class="layouts">' + '<div><svg><rect></rect></svg></div>'.repeat(4) + '<div><svg><rect></rect><text><tspan>自訂</tspan></text></svg></div></div>'
-        + '<p class="hint">請上傳尺寸為 1040 x 1040 的 jpeg/png 圖片</p><div id="MenuContent-content"></div><input type="file" hidden accept=".jpg,.jpeg,.png">'
+        + '<p class="hint">請上傳尺寸為 1040 x 1040 的 jpeg/png 圖片</p><div id="MenuContent-content" style="width: 320px; height: 320px;"></div><input type="file" hidden accept=".jpg,.jpeg,.png">'
         + '<div class="rows"></div><button type="button">取消</button><button type="button" class="ok" disabled>確認</button>';
       document.body.append(dlg);
       const surface = dlg.querySelector('#MenuContent-content'), rows = dlg.querySelector('.rows');
@@ -499,16 +499,18 @@ test('Super8 新增群發：兩則自訂圖文訊息畫好熱區、填網址、�
     assert.equal(state.actions.send, 0, '絕不按發送');
     // 預覽 320px＝實際 1040px：每格四捨五入，相鄰格共用邊線，不重疊
     const scale = 320 / 1040;
+    // 預覽區 320×246 有 1px 框線：可畫範圍是框線內 318×244，最右欄、最下排畫到邊界為止
+    const [innerW, innerH] = [318, Math.round(320 * 800 / 1040) - 2];
     const expected = areas.map((a) => {
       const left = Math.round(a.x * scale), top = Math.round(a.y * scale);
-      return { left, top, width: Math.round((a.x + a.width) * scale) - left, height: Math.round((a.y + a.height) * scale) - top };
+      return { left, top, width: Math.min(innerW, Math.round((a.x + a.width) * scale)) - left, height: Math.min(innerH, Math.round((a.y + a.height) * scale)) - top };
     });
     assert.equal(state.actions.boxes.length, 12);
     state.actions.boxes.forEach((box, i) => {
       const want = expected[i % 6];
       for (const key of ['left', 'top', 'width', 'height']) assert.ok(Math.abs(box[key] - want[key]) <= 1, `第 ${i + 1} 框 ${key}：${box[key]} vs ${want[key]}`);
     });
-    for (const box of expected) assert.ok(Math.abs(box.width / scale - 347) <= 4, '每格誤差在 4px 內');
+    for (const box of expected.slice(0, 2)) assert.ok(Math.abs(box.width / scale - 347) <= 4, '每格誤差在 4px 內');
 
     // 項目動作沒有「輸入 URL」時停止，不儲存
     await page.goto(ORIGIN + '/broadcast/mock-org?noUrl');
