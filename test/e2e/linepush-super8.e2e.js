@@ -392,14 +392,19 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
           const outer = document.createElement('div');
           outer.className = 'box';
           Object.assign(outer.style, { top: b.top + 'px', left: b.left + 'px' });
-          outer.innerHTML = '<div style="position:relative;width:' + b.width + 'px;height:' + b.height + 'px"><div><div>' + (i + 1) + '</div></div><div class="MenuContentBox-delete" style="display:none">刪除連結範圍</div><div></div></div>';
-          outer.querySelector('.MenuContentBox-delete').onclick = () => { boxes.splice(i, 1); render(); };
+          // 只剩一個框時 Super8 不給刪除鈕（2026-12-08 實測）
+          outer.innerHTML = '<div style="position:relative;width:' + b.width + 'px;height:' + b.height + 'px"><div><div>' + (i + 1) + '</div></div>'
+            + (boxes.length > 1 ? '<div class="MenuContentBox-delete" style="display:none">刪除連結範圍</div>' : '') + '<div></div></div>';
+          if (boxes.length > 1) outer.querySelector('.MenuContentBox-delete').onclick = () => { boxes.splice(i, 1); render(); };
           surface.append(outer);
           const row = document.createElement('div');
           row.innerHTML = '<label for="action-setting-' + i + '">項目' + (i + 1) + '</label><div id="action-setting-' + i + '"><div class="sel"><div class="cur">回傳文字</div><button type="button"></button></div><input placeholder="輸入文字"></div>';
           const cur = row.querySelector('.cur');
-          cur.onclick = () => {
+          // 像下拉選單：在外框按下滑鼠才展開，單純 click 不會開
+          row.querySelector('.sel').onmousedown = () => {
+            if (document.querySelector('ul.menu')) return;
             const menu = document.createElement('ul');
+            menu.className = 'menu';
             menu.innerHTML = '<li>回傳文字</li>' + (params.has('noUrl') ? '' : '<li>輸入 URL</li>');
             document.body.append(menu);
             if (menu.children[1]) menu.children[1].onclick = () => {
@@ -412,7 +417,7 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
         });
         dlg.querySelector('.ok').disabled = !boxes.length;
       };
-      boxes.push({ top: 0, left: 0, width: 320, height: 320 });
+      boxes.push({ top: 0, left: 0, width: 160, height: 160 });   // 預設框
       render();
       dlg.querySelector('.layouts').lastChild.onclick = () => { dlg.querySelector('.hint').textContent = '請上傳寬度為 1040，高度為 520~2080 內的 jpeg/png 圖片'; };
       // 內建四格版型：Super8 自己放好左上、右上、左下、右下四個框（沒有「刪除連結範圍」）
@@ -420,7 +425,6 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
         window.actions.layouts = (window.actions.layouts || 0) + 1;
         boxes.splice(0, boxes.length, ...[0, 1, 2, 3].map((i) => ({ left: (i % 2) * 160, top: Math.floor(i / 2) * 160, width: 160, height: 160 })));
         render();
-        surface.querySelectorAll('.MenuContentBox-delete').forEach((el) => el.remove());
       };
       dlg.querySelector('input[type=file]').onchange = ({ target }) => {
         (window.fileNames ||= []).push(target.files[0].name);
@@ -432,7 +436,8 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
       };
       let start = null;
       // 像 React 一樣：按下時的起點要等下一輪才生效，同一瞬間連發的放開事件會被忽略
-      surface.addEventListener('mousedown', (e) => { const r = surface.getBoundingClientRect(); const p = { x: e.clientX - r.left, y: e.clientY - r.top }; setTimeout(() => { start = p; }, 16); });
+      surface.addEventListener('mousedown', (e) => { if (e.target.closest('.box')) return;   // 在框上按下是拖動該框，不畫新框
+        const r = surface.getBoundingClientRect(); const p = { x: e.clientX - r.left, y: e.clientY - r.top }; setTimeout(() => { start = p; }, 16); });
       surface.addEventListener('mouseup', (e) => {
         if (!start) return;
         const r = surface.getBoundingClientRect();
@@ -444,6 +449,7 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
         render();
       });
       dlg.querySelector('.ok').onclick = () => {
+        (window.actions.final ||= []).push(...boxes.map((b) => ({ ...b })));
         rows.querySelectorAll('input').forEach((input) => {
           const a = document.createElement('a'); a.href = input.value; a.textContent = '預覽';
           document.querySelector('#preview').append(a);
@@ -505,8 +511,9 @@ test('Super8 新增群發：兩則自訂圖文訊息畫好熱區、填網址、�
       const left = Math.round(a.x * scale), top = Math.round(a.y * scale);
       return { left, top, width: Math.min(innerW, Math.round((a.x + a.width) * scale)) - left, height: Math.min(innerH, Math.round((a.y + a.height) * scale)) - top };
     });
-    assert.equal(state.actions.boxes.length, 12);
-    state.actions.boxes.forEach((box, i) => {
+    assert.equal(state.actions.boxes.length, 14, '每頁 6 格加 1 個暫用框');
+    assert.equal(state.actions.final.length, 12);
+    state.actions.final.forEach((box, i) => {
       const want = expected[i % 6];
       for (const key of ['left', 'top', 'width', 'height']) assert.ok(Math.abs(box[key] - want[key]) <= 1, `第 ${i + 1} 框 ${key}：${box[key]} vs ${want[key]}`);
     });

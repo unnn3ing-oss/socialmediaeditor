@@ -85,11 +85,21 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
       && el.querySelector('#MenuContent-content') && el.querySelector('input[type=file]'));
     return one(items.filter((el) => !items.some((inner) => el !== inner && el.contains(inner))));
   };
-  const boxes = (surface) => [...surface.querySelectorAll('.MenuContentBox-delete')].map((del) => {
-    const inner = del.parentElement, outer = inner?.parentElement;
-    return { del, inner, left: parseFloat(outer?.style.left), top: parseFloat(outer?.style.top),
-      width: parseFloat(inner?.style.width), height: parseFloat(inner?.style.height) };
+  // 連結範圍框：#MenuContent-content 底下有 top/left 的外層，內層寫寬高。
+  // 只剩一個框時 Super8 不給「刪除連結範圍」（2026-12-08 實測 HTML），所以不能靠刪除鈕找框
+  const boxes = (surface) => [...surface.children].filter((outer) => outer.style.top && outer.style.left
+    && outer.firstElementChild?.style.width).map((outer) => {
+    const inner = outer.firstElementChild;
+    return { outer, inner, del: inner.querySelector('.MenuContentBox-delete'), left: parseFloat(outer.style.left), top: parseFloat(outer.style.top),
+      width: parseFloat(inner.style.width), height: parseFloat(inner.style.height) };
   });
+  // 刪除框：刪除鈕平常隱藏，直接觸發點擊
+  const removeBox = async (surface, box) => {
+    if (!box?.del || text(box.del) !== '刪除連結範圍') return false;
+    const count = boxes(surface).length;
+    box.del.click();
+    return !!await wait(() => boxes(surface).length === count - 1, 3000);
+  };
   // 預覽區尺寸：Super8 直接寫在 #MenuContent-content 的 style（例：320px × 246px）。
   // clientWidth／clientHeight 會扣掉框線與捲軸（實測 320×320 量成 312×318），不能拿來算比例或座標
   const dims = (surface) => ({ w: parseFloat(surface.style.width) || surface.offsetWidth, h: parseFloat(surface.style.height) || surface.offsetHeight });
@@ -180,27 +190,27 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
     // 3c. 自訂版型：清掉預設框，依圖卡格子畫框（預覽座標四捨五入，相鄰格共用邊線，不重疊也不留縫）
     //     內建四格版型的框由 Super8 決定（左上、右上、左下、右下），和圖卡四格一致，不用畫
     if (!quarters) {
-      for (const box of boxes(surface)) if (text(box.del) === '刪除連結範圍') box.del.click();
-      if (!await wait(() => boxes(surface).length === 0, 3000)) return fail('無法清除預設的連結範圍，草稿尚未儲存。');
       surface.scrollIntoView({ block: 'center' });
       await sleep(200);
       const { w: surfaceW, h: surfaceH } = dims(surface);
       const scale = surfaceW / card.width;
-      for (const [i, area] of card.areas.entries()) {
+      // 格子在預覽上的位置（四捨五入；終點不超過看得到的可畫範圍，扣掉框線與捲軸）
+      const cell = (area, inset = 0) => {
         const x1 = Math.round(area.x * scale), y1 = Math.round(area.y * scale);
-        // 終點不超過看得到的可畫範圍（扣掉框線與捲軸，例：320 寬的預覽實際可畫到 312）
         const x2 = Math.min(surfaceW, surface.clientWidth, Math.round((area.x + area.width) * scale));
         const y2 = Math.min(surfaceH, surface.clientHeight, Math.round((area.y + area.height) * scale));
-        // 框的座標從預覽區框線內側算起
+        return { x1: x1 + inset, y1: y1 + inset, x2: x2 - inset, y2: y2 - inset };
+      };
+      const overlaps = (c, b) => c.x1 < b.left + b.width && c.x2 > b.left && c.y1 < b.top + b.height && c.y2 > b.top;
+      // 從格子左上角拖到右下角畫一個框，回傳新框或錯誤訊息
+      const draw = async (c, label) => {
         const outer = surface.getBoundingClientRect();
         const rect = { left: outer.left + surface.clientLeft, top: outer.top + surface.clientTop };
-        // 從格子左上角拖到右下角；先確認起點附近沒被既有的框蓋住
-        // 滑鼠座標是整數像素，視窗座標四捨五入後誤差不超過 1 個預覽像素（下方再核對 ±2）
-        const sx = Math.round(rect.left + x1), sy = Math.round(rect.top + y1), ex = Math.round(rect.left + x2), ey = Math.round(rect.top + y2);
+        const sx = Math.round(rect.left + c.x1), sy = Math.round(rect.top + c.y1), ex = Math.round(rect.left + c.x2), ey = Math.round(rect.top + c.y2);
         // 相鄰框可能因框線或四捨五入重疊 1px，檢查點內縮 3px（格子至少 30px）
         const target = document.elementFromPoint(sx + 3, sy + 3);
-        if (!target || !surface.contains(target) || target.closest('.MenuContentBox-delete')
-            || boxes(surface).some((b) => b.inner.contains(target))) return fail(`第 ${index + 1} 頁第 ${i + 1} 格的位置被擋住，草稿尚未儲存。`);
+        if (!target || !surface.contains(target) || boxes(surface).some((b) => b.outer.contains(target))) return `${label}的位置被既有的框擋住`;
+        const count = boxes(surface).length;
         await pointer(target, 'over', sx, sy);
         await pointer(target, 'down', sx, sy);
         const under = (x, y) => { const el = document.elementFromPoint(x - 0.5, y - 0.5); return el && surface.contains(el) ? el : surface; };
@@ -209,15 +219,46 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
           await pointer(under(mx, my), 'move', mx, my);
         }
         await pointer(under(ex, ey), 'up', ex, ey);
-        const drawn = await wait(() => boxes(surface).length === i + 1 && boxes(surface)[i], 3000);
-        if (!drawn) {
-          return fail(`第 ${index + 1} 頁第 ${i + 1} 格沒有畫出連結範圍（目前 ${boxes(surface).length} 個框，預期 ${i + 1} 個），草稿尚未儲存。`);
+        const drawn = await wait(() => boxes(surface).length === count + 1 && boxes(surface)[count], 3000);
+        if (!drawn) return `${label}沒有畫出連結範圍（目前 ${boxes(surface).length} 個框，預期 ${count + 1} 個）`;
+        if (Math.abs(drawn.left - c.x1) > 2 || Math.abs(drawn.top - c.y1) > 2
+            || Math.abs(drawn.width - (c.x2 - c.x1)) > 2 || Math.abs(drawn.height - (c.y2 - c.y1)) > 2) {
+          return `${label}的連結範圍畫得不準（畫出 ${drawn.left},${drawn.top} ${drawn.width}×${drawn.height}，預期 ${c.x1},${c.y1} ${c.x2 - c.x1}×${c.y2 - c.y1}）`;
         }
-        if (Math.abs(drawn.left - x1) > 2 || Math.abs(drawn.top - y1) > 2
-            || Math.abs(drawn.width - (x2 - x1)) > 2 || Math.abs(drawn.height - (y2 - y1)) > 2) {
-          return fail(`第 ${index + 1} 頁第 ${i + 1} 格的連結範圍畫得不準（畫出 ${drawn.left},${drawn.top} ${drawn.width}×${drawn.height}，預期 ${x1},${y1} ${x2 - x1}×${y2 - y1}），草稿尚未儲存。`);
+        return drawn;
+      };
+      const page = `第 ${index + 1} 頁`;
+      const areas = card.areas, last = areas.length - 1;
+      // 3c. 自訂版型會留一個預設框（160×160，只剩一個時不能刪）。順序：
+      //     先在最後一格內側畫暫用框 → 刪掉預設框 → 畫第 1～n-1 格 → 刪暫用框（編號往前補）→ 畫最後一格。
+      //     這樣框的編號（項目 1～n）和圖卡格子順序一致。
+      let temp = null;
+      if (boxes(surface).length) {
+        const spot = cell(areas[last], 4);
+        if (boxes(surface).some((b) => overlaps(spot, b))) return fail(`${page}最後一格被預設框蓋住，無法開始畫框，草稿尚未儲存。`);
+        temp = await draw(spot, `${page}暫用框`);
+        if (typeof temp === 'string') return fail(temp + '，草稿尚未儲存。');
+        // 框的節點可能被重新渲染，用位置認暫用框
+        const isTemp = (b) => ['left', 'top', 'width', 'height'].every((k) => Math.abs(b[k] - temp[k]) <= 1);
+        for (let guard = 0; guard < 10 && boxes(surface).some((b) => !isTemp(b)); guard++) {
+          if (!await removeBox(surface, boxes(surface).find((b) => !isTemp(b)))) return fail(`${page}無法刪除預設的連結範圍，草稿尚未儲存。`);
         }
+        temp.isTemp = isTemp;
+        if (boxes(surface).length !== 1) return fail(`${page}預設的連結範圍沒有清乾淨，草稿尚未儲存。`);
       }
+      for (const [i, area] of areas.entries()) {
+        if (i === last && temp) {
+          if (!await removeBox(surface, boxes(surface).find(temp.isTemp))) return fail(`${page}無法刪除暫用框，草稿尚未儲存。`);
+        }
+        const drawn = await draw(cell(area), `${page}第 ${i + 1} 格`);
+        if (typeof drawn === 'string') return fail(drawn + '，草稿尚未儲存。');
+      }
+      // 最後核對：框數、順序與位置都和格子一致
+      const final = boxes(surface);
+      if (final.length !== areas.length || !areas.every((area, i) => {
+        const c = cell(area), b = final[i];
+        return Math.abs(b.left - c.x1) <= 2 && Math.abs(b.top - c.y1) <= 2 && Math.abs(b.width - (c.x2 - c.x1)) <= 2 && Math.abs(b.height - (c.y2 - c.y1)) <= 2;
+      })) return fail(`${page}連結範圍的數量或順序和格子不符，草稿尚未儲存。`);
     }
     // 3d. 每格動作改「輸入 URL」並填網址
     if (!await wait(() => card.areas.every((_, i) => dialog.querySelector('#action-setting-' + i))
@@ -227,9 +268,26 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
       const urlField = () => one(find(row, 'input[placeholder="輸入 URL"]'));
       if (!urlField()) {
         const select = one(find(row, 'div').filter((el) => own(el) === '回傳文字'));
-        if (!select || !click(select)) return fail(`第 ${index + 1} 頁項目 ${i + 1} 找不到動作選單，草稿尚未儲存。`);
-        const option = await wait(() => one(find(document, 'li,[role=option],div,span,p').filter((el) => own(el) === '輸入 URL'
-          && el !== select && !el.contains(select) && (!el.closest('[id^="action-setting-"]') || el.closest('[id^="action-setting-"]') === row))));
+        if (!select) return fail(`第 ${index + 1} 頁項目 ${i + 1} 找不到動作選單，草稿尚未儲存。`);
+        const optionOf = () => one(find(document, 'li,[role=option],div,span,p').filter((el) => own(el) === '輸入 URL'
+          && el !== select && !el.contains(select) && (!el.closest('[id^="action-setting-"]') || el.closest('[id^="action-setting-"]') === row)));
+        // 下拉選單可能要點文字、外框或箭頭鈕，也可能在按下滑鼠時就展開：依序試，開了就停
+        //（點擊和按下分開試，避免同一個選單被打開又關掉）
+        const box = select.closest('[id^="action-setting-"] > div') || select.parentElement;
+        let option = null;
+        for (const el of [select, box, box?.querySelector('button')].filter(Boolean)) {
+          for (const how of ['click', 'press']) {
+            if (option || !inOrg() || !visible(el) || forbidden.test(text(el))) continue;
+            if (how === 'click') el.click();
+            else {
+              const r = el.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+              await pointer(el, 'down', x, y);
+              await pointer(el, 'up', x, y);
+            }
+            option = await wait(optionOf, 1200);
+          }
+          if (option) break;
+        }
         if (!option || !click(option) || !await wait(urlField)) return fail(`第 ${index + 1} 頁項目 ${i + 1} 無法改成「輸入 URL」，草稿尚未儲存。`);
       }
       const field = urlField();
@@ -238,7 +296,7 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
     }
     await sleep(200);
     const read = () => card.areas.map((_, i) => dialog.querySelector('#action-setting-' + i + ' input[placeholder="輸入 URL"]')?.value);
-    if (JSON.stringify(read()) !== JSON.stringify(card.areas.map((a) => a.url)) || (!quarters && boxes(surface).length !== card.areas.length)) {
+    if (JSON.stringify(read()) !== JSON.stringify(card.areas.map((a) => a.url)) || boxes(surface).length !== card.areas.length) {
       return fail('圖文網址或連結範圍核對失敗，草稿尚未儲存。');
     }
     if (!click(exact(dialog, '確認'))) return fail('圖文訊息的「確認」按鈕無法使用，草稿尚未儲存。');
