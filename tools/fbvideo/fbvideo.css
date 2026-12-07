@@ -70,7 +70,12 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
 .tag-add input { flex: 1 1 auto; }
 .pg-head { display: flex; align-items: center; gap: var(--space-tight); margin-bottom: var(--space-tight); }
 .pg-head .lbl { margin-block: 0; }
-.pg-list { display: flex; flex-wrap: wrap; gap: var(--space-tight); list-style: none; margin: 0; padding: 0; }
+.pg-list, .pg-list-ig { display: flex; flex-wrap: wrap; gap: var(--space-tight); list-style: none; margin: 0; padding: 0; min-inline-size: 0; }
+/* Facebook 粉專、Instagram 帳號各一列 */
+.pg-row { display: flex; align-items: center; gap: var(--space-tight); }
+.pg-row + .pg-row { margin-block-start: var(--space-tight); }
+.pg-row-lbl { flex: none; inline-size: 5.5em; color: var(--muted); font-size: var(--fs-sm); font-weight: 550; }
+@media (max-width: 560px) { .pg-row { flex-direction: column; align-items: stretch; gap: 4px; } .pg-row-lbl { inline-size: auto; } }
 .pg {
   display: inline-flex;
   align-items: stretch;

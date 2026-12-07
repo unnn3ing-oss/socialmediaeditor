@@ -25,11 +25,12 @@ export function autoKind(name, width, height) {
   return Number(height) > Number(width) && Number(width) > 0 ? 'reel' : 'video';
 }
 
-// 檔名 → 標題：去副檔名；反覆去掉內建（Reels_、Shorts_）與自訂前綴、自訂後綴（不分大小寫）；去頭尾空白
-export function titleFromName(name, { prefixes = [], suffixes = [] } = {}) {
-  let t = String(name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
-  const pre = [...BUILTIN_PREFIXES, ...prefixes].filter(Boolean);
-  const suf = suffixes.filter(Boolean);
+// 去掉自訂前綴／後綴（不分大小寫、反覆去，整個字串都是前後綴就不去）；空白差異不影響比對
+const squash = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+export function stripAffixes(text, { prefixes = [], suffixes = [] } = {}) {
+  let t = squash(text);
+  const pre = prefixes.map(squash).filter(Boolean);
+  const suf = suffixes.map(squash).filter(Boolean);
   for (let guard = 0, changed = true; changed && guard < 20; guard++) {
     changed = false;
     for (const p of pre) if (t.length > p.length && startsI(t, p)) { t = t.slice(p.length).trim(); changed = true; }
@@ -37,11 +38,23 @@ export function titleFromName(name, { prefixes = [], suffixes = [] } = {}) {
   }
   return t;
 }
+// 檔名 → 標題：去副檔名；反覆去掉內建（Reels_、Shorts_）與自訂前綴、自訂後綴
+export function titleFromName(name, { prefixes = [], suffixes = [] } = {}) {
+  const t = String(name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
+  return stripAffixes(t, { prefixes: [...BUILTIN_PREFIXES, ...prefixes], suffixes });
+}
+// YouTube 片名 → 標題：只依管理頁「影片設定」的後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
+export const titleFromSource = (title, { suffixes = [] } = {}) => stripAffixes(title, { suffixes });
 
 // ===== 貼文大框 =====
-// 預設：第 1 行空白（小編文）／【標題】／hashtag 行／授權行（沒內容的行不放）
-export function defaultText(title, tag = '', license = '') {
-  const lines = ['', title ? `【${title}】` : ''];
+// 兩種排法（layout）：
+//   Reels（預設）：第 1 行空白（小編文）／【標題】／hashtag 行／授權行
+//   橫式（'video'）：【標題】／第 2 行空白（小編文）／hashtag 行／授權行
+// 沒內容的行不放
+const isVideo = (layout) => layout === 'video';
+export function defaultText(title, tag = '', license = '', layout = 'reel') {
+  const head = title ? `【${title}】` : '';
+  const lines = isVideo(layout) ? [head, ''] : ['', head];
   if (tag) lines.push(tag);
   if (license) lines.push(license);
   return lines.join('\n');
@@ -52,31 +65,44 @@ export const titleLine = (lines) => lines.findIndex((l) => /^【.*】$/.test(l.t
 const isTagLine = (l) => /^#/.test(String(l || '').trim());
 const pad = (lines, n) => { while (lines.length < n) lines.push(''); };
 
-// 換標題：有標題行就換那行；沒有且框是空的 → 預設排法；沒有但有內容 → 插在第 2 行
-export function setTitle(text, title) {
-  if (!String(text || '').trim()) return defaultText(title);
+// 換標題：有標題行就換那行；沒有且框是空的 → 預設排法；沒有但有內容 → Reels 插在第 2 行、橫式插在第 1 行
+export function setTitle(text, title, layout = 'reel') {
+  if (!String(text || '').trim()) return defaultText(title, '', '', layout);
   const lines = split(text);
   const i = titleLine(lines);
   if (i >= 0) lines[i] = `【${title}】`;
+  else if (isVideo(layout)) lines.unshift(`【${title}】`);
   else { pad(lines, 1); lines.splice(1, 0, `【${title}】`); }
   return lines.join('\n');
 }
 
-// hashtag 行在哪：{ index, exists, fallback }。標題下一行；找不到標題改用固定第 3 行（index 2）
-function tagSlot(lines) {
+// hashtag 行在哪：{ index, exists, fallback }
+//   Reels：標題下一行；找不到標題改用固定第 3 行（index 2）
+//   橫式：標題之後第一個 # 開頭的行；沒有就放在授權行前面，再沒有就放最後
+function tagSlot(lines, layout, license = '') {
   const ti = titleLine(lines);
-  const index = ti >= 0 ? ti + 1 : 2;
-  return { index, exists: isTagLine(lines[index]), fallback: ti < 0 };
+  if (!isVideo(layout)) {
+    const index = ti >= 0 ? ti + 1 : 2;
+    return { index, exists: isTagLine(lines[index]), fallback: ti < 0 };
+  }
+  const from = ti + 1;
+  const at = lines.findIndex((l, i) => i >= from && isTagLine(l));
+  if (at >= 0) return { index: at, exists: true, fallback: ti < 0 };
+  const lic = String(license || '').trim();
+  const li = lic ? lines.findIndex((l, i) => i >= from && l.trim() === lic) : -1;
+  let end = lines.length;
+  while (end > Math.max(from, 0) + 1 && !lines[end - 1].trim()) end--;   // 最後的空行不算（保留小編文那行）
+  return { index: li >= 0 ? li : end, exists: false, fallback: ti < 0 };
 }
-export const tagsIn = (text) => {
+export const tagsIn = (text, layout = 'reel') => {
   const lines = split(text);
-  const s = tagSlot(lines);
+  const s = tagSlot(lines, layout);
   return s.exists ? lines[s.index].trim().split(/\s+/) : [];
 };
 // 按 hashtag 按鈕：hashtag 行有就移除、沒有就加到行尾；行變空就刪掉；沒有 hashtag 行就插一行
-export function toggleTag(text, tag) {
+export function toggleTag(text, tag, layout = 'reel', license = '') {
   const lines = split(text);
-  const s = tagSlot(lines);
+  const s = tagSlot(lines, layout, license);
   if (s.exists) {
     const tags = lines[s.index].trim().split(/\s+/);
     const at = tags.indexOf(tag);
@@ -89,8 +115,10 @@ export function toggleTag(text, tag) {
   return { text: lines.join('\n'), fallback: s.fallback };
 }
 
-// 影片授權：找到上次帶入的那行就原地換（清空＝刪那行）；找不到就插在 hashtag 行（或標題）下一行；沒有標題用固定第 4 行（index 3）
-export function setLicense(text, next, prev = '') {
+// 影片授權：找到上次帶入的那行就原地換（清空＝刪那行）；找不到就插在 hashtag 行下一行
+//   Reels：沒有 hashtag 行插在標題下一行；沒有標題用固定第 4 行（index 3）
+//   橫式：沒有 hashtag 行放最後
+export function setLicense(text, next, prev = '', layout = 'reel') {
   const lines = split(text);
   next = String(next || '').replace(/[\r\n]+/g, ' ').trim();
   prev = String(prev || '').trim();
@@ -102,15 +130,37 @@ export function setLicense(text, next, prev = '') {
   if (!next) return { text: lines.join('\n'), fallback: false };
   const ti = titleLine(lines);
   let index;
-  if (ti >= 0) index = isTagLine(lines[ti + 1]) ? ti + 2 : ti + 1;
+  if (isVideo(layout)) {
+    const s = tagSlot(lines, layout);
+    index = s.exists ? s.index + 1 : s.index;
+  } else if (ti >= 0) index = isTagLine(lines[ti + 1]) ? ti + 2 : ti + 1;
   else index = 3;
   pad(lines, index);
   lines.splice(index, 0, next);
   return { text: lines.join('\n'), fallback: ti < 0 };
 }
 
+// 切換類型時改排法：小編文（Reels 在標題上方、橫式在標題下方到 hashtag／授權前）搬到另一邊，其他行照舊
+export function relayout(text, layout, license = '') {
+  const lines = split(text);
+  const ti = titleLine(lines);
+  if (ti < 0) return String(text || '');
+  const title = lines[ti];
+  let lead, tail;
+  if (ti > 0) { lead = lines.slice(0, ti); tail = lines.slice(ti + 1); }
+  else {
+    const s = tagSlot(lines, 'video', license);
+    lead = lines.slice(1, s.index); tail = lines.slice(s.index);
+  }
+  if (!lead.some((l) => l.trim())) lead = [''];
+  const out = isVideo(layout) ? [title, ...lead, ...tail] : [...lead, title, ...tail];
+  return out.join('\n');
+}
+
 // 送出的內文：去掉開頭空白行（沒寫小編文時不送空行）
 export const stripLead = (t) => String(t).replace(/^(?:[ \t　]*\n)+/, '');
+// 橫式：標題下方沒寫小編文時，送出不留那行空白
+export const stripEmptyLead = (t) => String(t).replace(/^(【[^\n]*】)\n(?:[ \t　]*\n)+/, '$1\n');
 
 // ===== RD =====
 const LABELS = ['快訊', '最新', '新'];

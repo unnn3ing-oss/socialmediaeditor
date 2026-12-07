@@ -2,7 +2,7 @@
 // 由上而下：上傳狀態、類型、影片標題、影片內文、標籤（按鈕＋自訂）、授權、發布粉專（各自立即／排程）、留言、RD SLUG
 import * as fx from '../../ui/fx.js';
 import { createWarnPicker } from '../../ui/warnings.js';
-import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, stripLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
+import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, relayout, stripLead, stripEmptyLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
 import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators, igJobs } from './ig.js';
 import { segmented, sizeText, fmt, failureTime, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
 import { timingText, dur, speed } from './timing.js';
@@ -46,17 +46,23 @@ export function createEditor(v, ctx) {
   const st = ctx.settings();
   const t0 = v.sourceTitle || titleFromName(v.name, st);
   title.value = t0;
-  msg.value = defaultText(t0, isReelsName(v.name) && st.reelsTag ? st.reelsTag : '');
+  // 內文排法：橫式＝【標題】／小編文／hashtag；Reels＝小編文／【標題】／hashtag（切類型時搬動小編文）
+  const layoutOf = () => (v.kind === 'video' ? 'video' : 'reel');
+  let layout = layoutOf();
+  msg.value = defaultText(t0, isReelsName(v.name) && st.reelsTag ? st.reelsTag : '', '', layout);
   slug.placeholder = slugOf('', t0) || '依標題自動';
   let prevLic = '';
 
   const warn = q('.msg-warn');
-  const fallback = (on) => { warn.hidden = !on; warn.textContent = on ? '找不到【標題】行，hashtag／授權改放第 3／4 行' : ''; };
+  const fallback = (on) => {
+    warn.hidden = !on;
+    warn.textContent = !on ? '' : layout === 'video' ? '找不到【標題】行，hashtag／授權改放最後' : '找不到【標題】行，hashtag／授權改放第 3／4 行';
+  };
 
   title.addEventListener('input', () => {
     const t = title.value.replace(/[\r\n]+/g, ' ');
     if (t !== title.value) title.value = t;
-    msg.value = setTitle(msg.value, t.trim());
+    msg.value = setTitle(msg.value, t.trim(), layout);
     slug.placeholder = slugOf('', t) || '依標題自動';
     ctx.changed(v);
   });
@@ -75,16 +81,16 @@ export function createEditor(v, ctx) {
     syncTags();
   }
   function syncTags() {
-    const on = new Set(tagsIn(msg.value));
+    const on = new Set(tagsIn(msg.value, layout));
     for (const b of tagBox.querySelectorAll('.tag')) b.setAttribute('aria-pressed', String(on.has(b.dataset.tag)));
   }
-  function flip(tag) { const r = toggleTag(msg.value, tag); msg.value = r.text; fallback(r.fallback); syncTags(); }
+  function flip(tag) { const r = toggleTag(msg.value, tag, layout, prevLic); msg.value = r.text; fallback(r.fallback); syncTags(); }
   tagBox.addEventListener('click', (e) => { const b = e.target.closest('.tag'); if (b && !b.disabled) flip(b.dataset.tag); });
   function addCustom() {
     const tag = normTag(tagIn.value);
     if (!tag) return;
     if (![...tagBox.querySelectorAll('.tag')].some((b) => b.dataset.tag === tag)) { custom.push(tag); renderTags(); }
-    if (!tagsIn(msg.value).includes(tag)) flip(tag);
+    if (!tagsIn(msg.value, layout).includes(tag)) flip(tag);
     tagIn.value = '';
     tagIn.focus();
   }
@@ -92,7 +98,7 @@ export function createEditor(v, ctx) {
   tagIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addCustom(); } });
   msg.addEventListener('input', () => { syncTags(); fallback(false); });
   lic.addEventListener('input', () => {
-    const r = setLicense(msg.value, lic.value, prevLic);
+    const r = setLicense(msg.value, lic.value, prevLic, layout);
     msg.value = r.text; prevLic = lic.value.replace(/[\r\n]+/g, ' ').trim(); fallback(r.fallback);
   });
   renderTags();
@@ -102,6 +108,10 @@ export function createEditor(v, ctx) {
   const setKindBtn = segmented(q('.kind'), 'kind', (k) => (k === v.kind ? false : ctx.setKind(v, k)));
   function kindInfo() {
     setKindBtn(v.kind);
+    if (layoutOf() !== layout) {
+      layout = layoutOf();
+      if (!v.sent) { msg.value = relayout(msg.value, layout, prevLic); syncTags(); }
+    }
     why.textContent = v.kindManual ? '手動選擇' : /^(reels|shorts)_/i.test(v.name) ? '自動判斷：檔名' : v.width ? `自動判斷：${v.height > v.width ? '直式' : '橫式'}畫面` : '';
     // 不再擋 90 秒：超過就自動改走一般影片上傳（臉書後台不分直橫），這裡只說明用哪種上傳方式
     kwarn.hidden = false;
@@ -110,7 +120,7 @@ export function createEditor(v, ctx) {
   }
 
   // ===== 發佈粉專：左側勾選，右側開啟該粉專的獨立設定 =====
-  const pgList = q('.pg-list'), pgPanels = q('.pg-panels'), pgTip = q('.pg-tip');
+  const pgList = q('.pg-list'), igList = q('.pg-list-ig'), pgPanels = q('.pg-panels'), pgTip = q('.pg-tip');
   const rows = new Map();
   let activePage = '';
   const igMerge = q('.ig-merge'), igMain = q('.ig-main'), igInput = q('.ig-collab-input');
@@ -251,9 +261,10 @@ export function createEditor(v, ctx) {
       });
       dt.addEventListener('input', summary);
       li.append(lab, open);
-      pgList.append(li);
+      (p.ig ? igList : pgList).append(li);
       pgPanels.append(panel);
     }
+    igList.parentElement.hidden = !igList.children.length;   // Facebook 粉專、Instagram 帳號各一列
     syncKind();
     syncIg();
     summary();
@@ -524,7 +535,7 @@ export function createEditor(v, ctx) {
   });
   renderCover();
 
-  const descriptionText = () => stripLead(msg.value).replace(/\s+$/, '');
+  const descriptionText = () => stripEmptyLead(stripLead(msg.value)).replace(/\s+$/, '');
   return {
     el,
     kindInfo() { kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover, renderTaiwanOption,
