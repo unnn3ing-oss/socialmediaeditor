@@ -269,6 +269,29 @@ function paintRdMark(li) {
 }
 document.addEventListener('fbpost:rd-day', () => { for (const li of document.querySelectorAll('li[data-aid]')) paintRdMark(li); });
 
+// 改時間成功後把 RD 的稿子搬到新時間（後端 /rundown/move → Apps Script 補丁 docs/rundown-gs-move.md）
+// 沒文章 ID、粉專沒設 RD 區段、時間沒變 → 不動；回一句接在「已改時間」後面的話（空字串＝不提）＋是否要標紅
+const RD_LABEL = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉', threads: '新聞脆' };
+export async function moveRd(api, { aid, code, fromAt, toAt }) {
+  if (!aid || !code || !fromAt || !toAt || fromAt === toAt) return { text: '' };
+  const ms = (s) => s * 1000;
+  const body = { page: code, aid: String(aid), from: { date: dateStr(ms(fromAt)), time: timeStr(ms(fromAt)) }, to: { date: dateStr(ms(toAt)), time: timeStr(ms(toAt)) } };
+  if (body.from.date === body.to.date && body.from.time === body.to.time) return { text: '' };
+  const label = RD_LABEL[code] || code;
+  try {
+    const r = (await api.call('/rundown/move', { method: 'POST', body })).result || {};
+    if (r.ok) {
+      document.dispatchEvent(new CustomEvent('fbpost:rd-written'));   // 寬版左欄 RD 重讀
+      const cell = String(r.cell || '').replace(/^.*!/, '');
+      return { text: `RD ${label} 已搬到 ${body.to.time}${cell ? ' → ' + cell : ''}` };
+    }
+    if (r.notFound) return { text: `RD ${label} 這天沒有這篇，未搬移` };
+    return { text: `RD 搬移失敗（${r.error || '未知原因'}），請手動調整`, bad: true };
+  } catch (e) {
+    return { text: `RD 搬移失敗（${(e && e.message) || '失敗'}），請手動調整`, bad: true };
+  }
+}
+
 export function createManage({ tb, history = null, onResend = null, onDirect = null, getDuty = () => [] }) {
   const recIndex = () => (history ? history.index() : Promise.resolve(new Map()));
   function resendBtn(it, idx) {
@@ -381,8 +404,16 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
         try {
           await tb.api.call(`/fb/posts/${encodeURIComponent(it.id)}/reschedule`, { method: 'POST', body: { page, at } });
           // 成功：直接更新記憶體裡這一則的時間並重排，不重查臉書
+          const fromAt = it.at;
           it.at = at;
           if (L.isCur(page)) { L.render(); say('schedHint', `共 ${total(L)} 則，已改時間`); }
+          // RD 跟著搬（失敗不影響臉書已改好的時間）
+          const code = rdPageOf(page);
+          if (it.aid && code && fromAt !== at) {
+            if (L.isCur(page)) say('schedHint', `共 ${total(L)} 則，已改時間；RD 搬移中…`);
+            const m = await moveRd(tb.api, { aid: it.aid, code, fromAt, toAt: at });
+            if (L.isCur(page) && m.text) say('schedHint', `共 ${total(L)} 則，已改時間；${m.text}`, m.bad);
+          }
         }
         catch (e) { fx.fail(ok, '確認改時間'); say('schedHint', errText(e), true); }
       });

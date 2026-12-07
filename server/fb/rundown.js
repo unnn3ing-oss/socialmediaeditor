@@ -62,6 +62,27 @@ export async function rundownAdd(request, env, body) {
   return ok(request, env, { results: Array.isArray(r.data.results) ? r.data.results : [] });
 }
 
+// ---- 改時間後搬移 RD 的稿子（排程發布已排程列表「改時間」；Apps Script 補丁 docs/rundown-gs-move.md）----
+const NOMOVE = 'RD 搬移尚未設定：請貼上 docs/rundown-gs-move.md 的補丁並重新部署';
+const DT = (x) => !!x && typeof x === 'object' && typeof x.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && typeof x.time === 'string' && HHMM.test(x.time);
+// body：{ page, aid:'4050001', from:{ date, time }, to:{ date, time } }
+// 回 { result:{ ok, cell, from, time, status, addedRow } }；這篇不在 RD → { result:{ ok:false, notFound:true } }（不算錯誤）
+export async function rundownMove(request, env, body) {
+  const b = body || {};
+  if (!PAGES.includes(b.page) || typeof b.aid !== 'string' || !/^\d{6,9}$/.test(b.aid) || !DT(b.from) || !DT(b.to)) return fail(request, env, 'bad_request');
+  if (!rundownReady(env)) return fail(request, env, 'rundown_off');
+  const from = { date: b.from.date, time: b.from.time }, to = { date: b.to.date, time: b.to.time };
+  const r = await forward(env, { action: 'move', page: b.page, aid: b.aid, from, to });
+  if (!r.ok) return fail(request, env, r.code === 'rundown_noread' ? 'rundown_nomove' : r.code, r.code === 'rundown_noread' ? NOMOVE : r.error);
+  const x = r.data.result && typeof r.data.result === 'object' ? r.data.result : { ok: false, error: 'Apps Script 沒有回搬移結果（補丁版本不對？）' };
+  // 寫過就讓左欄 RD 讀取快取失效（新舊兩天）
+  if (env.CACHE) for (const d of new Set([from.date, to.date])) { try { await env.CACHE.delete(`rd:day:${d}:${b.page}`); } catch { /* 刪不掉等 60 秒自然過期 */ } }
+  const result = x.ok
+    ? { ok: true, page: b.page, from: String(x.from || ''), cell: String(x.cell || ''), time: String(x.time || to.time), status: String(x.status || ''), addedRow: !!x.addedRow }
+    : { ok: false, page: b.page, notFound: !!x.notFound, error: String(x.error || '失敗').slice(0, 200) };
+  return ok(request, env, { result });
+}
+
 // ---- 讀取某天某粉專的 RD（排程發布左欄檢查時段；2026-12-04）----
 // 檢查時段設定：fb_settings k='rd_grid' { from:'HH:MM', to:'HH:MM' }，預設 08:00～23:59；讀不到或壞掉用預設
 const GRID_KEY = 'rd_grid';

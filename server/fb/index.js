@@ -7,7 +7,7 @@ import { listPages, validPages, savePages, clearPageCache, tokenStatus, connectT
 import { saveToken, clearToken, savePageTokens, appCred, saveAppCred, clearAppCred, APP_ID_RE, APP_SECRET_RE, readProfiles, createProfile, renameProfile, activateProfile, deleteProfile, forProfile, storedPageTokens, userToken, brokenAt, PROFILE_ID_RE, MAX_PROFILES } from './tokenstore.js';
 import { GraphError, checkAppCred, graph } from './graph.js';
 import { parsePostForm, createPosts, MAX_IMAGES_TOTAL } from './post.js';
-import { rundownAdd, rundownDay, adminRundown } from './rundown.js';
+import { rundownAdd, rundownDay, rundownMove, adminRundown } from './rundown.js';
 import { postlogAdd } from './postlog.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
 import { commentOpts, saveCommentOpts, validOpts, npOpts, saveNpOpts, validNpOpts, npApplies } from './comment.js';
@@ -226,10 +226,12 @@ registerIg(route);
 route('POST', /^\/rundown$/, async (request, env) => rundownAdd(request, env, await readJsonBody(request, 16384)), ['post', 'vpost']);
 // 發文紀錄試算表（postlog.js）：排程發布送出成功後寫入
 route('POST', /^\/fb\/postlog$/, async (request, env, ctx, m, me) => postlogAdd(request, env, await readJsonBody(request, 131072), me.who), 'post');
+// 改時間後搬移 RD（rundown.js rundownMove）：跟改時間同權限
+route('POST', /^\/rundown\/move$/, async (request, env) => rundownMove(request, env, await readJsonBody(request, 1024)), 'edit');
 route('POST', /^\/rundown\/day$/, async (request, env, ctx) => rundownDay(request, env, await readJsonBody(request, 1024), ctx), ['post', 'vpost']);
 
 export async function handleFb(request, env, ctx, path) {
-  if (!path.startsWith('/fb/') && path !== '/rundown' && path !== '/rundown/day') return null;
+  if (!path.startsWith('/fb/') && path !== '/rundown' && path !== '/rundown/day' && path !== '/rundown/move') return null;
   // 首頁用（不需登入）：只回有沒有開放，不含關閉原因
   if (path === '/fb/open' && request.method === 'GET') return ok(request, env, { open: (await accessMode(env)) === 'company' }, { 'cache-control': 'no-store' });
   for (const [method, re, handler, need] of routes) {

@@ -71,6 +71,11 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
       api.serial = api.serial || 0;
       return json({ results: b.rows.map(() => ({ ok: true, serial: '工具箱-' + String(++api.serial).padStart(4, '0'), cell: '2026.12!A2' })) });
     }
+    if (p === '/rundown/move') {
+      const b = JSON.parse(req.postData() || '{}');
+      api.rdMoves = [...(api.rdMoves || []), b];
+      return json({ result: opts.rdMove || { ok: true, page: b.page, from: '2026/12!B10', cell: '2026/12!C20', time: b.to.time, status: 'insert', addedRow: false } });
+    }
     if (p === '/rundown') {
       const b = JSON.parse(req.postData() || '{}');
       api.rundown.push(b);
@@ -886,6 +891,38 @@ test('改時間：日期＋時間兩格；預設帶目前排程時間、4 碼自
   assert.equal(api.reschedules[0].at, Math.floor(t.getTime() / 1000));
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('改時間：有文章 ID 且粉專有 RD 區段 → RD 跟著搬；RD 沒有這篇／失敗只提示；沒文章 ID 不搬', async () => {
+  const z = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`, hm = (d) => `${z(d.getHours())}:${z(d.getMinutes())}`;
+  const soon = Math.floor(Date.now() / 1000) + 7200;
+  const run = async (opts, expectHint, bad) => {
+    const { page, api, errors } = await newPage('admin', { width: 1280, height: 900 }, opts);
+    await page.goto(srv.url + 'tools/fbpost/index.html');
+    await page.waitForSelector('#schedList li .act-time');
+    await page.click('#schedList li .act-time');
+    const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(9, 30, 0, 0);
+    await page.fill('#schedList li .ed-date', ymd(t));
+    await page.fill('#schedList li .ed-time', '0930');
+    await page.press('#schedList li .ed-time', 'Enter');
+    await page.waitForFunction((x) => document.getElementById('schedHint').textContent.includes(x), expectHint);
+    assert.equal(await page.$eval('#schedHint', (e) => e.classList.contains('bad')), !!bad);
+    assert.deepEqual(errors, []);
+    await page.close();
+    return { api, t };
+  };
+  // 主粉（111，rd: news）
+  const sched = [{ id: '111_7', message: '有 ID', at: soon, picture: null, comment: 'pending', aid: '4050001' }];
+  const a = await run({ sched }, 'RD 主粉 已搬到 09:30 → C20');
+  const f = new Date(soon * 1000);
+  assert.deepEqual(a.api.rdMoves, [{ page: 'news', aid: '4050001', from: { date: ymd(f), time: hm(f) }, to: { date: ymd(a.t), time: '09:30' } }]);
+  assert.equal(a.api.reschedules.length, 1, '先改臉書');
+  await run({ sched, rdMove: { ok: false, page: 'news', notFound: true, error: 'RD 這天沒有這篇' } }, 'RD 主粉 這天沒有這篇，未搬移');
+  await run({ sched, rdMove: { ok: false, page: 'news', error: '寫入新時間失敗，已還原：區塊滿了' } }, 'RD 搬移失敗（寫入新時間失敗，已還原：區塊滿了），請手動調整', true);
+  // 沒文章 ID → 不搬
+  const b = await run({ sched: [{ ...sched[0], aid: undefined }] }, '已改時間');
+  assert.equal(b.api.rdMoves, undefined);
 });
 
 for (const [width, side] of [[360, false], [390, false], [360, true]]) test(`改時間 ${width}px${side ? ' 外掛側邊欄' : ''}：日期與時間同一列、確認鈕在下一列`, async () => {
