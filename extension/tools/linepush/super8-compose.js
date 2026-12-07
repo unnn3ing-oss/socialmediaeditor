@@ -313,10 +313,24 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
       editor = editors[0] || null;
     }
     if (!editor) return fail('找不到「推播通知」欄位，草稿尚未儲存。');
+    // 不可用 execCommand（全選＋插入文字）：瀏覽器會直接改 Draft.js 的 DOM，React 重繪時整頁崩潰
+    //（2026-12-08 實測 3.72：removeChild NotFoundError、#root 變空白）。
+    // 改成：游標放進空白段落 → 送「貼上」事件，由 Draft.js 自己把文字寫進編輯器狀態
+    if (text(editor)) return fail('推播通知欄位不是空白，草稿尚未儲存。');
+    const leaf = editor.querySelector('[data-offset-key] [data-offset-key], [data-offset-key]') || editor;
     editor.focus();
-    document.execCommand('selectAll', false);
-    document.execCommand('insertText', false, notice);
+    const range = document.createRange();
+    range.setStart(leaf, 0);
+    range.collapse(true);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    await sleep(150);   // 讓 Draft.js 從 selectionchange 更新游標位置
+    const clip = new DataTransfer();
+    clip.setData('text/plain', notice);
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clip, bubbles: true, cancelable: true }));
     if (!await wait(() => editor.innerText.replace(/\n+$/, '') === notice, 3000)) return fail('推播通知無法寫入，草稿尚未儲存。');
+    editor.blur();
   }
 
   // 5. 快速回覆（有填才開；按鈕回傳內容維持「文字回覆」）

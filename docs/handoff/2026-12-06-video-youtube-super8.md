@@ -200,3 +200,10 @@
   - `news.tvbs.com.tw/life/4054839` 抓不到圖；
   - 娛樂第 2 頁第 4 格被標成疑似露白；
   - 多出一個新聞列表分頁，console 有 Super8 自己的錯誤。
+- 同日使用者用 3.72 跑同一份腳本測娛樂，Super8 整頁崩潰。`#root` 變空白，console 出現 `NotFoundError: Failed to execute 'removeChild' on 'Node'`（react-dom）。
+  - 推論原因：推播通知用 `execCommand('selectAll')`＋`insertText` 寫入，瀏覽器直接改了 Draft.js 的 DOM，React 重繪時崩潰。這是 Draft.js 已知的崩潰模式。
+  - 修正（併入 3.73）：
+    - 不再使用 execCommand。
+    - 欄位必須是空白；把游標放進空白段落，送出 `paste` 事件（DataTransfer text/plain），讓 Draft.js 自己寫入。
+    - 寫入後核對文字。
+  - 模擬頁的推播通知改成類似 Draft.js：只接受貼上，原生輸入會記為崩潰。已確認舊做法會被抓到，新做法通過。Super8 e2e 13 項通過。

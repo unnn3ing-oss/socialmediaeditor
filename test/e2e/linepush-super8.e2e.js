@@ -338,7 +338,7 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
         <button type="button" id="customerNum"><span><div><span>計算符合條件的客戶數</span></div></span></button>
         <div id="messages"></div>
         <div id="more">新增訊息<span><div data-role="icon" id="icon-add-message-type"></div></span></div>
-        <div><div>推播通知</div><p>建議將文案控制在 35 字元內</p><div><div class="public-DraftEditor-content" contenteditable="true"></div></div><span id="noticeCount">0/100</span></div>
+        <div><div>推播通知</div><p>建議將文案控制在 35 字元內</p><div><div class="public-DraftEditor-content" contenteditable="true"><div data-contents="true"><div data-offset-key="n-0-0"><span data-offset-key="n-0-0"><br data-text="true"></span></div></div></div></div><span id="noticeCount">0/100</span></div>
         <div data-testid="quick-reply-container"><input type="checkbox" id="qrOn"><div id="qrRows"></div>
           <div data-testid="quick-reply-add">新增快速回覆按鈕<span><div data-role="icon" id="icon-add-message-type"></div></span></div></div>
         <div id="preview"></div>\`;
@@ -347,7 +347,16 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
       send.onclick = () => actions.send++;
       list.querySelector('#customerNum').onclick = () => setTimeout(() => { list.querySelector('#who').textContent = '符合以下設定條件的顧客有 1,234 人'; }, 100);
       const editor = list.querySelector('.public-DraftEditor-content');
-      editor.oninput = () => { list.querySelector('#noticeCount').textContent = editor.innerText.trim().length + '/100'; };
+      // 像 Draft.js：只接受自己處理的貼上；瀏覽器直接改 DOM（execCommand、原生輸入）在真的 Super8 會讓整頁崩潰
+      editor.addEventListener('beforeinput', () => { actions.crash = 'beforeinput'; });
+      editor.addEventListener('input', () => { actions.crash = 'input'; });
+      editor.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const text = e.clipboardData.getData('text/plain');
+        editor.querySelector('[data-contents]').innerHTML = '<div data-offset-key="n-0-0"><span data-offset-key="n-0-0"><span data-text="true"></span></span></div>';
+        editor.querySelector('[data-text]').textContent = text;
+        list.querySelector('#noticeCount').textContent = text.length + '/100';
+      });
       const qrRows = list.querySelector('#qrRows');
       const qrRow = (i) => { const row = document.createElement('div'); row.dataset.testid = 'quick-reply-row-' + i;
         row.innerHTML = '<input disabled data-testid="quick-reply-label-' + i + '" placeholder="請輸入按鈕名稱"><div data-testid="quick-reply-action-select-' + i + '"><div role="button">文字回覆</div><input aria-hidden="true" value="message"></div><input disabled data-testid="quick-reply-text-' + i + '" placeholder="請輸入回傳內容">';
@@ -497,6 +506,7 @@ test('Super8 新增群發：兩則自訂圖文訊息畫好熱區、填網址、�
     assert.equal(state.name, '261207早');
     assert.match(state.who, /1,234 人/, '有按計算符合條件的客戶數');
     assert.equal(state.notice, '今晚熱門新聞');
+    assert.equal(state.actions.crash, undefined, '推播通知用貼上寫入，瀏覽器沒有直接改 Draft.js 的 DOM');
     assert.deepEqual(state.qr, ['更多新聞', '更多新聞', '天氣', '今天天氣']);
     assert.deepEqual(state.types, ['圖文訊息', '圖文訊息']);
     assert.deepEqual(state.links, cards.flatMap((c) => c.areas.map((a) => a.url)));
