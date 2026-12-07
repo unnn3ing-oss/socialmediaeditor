@@ -4,7 +4,7 @@
 
 ## 目前進度
 
-- **LINE 推播 Super8 實測修正（外掛 3.73）已併入 main**。依 Claude in Chrome 實測：推播通知改用貼上事件寫入（3.72 用 execCommand 導致 Super8 Draft.js 整頁崩潰）；新聞自訂版型的預設框（單框不能刪）改為先畫暫用框再刪，六格依序畫好並核對；每格動作選單依序嘗試點擊與按下。模擬 Super8 e2e 13 項通過。**外掛需更新到 3.73，正式 Super8 待再實測。** [交接](docs/handoff/2026-12-06-video-youtube-super8.md)。
+- **LINE 推播 Super8 實測修正（外掛 3.73）已併入 main**。依 Claude in Chrome 實測：推播通知改用貼上事件寫入（3.72 用 execCommand 導致 Super8 Draft.js 整頁崩潰）；新聞自訂版型的預設框（單框不能刪）改為先畫暫用框再刪，六格依序畫好並核對；每格動作選單依序嘗試點擊與按下。模擬 Super8 e2e 13 項通過。**2026-12-08 正式 Super8 實測通過（新聞、娛樂）。** [交接](docs/handoff/2026-12-06-video-youtube-super8.md)。
 
 - **LINE 推播 Super8 預覽比例修正（外掛 3.72）已併入 main**。娛樂實測出現「預覽比例不符（預覽 312×318）」：比例改讀 Super8 預覽區設定的寬高，不受框線與捲軸影響；畫框終點限在可見範圍。模擬 Super8 e2e 13 項通過。**外掛需更新到 3.72，正式 Super8 待再實測**（建議用 Claude in Chrome 照交接的腳本測試）。[交接](docs/handoff/2026-12-06-video-youtube-super8.md)。
 
