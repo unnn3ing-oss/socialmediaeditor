@@ -7,6 +7,7 @@ import * as fx from '../../ui/fx.js';
 import { liveRanking, sourceShare } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderAnalyticsSection } from './analytics-sections.js';
+import { baseline, briefData, briefHtml, cuesHtml } from './analytics-brief.js';
 import { TYPE_NAME } from './calc.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +18,7 @@ export const POLL_MS = { fb: 120000, realtime: 75000, today: 300000 };
 export const SYNC_KEY = 'tbx.fbpost.sync';
 
 const CHANNELS = { social: '社群', search: '搜尋', line: 'LINE', direct: '直接／其他' };
+const PARENT = { fb: 'social', threads: 'social', ig: 'social', other_social: 'social', line_news: 'line', line_ent: 'line' };
 const RANGE_KEY = 'tbx.fbreports.siteRange';
 const CHANNEL_KEY = 'tbx.fbreports.siteChannel';
 const drill = { channel: '', range: '1', entries: new Map(), panels: {} };
@@ -144,30 +146,29 @@ ${syncBtn(k, urlOf(it), it.todo, hot)}</article>`;
 }
 
 // ---- 總站流量 ----
-const GCOL = { all: '#155eef', social: '#155eef', search: '#dc6803', line: '#079455', direct: '#667085' };
-const SCOL = { FB: '#155eef', Threads: '#101828', IG: '#c11574', 其他社群: '#98a2b3', Google: '#dc6803', Yahoo: '#f79009', Bing: '#fdb022', 其他搜尋: '#fec84b', 新聞: '#079455', 娛樂: '#73e2a3' };
+const GCOL = { all: 'var(--src-fb)', social: 'var(--src-fb)', search: 'var(--src-google)', line: 'var(--src-line)', direct: 'var(--src-direct)' };
+const SCOL = { FB: 'var(--src-fb)', Threads: 'var(--src-threads)', IG: 'var(--src-ig)', 其他社群: 'var(--src-other)', Google: 'var(--src-google)', Yahoo: 'var(--src-yahoo)', Bing: 'var(--src-bing)', 其他搜尋: 'var(--src-search-other)', 新聞: 'var(--src-line)', 娛樂: 'var(--src-line-ent)' };
 const DIR_NOTE = '直接、AI 助理、其他';
 const wan = (v) => (v == null ? '—' : v >= 10000 ? (Math.round(v / 1000) / 10).toLocaleString('zh-TW') + ' 萬' : Math.round(v).toLocaleString('zh-TW'));
 const pct = (r) => (r > 0 && r < 0.005 ? '<1%' : Math.round(r * 100) + '%');
 const sign = (d) => (d >= 0 ? '+' : '−') + Math.abs(Math.round(d * 100)) + '%';
 const h2 = (h) => String(h).padStart(2, '0');
-// 和 7 日均值比：差 15% 以內＝符合常態
+// 和 7 日均值比：門檻與快報、智慧洞察共用（analytics-brief.js 的 baseline）
 function stateHtml(val, base, small) {
   if (val == null) return '<span class="st-p p-ok">目前無法比較</span>';
   if (!base) return `<span class="st-p p-ok">還沒有 7 日均值</span>`;
-  const d = val / base - 1, p = Math.round(d * 100);   // 用顯示的整數 % 判斷，避免「−15% 卻符合常態」
-  const [cls, txt] = p >= 15 ? ['p-up', '▲ 高於常態'] : p <= -15 ? ['p-down', '▼ 低於常態'] : ['p-ok', '符合常態'];
-  return `<span class="st-p ${cls}">${txt} ${sign(d)}</span><small>${esc(small)}</small>`;
+  const b = baseline(val, base);
+  return `<span class="st-p p-${b.tone}">${b.text} ${sign(b.d)}</span><small>${esc(small)}</small>`;
 }
 function sparkSvg(pts, c) {
   const n = pts.length, m = Math.max(1, ...pts);
   if (n < 2) return '';
   if (pts.some((v) => v == null)) {
     const d = linePath(pts, (i) => i / (n - 1) * 100, (v) => 100 - v / m * 100);
-    return d ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="${c}" vector-effect="non-scaling-stroke"/></svg>` : '';
+    return d ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" style="fill:none;stroke:${c}" vector-effect="non-scaling-stroke"/></svg>` : '';
   }
   const d = pts.map((p, i) => `${(i / (n - 1) * 100).toFixed(1)},${(34 - p / m * 28).toFixed(1)}`).join(' ');
-  return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,34 ${d} 100,34" fill="${c}" opacity=".14"/><polyline points="${d}" fill="none" stroke="${c}" stroke-width="1.2" opacity=".7" vector-effect="non-scaling-stroke"/></svg>`;
+  return `<svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,34 ${d} 100,34" style="fill:${c}" opacity=".14"/><polyline points="${d}" style="fill:none;stroke:${c}" stroke-width="1.2" opacity=".7" vector-effect="non-scaling-stroke"/></svg>`;
 }
 // 五張來源卡片：all＝{ head, value, spark, sub }；groups＝後端 groups（null＝讀不到來源）
 function srcCards(all, groups, valOf, sparkOf) {
@@ -177,7 +178,7 @@ function srcCards(all, groups, valOf, sparkOf) {
     const g = (groups || []).find((x) => x.key === k);
     const name = CHANNELS[k];
     if (!g) { h += card(k, name, '', '—', '', '<span class="u">來源讀不到</span>'); continue; }
-    const sub = k === 'direct' ? esc(DIR_NOTE) : g.subs.filter((x) => x.share > 0).map((x) => `<i style="--c:${SCOL[x.name] || '#98a2b3'}">${esc(x.name)} ${pct(x.share)}</i>`).join('');
+    const sub = k === 'direct' ? esc(DIR_NOTE) : g.subs.filter((x) => x.share > 0).map((x) => `<i style="--c:${SCOL[x.name] || 'var(--src-other)'}">${esc(x.name)} ${pct(x.share)}</i>`).join('');
     h += card(k, name, pct(g.share), valOf(g), sparkSvg(sparkOf(g), GCOL[k]), sub);
   }
   return h;
@@ -282,16 +283,21 @@ function renderRtChart(d) {
   } else $('rtFoot').textContent = '目前沒有每分鐘資料';
 }
 
+// 即時有文章來源占比時，來源卡（全部／社群／搜尋／LINE／直接）都用同一組文章卡與趨勢指標
+const liveCards = () => !!analytics.live;
 function renderRtTop() {
   const all = T.rt?.top || [];
-  const source = $('analyticsSource').value;
+  const source = drill.channel || $('analyticsSource').value;
   if (analytics.live) {
     const rows = liveRanking(analytics.live.items, { source, sort: $('rtSort').value,
       query: $('rtSearch').value.trim().normalize('NFKC').toLowerCase() });
     if (rows !== T.rtRows) { $('rtTop').innerHTML = rows; T.rtRows = rows; }
     $('rtTopEmpty').hidden = !!rows;
     $('rtTopEmpty').textContent = '這個條件沒有可辨識的即時文章。';
-    $('rtRankNote').textContent = '前 100 個熱門標題內最多顯示 30 筆；熱度依這批可比較文章的速度分級，粉專 PV 為估算。';
+    const label = CHANNELS[source] || $('analyticsSource').selectedOptions[0]?.text || '';
+    $('rtRankH').textContent = source === 'all' ? '即時文章排行' : label + '帶來的即時文章（推估）';
+    $('rtRankNote').textContent = source === 'all' ? '前 100 個熱門標題內最多顯示 30 筆；熱度依這批可比較文章的速度分級，粉專 PV 為估算。'
+      : '依各篇今天的來源占比推估' + label + '的 PV 與速度；熱度在這批文章內分級。';
     return;
   }
   if (source !== 'all') {
@@ -301,6 +307,7 @@ function renderRtTop() {
     $('rtTopEmpty').textContent = '目前缺少此來源的文章歸因資料。';
     return;
   }
+  $('rtRankH').textContent = '即時文章排行';
   $('rtRankNote').textContent = '依頁面標題彙總的近 30 分鐘 PV，最多 20 筆。';
   const query = $('rtSearch').value.trim().normalize('NFKC').toLowerCase();
   const order = $('rtSort').value === 'asc' ? 1 : -1;
@@ -322,11 +329,20 @@ function renderRt() {
   const s = d.series || [], k = d.kpi || {}, base = d.base && d.base.pvMin;
   const views = s.map((x) => x.views);
   const hasGaps = views.some((v) => v == null);
-  renderSourceCards('rtSrc', srcCards({ head: '近 30 分鐘', value: num(k.views30), spark: views, sub: hasGaps && k.views30 != null ? 'PV（已回傳）' : 'PV' },
+  // 全部卡和其他來源卡同口徑（上一分鐘 PV），近 30 分鐘總量放在副標
+  renderSourceCards('rtSrc', srcCards({ head: '100%', value: num(k.pv), spark: views, sub: '近 30 分鐘 ' + num(k.views30) + (hasGaps && k.views30 != null ? ' PV（已回傳）' : ' PV') },
     d.groups, (g) => k.pv == null ? '—' : '~' + num(Math.round(g.share * k.pv)), () => []));
   const selection = drill.channel || $('analyticsSource').value;
   const share = sourceShare(d.groups, selection);
   const selected = selection !== 'all';
+  const b = briefData(d, analytics.live?.items);
+  const brief = briefHtml(b), side = cuesHtml(b, { canPost: T.canPost });
+  if (brief !== T.brief) { $('rtBrief').innerHTML = brief; T.brief = brief; }
+  if (side !== T.side) { $('rtSide').innerHTML = side; T.side = side; }
+  $('rtBrief').hidden = !brief;
+  $('rtSide').hidden = !side;
+  // 看全站時上一分鐘與常態已在快報，下方只留圖表；選了來源才顯示該來源的估算主數字
+  $('rtOverview').querySelector('.st-hero').hidden = !selected && !!brief;
   const estimate = (n) => n == null || share == null ? null : Math.round(n * share);
   T.rtPlotData = selected ? { ...d, base: null, series: s.map((x) => ({ ...x, views: estimate(x.views), users: null })) } : d;
   $('rtPv').textContent = selected && estimate(k.pv) != null ? '約 ' + num(estimate(k.pv)) : num(estimate(k.pv));
@@ -424,7 +440,7 @@ function sourceChart(sources, channel, articleKey, realtime) {
       </div>
     </div>`;
   }
-  const entries = sources.map((source) => ({ ...source, color: SCOL[source.name] || '#667085' }));
+  const entries = sources.map((source) => ({ ...source, color: SCOL[source.name] || 'var(--src-direct)' }));
   return `<div class="st-source-row">
     <h5>${realtime ? '今日來源' : '來源分布'}</h5>
     <div class="st-source-bar" aria-hidden="true">${entries.map((source) => `<span style="width:${barWidth(source.share)};--source-color:${source.color}"></span>`).join('')}</div>
@@ -464,12 +480,15 @@ function renderDrill(view) {
   if (!panel) return;
   const channel = drill.channel;
   const prefix = realtime ? 'rt' : 'td';
+  const pressed = channel || (realtime ? PARENT[$('analyticsSource').value] || $('analyticsSource').value : '') || 'all';
   for (const button of $(prefix + 'Src').querySelectorAll('[data-channel]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.channel === (channel || 'all')));
+    button.setAttribute('aria-pressed', String(button.dataset.channel === pressed));
   }
-  panel.hidden = !channel;
+  const cards = realtime && liveCards();
+  panel.hidden = !channel || cards;
   $(prefix + 'Overview').hidden = !realtime && !!channel;
-  $(prefix + 'OverviewRank').hidden = !!channel;
+  $(prefix + 'OverviewRank').hidden = !!channel && !cards;
+  if (cards) return;
   if (!channel) return;
 
   panel.querySelector('.st-drill-title').textContent = CHANNELS[channel] + (realtime ? '即時流量來源新聞（推估）' : '今日流量來源新聞');
@@ -514,7 +533,7 @@ function renderDrill(view) {
 }
 
 async function loadDrill(view, refresh = false) {
-  if (!drill.channel) return;
+  if (!drill.channel || (view === 'realtime' && liveCards())) return;
   const key = drillKey(view);
   const entry = drill.entries.get(key) || { limit: 20 };
   if (entry.pending || (!refresh && entry.data && Date.now() - entry.at < POLL_MS[view])) return;
@@ -573,9 +592,10 @@ const chooseSource = (source) => {
   const input = $('analyticsSource');
   if (![...input.options].some((option) => option.value === source)) return;
   input.value = source;
-  drill.channel = '';
-  localStorage.removeItem(CHANNEL_KEY);
-  if (curKey() === 'realtime') { renderAnalytics(); schedule(); }
+  // 下拉選大類（社群／搜尋／LINE／直接）＝按該來源卡；選子來源（FB、LINE 新聞…）時亮起所屬大類的卡
+  drill.channel = curKey() === 'realtime' && Object.hasOwn(CHANNELS, source) ? source : '';
+  if (drill.channel) localStorage.setItem(CHANNEL_KEY, drill.channel); else localStorage.removeItem(CHANNEL_KEY);
+  if (curKey() === 'realtime') { renderAnalytics(); renderDrill('realtime'); loadDrill('realtime'); schedule(); }
   else updateFilters();
 };
 
@@ -697,7 +717,7 @@ function load() {
     delete T.pending[key];
     T.loadedAt[key] = Date.now();
     if (!T.on || curKey() !== key) return;
-    if (key !== 'fb') renderAnalytics();
+    if (key !== 'fb') { renderAnalytics(); if (key === 'realtime' && !analysisTab()) renderDrill('realtime'); }
     else if (ok) renderFb();
   }).finally(schedule);
   if (key !== 'fb' && !T.rt) renderAnalytics();
@@ -768,6 +788,19 @@ function onChip(e) {
   openSync(url, pages);
 }
 
+function onBrief(e) {
+  const sync = e.target.closest('[data-brief-sync]');
+  if (sync) { openSync(sync.dataset.briefSync, []); return; }   // 粉專由使用者在排程發布勾選
+  const tab = e.target.closest('[data-brief-tab]');
+  if (tab) { $('tv-' + tab.dataset.briefTab).click(); return; }
+  const go = e.target.closest('[data-brief-goto]');
+  if (!go) return;
+  if ($('rtSearch').value) { $('rtSearch').value = ''; T.rtRows = null; renderRtTop(); }
+  const card = [...$('rtTop').children].find((li) => li.dataset.id === go.dataset.briefGoto);
+  if (!card) return;
+  card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  card.classList.remove('is-flash'); void card.offsetWidth; card.classList.add('is-flash');
+}
 export function initTrends({ canPost }) {
   T.canPost = !!canPost;
   const savedChannel = localStorage.getItem(CHANNEL_KEY);
@@ -800,6 +833,8 @@ export function initTrends({ canPost }) {
   $('analyticsCustom').addEventListener('input', () => $('analyticsEnd').setCustomValidity(''));
   $('rtSearch').addEventListener('input', renderRtTop);
   $('rtSort').addEventListener('change', renderRtTop);
+  $('rtBrief').addEventListener('click', onBrief);
+  $('rtSide').addEventListener('click', onBrief);
   const chartMode = $('rtChartMode');
   chartMode.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-chart]');

@@ -349,6 +349,18 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.equal(await page.locator('#rtSrc .st-sc').count(), 5);
   assert.match(await page.textContent('#rtSrc .c-social'), /~1,586.*FB 61%/s);
   assert.match(await page.textContent('#rtState'), /低於常態 −15%.*7 日此時均值 2,704 PV／分/s);
+  // 現在狀態快報：全站時取代主數字區，和來源卡同口徑；選來源時主數字區回來顯示估算
+  assert.match(await page.locator('#rtBrief').innerText(), /2,299.*低於常態 −15%.*70,379 PV.*社群 69%/s);
+  assert.match(await page.locator('#rtSide .sb-cue.t-warn').innerText(), /低於常態.*−15%.*主力 社群 69%/s);
+  // 寬螢幕三分割：建議先看在左側 1／3，主內容在右側
+  const side = await page.locator('#rtSide').boundingBox(), main = await page.locator('#rtBrief').boundingBox();
+  assert.ok(side.x + side.width <= main.x, '側欄在主內容左邊');
+  assert.ok(side.width < main.width, '側欄比主內容窄');
+  assert.equal(await page.locator('#rtOverview .st-hero').isHidden(), true);
+  assert.match(await page.textContent('#rtSrc .c-all'), /2,299.*近 30 分鐘/s);
+  await page.locator('#rtSide [data-brief-tab="fb"]').click();
+  assert.equal(await page.locator('#tv-fb').getAttribute('aria-selected'), 'true');
+  await page.click('#tv-site');
   assert.equal(await page.locator('#rtSrc .c-social svg').count(), 0, '估算來源不顯示微型圖');
   assert.equal(await page.locator('#rtGraph .st-base-line').count(), 1);
   assert.equal(await page.locator('#rtGraph .st-pv-bar').count(), 29);
@@ -591,7 +603,7 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   st.site = siteFixture();
   const at = Date.now(), article = {
     id: '4046330', href: 'https://news.tvbs.com.tw/politics/4046330', title: '台北耶誕季開跑',
-    category: '政治', views: 1100, recent: 210, previous: 100, shares: { fb: 0.5 }, pages: [{ name:'新聞', page:'111', share:0.35 }]
+    category: '政治', views: 1100, recent: 210, previous: 100, shares: { fb: 0.5, social: 0.6 }, pages: [{ name:'新聞', page:'111', share:0.35 }]
   };
   st.live = { at, items: [article] };
   st.history = (query) => ({
@@ -607,6 +619,19 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.match(await page.locator('#rtTop').innerText(), /文章 ID 4046330/);
   assert.match(await page.locator('#rtTop').innerText(), /升溫 \+110%/);
   assert.equal(await page.locator('#rtTop a').getAttribute('href'), article.href);
+  assert.match(await page.locator('#rtSide .sb-cue.t-hot').innerText(), /升溫.*\+110%.*台北耶誕季開跑.*42 PV／分・第 1 名/s);
+  assert.equal(await page.locator('#rtSide [data-brief-sync]').first().innerText(), '立即發文');
+  await page.locator('#rtSide [data-brief-goto="4046330"]').click();
+  await page.waitForSelector('#rtTop li[data-id="4046330"].is-flash');
+  // 來源卡切到社群：同樣是文章卡＋右側趨勢指標（依來源占比推估），不另開明細
+  await page.locator('#rtSrc [data-channel="social"]').click();
+  assert.equal(await page.locator('#rtRankH').innerText(), '社群帶來的即時文章（推估）');
+  assert.equal(await page.locator('#rtOverviewRank').isVisible(), true);
+  assert.equal(await page.locator('#siteRt .st-drill').isHidden(), true);
+  assert.match(await page.locator('#rtTop .al-card .al-heat').innerText(), /約 25\.2.*升溫 \+110%/s);
+  assert.equal(await page.locator('#rtTop .al-arrow path').count() >= 1, true);
+  await page.locator('#rtSrc [data-channel="all"]').click();
+  assert.equal(await page.locator('#rtRankH').innerText(), '即時文章排行');
   await page.selectOption('#siteTabs', '8h');
   await page.waitForSelector('#analyticsHistory:not([hidden])');
   assert.match(await page.locator('#analyticsHistory').innerText(), /5,000 PV/);
@@ -622,5 +647,15 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.ok(await page.locator('#tp-analysis').isVisible());
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
+  // 建議先看「立即發文」：寫入同步發文交接（只帶網址，粉專在排程發布勾選）並開排程發布
+  await page.click('#tv-site');
+  await page.selectOption('#siteTabs', 'realtime');
+  await page.evaluate(() => { sessionStorage.removeItem('tbx.fbpost.sync'); });
+  await page.route('**/tools/fbpost/index.html', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>排程發布</title>' }));
+  await page.locator('#rtSide [data-brief-sync]').first().click();
+  await page.waitForURL(/\/tools\/fbpost\/index\.html/, { waitUntil: 'commit' });
+  const handoff = JSON.parse(await page.evaluate(() => sessionStorage.getItem('tbx.fbpost.sync')));
+  assert.equal(handoff.url, article.href);
+  assert.deepEqual(handoff.pages, []);
   await page.close();
 });

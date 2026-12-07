@@ -25,13 +25,14 @@ function heatLevel(value, peers) {
   return Math.min(5, 1 + Math.floor(5 * peers.filter((x) => x < value).length / peers.length));
 }
 
+// 箭頭：熱度 3→1 個、4→2 個、5→3 個 V 形，彼此留空不重疊（向下畫，升溫時整組旋轉）
 function trendArrow(direction, level) {
   if (direction === 'unknown') return '';
-  const count = Math.max(1, (level || 1) - 2);
+  const count = Math.max(1, (level || 1) - 2), h = 5, step = 7;
+  const top = 12 - (h + step * (count - 1)) / 2;
   const paths = direction === 'steady' ? '<path d="M6 12h12"/>' :
-    Array.from({ length: count }, (_, i) =>
-      '<path d="m4 ' + (8 - (count - 1) * 3 + i * 5) + ' 8 7 8-7"/>').join('');
-  return '<svg class="al-arrow" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="miter">' + paths + '</svg>';
+    Array.from({ length: count }, (_, i) => `<path d="M6 ${top + i * step} l6 ${h} 6-${h}"/>`).join('');
+  return '<svg class="al-arrow" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>';
 }
 
 function bars(recent, previous) {
@@ -50,16 +51,16 @@ function articleCard(item, index, peers, estimated) {
   const growth = change == null ? trend : trend + ' ' + (change > 0 ? '+' : '') + change + '%';
   const pageChips = (item.pages || []).filter((page) => page.share > 0).slice(0, 4).map((page) =>
     `<span class="al-page"><i aria-hidden="true">${esc(Array.from(page.name)[0])}</i>${esc(page.name)} · 約 ${num(page.share * 100)}%／${num(Math.round(item.totalViews * page.share))} PV</span>`).join('');
-  return `<li class="box al-card al-${direction}">
+  return `<li class="box al-card al-${direction}" data-id="${esc(id ?? '')}">
     <div class="al-story">
       ${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
       <div><div class="al-meta"><b>#${index + 1}</b>${category ? `<span class="al-category">${esc(category)}</span>` : ''}${id ? `<span>文章 ID ${esc(id)}</span>` : ''}</div>
       <h3 class="r-text">${esc(title)}</h3><span class="hint">近 30 分鐘 ${estimated ? '約 ' : ''}${num(views)} PV</span></div>
     </div>
     <div class="al-compare"><span class="hint">${estimated ? '估算 ' : ''}PV／分</span>${bars(recent, previous)}</div>
-    <div class="al-heat" data-level="${level || 0}"><span class="hint">近 5 分鐘平均</span>
-      <strong>${estimated && recent != null ? '約 ' : ''}${num(recent)} <small>PV／分</small></strong>${trendArrow(direction, level)}
-      <b class="al-trend">${growth}</b><span class="hint">較前 5 分鐘</span>
+    <div class="al-heat" data-level="${level || 0}">
+      <strong>${estimated && recent != null ? '約 ' : ''}${num(recent)} <small>PV／分・近 5 分平均</small></strong>${trendArrow(direction, level)}
+      <b class="al-trend">${growth} <small>較前 5 分</small></b>
       <b class="al-heat-name">${level ? heatNames[level - 1] + ' ' + level + '／5' : '熱度樣本不足'}</b>
       ${level ? `<div class="al-scale" aria-hidden="true">${heatNames.map((_, i) => `<i${i < level ? ' class="on"' : ''}></i>`).join('')}</div>` : ''}
     </div>

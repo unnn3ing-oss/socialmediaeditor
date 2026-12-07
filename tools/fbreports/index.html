@@ -146,13 +146,15 @@
         </section>
       </template>
       <div id="siteRt" class="tr-col" hidden>
+        <section class="box st-brief" id="rtBrief" aria-labelledby="rtBriefTitle" hidden></section>
+        <aside class="box st-side" id="rtSide" aria-labelledby="rtSideTitle" hidden></aside>
         <div class="box st-box">
           <div class="c-head"><h2>總站流量｜即時</h2></div>
           <div class="st-src st-src-rt" id="rtSrc"></div>
           <div class="st-overview" id="rtOverview">
             <p class="hint st-note">「~」為估算，用今天的來源占比乘以上一分鐘總 PV。</p>
             <div class="st-hero">
-              <div><div class="st-ht">上一分鐘瀏覽量</div>
+              <div><div class="st-ht">上一分鐘</div>
                 <div class="st-hn"><span class="st-n" id="rtPv">—</span><span class="st-u">PV／分</span><span class="st-chip" id="rtOn"></span></div></div>
               <div class="st-state" id="rtState"></div>
             </div>
@@ -180,7 +182,7 @@
           </div>
         </div>
         <div class="box" id="rtOverviewRank">
-          <div class="c-head"><h2>即時文章排行</h2><span class="hint" id="rtRankNote">依頁面標題彙總的近 30 分鐘 PV</span></div>
+          <div class="c-head"><h2 id="rtRankH">即時文章排行</h2><span class="hint" id="rtRankNote">依頁面標題彙總的近 30 分鐘 PV</span></div>
           <div class="st-rank-controls">
             <label for="rtSearch" class="sr">搜尋標題、分類或文章 ID</label>
             <input type="search" id="rtSearch" placeholder="搜尋標題、分類或 ID">

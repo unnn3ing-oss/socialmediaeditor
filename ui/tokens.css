@@ -27,6 +27,10 @@
   --ok-bg: #ecfdf3; --ok-line: #abefc6; --ok-text: #067647;
   --warn-bg: #fffaeb; --warn-line: #fedf89; --warn-text: #93370d;
   --bad-bg: #fef3f2; --bad-line: #fecdca; --bad-text: #b42318;
+  /* 流量來源配色（數據報表圖表與圖例） */
+  --src-fb: #155eef; --src-threads: #101828; --src-ig: #c11574; --src-other: #98a2b3;
+  --src-google: #dc6803; --src-yahoo: #f79009; --src-bing: #fdb022; --src-search-other: #fec84b;
+  --src-line: #079455; --src-line-ent: #73e2a3; --src-direct: #667085;
   /* 間距（SPACE-01）：群組內用 tight、一般 default、區塊之間 section */
   --space-micro: 4px;
   --space-tight: 8px;

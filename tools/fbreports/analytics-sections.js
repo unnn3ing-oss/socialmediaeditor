@@ -1,4 +1,5 @@
 import { sourceShare } from './analytics-live.js';
+import { BASE_GAP } from './analytics-brief.js';
 // Content, social referral and evidence-based summaries for the GA4 dashboard.
 const number = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
 const time = new Intl.DateTimeFormat('zh-TW', {
@@ -165,10 +166,13 @@ function insightOverview(container, data, source, onRealtime) {
   const sufficient = ready && Number.isFinite(pv) && base >= (live ? 20 : 100);
   const change = sufficient ? (pv - base) / base : null;
 
+  // 即時與即時頁、快報同門檻（15%）；歷史區間波動大，維持 25%
+  const gap0 = live ? BASE_GAP : 0.25;
   let headline = '資料不足，暫無可比較的洞察';
   const unit = live ? 'PV／分' : 'PV';
   if (sufficient) {
-    const status = change >= 0.25 ? '高於比較基準' : change <= -0.25 ? '低於比較基準' : '接近比較基準';
+    const p = Math.round(change * 100), gap = Math.round(gap0 * 100);   // 與即時頁同樣用顯示的整數 % 判斷
+    const status = p >= gap ? '高於比較基準' : p <= -gap ? '低於比較基準' : '接近比較基準';
     headline = `${sourceLabel(source)} ${status} ${pct(change)}`;
   }
   const lead = document.createElement('section');
@@ -177,15 +181,15 @@ function insightOverview(container, data, source, onRealtime) {
   lead.innerHTML = `${heading('流量摘要')}
     <p class="as-insight-title ${trendClass(change)}">${escHeadline}</p>
     <dl class="as-summary">
-      <div><dt>${live ? '上一完整分鐘' : '所選期間'}</dt><dd>${value(pv)} ${unit}</dd></div>
+      <div><dt>${live ? '上一分鐘' : '所選期間'}</dt><dd>${value(pv)} ${unit}</dd></div>
       <div><dt>比較基準</dt><dd>${value(base)} ${unit}</dd></div>
       <div><dt>相對變化</dt><dd>${pct(change)}</dd></div>
-    </dl>${note(`${escape(rangeLabel(data))}・${escape(eventsToCheck)}。僅在同口徑基準可用且達 ${live ? '20 PV／分' : '100 PV'} 時判讀；偏離門檻為 25%。`)}
+    </dl>${note(`${escape(rangeLabel(data))}・${escape(eventsToCheck)}。僅在同口徑基準可用且達 ${live ? '20 PV／分' : '100 PV'} 時判讀；偏離門檻為 ${Math.round(gap0 * 100)}%。`)}
     ${onRealtime ? '<button type="button" class="btn btn-secondary btn-sm" data-as-realtime>查看流量趨勢</button>' : ''}`;
   lead.querySelector('[data-as-realtime]')?.addEventListener('click', onRealtime);
   container.append(lead);
 
-  const evidence = !live && sufficient && !data.coverage?.rankingPartial && change >= 0.25
+  const evidence = !live && sufficient && !data.coverage?.rankingPartial && change >= gap0
     ? articles(data, source).filter((item) => item.previous >= 20 && item.views > item.previous)
       .sort((a, b) => (b.views - b.previous) - (a.views - a.previous)).slice(0, 3)
     : [];
@@ -199,15 +203,6 @@ function insightOverview(container, data, source, onRealtime) {
     }).join('')}</ul>${note('依回傳排行內本期與比較區間的 PV 差列出線索。')}`
       : note('目前沒有資料足以列出文章成長線索。')}`;
   container.append(section);
-  const available = document.createElement('section');
-  available.className = 'box as-module';
-  available.innerHTML = `${heading('其他洞察')}
-    <dl class="as-availability">
-      <div><dt>流量下滑預警</dt><dd>目前可查看上方的同期偏離。持續下滑通知需要穩定的歷史基線。</dd></div>
-      <div><dt>潛力內容推薦</dt><dd>需要文章發布時間和可比較的早期流量。</dd></div>
-      <div><dt>最佳發布時段</dt><dd>需要足夠的貼文發布樣本及發布後固定期間的導流資料。</dd></div>
-    </dl>`;
-  container.append(available);
 }
 
 export function renderAnalyticsSection(view, container, data, { source = 'all', onSource, onReport, onRealtime } = {}) {
