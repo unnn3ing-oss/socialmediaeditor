@@ -153,30 +153,29 @@
           <div class="st-src st-src-rt" id="rtSrc"></div>
           <div class="st-overview" id="rtOverview">
             <p class="hint st-note">「~」為估算，用今天的來源占比乘以上一分鐘總 PV。</p>
-            <div class="st-hero">
-              <div><div class="st-ht">上一分鐘</div>
-                <div class="st-hn"><span class="st-n" id="rtPv">—</span><span class="st-u">PV／分</span><span class="st-chip" id="rtOn"></span></div></div>
-              <div class="st-state" id="rtState"></div>
-            </div>
             <section aria-labelledby="rtChartTitle">
               <div class="st-chart-head">
                 <h3 id="rtChartTitle">近 30 分鐘流量</h3>
-                <div class="seg seg-sm st-chart-mode" id="rtChartMode" role="group" aria-label="每分鐘流量圖表類型">
-                  <button type="button" data-chart="line" aria-pressed="false" aria-controls="rtPlot">折線</button>
-                  <button type="button" class="is-on" data-chart="bars" aria-pressed="true" aria-controls="rtPlot">直條</button>
-                </div>
-                <div class="st-legend" aria-hidden="true"><span>每分鐘 PV · 台北時間</span><span id="rtBaseline" hidden>7 日此時均值</span></div>
+                <div class="st-legend" aria-hidden="true"><span>每分鐘 PV · 台北時間</span><span id="rtBaseline" hidden>7 日此時均值</span><span class="st-shade" id="rtShade"></span></div>
               </div>
               <div class="st-chart">
                 <div class="st-y-axis" id="rtScale" aria-hidden="true"></div>
                 <div class="st-plot" id="rtPlot">
                   <svg viewBox="0 0 100 100" preserveAspectRatio="none" id="rtGraph" aria-hidden="true"></svg>
+                  <div class="st-bars-layer" id="rtBars" aria-hidden="true"></div>
+                  <!-- 上一分鐘：懸浮在圖左上；游標移到它底下的時間點時隱藏 -->
+                  <div class="st-hero st-float" id="rtHero">
+                    <div class="st-ht">上一分鐘</div>
+                    <div class="st-hn"><span class="st-n" id="rtPv">—</span><span class="st-u">PV／分</span></div>
+                    <span class="st-chip" id="rtOn"></span>
+                    <div class="st-state" id="rtState"></div>
+                  </div>
                   <div class="st-cursor" id="rtCursor" aria-hidden="true"><i></i></div>
+                  <p class="st-point-tip" id="rtFoot" aria-live="off"></p>
                   <input type="range" id="rtPoint" min="0" max="29" value="28" aria-label="查看每分鐘流量">
                 </div>
                 <div class="st-ax" id="rtAxis" aria-hidden="true"></div>
               </div>
-              <p class="st-foot" id="rtFoot"></p>
             </section>
             <p class="hint st-note" id="rtGaps" hidden>圖中的空白代表 GA4 尚無該分鐘回傳值。</p>
           </div>

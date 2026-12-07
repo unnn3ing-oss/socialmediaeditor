@@ -219,8 +219,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .st-bars { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 150px; padding: 10px 6px 0; background: #f7f9fc; border: 1px solid var(--line); border-radius: 12px; margin-top: 14px; }
 .st-chart-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-tight) var(--space-default); margin-block: var(--space-default); }
 .st-chart-head h3 { margin: 0; font-size: 15px; }
-.st-chart-mode { margin-inline-start: auto; }
-.st-legend { display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-default); color: var(--muted); font-size: 12px; }
+.st-legend { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-default); color: var(--muted); font-size: 12px; }
 .st-legend span { display: inline-flex; align-items: center; gap: var(--space-micro); }
 .st-legend span::before { content: ''; width: 16px; border-top: 2px solid var(--accent); }
 .st-legend span + span::before { border-top: 2px dashed var(--line-strong); }
@@ -236,8 +235,43 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .st-pv-line, .st-partial { stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .st-partial { stroke-dasharray: 3 3; }
 .st-pv-dots { stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
-.st-pv-bar { fill: currentColor; }
-.st-pv-bar.is-current { fill: var(--accent-soft); stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
+/* 直條：圓角方塊，本分鐘（累計中）虛線框 */
+.st-bars-layer { position: absolute; inset: 0; pointer-events: none; }
+.st-pv-bar { position: absolute; bottom: 0; min-height: 2px; background: currentColor; border-radius: 6px 6px 2px 2px; }
+.st-pv-bar.is-high { background: var(--accent-strong); }
+.st-pv-bar.is-mid { background: color-mix(in srgb, var(--accent) 62%, var(--surface)); }
+.st-pv-bar.is-low { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); }
+.st-legend .st-shade::before { width: 24px; border: 0; height: 8px; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 28%, var(--surface)) 0 33%, color-mix(in srgb, var(--accent) 62%, var(--surface)) 33% 66%, var(--accent-strong) 66%); }
+.st-pv-bar.is-current { background: var(--accent-soft); outline: 1.5px dashed currentColor; outline-offset: -1.5px; }
+.st-pv-bar.is-zero { height: 2px !important; border-radius: 1px; }
+/* 上一分鐘懸浮卡（圖左上），游標選到底下的時間點時淡出 */
+.st-plot .st-float { position: absolute; top: var(--space-tight); left: var(--space-tight); z-index: 2; display: grid; justify-items: start; gap: var(--space-micro); margin: 0; padding: var(--space-snug); background: rgba(255, 255, 255, .94); border: 1px solid var(--line); border-radius: var(--radius-control); box-shadow: var(--shadow-menu); pointer-events: none; transition: opacity .15s; }
+.st-float.is-away { opacity: 0; }
+.st-float .st-ht { font-size: var(--fs-xs); color: var(--muted); font-weight: 500; }
+.st-float .st-hn { margin: 0; }
+.st-float .st-n { font-size: var(--fs-2xl); }
+.st-float .st-u { font-size: var(--fs-xs); margin: 0; }
+/* SPACE-02：標籤與數字同組（4px），數字到膠囊換組（8px），膠囊之間 4px */
+.st-float .st-chip { height: 24px; margin-top: var(--space-micro); padding: 0 var(--space-tight); font-size: var(--fs-xs); }
+.st-float .st-chip:empty + .st-state { margin-top: var(--space-micro); }
+.st-float .st-state { margin: 0; text-align: left; }
+.st-float .st-ht { line-height: 1.2; } .st-float .st-n { line-height: 1.1; }
+.st-float .st-p { height: 24px; padding: 0 var(--space-tight); font-size: var(--fs-xs); }
+.st-float .st-state small { display: none; }
+/* 游標小卡：浮在所選時間點上方 */
+.st-point-tip { position: absolute; z-index: 3; display: grid; justify-items: start; gap: 0; margin: 0; padding: var(--space-tight) var(--space-snug); white-space: nowrap; background: var(--text); color: var(--surface); border-radius: var(--radius-control); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; pointer-events: none; transform: translate(-50%, calc(-100% - var(--space-tight))); }
+.st-point-tip b { font-weight: 500; opacity: .8; } .st-point-tip b small { font-weight: 400; }
+.st-point-tip span { font-size: var(--fs-md); font-weight: 700; }
+.st-point-tip small { opacity: .8; }
+.st-week { justify-self: start; margin-top: var(--space-tight); padding: 0 var(--space-tight); border-radius: 999px; font-style: normal; font-size: var(--fs-xs); line-height: 24px; background: rgba(255, 255, 255, .16); color: var(--surface); }
+.st-week.w-up { background: var(--accent-soft); color: var(--accent-strong); }
+.st-week.w-down { background: var(--warn-bg); color: var(--warn-text); }
+.st-point-tip.is-below { transform: translate(-50%, var(--space-tight)); }
+.st-point-tip[data-edge="start"] { transform: translate(-12px, calc(-100% - var(--space-tight))); }
+.st-point-tip[data-edge="end"] { transform: translate(calc(-100% + 12px), calc(-100% - var(--space-tight))); }
+.st-point-tip.is-below[data-edge="start"] { transform: translate(-12px, var(--space-tight)); }
+.st-point-tip.is-below[data-edge="end"] { transform: translate(calc(-100% + 12px), var(--space-tight)); }
+.st-point-tip:empty { display: none; }
 .st-pv-zero { stroke: currentColor; stroke-width: 2; }
 .st-cursor { position: absolute; inset-block: 0; border-left: 1px solid var(--line-strong); pointer-events: none; }
 .st-cursor i { position: absolute; top: var(--pv-y); left: 0; width: 8px; height: 8px; border-radius: 50%; border: 2px solid currentColor; background: var(--surface); transform: translate(-50%, -50%); }
@@ -256,7 +290,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .st-ax2 { display: flex; gap: 6px; padding: 0 8px; font-size: 11px; color: var(--muted); margin-top: 4px; }
 .st-ax2 span { flex: 1; text-align: center; }
 .st-note { margin: 8px 0 0; font-size: 12px; }
-.st-foot { min-height: 1.5em; margin: var(--space-snug) 0 0; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
 .st-rank-controls { display: flex; flex-wrap: wrap; gap: var(--space-tight); margin-bottom: var(--space-default); }
 .st-rank-controls :is(input, select) { min-width: 0; min-height: 44px; max-width: 100%; padding-inline: var(--space-snug); color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-control); font: inherit; }
 .st-rank-controls input { flex: 1 1 180px; }
@@ -274,11 +307,15 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
   .st-n { font-size: 36px; }
   .st-state { margin-left: 0; text-align: left; }
   .st-tip { display: none; }
+  .st-plot { height: 180px; }
+  .st-plot .st-float { top: var(--space-micro); left: var(--space-micro); padding: var(--space-tight); }
+  .st-float .st-chip { display: none; }
+  .st-float .st-n { font-size: var(--fs-xl); }
+  .st-float .st-state { margin-top: var(--space-micro); }
   .st-fbr { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
   .st-legend { flex-basis: 100%; }
-  .st-chart-mode button { height: 36px; }
 }
 
 /* 總站流量渠道明細 */

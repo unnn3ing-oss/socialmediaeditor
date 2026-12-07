@@ -7,7 +7,7 @@ import * as fx from '../../ui/fx.js';
 import { liveRanking, sourceShare } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderAnalyticsSection } from './analytics-sections.js';
-import { baseline, briefData, briefHtml, cuesHtml } from './analytics-brief.js';
+import { baseline, briefData, cuesHtml } from './analytics-brief.js';
 import { TYPE_NAME } from './calc.js';
 
 const $ = (id) => document.getElementById(id);
@@ -40,7 +40,7 @@ const T = {
   fb: null, rt: null, today: null, loadedAt: { fb: 0, realtime: 0, today: 0 },
   lab: '', page: '', onlyTodo: true, sortSpeed: false,
   off: new Map(),        // 列 key → 取消勾選的粉專 id
-  timer: 0, pending: {}, siteErrors: {}, rtChart: 'bars', rtMinute: 1, rtMax: 1, rtRows: ''
+  timer: 0, pending: {}, siteErrors: {}, rtMinute: 1, rtMax: 1, rtRows: ''
 };
 
 function ago(ms) {
@@ -215,24 +215,32 @@ function linePath(views, x, y) {
 // 每分鐘占一等寬區間，兩種圖的點選位置相同。
 const minuteCenter = (i, count) => (i + .5) * 100 / count;
 
-function rtLines(views, x, y) {
-  const path = linePath(views.slice(0, -1), x, y);
-  const last = views.at(-1), prev = views.at(-2), end = views.length - 1;
-  const partial = last != null && prev != null ? `<path class="st-partial" d="M${x(end - 1)},${y(prev)} L${x(end)},${y(last)}"/>` : '';
-  const dots = views.map((pv, i) => pv == null ? '' : `M${x(i)},${y(pv)}h.001`).join(' ');
-  return `<path class="st-pv-line" d="${path}"/>${partial}<path class="st-pv-dots" d="${dots}"/>`;
+// 直條用 HTML 方塊畫（SVG 在 preserveAspectRatio=none 下圓角會被拉扁）
+// 深淺依流量表現：和近 30 分鐘（完整分鐘）平均差 15% 以上分深／淺；7 日均值改在游標小卡以膠囊顯示
+function barLevel(views, ref) {
+  if (!ref) return 'mid';
+  const p = Math.round((views / ref - 1) * 100);
+  return p >= 15 ? 'high' : p <= -15 ? 'low' : 'mid';
 }
-
-function rtBars(series, x, y) {
+function rtBars(series, x, y, ref) {
   const width = 68 / Math.max(1, series.length);
   return series.map(({ min, views }, i) => {
     if (views == null) return '';
-    const left = x(i) - width / 2;
-    if (views === 0) return `<line class="st-pv-zero" x1="${left}" x2="${left + width}" y1="100" y2="100"/>`;
-    return `<rect class="st-pv-bar${min === 0 ? ' is-current' : ''}" x="${left}" y="${y(views)}" width="${width}" height="${100 - y(views)}"/>`;
+    const left = x(i) - width / 2, height = 100 - y(views);
+    const level = min === 0 ? '' : ' is-' + barLevel(views, ref);
+    return `<i class="st-pv-bar${min === 0 ? ' is-current' : level}${views === 0 ? ' is-zero' : ''}" style="left:${left}%;width:${width}%;height:${height}%"></i>`;
   }).join('');
 }
 
+// 7 日參照膠囊：該時間點所屬小時的 7 日均值（舊版後端沒有逐點 base 時，只有本小時用 d.base）；選來源時沒有均值不顯示
+function weekPill(x, d) {
+  const hourOf = (ms) => new Date(ms + 8 * 3600000).getUTCHours();
+  const week = x.base ?? (d.base && hourOf(d.at - x.min * 60000) === d.base.hour ? d.base.pvMin : null);
+  if (!week) return '';
+  if (x.views == null || x.min === 0) return `<em class="st-week">近 7 日 ${num(week)}</em>`;
+  const b = baseline(x.views, week);
+  return `<em class="st-week w-${b.tone}">近 7 日 ${num(week)}・${sign(b.d)}</em>`;
+}
 function showRtPoint(index) {
   const d = T.rtPlotData;
   const x = d?.series[index];
@@ -249,15 +257,29 @@ function showRtPoint(index) {
   cursor.style.left = minuteCenter(index, d.series.length) + '%';
   cursor.style.setProperty('--pv-y', ((1 - (x.views ?? 0) / T.rtMax) * 100) + '%');
   cursor.classList.toggle('no-value', x.views == null);
-  $('rtFoot').textContent = detail;
+  // 游標小卡：浮在該時間點上方；太靠上改放下方，靠左右邊緣時對齊邊緣
+  const tip = $('rtFoot'), at = minuteCenter(index, d.series.length), top = (1 - (x.views ?? 0) / T.rtMax) * 100;
+  tip.innerHTML = `<b>${esc(hhmm(d.at - x.min * 60000))}${x.min === 0 ? '<small>（本分鐘累計中）</small>' : ''}</b>`
+    + `<span>${x.views == null ? '尚無回傳值' : num(x.views) + ' PV'}</span>${x.users == null ? '' : `<small>${num(x.users)} 位活躍使用者</small>`}`
+    + weekPill(x, d);
+  tip.style.left = at + '%';
+  tip.style.top = top + '%';
+  tip.classList.toggle('is-below', top < 40);
+  tip.dataset.edge = at < 15 ? 'start' : at > 85 ? 'end' : '';
+  tip.setAttribute('aria-label', detail);
+  // 上一分鐘懸浮卡：選到它底下的時間點才隱藏
+  const hero = $('rtHero'), plot = $('rtPlot').getBoundingClientRect(), card = hero.getBoundingClientRect();
+  const covered = !hero.hidden && card.width > 0 && plot.width * at / 100 <= card.right - plot.left + 8;
+  hero.classList.toggle('is-away', covered);
   T.rtMinute = x.min;
 }
 
 function renderRtChart(d) {
   const s = d.series || [];
-  const base = d.base?.pvMin;
   const views = s.map((x) => x.views);
-  const max = Math.max(1, base || 0, ...views);
+  const done = s.filter((p) => p.min !== 0 && p.views != null);
+  const avg = done.length ? done.reduce((sum, p) => sum + p.views, 0) / done.length : null;
+  const max = Math.max(1, avg || 0, ...views);
   const unit = 10 ** Math.floor(Math.log10(max / 5));
   const step = Math.max(1, ([1, 2, 5, 10].find((n) => n * unit >= max / 5) || 10) * unit);
   const levels = Math.ceil(max / step);
@@ -267,20 +289,21 @@ function renderRtChart(d) {
   const ticks = Array.from({ length: levels + 1 }, (_, i) => 100 * i / levels);
   const grid = ticks.map((v) => `<line class="st-grid-line" x1="0" x2="100" y1="${v}" y2="${v}"/>`).join('');
   $('rtGraph').innerHTML = grid
-    + (T.rtChart === 'bars' ? rtBars(s, x, y) : rtLines(views, x, y))
-    + (base == null ? '' : `<line class="st-base-line" x1="0" x2="100" y1="${y(base)}" y2="${y(base)}"/>`);
+    + (avg == null ? '' : `<line class="st-base-line" x1="0" x2="100" y1="${y(avg)}" y2="${y(avg)}"/>`);
+  $('rtBars').innerHTML = rtBars(s, x, y, avg);
   $('rtScale').innerHTML = ticks.map((v) => `<span>${num(Math.round(T.rtMax * (1 - v / 100)))}</span>`).join('');
   const at = (i) => hhmm(d.at - s[i].min * 60000);
   $('rtAxis').innerHTML = s.length ? `<span>${at(0)}</span><span>${at(Math.floor((s.length - 1) / 2))}</span><span>${at(s.length - 1)}</span>` : '';
-  $('rtBaseline').hidden = base == null;
-  if (base != null) $('rtBaseline').textContent = '7 日此時均值 ' + num(base) + ' PV／分';
+  $('rtBaseline').hidden = avg == null;
+  if (avg != null) $('rtBaseline').textContent = '近 30 分平均 ' + num(Math.round(avg)) + ' PV／分';
+  $('rtShade').textContent = '深＝高於平均 15% 以上・淺＝低於 15% 以上';
   $('rtPoint').max = Math.max(0, s.length - 1);
   $('rtPoint').disabled = s.length < 2;
   $('rtCursor').hidden = !s.length;
   if (s.length) {
     const index = s.findIndex((x) => x.min === T.rtMinute);
     showRtPoint(index < 0 ? s.length - 1 : index);
-  } else $('rtFoot').textContent = '目前沒有每分鐘資料';
+  } else { $('rtFoot').textContent = '目前沒有每分鐘資料'; $('rtFoot').style.left = '50%'; $('rtFoot').style.top = '50%'; }
 }
 
 // 即時有文章來源占比時，來源卡（全部／社群／搜尋／LINE／直接）都用同一組文章卡與趨勢指標
@@ -336,19 +359,20 @@ function renderRt() {
   const share = sourceShare(d.groups, selection);
   const selected = selection !== 'all';
   const b = briefData(d, analytics.live?.items);
-  const brief = briefHtml(b), side = cuesHtml(b, { canPost: T.canPost });
-  if (brief !== T.brief) { $('rtBrief').innerHTML = brief; T.brief = brief; }
+  // 「現在狀態」（全站摘要）使用者回饋不常用，暫時不顯示；briefHtml 保留，要恢復時把 rtBrief 打開
+  const side = cuesHtml(b, { canPost: T.canPost });
   if (side !== T.side) { $('rtSide').innerHTML = side; T.side = side; }
-  $('rtBrief').hidden = !brief;
+  $('rtBrief').hidden = true;
   $('rtSide').hidden = !side;
-  // 看全站時上一分鐘與常態已在快報，下方只留圖表；選了來源才顯示該來源的估算主數字
-  $('rtOverview').querySelector('.st-hero').hidden = !selected && !!brief;
   const estimate = (n) => n == null || share == null ? null : Math.round(n * share);
-  T.rtPlotData = selected ? { ...d, base: null, series: s.map((x) => ({ ...x, views: estimate(x.views), users: null })) } : d;
+  T.rtPlotData = selected ? { ...d, base: null, series: s.map((x) => ({ ...x, views: estimate(x.views), users: null, base: null })) } : d;
   $('rtPv').textContent = selected && estimate(k.pv) != null ? '約 ' + num(estimate(k.pv)) : num(estimate(k.pv));
   $('rtOn').textContent = selected ? (CHANNELS[selection] || $('analyticsSource').selectedOptions[0].text) + ' · 依今日來源占比估算' : '近 5 分鐘活躍 ' + num(k.active5) + ' 人';
   $('rtGaps').hidden = !hasGaps;
-  $('rtState').innerHTML = stateHtml(estimate(k.pv), selected ? null : base, !selected && base ? `7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）` : '');
+  // 懸浮卡：和近 7 日此時均值比（圖上的虛線與深淺是和近 30 分平均比）
+  const week = selected ? null : baseline(k.pv, base);
+  $('rtState').innerHTML = week ? `<span class="st-p p-${week.tone}" title="近 7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）">${week.tone === 'up' ? '▲ ' : week.tone === 'down' ? '▼ ' : ''}近 7 日 ${sign(week.d)}</span>`
+    : `<span class="st-p p-ok">${selected ? '近 7 日：無來源均值' : '近 7 日：尚無均值'}</span>`;
   renderRtChart(T.rtPlotData);
   renderRtTop();
   $('trAt').textContent = '上次讀取 ' + hhmm(d.at) + '・每 75 秒重查';
@@ -835,18 +859,6 @@ export function initTrends({ canPost }) {
   $('rtSort').addEventListener('change', renderRtTop);
   $('rtBrief').addEventListener('click', onBrief);
   $('rtSide').addEventListener('click', onBrief);
-  const chartMode = $('rtChartMode');
-  chartMode.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-chart]');
-    if (!b || T.rtChart === b.dataset.chart) return;
-    T.rtChart = b.dataset.chart;
-    for (const button of chartMode.querySelectorAll('[data-chart]')) {
-      const selected = button === b;
-      button.classList.toggle('is-on', selected);
-      button.setAttribute('aria-pressed', String(selected));
-    }
-    if (T.rtPlotData) renderRtChart(T.rtPlotData);
-  });
   const point = $('rtPoint'), plot = $('rtPlot');
   const pickPoint = (e) => {
     const bounds = plot.getBoundingClientRect();
@@ -855,6 +867,7 @@ export function initTrends({ canPost }) {
     showRtPoint(Math.min(last, Math.floor(ratio * (last + 1))));
   };
   point.addEventListener('input', () => showRtPoint(Number(point.value)));
+  addEventListener('resize', () => { if (T.rtPlotData && !$('siteRt').hidden) showRtPoint(Number(point.value)); });
   plot.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') pickPoint(e); });
   plot.addEventListener('click', (e) => { pickPoint(e); point.focus({ preventScroll: true }); });
   $('trLab').addEventListener('click', (e) => { const b = e.target.closest('[data-lab]'); if (b) { T.lab = b.dataset.lab; renderFb(); } });

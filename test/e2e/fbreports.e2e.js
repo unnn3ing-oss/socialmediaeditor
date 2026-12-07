@@ -348,32 +348,43 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.equal(await page.textContent('#rtPv'), '2,299');
   assert.equal(await page.locator('#rtSrc .st-sc').count(), 5);
   assert.match(await page.textContent('#rtSrc .c-social'), /~1,586.*FB 61%/s);
-  assert.match(await page.textContent('#rtState'), /低於常態 −15%.*7 日此時均值 2,704 PV／分/s);
-  // 現在狀態快報：全站時取代主數字區，和來源卡同口徑；選來源時主數字區回來顯示估算
-  assert.match(await page.locator('#rtBrief').innerText(), /2,299.*低於常態 −15%.*70,379 PV.*社群 69%/s);
+  assert.match(await page.textContent('#rtState'), /近 7 日 −15%/);
+  assert.match(await page.locator('#rtState .st-p').getAttribute('title'), /2,704 PV／分/);
+  // 現在狀態快報暫時移除；上一分鐘改成浮在圖左側的懸浮卡
+  assert.equal(await page.locator('#rtBrief').isHidden(), true);
+  assert.equal(await page.locator('#rtHero').isVisible(), true);
   assert.match(await page.locator('#rtSide .sb-cue.t-warn').innerText(), /低於常態.*−15%.*主力 社群 69%/s);
   // 寬螢幕三分割：建議先看在左側 1／3，主內容在右側
-  const side = await page.locator('#rtSide').boundingBox(), main = await page.locator('#rtBrief').boundingBox();
+  const side = await page.locator('#rtSide').boundingBox(), main = await page.locator('#rtOverview').boundingBox();
   assert.ok(side.x + side.width <= main.x, '側欄在主內容左邊');
   assert.ok(side.width < main.width, '側欄比主內容窄');
-  assert.equal(await page.locator('#rtOverview .st-hero').isHidden(), true);
   assert.match(await page.textContent('#rtSrc .c-all'), /2,299.*近 30 分鐘/s);
   await page.locator('#rtSide [data-brief-tab="fb"]').click();
   assert.equal(await page.locator('#tv-fb').getAttribute('aria-selected'), 'true');
   await page.click('#tv-site');
   assert.equal(await page.locator('#rtSrc .c-social svg').count(), 0, '估算來源不顯示微型圖');
   assert.equal(await page.locator('#rtGraph .st-base-line').count(), 1);
-  assert.equal(await page.locator('#rtGraph .st-pv-bar').count(), 29);
-  await page.getByRole('button', { name: '折線', exact: true }).click();
-  assert.equal((await page.locator('#rtGraph .st-pv-line').getAttribute('d')).match(/M/g).length, 2);
+  assert.equal(await page.locator('#rtBars .st-pv-bar:not(.is-zero)').count(), 29, '未回傳的分鐘不畫柱');
+  assert.equal(await page.locator('#rtBars .st-pv-bar.is-current').count(), 1);
+  assert.equal(await page.locator('#rtBars .st-pv-bar.is-high, #rtBars .st-pv-bar.is-mid, #rtBars .st-pv-bar.is-low').count(), 28, '完成的分鐘依近 30 分平均分深淺');
+  assert.match(await page.textContent('#rtBaseline'), /近 30 分平均 [\d,]+ PV／分/);
+  assert.equal(await page.getByRole('button', { name: '折線', exact: true }).count(), 0);
   const point = page.locator('#rtPoint');
   await point.focus();
   assert.match(await point.getAttribute('aria-valuetext'), /2,299 PV/);
   await point.press('ArrowRight');
-  assert.match(await page.textContent('#rtFoot'), /本分鐘累計中.*640 PV/);
+  assert.match(await page.textContent('#rtFoot'), /本分鐘累計中.*640 PV/s);
+  assert.match(await page.textContent('#rtFoot .st-week'), /^近 7 日 [\d,]+$/, '累計中的分鐘只標 7 日均值不比較');
+  assert.equal(await page.locator('#rtHero').evaluate((el) => el.classList.contains('is-away')), false);
   const plot = page.locator('#rtPlot'), bounds = await plot.boundingBox();
   await plot.click({ position: { x: Math.round(bounds.width * 10 / 29), y: 35 } });
   assert.match(await page.textContent('#rtFoot'), /尚無回傳值/);
+  await point.press('Home');
+  assert.equal(await page.locator('#rtHero').evaluate((el) => el.classList.contains('is-away')), true, '選到被懸浮卡蓋住的分鐘時收起');
+  await point.press('End');
+  await point.press('ArrowLeft');
+  assert.match(await page.textContent('#rtFoot .st-week'), /^近 7 日 [\d,]+・[+−]\d+%$/);
+  assert.equal(await page.locator('#rtHero').evaluate((el) => el.classList.contains('is-away')), false);
   assert.match(await page.textContent('#rtTop'), /台北耶誕季開跑/);
   if (SHOT) {
     await point.press('End');
@@ -381,18 +392,6 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
     await point.blur();
     await page.screenshot({ path: path.join(SHOT, 'site-rt.png'), fullPage: true, animations: 'disabled' });
   }
-  const barMode = page.getByRole('button', { name: '直條', exact: true });
-  const lineMode = page.getByRole('button', { name: '折線', exact: true });
-  const minute = await point.getAttribute('aria-valuetext');
-  const callCount = st.trend.length;
-  await barMode.click();
-  assert.equal(await barMode.getAttribute('aria-pressed'), 'true');
-  assert.equal(await point.getAttribute('aria-valuetext'), minute, '切圖保留選到的分鐘');
-  assert.equal(st.trend.length, callCount, '切圖不用重查');
-  assert.equal(await page.locator('#rtGraph rect.st-pv-bar').count(), 29, '未回傳的分鐘不畫柱');
-  assert.equal(await page.locator('#rtGraph .st-pv-bar.is-current').count(), 1);
-  assert.equal(await page.locator('#rtGraph .st-base-line').count(), 1);
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt-bars.png'), fullPage: true, animations: 'disabled' });
   await plot.click({ position: { x: Math.round(bounds.width * 10.5 / 30), y: 35 } });
   assert.match(await page.textContent('#rtFoot'), /尚無回傳值/);
   await point.press('End');
@@ -410,11 +409,7 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   }
   assert.equal(await page.locator('#tdRows .tr-sync').innerText(), '同步發文（2）');
   await page.selectOption('#siteTabs', 'realtime');
-  assert.equal(await barMode.getAttribute('aria-pressed'), 'true', '切回即時保留圖型');
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt-bars-m.png'), fullPage: true, animations: 'disabled' });
-  await lineMode.click();
-  assert.equal(await lineMode.getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('#rtGraph .st-pv-line').count(), 1);
+  assert.equal(await page.locator('#rtBars .st-pv-bar.is-current').count(), 1, '切回即時圖仍在');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'site-rt-m.png'), fullPage: true, animations: 'disabled' });
   assert.deepEqual(errors, []);
   await page.close();
@@ -432,13 +427,11 @@ test('趨勢：即時排行搜尋與排序保留，更新失敗保留上次資�
   await search.fill('台北');
   await sort.selectOption('asc');
   assert.deepEqual(await page.locator('#rtTop .r-text').allTextContents(), ['台北交通消息', '台北耶誕季開跑']);
-  const barMode = page.getByRole('button', { name: '直條', exact: true });
-  await barMode.click();
-  assert.equal(await page.locator('#rtGraph .st-pv-zero').count(), 1, '實際零值仍有基線記號');
+  assert.equal(await page.locator('#rtBars .st-pv-bar.is-zero').count(), 1, '實際零值仍有基線記號');
   const plot = page.locator('#rtPlot');
   const bounds = await plot.boundingBox();
   await plot.tap({ position: { x: Math.round(bounds.width * 5.5 / 30), y: 30 } });
-  assert.match(await page.textContent('#rtFoot'), / · 0 PV/);
+  assert.match(await page.locator('#rtFoot').getAttribute('aria-label'), / · 0 PV/);
   await search.focus();
 
   st.siteError = true;
@@ -454,7 +447,7 @@ test('趨勢：即時排行搜尋與排序保留，更新失敗保留上次資�
   assert.equal(await page.locator('#trSiteMsg').isHidden(), true);
   assert.equal(await search.inputValue(), '台北');
   assert.equal(await sort.inputValue(), 'asc');
-  assert.equal(await barMode.getAttribute('aria-pressed'), 'true', '重查後保留直條圖');
+  assert.equal(await page.locator('#rtBars .st-pv-bar.is-zero').count(), 1, '重查後圖照常重畫');
   assert.deepEqual(await page.locator('#rtTop .r-text').allTextContents(), ['台北耶誕季開跑', '台北交通消息']);
   assert.equal(await page.locator(':focus').getAttribute('id'), 'rtSearch');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

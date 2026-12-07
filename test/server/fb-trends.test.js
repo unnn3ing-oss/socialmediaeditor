@@ -106,8 +106,8 @@ test('trends/site 即時：每分鐘 PV、7 日此時均值、來源占比；60 
   assert.equal(r.status, 200);
   const d = r.body.data;
   assert.equal(d.series.length, 30, '補滿 30 分鐘');
-  assert.deepEqual(d.series[0], { min: 29, views: null, users: null }, '未回傳的分鐘保留空值');
-  assert.deepEqual(d.series[27], { min: 2, views: 0, users: 0 }, '實際回傳的零保留為零');
+  assert.deepEqual(d.series[0], { min: 29, views: null, users: null, base: 100 }, '未回傳的分鐘保留空值，仍附 7 日均值');
+  assert.deepEqual(d.series[27], { min: 2, views: 0, users: 0, base: 100 }, '實際回傳的零保留為零');
   assert.deepEqual(d.series.slice(-2).map((x) => x.views), [2299, 800], '由舊到新');
   assert.equal(d.kpi.pv, 2299, '取上一分鐘（完整）');
   assert.equal(d.kpi.active5, 1512);

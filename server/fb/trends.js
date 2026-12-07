@@ -123,7 +123,9 @@ async function realtime(env, now) {
   ]);
   const by = new Map(rows(mins).map((r) => [num(dv(r, 0)), { views: mv(r, 0), users: mv(r, 1) }]));
   const series = [];
-  for (let m = 29; m >= 0; m--) series.push({ min: m, ...(by.get(m) || { views: null, users: null }) });
+  // 每個時間點附上所屬小時的 7 日均值（PV／分），30 分鐘跨整點時前後小時各用各的
+  const baseAt = (m) => (base ? Math.round(base[tpe(now - m * 60000).hour] / 60) : null);
+  for (let m = 29; m >= 0; m--) series.push({ min: m, ...(by.get(m) || { views: null, users: null }), base: baseAt(m) });
   const a0 = rows(act)[0], last = series[28];
   const t = tpe(now);
   return {
