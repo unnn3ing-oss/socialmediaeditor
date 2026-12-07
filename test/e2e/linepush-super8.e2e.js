@@ -431,7 +431,8 @@ const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8
         surface.prepend(img);
       };
       let start = null;
-      surface.addEventListener('mousedown', (e) => { const r = surface.getBoundingClientRect(); start = { x: e.clientX - r.left, y: e.clientY - r.top }; });
+      // 像 React 一樣：按下時的起點要等下一輪才生效，同一瞬間連發的放開事件會被忽略
+      surface.addEventListener('mousedown', (e) => { const r = surface.getBoundingClientRect(); const p = { x: e.clientX - r.left, y: e.clientY - r.top }; setTimeout(() => { start = p; }, 16); });
       surface.addEventListener('mouseup', (e) => {
         if (!start) return;
         const r = surface.getBoundingClientRect();

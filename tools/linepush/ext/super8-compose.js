@@ -90,9 +90,14 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
     return { del, inner, left: parseFloat(outer?.style.left), top: parseFloat(outer?.style.top),
       width: parseFloat(inner?.style.width), height: parseFloat(inner?.style.height) };
   });
-  const mouse = (target, type, x, y) => target.dispatchEvent(new MouseEvent(type, {
-    bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, buttons: type === 'mouseup' ? 0 : 1,
-  }));
+  // 模擬真人拖拉：每一步同時送 pointer 與 mouse 事件，步驟之間等一下，讓 Super8（React）先更新按下時的狀態
+  const pointer = async (target, kind, x, y) => {
+    const init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y,
+      button: 0, buttons: kind === 'up' ? 0 : 1 };
+    target.dispatchEvent(new PointerEvent('pointer' + kind, { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    target.dispatchEvent(new MouseEvent('mouse' + kind, init));
+    await sleep(40);
+  };
   const uploaded = [];
   for (const [index, card] of cards.entries()) {
     if (index > 0) {
@@ -149,9 +154,19 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
       return img && img.src !== before && /^https:\/\//.test(img.src) && img.complete && img.naturalWidth > 0
         && Math.abs(surface.clientHeight - surface.clientWidth * card.height / card.width) <= 2 && img;
     }, 25000);
-    if (!photo) return fail('背景圖片上傳未完成，草稿尚未儲存。');
+    if (!photo) return fail(`背景圖片上傳未完成或預覽比例不符（預覽 ${surface.clientWidth}×${surface.clientHeight}），草稿尚未儲存。`);
     uploaded.push(photo.src);
-    await sleep(300);
+    // Super8 要先讀到背景圖片比例、調整好預覽區才能畫格：等預覽區寬高連續 0.5 秒不變
+    let size = '', steady = 0;
+    for (let tries = 0; tries < 40 && steady < 4; tries++) {
+      await sleep(150);
+      const now = surface.clientWidth + 'x' + surface.clientHeight;
+      steady = now === size ? steady + 1 : 0;
+      size = now;
+    }
+    if (steady < 4 || Math.abs(surface.clientHeight - surface.clientWidth * card.height / card.width) > 2) {
+      return fail(`背景圖片的預覽比例沒有穩定（預覽 ${surface.clientWidth}×${surface.clientHeight}），草稿尚未儲存。`);
+    }
     // 3c. 自訂版型：清掉預設框，依圖卡格子畫框（預覽座標四捨五入，相鄰格共用邊線，不重疊也不留縫）
     //     內建四格版型的框由 Super8 決定（左上、右上、左下、右下），和圖卡四格一致，不用畫
     if (!quarters) {
@@ -171,13 +186,20 @@ export async function _composeDraft({ org, orgName, name, cards, notice, quickRe
         const target = document.elementFromPoint(sx + 0.5, sy + 0.5);
         if (!target || !surface.contains(target) || target.closest('.MenuContentBox-delete')
             || boxes(surface).some((b) => b.inner.contains(target))) return fail(`第 ${index + 1} 頁第 ${i + 1} 格的位置被擋住，草稿尚未儲存。`);
-        mouse(target, 'mousedown', sx, sy);
-        for (const step of [0.25, 0.5, 0.75, 1]) mouse(target, 'mousemove', sx + (ex - sx) * step, sy + (ey - sy) * step);
-        mouse(target, 'mouseup', ex, ey);
+        await pointer(target, 'over', sx, sy);
+        await pointer(target, 'down', sx, sy);
+        for (let step = 1; step <= 8; step++) {
+          const mx = Math.round(sx + (ex - sx) * step / 8), my = Math.round(sy + (ey - sy) * step / 8);
+          await pointer(document.elementFromPoint(mx - 0.5, my - 0.5) || target, 'move', mx, my);
+        }
+        await pointer(document.elementFromPoint(ex - 0.5, ey - 0.5) || target, 'up', ex, ey);
         const drawn = await wait(() => boxes(surface).length === i + 1 && boxes(surface)[i], 3000);
-        if (!drawn || Math.abs(drawn.left - x1) > 2 || Math.abs(drawn.top - y1) > 2
+        if (!drawn) {
+          return fail(`第 ${index + 1} 頁第 ${i + 1} 格沒有畫出連結範圍（目前 ${boxes(surface).length} 個框，預期 ${i + 1} 個），草稿尚未儲存。`);
+        }
+        if (Math.abs(drawn.left - x1) > 2 || Math.abs(drawn.top - y1) > 2
             || Math.abs(drawn.width - (x2 - x1)) > 2 || Math.abs(drawn.height - (y2 - y1)) > 2) {
-          return fail(`第 ${index + 1} 頁第 ${i + 1} 格的連結範圍畫得不準，草稿尚未儲存。`);
+          return fail(`第 ${index + 1} 頁第 ${i + 1} 格的連結範圍畫得不準（畫出 ${drawn.left},${drawn.top} ${drawn.width}×${drawn.height}，預期 ${x1},${y1} ${x2 - x1}×${y2 - y1}），草稿尚未儲存。`);
         }
       }
     }
