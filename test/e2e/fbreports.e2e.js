@@ -33,13 +33,14 @@ function dataset() {
   };
 }
 
-async function newPage({ viewport = { width: 1280, height: 900 }, hasTouch = false, handler, me = { admin: true, perms: [] }, off = false, init } = {}) {
+async function newPage({ viewport = { width: 1280, height: 900 }, hasTouch = false, handler, me = { admin: true, perms: [] }, off = false, init, setup } = {}) {
   const page = await browser.newPage({ viewport, hasTouch });
   if (init) await init(page);
   const errors = [], calls = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   const data = dataset();
   const st = { asOf: Math.floor(Date.now() / 1000), scopeBad: false, hold: null, throttleOnce: false, trend: [], fb: trendFb(), site: null };
+  if (setup) setup(st);   // 進入就讀即時數據監控，替身資料要在開頁前備好
   await page.route(API_BASE + '/**', async (r) => {
     const req = r.request(), url = new URL(req.url()), p = url.pathname;
     const json = (d, status = 200) => r.fulfill({ status, headers: CORS, json: status === 200 ? { ok: true, data: d } : d }).then(() => true);   // true＝已回應
@@ -86,9 +87,11 @@ function trendFb() {
   const T = (id, label, o) => ({ id, page: '111', pageName: '新聞', title: '標題' + id, pic: '', type: 'image', created: Date.now() - 20 * 60e3, views: 1000, eng: 50, clicks: 3,
     speed: 40, basis: 'view', hist: [1, 2, 3], acc: 2, label, url: '40' + id, href: 'https://news.tvbs.com.tw/politics/40' + id, posted: ['111'], todo: ['222', '333'], ...o });
   return { at: Date.now(), on: true, pages: PG3, state: { at: Date.now(), skipped: '', error: '' }, counts: { all: 5, surge: 2, rise: 1, hot: 1 },
-    items: [T('1', 'surge', { speed: 90 }), T('2', 'surge', { speed: 60, views: null, basis: 'eng' }), T('3', 'rise'), T('4', 'hot', { speed: 5 }), T('5', '', { speed: null, posted: ['111', '222', '333'], todo: [] })] };
+    items: [T('1', 'surge', { speed: 90 }), T('2', 'surge', { speed: 60, views: null, basis: 'eng' }), T('3', 'rise', { todo: ['222'], planned: [{ id: '333', t: '21:30' }] }), T('4', 'hot', { speed: 5 }), T('5', '', { speed: null, posted: ['111', '222', '333'], todo: [] })] };
 }
-const openTrend = async (page) => { await page.click('#m-trend'); await page.waitForFunction(() => document.querySelectorAll('#trRows tr').length > 0); };
+// 進入預設「趨勢 → 即時數據監控」；臉書即時飆升與成效報表要自己切
+const openTrend = async (page) => { await page.click('#tv-fb'); await page.waitForFunction(() => document.querySelectorAll('#trRows tr').length > 0); };
+const openReport = (page) => page.click('#m-report');
 
 // 下拉多選：打開 → 勾／取消 → 按 Esc 關閉
 async function pick(page, dd, sel, on = true) {
@@ -99,8 +102,32 @@ async function pick(page, dd, sel, on = true) {
 }
 const kpi = async (page, name) => { const k = page.locator('.kpi', { hasText: name }); const v = await k.locator('strong').innerText(); const n = await k.locator('small').count() ? (await k.locator('small').innerText()).split('．')[0] : ''; return /篇有資料/.test(n) ? `${v}（${n}）` : v; };
 
+test('進入預設趨勢 → 即時數據監控；成效報表是分頁列最後一個，切過去再切回', async () => {
+  const { page, errors, calls, st } = await newPage();
+  assert.equal(await page.locator('#tv-site').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#tp-site').isVisible(), true);
+  assert.equal(await page.locator('#reportMain').isHidden(), true);
+  assert.deepEqual(await page.locator('#trTabs [role="tab"]').allInnerTexts(), ['即時數據監控', '內容成效分析', '臉書即時飆升', '成效報表']);
+  assert.deepEqual(st.trend.slice(0, 1), ['realtime'], '只讀即時，不讀臉書');
+  await page.click('#m-report');
+  assert.equal(await page.locator('#m-report').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#tv-site').getAttribute('aria-selected'), 'false');
+  assert.equal(await page.locator('#trendMain').isHidden(), true);
+  assert.equal(await page.locator('#trReload').isHidden(), true);
+  assert.equal(calls.length, 0, '切到成效報表不自動查詢');
+  await page.focus('#m-report');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.locator('#tv-fb').getAttribute('aria-selected'), 'true', '方向鍵在整列分頁間移動');
+  assert.equal(await page.locator('#reportMain').isHidden(), true);
+  await page.click('#tv-site');
+  assert.equal(await page.locator('#tp-site').isVisible(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('開啟只載入粉專、預設第一個粉專、按查詢才讀報表', async () => {
   const { page, errors, calls } = await newPage();
+  await openReport(page);
   assert.equal(calls.length, 0);
   assert.equal(await page.locator('#pageChips input[value="111"]').isChecked(), true);
   assert.equal(await page.locator('#pageChips input[value="222"]').isChecked(), false);
@@ -129,6 +156,7 @@ test('開啟只載入粉專、預設第一個粉專、按查詢才讀報表', as
 
 test('兩個粉專＋跨午夜：總覽七項、互動率口徑、續頁共用 asOf 與範圍代碼、明細與下鑽', async () => {
   const { page, errors, calls } = await newPage();
+  await openReport(page);
   await pick(page, 'pageDd', 'input[name="pageAll"]');
   assert.equal(await page.locator('#pageSum').innerText(), '全部粉專');
   if (SHOT) { await page.click('#pageDd summary'); await page.screenshot({ path: path.join(SHOT, 'fbreports-dd-open.png'), clip: { x: 0, y: 0, width: 1280, height: 360 } }); await page.keyboard.press('Escape'); }
@@ -183,6 +211,7 @@ test('兩個粉專＋跨午夜：總覽七項、互動率口徑、續頁共用 a
 
 test('限流：保留游標，按繼續讀取接著讀', async () => {
   const { page, st, calls } = await newPage();
+  await openReport(page);
   st.throttleOnce = true;
   await page.click('#queryBtn');
   await page.waitForSelector('#moreBtn:not([hidden])');
@@ -195,6 +224,7 @@ test('限流：保留游標，按繼續讀取接著讀', async () => {
 
 test('範圍變更：停止續頁、清除報表並重讀粉專', async () => {
   const { page, st } = await newPage();
+  await openReport(page);
   await page.click('#queryBtn');
   await page.waitForFunction(() => /共 3 篇/.test(document.getElementById('qsText').textContent));
   st.scopeBad = true; st.pages = [PAGES[1]];
@@ -214,6 +244,7 @@ test('舊查詢晚回不覆蓋畫面', async () => {
       return undefined;
     }
   });
+  await openReport(page);
   await page.click('#queryBtn');                                         // 第一次：111 卡住
   await page.waitForFunction(() => /讀取中/.test(document.getElementById('qsText').textContent));
   await pick(page, 'pageDd', 'input[value="111"]', false);
@@ -229,6 +260,7 @@ test('舊查詢晚回不覆蓋畫面', async () => {
 
 test('期間驗證、零篇、窄窗不撐寬', async () => {
   const { page, errors } = await newPage({ viewport: { width: 360, height: 780 }, handler: (q, json, st) => json({ items: [], next: null, status: 'ok', issues: [], asOf: st.asOf, scope: 'S' }) });
+  await openReport(page);
   await page.selectOption('#range', 'custom');
   await page.fill('#from', '2026-01-01'); await page.fill('#to', '2026-03-01');
   await page.click('#queryBtn');
@@ -258,17 +290,20 @@ test('權限：沒有 report 顯示「沒有權限」且不載入報表；有 re
     await page.close();
   }
   const ok = await newPage({ me: { admin: false, perms: ['report'] } });
+  await openReport(ok.page);
   assert.equal(await ok.page.locator('#probeBtn').isVisible(), false, '只有系統管理者看得到欄位檢查');
   assert.deepEqual(ok.errors, []);
   await ok.page.close();
 });
 
-test('趨勢：臉書即時飆升表格、標籤篩選、只看還沒發、粉專膠囊與同步發文、記住上次檢視', async () => {
+test('趨勢：臉書即時飆升表格、標籤篩選、只看還沒發、粉專膠囊與同步發文', async () => {
   const { page, errors, st } = await newPage();
   await openTrend(page);
   assert.equal(await page.locator('#trRows tr').count(), 4, '預設只看還有粉專沒發的');
   assert.match(await page.locator('#trRows tr').first().innerText(), /飆升/);
   assert.match(await page.locator('#trRows tr').nth(1).innerText(), /入帳中/);
+  assert.match(await page.locator('#trRows tr').nth(2).innerText(), /RD 已排 娛樂 21:30/, 'RD 已排的粉專不列還沒發');
+  assert.equal(await page.locator('#trRows tr').nth(2).locator('.tr-pg').count(), 1);
   await page.uncheck('#trTodo');
   assert.equal(await page.locator('#trRows tr').count(), 5);
   await page.click('#trLab [data-lab="hot"]');
@@ -289,7 +324,6 @@ test('趨勢：臉書即時飆升表格、標籤篩選、只看還沒發、粉�
   assert.equal(sync.url, 'https://news.tvbs.com.tw/politics/401');
   assert.deepEqual(sync.pages, ['222']);
   assert.ok(st.trend.includes('fb'));
-  assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbreports.mode')), 'trend');
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -351,7 +385,6 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.match(await page.textContent('#rtState'), /近 7 日 −15%/);
   assert.match(await page.locator('#rtState .st-p').getAttribute('title'), /2,704 PV／分/);
   // 現在狀態快報暫時移除；上一分鐘改成浮在圖左側的懸浮卡
-  assert.equal(await page.locator('#rtBrief').isHidden(), true);
   assert.equal(await page.locator('#rtHero').isVisible(), true);
   assert.match(await page.locator('#rtSide .sb-cue.t-warn').innerText(), /低於常態.*−15%.*主力 社群 69%/s);
   // 寬螢幕三分割：建議先看在左側 1／3，主內容在右側
@@ -416,9 +449,10 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
 });
 
 test('趨勢：即時排行搜尋與排序保留，更新失敗保留上次資料，成功後清除提示', async () => {
-  const { page, errors, st } = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
-  st.site = siteFixture();
-  st.site.realtime.series[5] = { min: 24, views: 0, users: 0 };
+  const { page, errors, st } = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, setup: (st) => {
+    st.site = siteFixture();
+    st.site.realtime.series[5] = { min: 24, views: 0, users: 0 };
+  } });
   await openTrend(page);
   await page.click('#tv-site');
   const search = page.locator('#rtSearch'), sort = page.locator('#rtSort');
@@ -498,13 +532,12 @@ function drillFixture(view, channel, range) {
 }
 
 test('總站流量渠道明細：鍵盤開啟、粉專貼文、載入更多、切時段及今天實數', async () => {
-  const { page, st, errors } = await newPage({ viewport: { width: 1280, height: 1060 } });
-  st.site = siteFixture();
+  const { page, st, errors } = await newPage({ viewport: { width: 1280, height: 1060 }, setup: (st) => { st.site = siteFixture(); } });
   await openTrend(page);
   await page.click('#tv-site');
   const social = page.locator('#rtSrc [data-channel="social"]');
   await social.waitFor();
-  assert.deepEqual(st.trend, ['fb', 'realtime']);
+  assert.deepEqual(st.trend, ['realtime', 'fb'], '進入先讀即時數據監控');
   await social.press('Enter');
   const rt = page.locator('#siteRt .st-drill');
   const shown = rt.locator('.st-article-list:not([hidden])');
@@ -560,9 +593,9 @@ test('總站流量渠道明細：手機寬度、保留渠道與時段', async ()
     init: (p) => p.addInitScript(() => {
       localStorage.setItem('tbx.fbreports.siteChannel', 'social');
       localStorage.setItem('tbx.fbreports.siteRange', '5');
-    })
+    }),
+    setup: (st) => { st.site = siteFixture(); }
   });
-  st.site = siteFixture();
   await openTrend(page);
   await page.click('#tv-site');
   const rt = page.locator('#siteRt .st-drill');
@@ -592,28 +625,32 @@ test('總站流量渠道明細：手機寬度、保留渠道與時段', async ()
 });
 
 test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿用條件', async () => {
-  const { page, errors, st } = await newPage({ viewport: { width: 390, height: 844 } });
-  st.site = siteFixture();
   const at = Date.now(), article = {
     id: '4046330', href: 'https://news.tvbs.com.tw/politics/4046330', title: '台北耶誕季開跑',
-    category: '政治', views: 1100, recent: 210, previous: 100, shares: { fb: 0.5, social: 0.6 }, pages: [{ name:'新聞', page:'111', share:0.35 }]
+    category: '政治', views: 1100, recent: 210, previous: 100, shares: { fb: 0.5, social: 0.6 }, pages: [{ name:'新聞', page:'111', share:0.35 }], todo: ['333'], planned: [{ id: '222', t: '21:30' }]
   };
-  st.live = { at, items: [article] };
-  st.history = (query) => ({
-    at, range:query.get('range'), source:query.get('source'), start:at - 8 * 3600_000, end:at, timezone:'Asia/Taipei', granularity:'hour',
-    kpi:{ views:5000, social:3000, search:700, selected:2200, previous:null, growth:null },
-    series:[{ at:at - 8 * 3600_000, end:at - 7 * 3600_000, selected:700, previous:null }],
-    top:[{ ...article, views:2200, previous:null }], groups:[],
-    coverage:{ provisional:true, rankingLimit:50 }
-  });
+  const { page, errors, st } = await newPage({ viewport: { width: 390, height: 844 }, setup: (st) => {
+    st.site = siteFixture();
+    st.live = { at, items: [article], pages: PG3 };
+    st.history = (query) => ({
+      at, range:query.get('range'), source:query.get('source'), start:at - 8 * 3600_000, end:at, timezone:'Asia/Taipei', granularity:'hour',
+      kpi:{ views:5000, social:3000, search:700, selected:2200, previous:null, growth:null },
+      series:[{ at:at - 8 * 3600_000, end:at - 7 * 3600_000, selected:700, previous:null }],
+      top:[{ ...article, views:2200, previous:null }], groups:[],
+      coverage:{ provisional:true, rankingLimit:50 }
+    });
+  } });
   await openTrend(page);
   await page.click('#tv-site');
   await page.waitForSelector('#rtTop .al-card');
   assert.match(await page.locator('#rtTop').innerText(), /文章 ID 4046330/);
+  assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-todo b').allInnerTexts(), ['娛樂'], '熱門文章標出還沒發的粉專');
+  assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-planned b').allInnerTexts(), ['少康 21:30'], 'RD 已排的另外標');
+  if (SHOT) await page.locator('#rtTop .al-card').first().screenshot({ path: path.join(SHOT, 'rt-card-todo.png') });
   assert.match(await page.locator('#rtTop').innerText(), /升溫 \+110%/);
   assert.equal(await page.locator('#rtTop a').getAttribute('href'), article.href);
   assert.match(await page.locator('#rtSide .sb-cue.t-hot').innerText(), /升溫.*\+110%.*台北耶誕季開跑.*42 PV／分・第 1 名/s);
-  assert.equal(await page.locator('#rtSide [data-brief-sync]').first().innerText(), '立即發文');
+  assert.equal(await page.locator('#rtSide [data-brief-sync]').first().innerText(), '立即發文（1）');
   await page.locator('#rtSide [data-brief-goto="4046330"]').click();
   await page.waitForSelector('#rtTop li[data-id="4046330"].is-flash');
   // 來源卡切到社群：同樣是文章卡＋右側趨勢指標（依來源占比推估），不另開明細
@@ -625,22 +662,27 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.equal(await page.locator('#rtTop .al-arrow path').count() >= 1, true);
   await page.locator('#rtSrc [data-channel="all"]').click();
   assert.equal(await page.locator('#rtRankH').innerText(), '即時文章排行');
+  // 內容成效分析只看歷史區間：從即時進來改看今天，切回即時數據監控還原即時
+  await page.click('#tv-content');
+  assert.equal(await page.locator('#siteTabs').inputValue(), 'today');
+  assert.equal(await page.locator('#siteTabs option[value="realtime"]').evaluate((o) => o.disabled && o.hidden), true, '內容成效分析不給選即時');
+  await page.click('#tv-site');
+  assert.equal(await page.locator('#siteTabs').inputValue(), 'realtime');
   await page.selectOption('#siteTabs', '8h');
   await page.waitForSelector('#analyticsHistory:not([hidden])');
   assert.match(await page.locator('#analyticsHistory').innerText(), /5,000 PV/);
   await page.selectOption('#analyticsSource', 'fb');
-  await page.click('#tv-social');
-  await page.waitForSelector('#analyticsSection .as-article');
-  assert.match(await page.locator('#analyticsSection').innerText(), /平台導流文章排行/);
-  assert.match(await page.locator('#analyticsSection').innerText(), /2,200/);
   await page.click('#tv-content');
-  assert.equal(await page.locator('#siteTabs').inputValue(), '8h');
+  await page.waitForSelector('#analyticsSection .as-article');
+  assert.match(await page.locator('#analyticsSection').innerText(), /文章排行/);
+  assert.match(await page.locator('#analyticsSection').innerText(), /2,200/);
+  assert.equal(await page.locator('#siteTabs').inputValue(), '8h', '使用者自己選的區間不改');
   assert.equal(await page.locator('#analyticsSource').inputValue(), 'fb');
-  await page.click('#tv-insights');
+  assert.equal(await page.locator('#tv-social, #tv-insights').count(), 0, '社群成效分析、智慧洞察已併入');
   assert.ok(await page.locator('#tp-analysis').isVisible());
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
-  // 建議先看「立即發文」：寫入同步發文交接（只帶網址，粉專在排程發布勾選）並開排程發布
+  // 建議先看「立即發文」：寫入同步發文交接（網址＋還沒發的粉專，RD 已排的不帶）並開排程發布
   await page.click('#tv-site');
   await page.selectOption('#siteTabs', 'realtime');
   await page.evaluate(() => { sessionStorage.removeItem('tbx.fbpost.sync'); });
@@ -649,6 +691,6 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   await page.waitForURL(/\/tools\/fbpost\/index\.html/, { waitUntil: 'commit' });
   const handoff = JSON.parse(await page.evaluate(() => sessionStorage.getItem('tbx.fbpost.sync')));
   assert.equal(handoff.url, article.href);
-  assert.deepEqual(handoff.pages, []);
+  assert.deepEqual(handoff.pages, ['333']);
   await page.close();
 });

@@ -27,12 +27,11 @@ test('快報：主力來源、升降溫計數與建議（升溫最多 3、低於
 });
 
 test('快報：常態內、沒有升降溫時不給建議；沒有即時資料回 null', async () => {
-  const { briefData, briefHtml, cuesHtml } = await load();
+  const { briefData, cuesHtml } = await load();
   const b = briefData(rt(2700, 2704), [A(1, 500, 100, 100)]);
   assert.deepEqual(b.cues, []);
   assert.match(cuesHtml(b), /目前沒有明顯升溫、降溫的文章/);
   assert.equal(briefData(null, []), null);
-  assert.equal(briefHtml(null), '');
   assert.equal(cuesHtml(null), '');
 });
 
@@ -47,6 +46,9 @@ test('快報 HTML 轉義標題、只接受 https 原文連結', async () => {
 test('立即發文：只在有發文權限且有 https 原文時出現', async () => {
   const { briefData, cuesHtml } = await load();
   const b = briefData(rt(2299, 2704), [A(1, 1000, 300, 100)]);
-  assert.match(cuesHtml(b, { canPost: true }), /data-brief-sync="https:\/\/news\.tvbs\.com\.tw\/x\/1">立即發文/);
+  assert.match(cuesHtml(b, { canPost: true }), /data-brief-sync="https:\/\/news\.tvbs\.com\.tw\/x\/1" data-brief-id="1">立即發文</);
   assert.doesNotMatch(cuesHtml(b, { canPost: false }), /立即發文/);
+  // 帶入還沒發的粉專數；全部已發或 RD 已排（todo 空陣列）就不給按鈕
+  assert.match(cuesHtml(briefData(rt(2299, 2704), [{ ...A(1, 1000, 300, 100), todo: ['222', '333'] }]), { canPost: true }), />立即發文（2）</);
+  assert.doesNotMatch(cuesHtml(briefData(rt(2299, 2704), [{ ...A(1, 1000, 300, 100), todo: [] }]), { canPost: true }), /立即發文/);
 });

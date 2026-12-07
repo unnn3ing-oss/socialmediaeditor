@@ -6,6 +6,7 @@ import { registerAnalyticsHistory } from './analytics-history.js';
 import { ok, fail } from '../core/http.js';
 import { listPages, cachedPageNames, pageSettings, FbSetupError } from './pages.js';
 import { readSnaps, readTrendCfg, readSweepState } from './sweep.js';
+import { rundownReady, readRdDay } from './rundown.js';
 import { baseOf, label, hotIdsOf, articleId } from './trendcalc.js';
 import { ga4Run, Ga4Error } from '../core/ga4.js';
 import { classifyReport, groupSources, fbByPage, articleShares, GROUPS } from '../core/ga4src.js';
@@ -24,11 +25,50 @@ function postedMap(pages, snaps) {
   }
   return m;
 }
-const split = (pages, set) => ({ posted: pages.filter((p) => set && set.has(p.id)).map((p) => p.id), todo: set ? pages.filter((p) => !set.has(p.id)).map((p) => p.id) : [] });
+// 每篇在各粉專的狀態：posted＝24 小時內已發布、planned＝今天 RD 已排（[{ id, t }]）、todo＝兩者都沒有
+// set＝null（不知道是哪則新聞）時全部留空
+function split(pages, set, plan) {
+  if (!set) return { posted: [], planned: [], todo: [] };
+  const posted = [], planned = [], todo = [];
+  for (const p of pages) {
+    if (set.has(p.id)) posted.push(p.id);
+    else if (plan?.has(p.id)) planned.push({ id: p.id, t: plan.get(p.id) });
+    else todo.push(p.id);
+  }
+  return { posted, planned, todo };
+}
+
+// 今天（台北）各粉專 RD 區段排了哪些文章：文章 ID → Map(粉專 ID → 'HH:MM')
+// RD 稿格是「文章ID/文字|圖文/SLUG」（排程發布寫入格式）；沒設定 RD、讀不到的區段略過
+// RD 走 Apps Script 可能要幾秒：最多等 RD_WAIT，逾時就當沒有 RD（只比對已發布）
+const RD_WAIT = 6000;
+function rdPlanSoft(env, pages, now) {
+  let timer;
+  const late = new Promise((ok) => { timer = setTimeout(() => ok(null), RD_WAIT); });
+  return Promise.race([rdPlan(env, pages, now).catch(() => null), late]).finally(() => clearTimeout(timer));
+}
+async function rdPlan(env, pages, now) {
+  if (!rundownReady(env)) return null;
+  const date = tpe(now).day;
+  const codes = [...new Set(pages.map((p) => p.rd).filter(Boolean))];
+  if (!codes.length) return null;
+  const days = await Promise.all(codes.map((code) => readRdDay(env, date, code).catch(() => ({}))));
+  const plan = new Map();
+  codes.forEach((code, i) => {
+    for (const row of days[i].rows || []) {
+      const aid = /^(\d{3,12})\//.exec(row.text)?.[1];
+      if (!aid) continue;
+      if (!plan.has(aid)) plan.set(aid, new Map());
+      for (const p of pages) if (p.rd === code && !plan.get(aid).has(p.id)) plan.get(aid).set(p.id, row.t);
+    }
+  });
+  return plan;
+}
 
 export async function trendsFb(env, now = Date.now()) {
   const [pages, snaps, cfg, st] = await Promise.all([listPages(env), readSnaps(env), readTrendCfg(env), readSweepState(env)]);
   const posted = postedMap(pages, snaps);
+  const plan = await rdPlanSoft(env, pages, now);
   const items = [];
   for (const pg of pages) {
     const posts = snaps.get(pg.id) || [];
@@ -40,7 +80,7 @@ export async function trendsFb(env, now = Date.now()) {
         id: p.id, page: pg.id, pageName: pg.short, title: p.title, pic: p.pic || '', type: p.type, created: p.created,
         views: p.views, eng: p.eng, clicks: p.clicks, speed: p.speed, basis: p.basis, hist: p.hist || [],
         acc: p.speed != null && p.prevSpeed > 0 ? r1(p.speed / p.prevSpeed) : null, label: lab, url: p.url || '', href: p.href || '',
-        ...split(pages, p.url ? posted.get(p.url) : null)
+        ...split(pages, p.url ? posted.get(p.url) : null, p.url ? plan?.get(p.url) : null)
       });
     }
   }
@@ -173,11 +213,12 @@ export async function trendsSite(env, view, now = Date.now()) {
   // 已發／未發、粉專導流每次用最新快照與粉專設定算（不進快取）
   const [pages, snaps] = await Promise.all([listPages(env), readSnaps(env)]);
   const posted = postedMap(pages, snaps);
+  const plan = await rdPlanSoft(env, pages, now);
   const { fbSrc, ...rest } = d;
   return {
     ...rest,
     fbPages: fbByPage(fbSrc, pages).slice(0, 12),
-    top: d.top.map((x) => ({ ...x, ...split(pages, x.id ? (posted.get(x.id) || new Set()) : null) })),
+    top: d.top.map((x) => ({ ...x, ...split(pages, x.id ? (posted.get(x.id) || new Set()) : null, x.id ? plan?.get(x.id) : null) })),
     pages: pages.map((p) => ({ id: p.id, name: p.short }))
   };
 }
@@ -316,16 +357,24 @@ const liveWindows = (env, now) => cached(env, 'rt-windows', 60, now, () => ga4Ru
 }));
 
 export async function realtimeArticles(env, now = Date.now()) {
-  const [top, windows, source, pages, snaps] = await Promise.all([
+  const [top, windows, source, pages, snaps, shown] = await Promise.all([
     topRealtime(env, now), soft(liveWindows(env, now)), soft(articleSources(env, now)),
-    drillPages(env).catch(() => []), readSnaps(env).catch(() => new Map())
+    drillPages(env).catch(() => []), readSnaps(env).catch(() => null), listPages(env).catch(() => null)
   ]);
+  // 各粉專狀態：先看今天 RD 有沒有排，再比對近 24 小時已發布貼文（同臉書即時飆升）；快照讀不到就不標，避免全部誤標成沒發
+  const posted = snaps && shown ? postedMap(shown, snaps) : null;
+  const plan = posted ? await rdPlanSoft(env, shown, now) : null;
+  const statusOf = (id) => {
+    if (!posted || !id) return { todo: null, planned: [] };
+    const { todo, planned } = split(shown, posted.get(id) || new Set(), plan?.get(id));
+    return { todo, planned };
+  };
   const titles = [...new Set(rows(top).map((row) => dv(row, 0)))].filter((title) => title && title !== '(not set)').slice(0, 100);
   const matched = source?.incomplete && titles.length ? await soft(cached(
     env, 'rt-source:' + tpe(now).day, 60, now, () => readArticleSources(env, titles)
   )) : source;
   const articles = byTitle(articleShares(matched?.incomplete ? [] : matched?.rows || [], pages));
-  const pictures = snapshotArticles(pages, snaps, now);
+  const pictures = snapshotArticles(pages, snaps || new Map(), now);
   const counts = new Map();
   const names = windows?.dimensionHeaders || [];
   const titleColumn = names.findIndex((h) => h.name === 'unifiedScreenName');
@@ -356,13 +405,14 @@ export async function realtimeArticles(env, now = Date.now()) {
     }
     items.push({
       title, href, id, category: CATEGORY[article?.path.split('/')[1]] || '',
-      pic: pictures.get(id)?.pic || '', views, recent, previous, shares: article ? shares : null,
+      pic: pictures.get(id)?.pic || '', views, recent, previous, shares: article ? shares : null, ...statusOf(id),
       pages: (article?.fbPages || []).map((page) => ({
         name: page.name, page: page.page, share: article.total > 0 ? page.views / article.total : null
       }))
     });
   }
-  return { at: now, items, rankLimit: 100, windowsAvailable: !!windows, sourceAvailable: !!matched && !matched.incomplete };
+  return { at: now, items, rankLimit: 100, windowsAvailable: !!windows, sourceAvailable: !!matched && !matched.incomplete,
+    pages: (shown || []).map((page) => ({ id: page.id, name: page.short })) };
 }
 
 export function registerTrends(route) {

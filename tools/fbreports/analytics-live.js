@@ -41,7 +41,16 @@ function bars(recent, previous) {
     `<div class="al-compare-row ${css}"><span>${label}</span><span class="al-track" aria-hidden="true"><i style="width:${(value || 0) / max * 100}%"></i></span><b>${num(value)}</b></div>`).join('');
 }
 
-function articleCard(item, index, peers, estimated) {
+// 各粉專狀態：RD 已排（今天 RD 有這篇）→ 已發（近 24 小時貼文）→ 還沒發；todo 為 null＝無法比對，不顯示
+function todoHtml(todo, planned, pages) {
+  if (!Array.isArray(todo)) return '';
+  const name = (id) => esc(pages.find((p) => p.id === id)?.name || id);
+  const rd = (planned || []).length ? `<p class="al-planned"><span>RD 已排</span>${planned.map((x) => `<b>${name(x.id)} ${esc(x.t)}</b>`).join('')}</p>` : '';
+  if (!todo.length) return `<p class="al-todo is-done">顯示中的粉專都已發或已排</p>${rd}`;
+  return `<p class="al-todo" title="比對今天 RD 與近 24 小時已發布的貼文"><span>還沒發</span>${todo.map((id) => `<b>${name(id)}</b>`).join('')}</p>${rd}`;
+}
+
+function articleCard(item, index, peers, estimated, pages) {
   const { title, id, category, recent, previous, views } = item;
   const level = heatLevel(recent, peers);
   const href = url(item.href), pic = url(item.pic);
@@ -51,6 +60,7 @@ function articleCard(item, index, peers, estimated) {
   const growth = change == null ? trend : trend + ' ' + (change > 0 ? '+' : '') + change + '%';
   const pageChips = (item.pages || []).filter((page) => page.share > 0).slice(0, 4).map((page) =>
     `<span class="al-page"><i aria-hidden="true">${esc(Array.from(page.name)[0])}</i>${esc(page.name)} · 約 ${num(page.share * 100)}%／${num(Math.round(item.totalViews * page.share))} PV</span>`).join('');
+  const todo = todoHtml(item.todo, item.planned, pages);
   return `<li class="box al-card al-${direction}" data-id="${esc(id ?? '')}">
     <div class="al-story">
       ${pic ? `<img src="${esc(pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
@@ -64,12 +74,12 @@ function articleCard(item, index, peers, estimated) {
       <b class="al-heat-name">${level ? heatNames[level - 1] + ' ' + level + '／5' : '熱度樣本不足'}</b>
       ${level ? `<div class="al-scale" aria-hidden="true">${heatNames.map((_, i) => `<i${i < level ? ' class="on"' : ''}></i>`).join('')}</div>` : ''}
     </div>
-    ${pageChips || href ? `<div class="al-footer"><div class="al-pages${pic ? ' with-pic' : ''}">${pageChips}</div>
+    ${pageChips || href || todo ? `<div class="al-footer"><div class="al-pages${pic ? ' with-pic' : ''}">${todo}${pageChips}</div>
       ${href ? `<a class="btn btn-secondary btn-sm" href="${esc(href)}" target="_blank" rel="noopener noreferrer">開啟原文 ↗</a>` : ''}</div>` : ''}
   </li>`;
 }
 
-export function liveRanking(items, { source, sort, query }) {
+export function liveRanking(items, { source, sort, query, pages = [] }) {
   const estimated = source !== 'all';
   const data = items.map((item) => {
     const share = estimated ? item.shares && (item.shares[source] ?? 0) : 1;
@@ -81,5 +91,5 @@ export function liveRanking(items, { source, sort, query }) {
   const order = sort === 'asc' ? 1 : -1;
   return data.filter((item) => [item.title, item.category, item.id].some((v) => String(v ?? '').normalize('NFKC').toLowerCase().includes(query)))
     .sort((a, b) => (value(a) == null) - (value(b) == null) || order * ((value(a) || 0) - (value(b) || 0)) || b.views - a.views || a.title.localeCompare(b.title))
-    .slice(0, 30).map((item, index) => articleCard(item, index, peers, estimated)).join('');
+    .slice(0, 30).map((item, index) => articleCard(item, index, peers, estimated, pages)).join('');
 }

@@ -45,22 +45,19 @@
 .al-pages { display:flex; flex:1 0 auto; flex-wrap:wrap; gap:var(--space-micro); max-width:100%; }
 .al-pages.with-pic { padding-inline-start:calc(80px + var(--space-snug)); }
 .al-footer > a { margin-inline-start:auto; }
+.al-todo { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); flex-basis:100%; margin:0; font-size:var(--fs-xs); }
+.al-todo > span { color:var(--warn-text); font-weight:700; margin-inline-end:var(--space-micro); }
+.al-todo > b { padding:var(--space-micro) var(--space-tight); border-radius:999px; background:var(--warn-bg); border:1px solid var(--warn-line); color:var(--warn-text); }
+.al-todo.is-done { color:var(--muted); }
+.al-planned { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); flex-basis:100%; margin:0; font-size:var(--fs-xs); color:var(--muted); }
+.al-planned > span { font-weight:700; margin-inline-end:var(--space-micro); }
+.al-planned > b { font-weight:400; padding:var(--space-micro) var(--space-tight); border-radius:999px; border:1px dashed var(--line); }
 .al-page { display:inline-flex; align-items:center; flex-wrap:wrap; gap:var(--space-micro); padding:var(--space-micro) var(--space-tight); font-size:var(--fs-xs); background:var(--accent-soft); border-radius:999px; color:var(--text); }
 .al-page i { display:grid; place-items:center; width:18px; height:18px; border-radius:50%; background:var(--accent); color:var(--surface); font-style:normal; }
 .al-card.is-flash { animation:al-flash 1.6s ease-out; }
 @keyframes al-flash { from { box-shadow:0 0 0 3px var(--accent); } to { box-shadow:0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .al-card.is-flash { animation:none; outline:3px solid var(--accent); } }
 /* 現在狀態快報 */
-.st-brief { display:grid; gap:var(--space-snug); }
-.sb-kpis { display:grid; grid-template-columns:1.3fr repeat(3,minmax(0,1fr)); gap:var(--space-tight); }
-.sb-k { display:grid; align-content:start; gap:var(--space-micro); min-width:0; padding:var(--space-snug); border:1px solid var(--line); border-radius:var(--radius-control); background:var(--surface); }
-.sb-k > b { font-size:var(--fs-lg); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.sb-k > b small { font-size:var(--fs-xs); font-weight:400; color:var(--muted); }
-.sb-k > small { font-size:var(--fs-xs); color:var(--muted); }
-.sb-main > b { font-size:var(--fs-2xl); line-height:1.1; }
-.sb-main .st-p { justify-self:start; }
-.sb-l { font-size:var(--fs-xs); color:var(--muted); }
-.sb-up { color:var(--bad-text); } .sb-down { color:var(--ok-text); }
 .sb-h { margin:0; font-size:var(--fs-sm); color:var(--muted); }
 .sb-cues { display:grid; gap:var(--space-tight); margin:0; padding:0; list-style:none; }
 .sb-cue { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:var(--space-tight) var(--space-snug); padding:var(--space-tight) var(--space-snug); border-radius:var(--radius-control); border-inline-start:4px solid var(--cue,var(--line-strong)); background:var(--cue-bg,var(--fill)); }
@@ -98,14 +95,6 @@
 /* 內容／社群分頁的搜尋與排序：與即時排行同一套控制項外觀 */
 .as-controls :is(input, select) { min-height:36px; padding-inline:var(--space-snug); color:var(--text); background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--radius-control); font:inherit; }
 @media(max-width:820px) {
-  .sb-kpis { grid-template-columns:1fr; gap:0; border:1px solid var(--line); border-radius:var(--radius-control); }
-  .sb-k { border:0; border-radius:0; padding:var(--space-tight) var(--space-snug); }
-  .sb-k + .sb-k { border-top:1px solid var(--line); }
-  .sb-k:not(.sb-main) { grid-template-columns:minmax(0,1fr) auto; align-items:baseline; column-gap:var(--space-tight); }
-  .sb-k:not(.sb-main) > b { grid-column:2; grid-row:1; text-align:end; font-size:var(--fs-md); }
-  .sb-k:not(.sb-main) > small { grid-column:1 / -1; }
-  .sb-main { grid-template-columns:auto 1fr; align-items:center; column-gap:var(--space-snug); padding-block:var(--space-snug); }
-  .sb-main .sb-l { grid-column:1 / -1; }
   #trTabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
   #trTabs button { flex:none; }
   .sb-cue { grid-template-columns:auto minmax(0,1fr); }

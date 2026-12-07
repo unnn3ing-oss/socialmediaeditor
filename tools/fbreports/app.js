@@ -94,7 +94,7 @@ async function loadPages() {
   booted(true);
   $('app').hidden = false;
   initTrends({ canPost: !!(me0 && (me0.admin || (me0.perms || []).includes('post'))) });
-  showMode(localStorage.getItem(MODE_KEY) === 'trend' ? 'trend' : 'report');
+  showMode('trend');   // 進入一律先看趨勢 → 即時數據監控（不記上次）
   tb.api.call('/fb/access').then((a) => { if (a && a.mode === 'company') for (const el of document.querySelectorAll('.test-pill')) el.hidden = true; }).catch(() => {});
   tb.api.call('/fb/me').then((me) => {
     if (!me) return;
@@ -469,21 +469,18 @@ $('tabs').addEventListener('keydown', (e) => {
   e.preventDefault(); showTab(tabs[j].dataset.tab); tabs[j].focus();
 });
 
-// ===== 趨勢｜成效報表（hidden 切換；記住上次） =====
-const MODE_KEY = 'tbx.fbreports.mode';
+// ===== 成效報表：放在趨勢分頁列最後一個（hidden 切換；進入預設趨勢 → 即時數據監控） =====
 function showMode(m) {
-  for (const b of $('modeTabs').querySelectorAll('[data-mode]')) {
-    const on = b.dataset.mode === m;
-    b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
-  }
-  $('trendMain').hidden = m !== 'trend'; $('reportMain').hidden = m !== 'report';
-  try { localStorage.setItem(MODE_KEY, m); } catch { /* 存不了就算了 */ }
-  setTrendsActive(m === 'trend');
+  const b = $('m-report'), on = m === 'report';
+  b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
+  $('trendMain').hidden = on; $('reportMain').hidden = !on;
+  $('trAt').hidden = on; $('trReload').hidden = on;   // 重新整理只管趨勢；成效報表用自己的查詢
+  setTrendsActive(!on);
 }
-$('modeTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) showMode(b.dataset.mode); });
-$('modeTabs').addEventListener('keydown', (e) => {
-  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-  e.preventDefault(); const m = $('m-trend').getAttribute('aria-selected') === 'true' ? 'report' : 'trend'; showMode(m); $('m-' + m).focus();
+// 點趨勢分頁時切回趨勢（trends.js 自己切子分頁）
+$('trTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[role="tab"]');
+  if (b) showMode(b.dataset.mode === 'report' ? 'report' : 'trend');
 });
 
 // ===== 欄位檢查（只有系統管理者） =====

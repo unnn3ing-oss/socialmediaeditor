@@ -1,6 +1,4 @@
-import { sourceShare } from './analytics-live.js';
-import { BASE_GAP } from './analytics-brief.js';
-// Content, social referral and evidence-based summaries for the GA4 dashboard.
+// 內容成效分析：來源平台導流（快速切來源）＋文章排行（GA4 歷史區間）。智慧洞察、社群成效分析已併入（2026-12-07）。
 const number = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 1 });
 const time = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit',
@@ -151,61 +149,7 @@ function referralPlatforms(data, source, onSource) {
   return section;
 }
 
-function insightOverview(container, data, source, onRealtime) {
-  const live = !data.range;
-  const scoped = source && source !== 'all';
-  const eventsToCheck = live ? '過去 7 個同時段的小時均值' : data.comparison
-    ? `比較區間 ${date(data.comparison.start)} 至 ${date(data.comparison.end)}`
-    : '沒有可用的比較區間';
-  const ready = live
-    ? !scoped && data.base?.pvMin >= 20
-    : !data.coverage?.comparisonPartial && !data.coverage?.trafficPartial;
-  const share = live ? sourceShare(data.groups, source) : null;
-  const pv = live ? (share == null || data.kpi?.pv == null ? null : Math.round(data.kpi.pv * share)) : data.kpi?.selected;
-  const base = live ? (scoped ? null : data.base?.pvMin) : data.kpi?.previous;
-  const sufficient = ready && Number.isFinite(pv) && base >= (live ? 20 : 100);
-  const change = sufficient ? (pv - base) / base : null;
-
-  // 即時與即時頁、快報同門檻（15%）；歷史區間波動大，維持 25%
-  const gap0 = live ? BASE_GAP : 0.25;
-  let headline = '資料不足，暫無可比較的洞察';
-  const unit = live ? 'PV／分' : 'PV';
-  if (sufficient) {
-    const p = Math.round(change * 100), gap = Math.round(gap0 * 100);   // 與即時頁同樣用顯示的整數 % 判斷
-    const status = p >= gap ? '高於比較基準' : p <= -gap ? '低於比較基準' : '接近比較基準';
-    headline = `${sourceLabel(source)} ${status} ${pct(change)}`;
-  }
-  const lead = document.createElement('section');
-  lead.className = 'box as-module';
-  const escHeadline = escape(headline);
-  lead.innerHTML = `${heading('流量摘要')}
-    <p class="as-insight-title ${trendClass(change)}">${escHeadline}</p>
-    <dl class="as-summary">
-      <div><dt>${live ? '上一分鐘' : '所選期間'}</dt><dd>${value(pv)} ${unit}</dd></div>
-      <div><dt>比較基準</dt><dd>${value(base)} ${unit}</dd></div>
-      <div><dt>相對變化</dt><dd>${pct(change)}</dd></div>
-    </dl>${note(`${escape(rangeLabel(data))}・${escape(eventsToCheck)}。僅在同口徑基準可用且達 ${live ? '20 PV／分' : '100 PV'} 時判讀；偏離門檻為 ${Math.round(gap0 * 100)}%。`)}
-    ${onRealtime ? '<button type="button" class="btn btn-secondary btn-sm" data-as-realtime>查看流量趨勢</button>' : ''}`;
-  lead.querySelector('[data-as-realtime]')?.addEventListener('click', onRealtime);
-  container.append(lead);
-
-  const evidence = !live && sufficient && !data.coverage?.rankingPartial && change >= gap0
-    ? articles(data, source).filter((item) => item.previous >= 20 && item.views > item.previous)
-      .sort((a, b) => (b.views - b.previous) - (a.views - a.previous)).slice(0, 3)
-    : [];
-  const section = document.createElement('section');
-  section.className = 'box as-module';
-  section.innerHTML = `${heading('可能成長線索')}
-    ${evidence.length ? `<ul class="as-evidence">${evidence.map((item) => {
-      const href = articleURL(item.href);
-      return `<li>${href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${escape(item.title)}</a>` : escape(item.title)}
-      <strong class="as-up">+${value(item.views - item.previous)} PV</strong></li>`;
-    }).join('')}</ul>${note('依回傳排行內本期與比較區間的 PV 差列出線索。')}`
-      : note('目前沒有資料足以列出文章成長線索。')}`;
-  container.append(section);
-}
-
-export function renderAnalyticsSection(view, container, data, { source = 'all', onSource, onReport, onRealtime } = {}) {
+export function renderAnalyticsSection(view, container, data, { source = 'all', onSource } = {}) {
   if (!container) return;
   let stores = state.get(container);
   if (!stores) { stores = new Map(); state.set(container, stores); }
@@ -219,30 +163,12 @@ export function renderAnalyticsSection(view, container, data, { source = 'all', 
   const focusIndex = [...container.querySelectorAll('.as-controls :is(input, select), summary')].indexOf(currentFocus);
   const selection = focusIndex === 0 ? [currentFocus.selectionStart, currentFocus.selectionEnd] : null;
   container.replaceChildren();
-  if (view === 'insights') {
-    insightOverview(container, data, source, onRealtime);
-    return;
-  }
-  if (view === 'social') {
-    const platforms = referralPlatforms(data, source, onSource);
-    if (platforms) container.append(platforms);
-  }
+  const platforms = referralPlatforms(data, source, onSource);
+  if (platforms) container.append(platforms);
   const ranking = document.createElement('section');
   ranking.className = 'box as-module';
   container.append(ranking);
-  rank(ranking, data, view === 'social' ? '平台導流文章排行' : '文章排行', source, store);
-  if (view === 'social') {
-    const section = document.createElement('section');
-    section.className = 'box as-module';
-    section.innerHTML = `${heading('貼文成效')}
-      ${note('平台觸及、曝光、互動和點擊採各平台口徑。GA4 文章導流以站內 PV 計算。')}
-      <button type="button" class="btn btn-secondary btn-sm">查看 Facebook 成效報表</button>`;
-    section.querySelector('button').addEventListener('click', () => {
-      if (onReport) onReport();
-      else document.getElementById('m-report')?.click();
-    });
-    container.append(section);
-  }
+  rank(ranking, data, '文章排行', source, store);
   if (focusIndex >= 0) {
     const nextFocus = container.querySelectorAll('.as-controls :is(input, select), summary')[focusIndex];
     nextFocus?.focus({ preventScroll: true });

@@ -210,6 +210,7 @@ test('渠道明細：GA4 推估、今天實數、未標示粉專與巡檢快照�
 test('即時文章：用完成的兩個 5 分鐘區間，並用同名 GA4 資料辨識原文與粉專占比', async (t) => {
   const { env, call } = await setup(t);
   await linkGa4(env);
+  await seedSnap(env, '111', [P('111_1', { url: '4046330' })]);
   const res = await call('/fb/trends/live-articles');
   assert.equal(res.status, 200);
   const article = res.body.data.items[0];
@@ -221,4 +222,26 @@ test('即時文章：用完成的兩個 5 分鐘區間，並用同名 GA4 資料
   assert.equal(article.previous, 80);
   assert.equal(article.shares.fb, 0.5);
   assert.equal(article.pages.reduce((sum, p) => sum + p.share, 0), 0.5);
+  assert.deepEqual(article.todo, ['222', '333'], '新聞已發，其餘顯示中的粉專列為還沒發');
+  assert.deepEqual(res.body.data.pages.map((p) => p.id), ['111', '222', '333']);
+});
+
+test('還沒發：先看今天 RD 有沒有排，再看 24 小時內已發布；RD 讀不到就只比對已發布', async (t) => {
+  const GAS = 'https://script.google.com/macros/s/AKfy_rd/exec';
+  let rdCalls = 0;
+  const { env, call } = await setup(t, { [GAS]: (c) => { rdCalls++; return c.body.page === 'shaokang'
+    ? { ok: true, rows: [{ t: '21:30', text: '4046330/圖文/taipei-xmas' }, { t: '22:00', text: '文字' }] }
+    : { ok: true, rows: [] }; } });
+  Object.assign(env, { RUNDOWN_URL: GAS, RUNDOWN_TOKEN: 'rd-token-123456' });
+  await env.DB.prepare("INSERT OR REPLACE INTO fb_pages (id, short, rd, show, updated) VALUES ('111', '新聞', 'news', 1, 0), ('222', '少康', 'shaokang', 1, 0), ('333', '娛樂', '', 1, 0)").run();
+  await seedSnap(env, '111', [P('111_1', { url: '4046330', href: 'https://news.tvbs.com.tw/politics/4046330' })]);
+  const a = (await call('/fb/trends/fb')).body.data.items.find((x) => x.id === '111_1');
+  assert.deepEqual(a.posted, ['111']);
+  assert.deepEqual(a.planned, [{ id: '222', t: '21:30' }], 'RD 已排算排程中，不列還沒發');
+  assert.deepEqual(a.todo, ['333']);
+  assert.equal(rdCalls, 2, '只讀有設定 RD 的區段（新聞、少康）');
+  env.RUNDOWN_TOKEN = '';
+  const b = (await call('/fb/trends/fb')).body.data.items.find((x) => x.id === '111_1');
+  assert.deepEqual(b.planned, []);
+  assert.deepEqual(b.todo, ['222', '333'], 'RD 沒設定就只比對已發布');
 });

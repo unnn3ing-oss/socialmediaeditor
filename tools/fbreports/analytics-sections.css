@@ -20,20 +20,14 @@
 .as-article-body { display: grid; gap: var(--space-tight); padding: 0 var(--space-tight) var(--space-snug) var(--space-comfortable); }
 .as-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-micro) var(--space-tight); color: var(--muted); font-size: var(--fs-sm); }
 .as-article-body dl { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--space-micro) var(--space-snug); margin: 0; }
-.as-article-body dd, .as-summary dd, .as-availability dd { margin: 0; }
-.as-article-body dt, .as-summary dt, .as-availability dd { color: var(--muted); }
-.as-platforms, .as-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-tight); margin: 0; }
+.as-article-body dd, .as-availability dd { margin: 0; }
+.as-article-body dt, .as-availability dd { color: var(--muted); }
+.as-platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-tight); margin: 0; }
 .as-platforms > :is(.btn, .as-platform) { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--space-micro) var(--space-tight); min-width: 0; text-align: left; }
 .as-platforms .btn[aria-pressed="true"] { outline: 1px solid var(--accent); border-color: var(--accent); color: var(--accent); }
 .as-platform { padding: var(--space-tight) var(--space-snug); border: 1px solid var(--line); border-radius: var(--space-tight); }
-.as-insight-title { margin: 0; font-size: var(--fs-xl); font-weight: 700; }
-.as-summary > div { padding: var(--space-tight) var(--space-snug); border: 1px solid var(--line); border-radius: var(--space-tight); }
-.as-summary dd { font-size: var(--fs-xl); font-weight: 700; font-variant-numeric: tabular-nums; }
 .as-up { color: var(--bad-text, #b42318); }
 .as-down { color: var(--ok-text, #067647); }
-.as-evidence, .as-availability { display: grid; gap: var(--space-tight); margin: 0; }
-.as-evidence { padding-inline-start: 1.25em; }
-.as-evidence strong { margin-inline-start: var(--space-tight); }
 .as-availability div { padding: var(--space-tight) 0; border-bottom: 1px solid var(--line); }
 .as-availability dt { font-weight: 700; }
 @media (max-width: 540px) {

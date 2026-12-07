@@ -114,20 +114,27 @@ const cleanRows = (rows) => (Array.isArray(rows) ? rows : []).slice(0, 800)
   .map((r) => ({ t: r.t, text: r.text.slice(0, 100) }));
 const NOREAD = 'RD 讀取尚未設定：請貼上 docs/rundown-gs-read.md 的補丁並重新部署';
 
-// body：{ date:'YYYY-MM-DD', page, fresh? }；KV 快取 60 秒（fresh 略過讀取、仍寫入）
+// 讀某天某區段的 RD 稿子：KV 快取 60 秒（fresh 略過讀取、仍寫入）；回 { rows } 或 { code, error }
+export async function readRdDay(env, date, page, fresh = false) {
+  const key = `rd:day:${date}:${page}`;
+  if (!fresh && env.CACHE) {
+    try { const hit = await env.CACHE.get(key); if (hit) { const c = JSON.parse(hit); if (c && Array.isArray(c.rows)) return { rows: c.rows }; } } catch { /* 快取壞掉就重讀 */ }
+  }
+  const r = await forward(env, { action: 'day', date, page });
+  if (!r.ok) return r;
+  const rows = cleanRows(r.data.rows);
+  if (env.CACHE) { try { await env.CACHE.put(key, JSON.stringify({ rows }), { expirationTtl: 60 }); } catch { /* 寫不進去不影響 */ } }
+  return { rows };
+}
+
+// body：{ date:'YYYY-MM-DD', page, fresh? }
 export async function rundownDay(request, env, body, ctx) {
   const b = body || {};
   if (!PAGES.includes(b.page) || typeof b.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || (b.fresh !== undefined && typeof b.fresh !== 'boolean')) return fail(request, env, 'bad_request');
   if (!rundownReady(env)) return fail(request, env, 'rundown_off');
-  const key = `rd:day:${b.date}:${b.page}`;
-  if (!b.fresh && env.CACHE) {
-    try { const hit = await env.CACHE.get(key); if (hit) { const c = JSON.parse(hit); if (c && Array.isArray(c.rows)) return ok(request, env, { rows: c.rows, range: await readRange(env) }, { 'cache-control': 'no-store' }); } } catch { /* 快取壞掉就重讀 */ }
-  }
-  const r = await forward(env, { action: 'day', date: b.date, page: b.page });
-  if (!r.ok) return fail(request, env, r.code, r.code === 'rundown_noread' ? NOREAD : r.error);
-  const rows = cleanRows(r.data.rows);
-  if (env.CACHE) { try { await env.CACHE.put(key, JSON.stringify({ rows }), { expirationTtl: 60 }); } catch { /* 寫不進去不影響 */ } }
-  return ok(request, env, { rows, range: await readRange(env) }, { 'cache-control': 'no-store' });
+  const r = await readRdDay(env, b.date, b.page, !!b.fresh);
+  if (!r.rows) return fail(request, env, r.code, r.code === 'rundown_noread' ? NOREAD : r.error);
+  return ok(request, env, { rows: r.rows, range: await readRange(env) }, { 'cache-control': 'no-store' });
 }
 
 // 管理頁（已通過管理憑證）

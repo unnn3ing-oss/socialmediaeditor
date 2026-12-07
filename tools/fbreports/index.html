@@ -62,26 +62,21 @@
   </header>
   <p class="tok-warn" id="tokWarn" role="alert" hidden></p>
 
-  <div class="seg" role="tablist" aria-label="檢視" id="modeTabs">
-    <button type="button" role="tab" data-mode="trend" id="m-trend" aria-controls="trendMain" aria-selected="false" tabindex="-1">趨勢</button>
-    <button type="button" role="tab" data-mode="report" id="m-report" aria-controls="reportMain" aria-selected="true" class="is-on">成效報表</button>
+  <div class="tr-bar">
+    <div class="seg seg-sm" role="tablist" aria-label="檢視" id="trTabs">
+      <button type="button" role="tab" data-tv="site" id="tv-site" aria-controls="tp-site" aria-selected="true" class="is-on">即時數據監控</button>
+      <button type="button" role="tab" data-tv="content" id="tv-content" aria-controls="tp-analysis" aria-selected="false" tabindex="-1">內容成效分析</button>
+      <button type="button" role="tab" data-tv="fb" id="tv-fb" aria-controls="tp-fb" aria-selected="false" tabindex="-1">臉書即時飆升</button>
+      <button type="button" role="tab" data-mode="report" id="m-report" aria-controls="reportMain" aria-selected="false" tabindex="-1">成效報表</button>
+    </div>
+    <span class="grow"></span>
+    <span class="hint tr-at" id="trAt"></span>
+    <button type="button" class="btn btn-secondary btn-sm" id="trReload">重新整理</button>
   </div>
 
   <!-- 趨勢（trends.js） -->
-  <section id="trendMain" class="tr" role="tabpanel" aria-labelledby="m-trend" hidden>
-    <div class="tr-bar">
-      <div class="seg seg-sm" role="tablist" aria-label="趨勢" id="trTabs">
-        <button type="button" role="tab" data-tv="site" id="tv-site" aria-controls="tp-site" aria-selected="false" tabindex="-1">即時數據監控</button>
-        <button type="button" role="tab" data-tv="content" id="tv-content" aria-controls="tp-analysis" aria-selected="false" tabindex="-1">內容成效分析</button>
-        <button type="button" role="tab" data-tv="social" id="tv-social" aria-controls="tp-analysis" aria-selected="false" tabindex="-1">社群成效分析</button>
-        <button type="button" role="tab" data-tv="insights" id="tv-insights" aria-controls="tp-analysis" aria-selected="false" tabindex="-1">智慧洞察</button>
-        <button type="button" role="tab" data-tv="fb" id="tv-fb" aria-controls="tp-fb" aria-selected="true" class="is-on">臉書即時飆升</button>
-      </div>
-      <span class="grow"></span>
-      <span class="hint tr-at" id="trAt"></span>
-      <button type="button" class="btn btn-secondary btn-sm" id="trReload">重新整理</button>
-    </div>
-    <section id="tp-fb" role="tabpanel" aria-labelledby="tv-fb" class="box">
+  <section id="trendMain" class="tr" aria-label="趨勢">
+    <section id="tp-fb" role="tabpanel" aria-labelledby="tv-fb" class="box" hidden>
       <div class="c-head">
         <h2>正在衝的貼文</h2>
         <div class="seg seg-sm" role="group" aria-label="標籤" id="trLab">
@@ -126,7 +121,7 @@
       <p id="analyticsStatus" class="tr-msg" role="status" hidden></p>
       <div id="analyticsSection"></div>
     </section>
-    <section id="tp-site" role="tabpanel" aria-labelledby="tv-site" class="tr-col" hidden>
+    <section id="tp-site" role="tabpanel" aria-labelledby="tv-site" class="tr-col">
       <section id="analyticsHistory" class="tr-col" hidden></section>
       <p class="tr-msg" id="trSiteMsg" role="status" hidden></p>
       <template id="siteDrillTemplate">
@@ -146,7 +141,6 @@
         </section>
       </template>
       <div id="siteRt" class="tr-col" hidden>
-        <section class="box st-brief" id="rtBrief" aria-labelledby="rtBriefTitle" hidden></section>
         <aside class="box st-side" id="rtSide" aria-labelledby="rtSideTitle" hidden></aside>
         <div class="box st-box">
           <div class="c-head"><h2>總站流量｜即時</h2></div>
@@ -226,7 +220,7 @@
     </section>
   </section>
 
-  <div id="reportMain" class="tr-col" role="tabpanel" aria-labelledby="m-report">
+  <div id="reportMain" class="tr-col" role="tabpanel" aria-labelledby="m-report" hidden>
   <!-- 查詢條件 -->
   <form class="box filters" id="form" aria-label="查詢條件">
     <div class="f-row">
