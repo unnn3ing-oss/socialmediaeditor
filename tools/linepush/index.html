@@ -80,6 +80,44 @@
       </div>
     </div>
   </div>
+
+  <aside class="s8p" id="s8Panel" aria-labelledby="s8pTitle" hidden>
+    <div class="s8p-head"><h2 id="s8pTitle">Super8 草稿</h2><span class="s8p-chip" id="s8pChip"></span></div>
+    <div class="s8p-sec">
+      <div class="s8p-lab"><label for="s8pName">群發訊息名稱</label><span class="s8p-count" id="s8pNameCount">0/80</span></div>
+      <div class="s8p-row">
+        <input type="text" id="s8pName" maxlength="80" autocomplete="off" placeholder="例：261207早">
+        <div class="s8p-seg" role="group" aria-label="帶入今天日期">
+          <button type="button" data-slot="早" aria-pressed="false">早</button>
+          <button type="button" data-slot="晚" aria-pressed="false">晚</button>
+        </div>
+      </div>
+    </div>
+    <details class="s8p-fold" id="s8pFold" open>
+      <summary>快速回覆、推播通知、目標群發列表</summary>
+      <div class="s8p-more">
+        <fieldset class="s8p-sec s8p-pending" id="s8pQrSec" disabled>
+          <legend class="s8p-lab"><span>快速回覆</span><small>最多 5 個・每個 20 字</small></legend>
+          <ol class="s8p-qr" id="s8pQr"></ol>
+          <p class="s8p-hint">按鈕文字就是點下後送出的「文字回覆」；要不同內容再按「回覆」另外填。留空的不建立。</p>
+        </fieldset>
+        <fieldset class="s8p-sec s8p-pending" id="s8pNoticeSec" disabled>
+          <legend class="s8p-lab"><label for="s8pNotice">推播通知</label><span class="s8p-count" id="s8pNoticeCount">0/100</span></legend>
+          <textarea id="s8pNotice" maxlength="100" placeholder="手機鎖定畫面顯示的通知文字"></textarea>
+        </fieldset>
+        <p class="s8p-wait" id="s8pWait">快速回覆與推播通知要先核對 Super8 實際欄位才會寫入，目前建立草稿時沿用範本。</p>
+        <div class="s8p-sec">
+          <div class="s8p-lab"><label for="s8pTarget">目標群發列表網址</label><small>只存在這台電腦</small></div>
+          <input type="url" id="s8pTarget" maxlength="150" autocomplete="off" placeholder="https://console.no8.io/broadcast/…">
+        </div>
+      </div>
+    </details>
+    <div class="s8p-foot">
+      <p class="s8p-why" id="s8pWhy" hidden></p>
+      <button type="button" class="primary s8p-go" id="super8CreateBtn" aria-disabled="true">帶入 S8 建立草稿</button>
+      <p class="s8p-hint">開新分頁複製範本、換上兩張圖卡與連結，<b>只按「儲存草稿」</b>。受眾與發送時間沿用範本，不排程、不發送。</p>
+    </div>
+  </aside>
 </main>
 
 <div class="dock" id="dock">
@@ -108,7 +146,6 @@
     <button type="button" class="primary" id="nextStepBtn">下一步：畫面檢查 →</button>
     <button type="button" class="light" id="downloadJpgBtn" hidden>下載這張</button>
     <button type="button" class="primary" id="downloadAllBtn" hidden>全部下載</button>
-    <button type="button" class="primary" id="super8CreateBtn" hidden>帶入 S8 建立草稿</button>
     <button type="button" class="primary" id="super8FillBtn" title="先在 Super8 填寫群發名稱並開啟空白圖文訊息" hidden>代填已開啟的 Super8</button>
     <div class="dl-confirm" id="dlConfirm" role="dialog" aria-label="下載前確認" hidden>
       <div class="dl-confirm-text">已確認無錯字、圖片無露白？</div>
@@ -170,17 +207,5 @@
 </div>
 
 <script type="module" src="tool.js"></script>
-<dialog id="super8DraftDialog" aria-labelledby="super8DraftTitle">
-  <form id="super8DraftForm">
-    <h2 id="super8DraftTitle">帶入 S8 建立群發草稿</h2>
-    <p id="super8DraftSlots"></p>
-    <label>目標粉專的 Super8 群發列表網址
-      <input id="super8Target" type="url" required maxlength="150" placeholder="https://console.no8.io/broadcast/…">
-    </label>
-    <label>群發訊息名稱<input id="super8DraftName" required maxlength="80"></label>
-    <p>開啟新分頁，複製相符的群發範本，更新兩張圖卡與連結，最後儲存草稿。發送時間沿用範本。</p>
-    <div class="super8-draft-actions"><button type="button" id="super8Cancel">取消</button><button type="submit" class="primary">開始帶入 S8 建立草稿</button></div>
-  </form>
-</dialog>
 </body>
 </html>

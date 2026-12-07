@@ -218,9 +218,9 @@ test('Super8：送出本頁 JPG 與各格 UTM，確認草稿回覆後才顯示�
     await setLine(t.frame, i, '第二行', 1);
   }
   await t.frame.click('#nextStepBtn');
-  await t.frame.click('#super8CreateBtn');
-  await t.frame.waitForFunction(() => /請先補齊第/.test(document.querySelector('#statusToast').textContent));
-  assert.equal(await t.frame.locator('#super8DraftDialog').isVisible(), false);
+  // 側欄：網址不足 6 則，建立鈕停用並在上方寫出原因
+  assert.match(await t.frame.textContent('#s8pWhy'), /請先補齊第 1 頁/);
+  assert.equal(await t.frame.getAttribute('#super8CreateBtn', 'aria-disabled'), 'true');
   const box = await action.boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 400 && box.height >= 44);
   await action.click();
@@ -526,4 +526,118 @@ test('手機版：四格模式「貼圖・顏色」彈出含底色；電腦版�
   assert.equal(await d.frame.isVisible('#stickerPalette'), true);
   assert.equal(await d.frame.evaluate(() => !!document.querySelector('#dock #edgeSwitch')), true);
   await d.page.close();
+});
+
+// 格子最上方的文章網址：改了同步替換快速填入那則的網址，並重抓文章首圖
+test('格子網址：修改後同步替換快速填入的網址，空白移除、格式錯誤還原', async () => {
+  const t = await open();
+  const f = t.frame;
+  const fetched = [];
+  await t.page.route('https://og-image-proxy.19jpz-3.workers.dev/**', (r) => {
+    fetched.push(new URL(r.request().url()).searchParams.get('url'));
+    return r.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: RED });
+  });
+  await f.fill('#quickfillText', '★第一則\nhttps://news.tvbs.com.tw/a/1\n★第二則 https://news.tvbs.com.tw/b/2\n★第三則');
+  await f.click('#quickfillBtn');
+  await f.waitForFunction(() => /圖片抓取完成/.test(document.getElementById('statusToast').textContent));
+  const url = (i) => `#cellsList > div:not([hidden]) .cell-box:nth-child(${i + 1}) .cell-url`;
+  assert.equal(await f.inputValue(url(0)), 'https://news.tvbs.com.tw/a/1');
+  assert.equal(await f.inputValue(url(2)), '');
+  const text = () => f.evaluate(() => document.getElementById('quickfillText').value);
+  const before = fetched.length;
+  // 點預覽上的格子，左側才會出現該格的編輯欄
+  const edit = async (i, value) => {
+    const pt = await cellPoint(t, i);
+    await t.page.mouse.click(pt.x, pt.y);
+    await f.fill(url(i), value);
+    await f.press(url(i), 'Enter');
+  };
+  await edit(0, 'https://news.tvbs.com.tw/c/3');
+  await edit(1, 'https://news.tvbs.com.tw/d/4');
+  await edit(2, 'https://news.tvbs.com.tw/e/5');
+  assert.equal(await text(), '★第一則\nhttps://news.tvbs.com.tw/c/3\n★第二則 https://news.tvbs.com.tw/d/4\n★第三則\nhttps://news.tvbs.com.tw/e/5');
+  await f.waitForFunction(() => /圖片抓取完成/.test(document.getElementById('statusToast').textContent));
+  assert.ok(fetched.slice(before).includes('https://news.tvbs.com.tw/c/3'), '換網址後重抓首圖');
+  await edit(0, 'abc');
+  assert.equal(await f.inputValue(url(0)), 'https://news.tvbs.com.tw/c/3');
+  assert.match(await f.textContent('#statusToast'), /http/);
+  await edit(0, '');
+  assert.equal(await text(), '★第一則\n★第二則 https://news.tvbs.com.tw/d/4\n★第三則\nhttps://news.tvbs.com.tw/e/5');
+  // 快速填入再按一次，網址照修改後的內容套用
+  await f.click('#quickfillReopen');
+  await f.click('#quickfillBtn');
+  assert.equal(await f.inputValue(url(1)), 'https://news.tvbs.com.tw/d/4');
+  assert.equal(await f.inputValue(url(0)), '');
+  assert.deepEqual(t.errors, []);
+});
+
+test('Super8 側欄：寬螢幕在圖卡右側、1024 在圖卡下方、手機快速填入在最上方；早／晚帶入 YYMMDD', async () => {
+  const box = (f, sel) => f.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }, sel);
+  let t = await open({ viewport: { width: 1280, height: 860 } });
+  let f = t.frame;
+  assert.equal(await f.isVisible('#s8Panel'), true);
+  const [cv, next, panel, stack] = [await box(f, '#canvas'), await box(f, '#pgNext'), await box(f, '#s8Panel'), await box(f, '#quickfillBox')];
+  assert.ok(panel.l >= next.r && panel.r <= 1280, '側欄在 › 右邊且在視窗內');
+  assert.ok(stack.r <= cv.l, '左側欄不蓋圖卡');
+  assert.equal(await f.evaluate(() => document.getElementById('s8pFold').open), true);
+  assert.equal(await f.evaluate(() => document.getElementById('s8pQrSec').disabled), true, '快速回覆待核對 Super8 欄位前停用');
+  await f.click('.s8p-seg button[data-slot="晚"]');
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Taipei', year: '2-digit', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  assert.equal(await f.inputValue('#s8pName'), `${p.year}${p.month}${p.day}晚`);
+  assert.equal(await f.textContent('#s8pNameCount'), '7/80');
+  assert.match(await f.textContent('#s8pWhy'), /下一步：畫面檢查/);
+  await f.click('.mode-tab:has-text("四格")');
+  assert.equal(await f.isVisible('#s8Panel'), false, '四格沒有 Super8 草稿');
+  assert.deepEqual(t.errors, []);
+  await t.page.close();
+
+  t = await open({ viewport: { width: 1024, height: 768 } });
+  f = t.frame;
+  const [tabs1024, panel1024] = [await box(f, '.page-tabs'), await box(f, '#s8Panel')];
+  assert.ok(panel1024.t >= tabs1024.b, '1024 側欄在圖卡下方');
+  await t.page.close();
+
+  t = await open({ viewport: { width: 390, height: 844 } });
+  f = t.frame;
+  const [qf, cv390, panel390] = [await box(f, '#quickfillBox'), await box(f, '#canvas'), await box(f, '#s8Panel')];
+  assert.ok(qf.b <= cv390.t, '手機快速填入在圖卡上方');
+  assert.ok(panel390.t >= cv390.b, '手機側欄在圖卡下方');
+  assert.equal(await f.evaluate(() => document.getElementById('s8pFold').open), false, '手機預設收合');
+  assert.ok((await box(f, '#super8CreateBtn')).b - (await box(f, '#super8CreateBtn')).t >= 44);
+  assert.deepEqual(t.errors, []);
+  await t.page.close();
+});
+
+test('Super8 側欄：兩頁齊全後帶名稱與目標網址送出雙頁草稿，網址記在本機', async () => {
+  const t = await open();
+  const f = t.frame;
+  await f.evaluate(() => {
+    window.__s8 = [];
+    window.addEventListener('message', ({ data }) => {
+      if (data?.source !== 'tbx-web' || data.op !== 'linepush.super8_create_draft') return;
+      window.__s8.push(data.payload);
+      window.postMessage({ source: 'tbx-ext', nonce: data.nonce, ok: true, data: { saved: true } }, '*');
+    });
+  });
+  const lines = Array.from({ length: 12 }, (_, i) => `★標題${i + 1} 第二行\nhttps://news.tvbs.com.tw/x/${i + 1}`).join('\n');
+  await fillLink(t, 'https://news.tvbs.com.tw/x/99', lines.slice(1));
+  await f.click('#nextStepBtn');
+  await f.waitForFunction(() => document.getElementById('s8pWhy').hidden, null, { timeout: 5000 }).catch(async (e) => {
+    throw new Error(await f.textContent('#s8pWhy'));
+  });
+  await f.click('#super8CreateBtn');
+  assert.match(await f.textContent('#statusToast'), /群發訊息名稱/);
+  assert.equal(await f.evaluate(() => window.__s8.length), 0);
+  await f.click('.s8p-seg button[data-slot="早"]');
+  await f.click('#super8CreateBtn');
+  assert.equal(await f.evaluate(() => window.__s8.length), 0, '沒有目標網址不送出');
+  await f.fill('#s8pTarget', 'https://console.no8.io/broadcast/mock-org');
+  await f.click('#super8CreateBtn');
+  await f.waitForFunction(() => /已儲存 Super8 草稿/.test(document.getElementById('statusToast').textContent));
+  const sent = await f.evaluate(() => window.__s8.map(({ cards, ...rest }) => ({ ...rest, areas: cards.map((c) => c.areas.length) })));
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].name, /^\d{6}早$/);
+  assert.deepEqual([sent[0].target, sent[0].mode, sent[0].areas], ['https://console.no8.io/broadcast/mock-org', 'news', [6, 6]]);
+  assert.equal(await f.evaluate(() => localStorage.getItem('tbx.linepush.s8.news')), 'https://console.no8.io/broadcast/mock-org');
+  assert.deepEqual(t.errors, []);
 });

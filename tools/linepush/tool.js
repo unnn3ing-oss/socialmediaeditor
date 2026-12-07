@@ -1160,6 +1160,24 @@ function buildCardUI(i) {
   head.innerHTML = `<span class="cell-name">第 ${i + 1} ${L().cellNoun || '格'}</span><span class="cell-tag">${CELL_LABELS[i] || ''}</span>`;
   box.appendChild(head);
 
+  // 文章網址：快速填入帶入的連結錯了可在這裡改，會同步替換快速填入欄位裡的同一條網址
+  const urlRow = document.createElement('div');
+  urlRow.className = 'url-row';
+  const urlInput = document.createElement('input');
+  urlInput.type = 'text';
+  urlInput.inputMode = 'url';
+  urlInput.className = 'cell-url';
+  urlInput.autocomplete = 'off';
+  urlInput.spellcheck = false;
+  urlInput.placeholder = '文章網址';
+  urlInput.setAttribute('aria-label', `第 ${i + 1} ${L().cellNoun || '格'}文章網址`);
+  urlInput.value = activePage().cards[i].url || '';
+  urlInput.addEventListener('focus', () => setActiveCard(i));
+  urlInput.addEventListener('change', () => setCardUrl(i, urlInput));
+  urlInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); urlInput.blur(); } });
+  urlRow.appendChild(urlInput);
+  box.appendChild(urlRow);
+
   const dz = document.createElement('div');
   dz.className = 'dropzone';
   const dzThumb = document.createElement('img');
@@ -1379,7 +1397,7 @@ function buildCardUI(i) {
   box.addEventListener('mousedown', () => setActiveCard(i));
 
   cellsHost.appendChild(box);
-  cardEls.push({ box, dzThumb, dzText, tagInput, tagSwatchEls, in1, in2, swatchEls1, swatchEls2, indicator1, indicator2, indicatorTag, scaleInput, scaleVal, tag2Input, tag2SwatchEls, indicatorTag2 });
+  cardEls.push({ box, urlInput, dzThumb, dzText, tagInput, tagSwatchEls, in1, in2, swatchEls1, swatchEls2, indicator1, indicator2, indicatorTag, scaleInput, scaleVal, tag2Input, tag2SwatchEls, indicatorTag2 });
 }
 
 // Refreshes one cell's DOM controls from the active page's current state —
@@ -1396,6 +1414,7 @@ function syncCellUIFromState(i) {
     el.dzThumb.style.display = 'none';
     el.dzText.textContent = '點擊、拖曳圖片，或先點此格再貼上（Ctrl+V）';
   }
+  el.urlInput.value = state.url || '';
   el.tagInput.value = state.tag;
   el.in1.value = state.line1;
   el.in2.value = state.line2;
@@ -2543,6 +2562,59 @@ document.getElementById('quickfillReopen').addEventListener('click', () => {
   render();
 });
 
+// 快速填入第 entryIdx 則（★ 行起算，含其後到下一個 ★ 前的網址行）的網址換成 newUrl；
+// 找不到原網址就不動文字並回傳 false。newUrl 空白＝刪掉該網址（整行只剩網址就刪整行）。
+function replaceQuickfillUrl(entryIdx, oldUrl, newUrl) {
+  const lines = quickfillText.value.split('\n');
+  let n = -1, start = -1, end = lines.length;
+  for (let k = 0; k < lines.length; k++) {
+    if (!lines[k].trim().startsWith('★')) continue;
+    n++;
+    if (n === entryIdx) start = k;
+    else if (n === entryIdx + 1) { end = k; break; }
+  }
+  if (start < 0) return false;
+  if (!oldUrl) {
+    if (!newUrl) return true;
+    lines.splice(start + 1, 0, newUrl);
+  } else {
+    let hit = -1;
+    for (let k = start; k < end && hit < 0; k++) if (lines[k].includes(oldUrl)) hit = k;
+    if (hit < 0) return false;
+    const line = lines[hit].replace(oldUrl, () => newUrl);
+    if (!newUrl && hit !== start && !line.trim()) lines.splice(hit, 1);
+    else lines[hit] = newUrl ? line : line.replace(/[ \t]+$/, '');
+  }
+  quickfillText.value = lines.join('\n');
+  return true;
+}
+function setCardUrl(i, input) {
+  const card = activePage().cards[i];
+  const raw = input.value.trim();
+  const next = raw ? cleanUrl((raw.match(/https?:\/\/\S+/) || [''])[0]) : '';
+  if (raw && !pushLink(next)) {
+    input.value = card.url || '';
+    statusEl.show('請貼上 http:// 或 https:// 開頭的文章網址。', 'error');
+    return;
+  }
+  input.value = next;
+  const old = card.url || '';
+  if (next === old) return;
+  card.url = next;
+  const cell = activePageIndex * CELL_COUNT + i;
+  const synced = replaceQuickfillUrl(cell, old, next);
+  const label = `第 ${activePageIndex + 1} 頁第 ${i + 1} ${L().cellNoun || '格'}`;
+  const msg = !next ? `已移除${label}的網址` : `已更新${label}的網址`;
+  const note = synced ? '' : '；快速填入欄位找不到對應的「★」那則，沒有同步替換';
+  render();
+  if (isLocked()) syncChrome();
+  if (next) {
+    const entries = [];
+    entries[cell] = { url: next };
+    autoFetchImages(Array.from(entries, (e) => e || {}), msg + note);
+  } else statusEl.show(msg + note, synced ? 'success' : 'error');
+}
+
 
 const CONFIRM_DEFAULTS = {
   title: '確定要清除這張？',
@@ -2868,11 +2940,14 @@ super8FillBtn.addEventListener('click', async () => {
   }
 });
 
+// ── Super8 草稿側欄：新聞／娛樂顯示；桌面在圖卡右側，手機在圖卡下方 ──
 const super8CreateBtn = document.getElementById('super8CreateBtn');
-const super8Dialog = document.getElementById('super8DraftDialog');
-const super8Target = document.getElementById('super8Target');
-const super8DraftName = document.getElementById('super8DraftName');
-let super8Mode;
+const s8Panel = document.getElementById('s8Panel');
+const s8Name = document.getElementById('s8pName');
+const s8Target = document.getElementById('s8pTarget');
+const s8Why = document.getElementById('s8pWhy');
+const S8_NAME_MAX = 80;
+let s8Busy = false;
 function templateProblem() {
   const slots = mode === 'news' ? 6 : 4;
   for (const [i, pg] of pages.entries()) {
@@ -2882,37 +2957,125 @@ function templateProblem() {
   }
   return '';
 }
-super8CreateBtn.addEventListener('click', () => {
-  if (!isLocked() || super8CreateBtn.disabled || !['news', 'ent'].includes(mode)) return;
-  const problem = templateProblem();
-  if (problem) { statusEl.show(problem, 'error'); return; }
-  super8Mode = mode;
-  const slots = mode === 'news' ? 6 : 4;
-  document.getElementById('super8DraftSlots').textContent = `${L().name} · 兩張圖卡，各 ${slots} 則網址已齊全。`;
-  try { super8Target.value = localStorage.getItem('tbx.linepush.s8.' + mode) || ''; } catch { super8Target.value = ''; }
-  super8DraftName.value = '';
-  super8Dialog.showModal();
-});
-document.getElementById('super8Cancel').onclick = () => super8Dialog.close();
-document.getElementById('super8DraftForm').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const url = new URL(super8Target.value);
+function s8Count(input, out, max) {
+  const n = [...input.value].length;
+  out.textContent = `${n}/${max}`;
+  out.classList.toggle('over', n >= max);
+}
+// 群發名稱：YYMMDD早／晚（台北日期）
+function s8DateName(slot) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Taipei', year: '2-digit', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return `${p.year}${p.month}${p.day}${slot}`;
+}
+function s8TargetUrl() {
+  if (!URL.canParse(s8Target.value.trim())) return '';
+  const url = new URL(s8Target.value.trim());
   if (url.origin !== 'https://console.no8.io' || !/^\/broadcast\/[A-Za-z0-9_-]{4,40}\/?$/.test(url.pathname)
-      || url.username || url.password || url.search || url.hash) {
-    super8Target.setCustomValidity('請貼上 Super8 的群發列表網址。');
-    super8Target.reportValidity();
+      || url.username || url.password || url.search || url.hash) return '';
+  return url.href;
+}
+function s8LoadTarget() {
+  try { s8Target.value = localStorage.getItem('tbx.linepush.s8.' + mode) || ''; } catch { s8Target.value = ''; }
+}
+function s8BlockReason() {
+  if (!isLocked()) return '先按「下一步：畫面檢查」，兩頁都通過後才能建立。';
+  return templateProblem();
+}
+let s8TargetMode = null;
+function syncS8Panel() {
+  const on = ['news', 'ent'].includes(mode);
+  if (on && s8TargetMode !== mode) { s8TargetMode = mode; s8LoadTarget(); }
+  s8Panel.hidden = !on;
+  const stage = document.getElementById('stage');
+  if (stage.classList.contains('has-s8p') !== on) { stage.classList.toggle('has-s8p', on); alignFloatStack(); }
+  if (!on) return;
+  const slots = mode === 'news' ? 6 : 4;
+  document.getElementById('s8pChip').textContent = `${L().name}・兩頁各 ${slots} 格`;
+  if (s8Busy) return;
+  const why = s8BlockReason();
+  s8Why.hidden = !why;
+  s8Why.textContent = why;
+  super8CreateBtn.setAttribute('aria-disabled', String(Boolean(why)));
+  super8CreateBtn.classList.toggle('is-disabled', Boolean(why));
+}
+s8Name.addEventListener('input', () => {
+  s8Count(s8Name, document.getElementById('s8pNameCount'), S8_NAME_MAX);
+  s8Panel.querySelectorAll('.s8p-seg button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+});
+s8Panel.querySelectorAll('.s8p-seg button').forEach((b) => b.addEventListener('click', () => {
+  s8Name.value = s8DateName(b.dataset.slot);
+  s8Count(s8Name, document.getElementById('s8pNameCount'), S8_NAME_MAX);
+  s8Panel.querySelectorAll('.s8p-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+}));
+s8Target.addEventListener('input', () => s8Target.setCustomValidity(''));
+s8Target.addEventListener('change', () => {
+  const target = s8TargetUrl();
+  if (target) { try { localStorage.setItem('tbx.linepush.s8.' + mode, target); } catch { /* 仍可建立這次草稿 */ } }
+});
+// 快速回覆（5 個）與推播通知：Super8 欄位核對前先停用，送出時沿用範本
+(function buildS8QuickReplies() {
+  const list = document.getElementById('s8pQr');
+  for (let i = 0; i < 5; i++) {
+    const li = document.createElement('li');
+    li.innerHTML = `<input type="text" maxlength="20" class="s8p-qr-text" aria-label="快速回覆第 ${i + 1} 個按鈕文字" placeholder="按鈕文字（選填）">`
+      + '<button type="button" class="s8p-link s8p-qr-edit" aria-expanded="false">回覆</button>'
+      + `<input type="text" maxlength="20" class="s8p-reply" aria-label="快速回覆第 ${i + 1} 個的文字回覆" placeholder="文字回覆（預設同按鈕文字）" hidden>`;
+    const [text, edit, reply] = li.children;
+    text.addEventListener('input', () => { if (!reply.dataset.custom) reply.value = text.value; });
+    reply.addEventListener('input', () => { reply.dataset.custom = reply.value && reply.value !== text.value ? '1' : ''; });
+    edit.addEventListener('click', () => {
+      reply.hidden = !reply.hidden;
+      edit.setAttribute('aria-expanded', String(!reply.hidden));
+      edit.textContent = reply.hidden ? '回覆' : '收起';
+      if (!reply.hidden) { if (!reply.value) reply.value = text.value; reply.focus(); }
+    });
+    list.appendChild(li);
+  }
+  const notice = document.getElementById('s8pNotice');
+  notice.addEventListener('input', () => s8Count(notice, document.getElementById('s8pNoticeCount'), 100));
+})();
+// 桌面一律展開；手機預設收合
+const s8Fold = document.getElementById('s8pFold');
+function syncS8Fold() { s8Fold.open = !window.matchMedia('(max-width: 900px)').matches; }
+window.matchMedia('(max-width: 900px)').addEventListener('change', syncS8Fold);
+syncS8Fold();
+// 圖卡內容改了（格子文字、網址、圖片）就重算按鈕狀態
+let s8SyncQueued = false;
+function queueS8Sync() {
+  if (s8SyncQueued) return;
+  s8SyncQueued = true;
+  requestAnimationFrame(() => { s8SyncQueued = false; syncS8Panel(); });
+}
+document.addEventListener('input', queueS8Sync);
+document.addEventListener('change', queueS8Sync);
+
+super8CreateBtn.addEventListener('click', async () => {
+  if (s8Busy || !['news', 'ent'].includes(mode)) return;
+  const why = s8BlockReason();
+  if (why) { statusEl.show(why, 'error'); return; }
+  const draftName = s8Name.value.trim();
+  if (!draftName) {
+    if (window.matchMedia('(max-width: 900px)').matches) s8Name.scrollIntoView({ block: 'center' });
+    s8Name.focus();
+    statusEl.show('請先填群發訊息名稱，可按「早」或「晚」帶入今天日期。', 'error');
     return;
   }
-  const draftName = super8DraftName.value.trim();
-  if (!draftName) { super8DraftName.focus(); return; }
-  const target = url.href;
-  try { localStorage.setItem('tbx.linepush.s8.' + super8Mode, target); } catch { /* 仍可建立這次草稿 */ }
-  super8Dialog.close();
+  const target = s8TargetUrl();
+  if (!target) {
+    s8Fold.open = true;
+    s8Target.setCustomValidity('請貼上 Super8 的群發列表網址。');
+    s8Target.reportValidity();
+    return;
+  }
+  try { localStorage.setItem('tbx.linepush.s8.' + mode, target); } catch { /* 仍可建立這次草稿 */ }
+  const startMode = mode;
+  s8Busy = true;
   const back = fx.restLabel(super8CreateBtn);
   fx.busy(super8CreateBtn, '準備兩張圖卡');
   try {
     await ensureAssetsReady();
-    if (!isLocked() || mode !== super8Mode || templateProblem()) throw new Error('圖卡已變更，請重新檢查兩頁。');
+    if (!isLocked() || mode !== startMode || templateProblem()) throw new Error('圖卡已變更，請重新檢查兩頁。');
     const cards = await Promise.all(pages.map(async (pg) => {
       const off = renderPageToOffscreen(pg, 'final');
       const { width, height } = off;
@@ -2920,16 +3083,18 @@ document.getElementById('super8DraftForm').addEventListener('submit', async (eve
       return { image: await super8Jpeg(off), width, height, areas };
     }));
     fx.busy(super8CreateBtn, '建立 Super8 草稿中');
-    const result = await tb.ext.call('linepush.super8_create_draft', { target, name: draftName, mode: super8Mode, cards }, { timeout: 145000 });
+    const result = await tb.ext.call('linepush.super8_create_draft', { target, name: draftName, mode: startMode, cards }, { timeout: 145000 });
     if (result?.saved !== true) throw new Error('無法確認草稿結果，請先查看 Super8。');
     statusEl.show(`已儲存 Super8 草稿「${draftName}」。`, 'success');
     fx.ok(super8CreateBtn, '草稿已儲存', back);
   } catch (error) {
     statusEl.show(error.code === 'unknown_op' ? '請更新小編工具箱外掛後再試。' : error.message, 'error');
     fx.fail(super8CreateBtn, back);
+  } finally {
+    s8Busy = false;
+    syncS8Panel();
   }
 });
-super8Target.addEventListener('input', () => super8Target.setCustomValidity(''));
 
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* 使用舊版複製方式 */ }
@@ -3083,7 +3248,9 @@ function alignFloatStack() {
   // on its left does it shift right, by just enough.
   const W = window.innerWidth, cw = canvas.getBoundingClientRect().width;
   const need = PANEL_W + PANEL_GAP + STACK_PAD_X + 12 + NAV_SPACE;   // canvas left edge must be at least this far from the window edge
-  stage.style.paddingLeft = `${Math.max(20, Math.round(2 * need - W + 20 + cw))}px`;
+  // 右側有 Super8 側欄（≥1200px）時不置中，圖卡排在左右兩欄之間
+  const sidePanel = stage.classList.contains('has-s8p') && W >= 1200;
+  stage.style.paddingLeft = sidePanel ? `${need - NAV_SPACE}px` : `${Math.max(20, Math.round(2 * need - W + 20 + cw))}px`;
   const sr = stage.getBoundingClientRect();
   const cr = canvas.getBoundingClientRect();
   const top = Math.max(0, Math.round(cr.top - sr.top) - 8);   // 8 = the stack's own top padding
@@ -3176,11 +3343,11 @@ function syncDockContext() {
   if (blank) next.dataset.tip = NEXT_BLANK_TIP; else delete next.dataset.tip;
   $('downloadJpgBtn').hidden = !(checking && pageIsEdited(activePage()));
   super8FillBtn.hidden = $('downloadJpgBtn').hidden;
-  super8CreateBtn.hidden = super8FillBtn.hidden || !['news', 'ent'].includes(mode);
   const super8Blocked = super8FillBtn.hidden ? '' : super8BlockReason(activePage());
   super8FillBtn.classList.toggle('is-disabled', Boolean(super8Blocked));
   super8FillBtn.setAttribute('aria-disabled', String(Boolean(super8Blocked)));
   if (super8Blocked) super8FillBtn.dataset.tip = super8Blocked; else delete super8FillBtn.dataset.tip;
+  syncS8Panel();
 }
 const NEXT_BLANK_TIP = '請先貼上快速填入或放入照片';
 
@@ -3209,6 +3376,14 @@ document.addEventListener('keydown', e => {
 });
 MOBILE_MQ.addEventListener('change', placeEdgeSwitch);
 placeEdgeSwitch();
+// 手機版：快速填入排在頁面最上方（圖卡之前）；電腦版放回左側欄最上面
+function placeQuickfill() {
+  const box = document.getElementById('quickfillBox');
+  if (MOBILE_MQ.matches) document.getElementById('stage').prepend(box);
+  else document.getElementById('floatStack').prepend(box);
+}
+MOBILE_MQ.addEventListener('change', placeQuickfill);
+placeQuickfill();
 // 步驟 2 is closed while both pages are blank (the 下一步 button and the stepper's ②).
 function canLeaveStep1() {
   if (pages.some(pageIsEdited)) return true;

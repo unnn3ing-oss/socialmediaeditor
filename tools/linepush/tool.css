@@ -657,14 +657,82 @@ canvas {
   .dock-pop .dock-colors[hidden] { display: none; }
 }
 
-#super8DraftDialog {
-  width: min(520px, calc(100% - 32px));
+/* 格子編輯：最上方的文章網址 */
+.url-row { margin-bottom: 10px; }
+.url-row .cell-url { width: 100%; }
+
+/* Super8 草稿側欄：桌面在圖卡右側，≤900px 排到圖卡下方 */
+.s8p {
+  --s8-gap: 16px;
+  background: var(--card-bg, #fff);
+  border: 1px solid var(--border, #DCE2EA);
+  border-radius: var(--radius-card, 18px);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: var(--s8-gap);
+  font-size: 14px; color: var(--text, #1f2a3d);
   box-sizing: border-box;
-  border: 0;
-  border-radius: var(--radius-card, 16px);
-  padding: var(--space-6, 24px);
 }
-#super8DraftDialog::backdrop { background: #0f172a80; }
-#super8DraftDialog label { display: grid; gap: 8px; margin-block: 16px; }
-#super8DraftDialog input, .super8-draft-actions button { min-height: 44px; }
-.super8-draft-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.s8p * { box-sizing: border-box; }
+.s8p-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.s8p-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.s8p-chip { font-size: 12px; color: var(--muted, #5f6b82); background: #EEF2F6; border-radius: 999px; padding: 4px 8px; white-space: nowrap; }
+.s8p-sec { display: flex; flex-direction: column; gap: 8px; }
+.s8p-lab { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-weight: 700; font-size: 13px; }
+.s8p-lab small, .s8p-count { font-weight: 400; color: var(--muted, #5f6b82); font-size: 12px; font-variant-numeric: tabular-nums; }
+.s8p-count.over { color: #b42318; font-weight: 700; }
+.s8p input[type=text], .s8p input[type=url], .s8p textarea {
+  width: 100%; padding: 8px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: #fff; color: inherit;
+}
+.s8p textarea { min-height: 72px; resize: vertical; line-height: 1.5; }
+.s8p input:focus-visible, .s8p textarea:focus-visible, .s8p button:focus-visible { outline: 2px solid var(--accent, #155EEF); outline-offset: 1px; }
+.s8p-row { display: flex; gap: 8px; align-items: center; }
+.s8p-row > input { flex: 1 1 auto; min-width: 0; }
+.s8p-seg { display: inline-flex; background: #EEF2F6; border-radius: var(--radius-control, 12px); padding: 4px; gap: 4px; flex: none; }
+.s8p-seg button { min-height: 32px; min-width: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-weight: 700; color: var(--muted, #5f6b82); cursor: pointer; }
+.s8p-seg button[aria-pressed=true] { background: #fff; color: var(--accent, #155EEF); box-shadow: 0 1px 2px rgba(16,24,40,.08); }
+.s8p-target { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #F5F7FA; border-radius: var(--radius-control, 12px); font-size: 13px; color: var(--muted, #5f6b82); }
+.s8p-target span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s8p-link { border: 0; background: none; padding: 4px; color: var(--accent, #155EEF); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; flex: none; }
+.s8p-qr { display: flex; flex-direction: column; gap: 8px; counter-reset: qr; margin: 0; padding: 0; }
+.s8p-qr li { list-style: none; display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center; counter-increment: qr; }
+.s8p-qr li::before { content: counter(qr); width: 24px; height: 24px; border-radius: 50%; background: #EEF2F6; color: var(--muted, #5f6b82); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.s8p-qr li .s8p-reply { grid-column: 2 / 4; }
+.s8p-qr li .s8p-reply[hidden] { display: none; }
+.s8p-hint { margin: 0; font-size: 12px; color: var(--muted, #5f6b82); line-height: 1.5; }
+.s8p-foot { display: flex; flex-direction: column; gap: 8px; padding: 16px 0; margin-bottom: -16px; border-top: 1px solid var(--border, #DCE2EA); background: var(--card-bg, #fff); }
+.s8p .s8p-go { min-height: 44px; width: 100%; font-weight: 700; font-size: 15px; }
+.s8p .s8p-go[aria-disabled=true]:not(.fx-busy):not(.fx-ok) { background: #EEF2F6; border-color: #DCE2EA; color: #8a94a6; cursor: not-allowed; }
+.s8p-why { margin: 0; font-size: 13px; color: #93370d; background: #fffaeb; border: 1px solid #fedf89; border-radius: var(--radius-control, 12px); padding: 8px 12px; }
+.s8p-why[hidden] { display: none; }
+.s8p[hidden] { display: none; }
+.s8p fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.s8p legend { padding: 0; width: 100%; margin-bottom: 8px; }
+.s8p-pending { opacity: .55; }
+.s8p-wait { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted, #5f6b82); background: #EEF2F6; border-radius: var(--radius-control, 12px); padding: 8px 12px; }
+.s8p .s8p-qr li .s8p-qr-text { min-width: 0; }
+.s8p-fold > summary { display: none; }
+
+/* 寬螢幕（≥1200px）：釘在舞台右側；901～1199px 排在圖卡下方，避免圖卡被擠太小 */
+@media (min-width: 1200px) {
+  .stage.has-s8p { padding-right: 348px; }
+  .stage.has-s8p .center-col { min-width: 0; }
+  .stage.has-s8p .s8p { position: absolute; right: 8px; top: 16px; width: 332px; max-height: calc(100vh - 56px - 16px - 110px); overflow-y: auto; z-index: 20; }
+  .s8p-foot { position: sticky; bottom: -16px; }
+}
+@media (min-width: 901px) and (max-width: 1199px) {
+  .stage.has-s8p .s8p { width: 100%; max-width: 560px; margin: 16px auto 0; }
+}
+/* 手機：放在圖卡下方，預設收合，只露出名稱與按鈕 */
+@media (max-width: 900px) {
+  .stage > #quickfillBox { order: -3; width: 100%; max-width: 560px; margin: 0 auto 12px; background: var(--card-bg); border-radius: 12px; }
+  .stage > #quickfillBox[hidden] { display: none; }
+  .stage .center-col { order: -2; }
+  .stage.has-s8p .s8p { order: -1; width: 100%; max-width: 560px; margin: 0 auto 12px; }
+  .s8p-fold > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; font-weight: 700; font-size: 13px; color: var(--accent, #155EEF); list-style: none; }
+  .s8p-fold > summary::-webkit-details-marker { display: none; }
+  .s8p-fold > summary::after { content: '展開 ▾'; font-size: 13px; }
+  .s8p-fold[open] > summary::after { content: '收合 ▴'; }
+  .s8p-fold[open] > .s8p-more { display: flex; flex-direction: column; gap: var(--s8-gap); padding-top: 8px; }
+}
+.s8p-more { display: flex; flex-direction: column; gap: var(--s8-gap); }
