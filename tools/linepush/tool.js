@@ -2976,8 +2976,10 @@ function syncS8Panel() {
   const why = s8BlockReason();
   s8Why.hidden = !why;
   s8Why.textContent = why;
-  super8CreateBtn.setAttribute('aria-disabled', String(Boolean(why)));
-  super8CreateBtn.classList.toggle('is-disabled', Boolean(why));
+  for (const btn of [super8CreateBtn, document.getElementById('super8CopyBtn')]) {
+    btn.setAttribute('aria-disabled', String(Boolean(why)));
+    btn.classList.toggle('is-disabled', Boolean(why));
+  }
 }
 s8Name.addEventListener('input', () => {
   s8Count(s8Name, document.getElementById('s8pNameCount'), S8_NAME_MAX);
@@ -2989,7 +2991,7 @@ s8Panel.querySelectorAll('.s8p-seg button').forEach((b) => b.addEventListener('c
   s8Panel.querySelectorAll('.s8p-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
 }));
 if (COMPANY) s8LoadTargets();
-// 快速回覆（5 個）與推播通知：Super8 欄位核對前先停用，送出時沿用範本
+// 快速回覆（5 個）與推播通知：新增群發時寫入 Super8；複製備案沿用範本
 (function buildS8QuickReplies() {
   const list = document.getElementById('s8pQr');
   for (let i = 0; i < 5; i++) {
@@ -3026,7 +3028,15 @@ function queueS8Sync() {
 document.addEventListener('input', queueS8Sync);
 document.addEventListener('change', queueS8Sync);
 
-super8CreateBtn.addEventListener('click', async () => {
+// 快速回覆：按鈕文字有填才送；回覆沒另外填就同按鈕文字
+function s8QuickReplies() {
+  return [...document.querySelectorAll('#s8pQr li')].map((li) => {
+    const label = li.querySelector('.s8p-qr-text').value.trim();
+    return { label, text: li.querySelector('.s8p-reply').value.trim() || label };
+  }).filter((r) => r.label);
+}
+// method：new＝新增群發訊息（預設）；copy＝複製最近一則已發送（備案）
+async function s8Run(method, button) {
   if (s8Busy || !['news', 'ent'].includes(mode)) return;
   const why = s8BlockReason();
   if (why) { statusEl.show(why, 'error'); return; }
@@ -3041,8 +3051,8 @@ super8CreateBtn.addEventListener('click', async () => {
   const orgName = s8OrgNames[mode] || '';
   const startMode = mode;
   s8Busy = true;
-  const back = fx.restLabel(super8CreateBtn);
-  fx.busy(super8CreateBtn, '準備兩張圖卡');
+  const back = fx.restLabel(button);
+  fx.busy(button, '準備兩張圖卡');
   try {
     await ensureAssetsReady();
     if (!isLocked() || mode !== startMode || templateProblem()) throw new Error('圖卡已變更，請重新檢查兩頁。');
@@ -3052,19 +3062,25 @@ super8CreateBtn.addEventListener('click', async () => {
       const areas = super8Areas(pg, width, height);
       return { image: await super8Jpeg(off), width, height, areas };
     }));
-    fx.busy(super8CreateBtn, '建立 Super8 草稿中');
-    const result = await tb.ext.call('linepush.super8_create_draft', { target, orgName, name: draftName, mode: startMode, cards }, { timeout: 200000 });
+    fx.busy(button, '建立 Super8 草稿中');
+    const extra = method === 'new' ? { notice: s8Notice.value.replace(/\s+/g, ' ').trim(), quickReplies: s8QuickReplies() } : {};
+    const result = await tb.ext.call('linepush.super8_create_draft',
+      { method, target, orgName, name: draftName, mode: startMode, cards, ...extra }, { timeout: 240000 });
     if (result?.saved !== true) throw new Error('無法確認草稿結果，請先查看 Super8。');
     statusEl.show(`已儲存 Super8 草稿「${draftName}」。`, 'success');
-    fx.ok(super8CreateBtn, '草稿已儲存', back);
+    fx.ok(button, '草稿已儲存', back);
   } catch (error) {
     statusEl.show(error.code === 'unknown_op' ? '請更新小編工具箱外掛後再試。' : error.message, 'error');
-    fx.fail(super8CreateBtn, back);
+    fx.fail(button, back);
   } finally {
     s8Busy = false;
     syncS8Panel();
   }
-});
+}
+const s8Notice = document.getElementById('s8pNotice');
+const s8CopyBtn = document.getElementById('super8CopyBtn');
+super8CreateBtn.addEventListener('click', () => s8Run('new', super8CreateBtn));
+s8CopyBtn.addEventListener('click', () => s8Run('copy', s8CopyBtn));
 
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* 使用舊版複製方式 */ }

@@ -1,5 +1,6 @@
 import { _saveDraft } from './super8-editor.js';
 import { _createDraft, _openTemplateList } from './super8-template.js';
+import { _composeDraft } from './super8-compose.js';
 
 const ORIGIN = 'https://console.no8.io';
 const ACCESS = { origins: [ORIGIN + '/*'] };
@@ -77,7 +78,17 @@ export function _templatePayload(input) {
       || !Array.isArray(cards) || cards.length !== 2) return null;
   const checked = cards.map(_validatePayload);
   if (checked.some((card) => !card || card.areas.length !== slots)) return null;
-  return { org: match[1], orgName: orgName.trim().replace(/\s+/g, ' '), name: name.trim(), cards: checked.map((card) => ({ image: card.image, urls: card.areas.map(({ url }) => url) })) };
+  const method = input.method === undefined ? 'copy' : input.method;
+  if (!['copy', 'new'].includes(method)) return null;
+  const base = { method, org: match[1], orgName: orgName.trim().replace(/\s+/g, ' '), name: name.trim() };
+  if (method === 'copy') return { ...base, cards: checked.map((card) => ({ image: card.image, urls: card.areas.map(({ url }) => url) })) };
+  // 新增群發：推播通知最多 100 字、單行；快速回覆最多 5 個，按鈕文字與回傳內容各 20 字
+  const notice = input.notice === undefined ? '' : input.notice;
+  const replies = input.quickReplies === undefined ? [] : input.quickReplies;
+  const plain = (value, max) => typeof value === 'string' && value.trim() === value && [...value].length <= max && !/[\x00-\x1f\x7f]/.test(value);
+  if (!plain(notice, 100) || !Array.isArray(replies) || replies.length > 5
+      || !replies.every((r) => r && plain(r.label, 20) && plain(r.text, 20) && r.label && r.text)) return null;
+  return { ...base, notice, quickReplies: replies.map(({ label, text }) => ({ label, text })), cards: checked };
 }
 
 let creatingTemplateDraft = false;
@@ -117,7 +128,8 @@ export async function super8_create_draft(input, sender) {
             [{ result: opened } = {}] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: _openTemplateList, args: [{ org: payload.org, orgName: payload.orgName }] });
           } catch { opened = { retry: true }; }   // 換頁時腳本會中斷，等下一次載入完成再確認
           if (opened?.ready === true) {
-            const [response] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: _createDraft, args: [payload] });
+            const func = payload.method === 'new' ? _composeDraft : _createDraft;
+            const [response] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: [payload] });
             return response?.result?.saved === true ? { ok: true, data: { saved: true } }
               : fail('super8_draft', response?.result?.message || '無法確認草稿結果，請先查看 Super8。');
           }

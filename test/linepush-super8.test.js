@@ -98,3 +98,37 @@ test('Super8 雙頁草稿：先切到目標組織的群發列表，再建立草�
     assert.deepEqual(calls, ['_openTemplateList'], '組織不對就不複製範本');
   } finally { delete globalThis.chrome; }
 });
+
+test('Super8 新增群發：保留每格座標、推播通知與快速回覆，交給 _composeDraft', async () => {
+  const { _templatePayload, super8_create_draft } = await import('../tools/linepush/ext/index.js');
+  const areas = Array.from({ length: 4 }, (_, i) => ({ ...line.areas[0], x: i * 250, width: 250 }));
+  const target = 'https://console.no8.io/broadcast/mock-org';
+  const input = { method: 'new', target, name: '261207早', mode: 'ent', cards: [{ ...line, areas }, { ...line, areas }],
+    notice: '今晚熱門新聞', quickReplies: [{ label: '更多', text: '更多新聞' }] };
+  const payload = _templatePayload(input);
+  assert.equal(payload.method, 'new');
+  assert.deepEqual(payload.cards[0].areas.map(({ x, width }) => [x, width]), areas.map(({ x, width }) => [x, width]));
+  assert.equal(payload.cards[0].height, line.height);
+  assert.deepEqual([payload.notice, payload.quickReplies], ['今晚熱門新聞', [{ label: '更多', text: '更多新聞' }]]);
+  assert.equal(_templatePayload({ ...input, notice: undefined, quickReplies: undefined }).notice, '');
+  for (const bad of [{ method: 'send' }, { notice: 'x'.repeat(101) }, { notice: 'a\nb' }, { quickReplies: Array(6).fill({ label: 'a', text: 'a' }) },
+    { quickReplies: [{ label: '', text: 'a' }] }, { quickReplies: [{ label: 'a'.repeat(21), text: 'a' }] }]) {
+    assert.equal(_templatePayload({ ...input, ...bad }), null, JSON.stringify(bad));
+  }
+  assert.equal(_templatePayload({ ...input, method: undefined }).method, 'copy', '舊版網頁沒帶 method 時沿用複製');
+  const calls = [];
+  globalThis.chrome = {
+    permissions: { contains: async () => true },
+    tabs: { create: async () => ({ id: 11 }), get: async () => ({ status: 'complete', url: target }) },
+    scripting: { executeScript: async ({ func, args }) => {
+      calls.push(func.name);
+      if (func.name === '_openTemplateList') return [{ result: { ready: true } }];
+      assert.equal(args[0].notice, '今晚熱門新聞');
+      return [{ result: { saved: true } }];
+    } },
+  };
+  try {
+    assert.deepEqual(await super8_create_draft(input, source), { ok: true, data: { saved: true } });
+    assert.deepEqual(calls, ['_openTemplateList', '_composeDraft']);
+  } finally { delete globalThis.chrome; }
+});

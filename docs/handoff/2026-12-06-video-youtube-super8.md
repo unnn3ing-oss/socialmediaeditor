@@ -109,3 +109,38 @@
   - 部署 Worker 與網站。
   - 管理員到管理頁填兩個組織名稱，要和 Super8 右上角顯示的文字完全一致。
   - 同事更新外掛到 3.61。
+
+### 2026-12-07 Claude Code：方案 C 新增群發訊息（外掛 3.70，未推）
+
+- 使用者選方案 C，並同意建議：受眾沿用預設、不碰發送時間、保留複製流程當備案、推播通知留空就不填。
+- DOM 依據：使用者提供 Super8（InsightArk 6.23.0）的 HTML 和截圖，存在 session 暫存區，不進 repo。
+  - 新增群發訊息：`button#add`
+  - 計算人數：`button#customerNum`
+  - 發送：`button#send`
+  - 訊息類型：觸發點和選項都靠元素本身的文字辨識
+  - 自訂畫框：`#MenuContent-content`，每個框的 `.MenuContentBox-delete` 之上一層是寬高，再上一層是 top/left，都是預覽座標
+  - 項目：`#action-setting-N`，從「回傳文字」改成「輸入 URL」
+  - 推播通知：Draft.js 編輯器
+  - 快速回覆：`data-testid="quick-reply-*"`
+- 新增 `tools/linepush/ext/super8-compose.js`（`_composeDraft`），流程：
+  1. 按「新增群發訊息」，填名稱，按計算人數。
+  2. 第一則改成圖文訊息，再新增第二則。
+  3. 每則：選「自訂」→ 上傳（檔名 `linepushN.jpg`）→ 刪除預設的框 → 用模擬滑鼠拖拉畫框（預覽座標四捨五入，核對誤差 ±2）→ 每格改成輸入 URL 並填網址 → 核對 → 確認。
+  4. 推播通知用 `execCommand insertText` 寫入，再核對文字。
+  5. 快速回覆：打開開關，逐個填入。
+  6. 核對預覽連結後，只按「儲存草稿」。
+  - 任何一步不符就停止，不儲存。
+- 背景頁：`super8_create_draft` 新增 `method`，`new` 或 `copy`，沒帶時預設 `copy`。`new` 會保留每格座標、`notice`（單行、最多 100 字）、`quickReplies`（最多 5 個，各 20 字），先跑 `_openTemplateList` 切組織，再跑 `_composeDraft`。
+- 網站：
+  - 側欄的快速回覆和推播通知改為可填。
+  - 主按鈕走 `new`，下方的「備案：改用複製最近一則已發送」走 `copy`。
+  - 送出逾時 240 秒。
+- 外掛 3.61 → 3.70，changelog 已同步。
+- 驗證：
+  - Super8 e2e 12 項通過，新增的模擬新增頁涵蓋：新聞六格兩頁畫框座標、網址、推播通知、快速回覆、檔名、不按發送，以及沒有「輸入 URL」時停止。
+  - 背景頁單元測試 4 項通過。
+  - LINE 推播 e2e 20 項通過。
+  - `npm test` 有 3 項失敗，都是之前就有的。
+  - `node build.js --check` 通過。
+  - 已截圖確認 1280 和 390 寬的側欄。
+- **未實測**：正式 Super8 上的模擬拖拉畫框、Draft.js 寫入、儲存後的網址或提示。建議先用娛樂（4 格）實測，存草稿後到 Super8 核對熱區和網址。

@@ -100,22 +100,22 @@
     <details class="s8p-fold" id="s8pFold" open>
       <summary>快速回覆、推播通知</summary>
       <div class="s8p-more">
-        <fieldset class="s8p-sec s8p-pending" id="s8pQrSec" disabled>
+        <fieldset class="s8p-sec" id="s8pQrSec">
           <legend class="s8p-lab"><span>快速回覆</span><small>最多 5 個・每個 20 字</small></legend>
           <ol class="s8p-qr" id="s8pQr"></ol>
           <p class="s8p-hint">按鈕文字就是點下後送出的「文字回覆」；要不同內容再按「回覆」另外填。留空的不建立。</p>
         </fieldset>
-        <fieldset class="s8p-sec s8p-pending" id="s8pNoticeSec" disabled>
+        <fieldset class="s8p-sec" id="s8pNoticeSec">
           <legend class="s8p-lab"><label for="s8pNotice">推播通知</label><span class="s8p-count" id="s8pNoticeCount">0/100</span></legend>
-          <textarea id="s8pNotice" maxlength="100" placeholder="手機鎖定畫面顯示的通知文字"></textarea>
+          <textarea id="s8pNotice" maxlength="100" placeholder="手機通知與 LINE 對話列表顯示的文字，建議 35 字內（留空不填）"></textarea>
         </fieldset>
-        <p class="s8p-wait" id="s8pWait">快速回覆與推播通知要先核對 Super8 實際欄位才會寫入，目前建立草稿時沿用範本。</p>
       </div>
     </details>
     <div class="s8p-foot">
       <p class="s8p-why" id="s8pWhy" hidden></p>
       <button type="button" class="primary s8p-go" id="super8CreateBtn" aria-disabled="true">帶入 S8 建立草稿</button>
-      <p class="s8p-hint">開新分頁複製範本、換上兩張圖卡與連結，<b>只按「儲存草稿」</b>。受眾與發送時間沿用範本，不排程、不發送。</p>
+      <p class="s8p-hint">開新分頁「新增群發訊息」，放上兩張圖文訊息、畫好每格連結，<b>只按「儲存草稿」</b>。受眾與發送時間維持 Super8 預設，不排程、不發送。</p>
+      <button type="button" class="s8p-alt" id="super8CopyBtn" aria-disabled="true">備案：改用複製最近一則已發送</button>
     </div>
   </aside>
 </main>
