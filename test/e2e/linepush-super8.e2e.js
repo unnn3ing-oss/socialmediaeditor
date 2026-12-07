@@ -220,7 +220,10 @@ test('Super8 新分頁範本：兩張圖依序帶入，格數不符時不儲存�
               dlg.innerHTML = '<img alt="Background" src="/before.jpg"><input type="file">' + '<input placeholder="輸入 URL">'.repeat(wrong && index === 1 ? 3 : 4) + '<button>確認</button>';
               document.body.append(dlg);
               const pic = dlg.querySelector('img');
-              dlg.querySelector('input[type=file]').onchange = () => { pic.src = '/after-' + index + '.jpg'; };
+              dlg.querySelector('input[type=file]').onchange = ({ target }) => {
+                (window.fileNames ||= []).push(target.files[0].name);
+                pic.src = '/after-' + index + '.jpg';
+              };
               dlg.querySelector('button').onclick = () => {
                 main.append(pic);
                 dlg.querySelectorAll('input[placeholder="輸入 URL"]').forEach(input => {
@@ -242,6 +245,268 @@ test('Super8 新分頁範本：兩張圖依序帶入，格數不符時不儲存�
       assert.equal(result.saved, !wrong, result.message);
       if (wrong) assert.match(result.message, /熱區格數不符/);
       assert.deepEqual(await page.evaluate(() => window.actions), { draft: wrong ? 0 : 1, send:0, schedule:0 });
+      // Super8 檔名只收中文、英文、數字，不能有 - 或 _
+      for (const fileName of await page.evaluate(() => window.fileNames)) assert.match(fileName, /^[A-Za-z0-9\u4e00-\u9fff]+\.jpg$/);
     }
+  } finally { await browser.close(); }
+});
+
+// 模擬 Super8 外殼：右上角組織選單、左側「群發訊息」；網址組織和目前組織不同時，Super8 會導回目前組織
+const shell = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8">
+  <header><div class="org"><span id="org"></span><img alt="chevron" width="10" height="10" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div>
+    <div id="menu" hidden><p>新增組織</p><p>組織基本資訊</p><ul><li><button type="button" data-id="news-org">測試新聞</button></li><li><button type="button" data-id="ent-org">測試娛樂</button></li></ul></div></header>
+  <nav><div class="MuiListItem-button" role="button" id="nav">群發訊息</div></nav>
+  <main></main>
+  <script>
+    const names = { 'news-org': '測試新聞', 'ent-org': '測試娛樂' };
+    const active = () => localStorage.org || 'ent-org';
+    const main = document.querySelector('main');
+    const render = () => {
+      document.querySelector('#org').textContent = names[active()];
+      const onList = location.pathname === '/broadcast/' + active();
+      main.innerHTML = onList ? '<div role="tab" aria-selected="false">全部</div><article>已發送 多則訊息<button class="linglong-actions-button">操作</button></article>' : '<p>總覽</p>';
+      const tab = main.querySelector('[role=tab]');
+      if (tab) tab.onclick = () => tab.setAttribute('aria-selected', 'true');
+    };
+    const go = (path) => { history.pushState(null, '', path); render(); };
+    const m = /^\\/broadcast\\/([^/]+)/.exec(location.pathname);
+    if (m && m[1] !== active()) history.replaceState(null, '', '/broadcast/' + active());
+    render();
+    document.querySelector('#org').onclick = () => { document.querySelector('#menu').hidden = false; };
+    document.querySelectorAll('#menu button').forEach((b) => b.onclick = () => {
+      localStorage.org = b.dataset.id;
+      document.querySelector('#menu').hidden = true;
+      setTimeout(() => go('/overview/' + b.dataset.id), 200);
+    });
+    document.querySelector('#nav').onclick = () => setTimeout(() => go('/broadcast/' + active()), 200);
+  </script></html>`;
+
+test('Super8 停在娛樂組織時，先用右上角選單切到新聞，再從左側回到新聞群發列表', async () => {
+  const { _openTemplateList } = await import('../../tools/linepush/ext/super8-template.js');
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.route(ORIGIN + '/**', (route) => route.fulfill({ contentType: 'text/html', body: shell }));
+    const open = async (orgName) => {
+      await page.goto(ORIGIN + '/');
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(ORIGIN + '/broadcast/news-org');
+      assert.equal(new URL(page.url()).pathname, '/broadcast/ent-org', '模擬 Super8 導回上次的娛樂組織');
+      return page.evaluate(_openTemplateList, { org: 'news-org', orgName });
+    };
+    assert.deepEqual(await open('測試新聞'), { ready: true });
+    assert.equal(new URL(page.url()).pathname, '/broadcast/news-org');
+    assert.equal(await page.textContent('#org'), '測試新聞');
+    assert.equal(await page.getAttribute('[role=tab]', 'aria-selected'), 'true');
+
+    const unnamed = await open('');
+    assert.equal(unnamed.ready, false);
+    assert.match(unnamed.message, /停在「測試娛樂」.*組織名稱/);
+    assert.equal(new URL(page.url()).pathname, '/broadcast/ent-org', '沒有組織名稱就不亂切');
+
+    const missing = await open('不存在的組織');
+    assert.equal(missing.ready, false);
+    assert.match(missing.message, /找不到「不存在的組織」/);
+    assert.equal(await page.textContent('#org'), '測試娛樂');
+  } finally { await browser.close(); }
+});
+
+// 模擬 Super8「新增群發訊息」：依使用者 2026-12-07 提供的 HTML 結構（#add、#customerNum、#send、訊息類型選單、
+// 自訂畫框 #MenuContent-content、項目 #action-setting-N、推播通知 Draft 編輯器、快速回覆 data-testid）
+const composePage = `<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8">
+  <style>
+    body { margin:0; font:14px sans-serif; }
+    [role=dialog] { position:fixed; inset:0; background:#fff; overflow:auto; z-index:5; }
+    #MenuContent-content { position:relative; width:320px; height:320px; background:#9cf; }
+    #MenuContent-content img { position:absolute; inset:0; width:100%; height:100%; }
+    .box { position:absolute; z-index:2; }
+    .box > div { border:1px solid blue; box-sizing:border-box; }
+    .opts { opacity:0; }
+  </style>
+  <main id="list"><button type="button" id="add"><span><div><span>新增群發訊息</span></div></span></button></main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    window.actions = { save:0, send:0, boxes:[] };
+    const list = document.querySelector('#list');
+    list.querySelector('#add').onclick = () => {
+      history.pushState(null, '', location.pathname + '/create');
+      list.innerHTML = \`
+        <button type="button"><span><div><span>儲存草稿</span></div></span></button>
+        <button type="button" id="send"><span>發送</span></button>
+        <input placeholder="請輸入群發訊息名稱" value="">
+        <p id="who">請計算符合條件的人數</p>
+        <button type="button" id="customerNum"><span><div><span>計算符合條件的客戶數</span></div></span></button>
+        <div id="messages"></div>
+        <div id="more">新增訊息<span><div data-role="icon" id="icon-add-message-type"></div></span></div>
+        <div><div>推播通知</div><p>建議將文案控制在 35 字元內</p><div><div class="public-DraftEditor-content" contenteditable="true"></div></div><span id="noticeCount">0/100</span></div>
+        <div data-testid="quick-reply-container"><input type="checkbox" id="qrOn"><div id="qrRows"></div>
+          <div data-testid="quick-reply-add">新增快速回覆按鈕<span><div data-role="icon" id="icon-add-message-type"></div></span></div></div>
+        <div id="preview"></div>\`;
+      const [save, send] = list.querySelectorAll('button');
+      save.onclick = () => { actions.save++; history.replaceState(null, '', location.pathname + '/MOCK123456'); };
+      send.onclick = () => actions.send++;
+      list.querySelector('#customerNum').onclick = () => setTimeout(() => { list.querySelector('#who').textContent = '符合以下設定條件的顧客有 1,234 人'; }, 100);
+      const editor = list.querySelector('.public-DraftEditor-content');
+      editor.oninput = () => { list.querySelector('#noticeCount').textContent = editor.innerText.trim().length + '/100'; };
+      const qrRows = list.querySelector('#qrRows');
+      const qrRow = (i) => { const row = document.createElement('div'); row.dataset.testid = 'quick-reply-row-' + i;
+        row.innerHTML = '<input disabled data-testid="quick-reply-label-' + i + '" placeholder="請輸入按鈕名稱"><div data-testid="quick-reply-action-select-' + i + '"><div role="button">文字回覆</div><input aria-hidden="true" value="message"></div><input disabled data-testid="quick-reply-text-' + i + '" placeholder="請輸入回傳內容">';
+        if (list.querySelector('#qrOn').checked) row.querySelectorAll('input').forEach((x) => { x.disabled = false; });
+        qrRows.append(row); };
+      qrRow(0);
+      list.querySelector('#qrOn').onchange = ({ target }) => qrRows.querySelectorAll('input').forEach((x) => { x.disabled = !target.checked; });
+      list.querySelector('[data-testid="quick-reply-add"]').onclick = () => qrRow(qrRows.children.length);
+      const messages = list.querySelector('#messages');
+      const addMessage = () => {
+        const block = document.createElement('div');
+        block.innerHTML = '<div class="type">文字<span><span><div data-role="icon"></div></span></span><div class="opts"><div class="opt"><svg></svg>文字</div><div class="opt"><svg></svg>圖文訊息</div></div></div><div class="body"><div class="public-DraftEditor-content" contenteditable="true"></div></div>';
+        const type = block.querySelector('.type'), opts = block.querySelector('.opts');
+        type.onclick = () => { opts.style.opacity = opts.style.opacity === '1' ? '0' : '1'; };
+        opts.lastChild.onclick = (event) => {
+          event.stopPropagation();
+          if (opts.style.opacity !== '1') return;
+          opts.style.opacity = '0';
+          type.firstChild.nodeValue = '圖文訊息';
+          const body = block.querySelector('.body');
+          body.innerHTML = '<input placeholder="編輯圖文訊息" readonly>';
+          body.firstChild.onclick = () => openDialog(body.firstChild);
+        };
+        messages.append(block);
+      };
+      addMessage();
+      list.querySelector('#more').onclick = addMessage;
+    };
+    function openDialog(entry) {
+      const dlg = document.createElement('div');
+      dlg.setAttribute('role', 'dialog');
+      dlg.innerHTML = '<h2>圖文訊息</h2><div class="layouts"><div><svg><rect></rect></svg></div><div><svg><rect></rect><text><tspan>自訂</tspan></text></svg></div></div>'
+        + '<p class="hint">請上傳尺寸為 1040 x 1040 的 jpeg/png 圖片</p><div id="MenuContent-content"></div><input type="file" hidden accept=".jpg,.jpeg,.png">'
+        + '<div class="rows"></div><button type="button">取消</button><button type="button" class="ok" disabled>確認</button>';
+      document.body.append(dlg);
+      const surface = dlg.querySelector('#MenuContent-content'), rows = dlg.querySelector('.rows');
+      const boxes = [];
+      const render = () => {
+        surface.querySelectorAll('.box').forEach((el) => el.remove());
+        rows.innerHTML = '';
+        boxes.forEach((b, i) => {
+          const outer = document.createElement('div');
+          outer.className = 'box';
+          Object.assign(outer.style, { top: b.top + 'px', left: b.left + 'px' });
+          outer.innerHTML = '<div style="position:relative;width:' + b.width + 'px;height:' + b.height + 'px"><div><div>' + (i + 1) + '</div></div><div class="MenuContentBox-delete" style="display:none">刪除連結範圍</div><div></div></div>';
+          outer.querySelector('.MenuContentBox-delete').onclick = () => { boxes.splice(i, 1); render(); };
+          surface.append(outer);
+          const row = document.createElement('div');
+          row.innerHTML = '<label for="action-setting-' + i + '">項目' + (i + 1) + '</label><div id="action-setting-' + i + '"><div class="sel"><div class="cur">回傳文字</div><button type="button"></button></div><input placeholder="輸入文字"></div>';
+          const cur = row.querySelector('.cur');
+          cur.onclick = () => {
+            const menu = document.createElement('ul');
+            menu.innerHTML = '<li>回傳文字</li>' + (params.has('noUrl') ? '' : '<li>輸入 URL</li>');
+            document.body.append(menu);
+            if (menu.children[1]) menu.children[1].onclick = () => {
+              cur.textContent = '輸入 URL';
+              row.querySelector('input').placeholder = '輸入 URL';
+              menu.remove();
+            };
+          };
+          rows.append(row);
+        });
+        dlg.querySelector('.ok').disabled = !boxes.length;
+      };
+      boxes.push({ top: 0, left: 0, width: 320, height: 320 });
+      render();
+      dlg.querySelector('.layouts').lastChild.onclick = () => { dlg.querySelector('.hint').textContent = '請上傳寬度為 1040，高度為 520~2080 內的 jpeg/png 圖片'; };
+      dlg.querySelector('input[type=file]').onchange = ({ target }) => {
+        (window.fileNames ||= []).push(target.files[0].name);
+        const img = document.createElement('img');
+        img.alt = 'Background';
+        img.onload = () => { surface.style.height = Math.round(320 * img.naturalHeight / img.naturalWidth) + 'px'; };
+        img.src = '/uploaded-' + window.fileNames.length + '.jpg';
+        surface.prepend(img);
+      };
+      let start = null;
+      surface.addEventListener('mousedown', (e) => { const r = surface.getBoundingClientRect(); start = { x: e.clientX - r.left, y: e.clientY - r.top }; });
+      surface.addEventListener('mouseup', (e) => {
+        if (!start) return;
+        const r = surface.getBoundingClientRect();
+        const box = { left: Math.round(start.x), top: Math.round(start.y), width: Math.round(e.clientX - r.left - start.x), height: Math.round(e.clientY - r.top - start.y) };
+        start = null;
+        if (box.width < 30 || box.height < 30) return;
+        boxes.push(box);
+        actions.boxes.push(box);
+        render();
+      });
+      dlg.querySelector('.ok').onclick = () => {
+        rows.querySelectorAll('input').forEach((input) => {
+          const a = document.createElement('a'); a.href = input.value; a.textContent = '預覽';
+          document.querySelector('#preview').append(a);
+        });
+        entry.value = '已設定';
+        dlg.remove();
+      };
+    }
+  </script></html>`;
+
+test('Super8 新增群發：兩則自訂圖文訊息畫好熱區、填網址、推播通知與快速回覆後只儲存草稿', async () => {
+  const { _composeDraft } = await import('../../tools/linepush/ext/super8-compose.js');
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const jpeg = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1040; canvas.height = 800;
+      canvas.getContext('2d').fillRect(0, 0, 1040, 800);
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    await page.route(ORIGIN + '/**', (route) => /\.jpg$/.test(route.request().url())
+      ? route.fulfill({ contentType: 'image/jpeg', body: Buffer.from(jpeg, 'base64') })
+      : route.fulfill({ contentType: 'text/html', body: composePage }));
+    // 新聞六格：下排從黑底下緣開始（和上排之間留空），各格寬 347／347／346
+    const areas = [0, 1].flatMap((row) => [[0, 347], [347, 347], [694, 346]].map(([x, width], column) => ({
+      x, y: row ? 420 : 0, width, height: row ? 380 : 400, url: 'https://news.example.com/' + (row * 3 + column + 1) + '?utm_medium=push',
+    })));
+    const cards = [0, 1].map((p) => ({ image: jpeg, width: 1040, height: 800, areas: areas.map((a) => ({ ...a, url: a.url + '&p=' + p })) }));
+    const input = { org: 'mock-org', orgName: '', name: '261207早', cards, notice: '今晚熱門新聞', quickReplies: [{ label: '更多新聞', text: '更多新聞' }, { label: '天氣', text: '今天天氣' }] };
+
+    await page.goto(ORIGIN + '/broadcast/mock-org');
+    const result = await page.evaluate(_composeDraft, input);
+    assert.deepEqual(result, { saved: true }, result.message);
+    assert.match(page.url(), /\/broadcast\/mock-org\/create\/MOCK123456$/);
+    const state = await page.evaluate(() => ({
+      actions: window.actions, files: window.fileNames,
+      name: document.querySelector('input[placeholder="請輸入群發訊息名稱"]').value,
+      who: document.querySelector('#who').textContent,
+      notice: document.querySelectorAll('.public-DraftEditor-content')[0].innerText.trim(),
+      qr: [...document.querySelectorAll('[data-testid^="quick-reply-label-"],[data-testid^="quick-reply-text-"]')].map((x) => x.value),
+      links: [...document.querySelectorAll('#preview a')].map((a) => a.href),
+      types: [...document.querySelectorAll('.type')].map((t) => t.firstChild.nodeValue),
+    }));
+    assert.equal(state.name, '261207早');
+    assert.match(state.who, /1,234 人/, '有按計算符合條件的客戶數');
+    assert.equal(state.notice, '今晚熱門新聞');
+    assert.deepEqual(state.qr, ['更多新聞', '更多新聞', '天氣', '今天天氣']);
+    assert.deepEqual(state.types, ['圖文訊息', '圖文訊息']);
+    assert.deepEqual(state.links, cards.flatMap((c) => c.areas.map((a) => a.url)));
+    assert.deepEqual(state.files, ['linepush1.jpg', 'linepush2.jpg']);
+    assert.equal(state.actions.save, 1);
+    assert.equal(state.actions.send, 0, '絕不按發送');
+    // 預覽 320px＝實際 1040px：每格四捨五入，相鄰格共用邊線，不重疊
+    const scale = 320 / 1040;
+    const expected = areas.map((a) => {
+      const left = Math.round(a.x * scale), top = Math.round(a.y * scale);
+      return { left, top, width: Math.round((a.x + a.width) * scale) - left, height: Math.round((a.y + a.height) * scale) - top };
+    });
+    assert.equal(state.actions.boxes.length, 12);
+    state.actions.boxes.forEach((box, i) => {
+      const want = expected[i % 6];
+      for (const key of ['left', 'top', 'width', 'height']) assert.ok(Math.abs(box[key] - want[key]) <= 1, `第 ${i + 1} 框 ${key}：${box[key]} vs ${want[key]}`);
+    });
+    for (const box of expected) assert.ok(Math.abs(box.width / scale - 347) <= 4, '每格誤差在 4px 內');
+
+    // 項目動作沒有「輸入 URL」時停止，不儲存
+    await page.goto(ORIGIN + '/broadcast/mock-org?noUrl');
+    const stopped = await page.evaluate(_composeDraft, input);
+    assert.equal(stopped.saved, false);
+    assert.match(stopped.message, /無法改成「輸入 URL」/);
+    assert.deepEqual(await page.evaluate(() => [actions.save, actions.send]), [0, 0]);
   } finally { await browser.close(); }
 });

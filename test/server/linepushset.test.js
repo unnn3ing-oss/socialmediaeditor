@@ -30,15 +30,18 @@ test('LINE 推播設定：系統管理者可存，工具要員工憑證才讀得
   const env = mkEnv({ SYS_STAFF_ID: 'SYS1' });
   const sys = await sign(env, 'admin'), staff = await sign(env, 'company', 'SYS1');
   assert.equal((await call(env, '/linepush/settings')).status, 401, '未登入不能讀');
-  assert.deepEqual((await call(env, '/admin/linepush/settings', { headers: sys })).body.data, { super8: { news: '', ent: '' } });
+  assert.deepEqual((await call(env, '/admin/linepush/settings', { headers: sys })).body.data, { super8: { news: '', ent: '' }, orgName: { news: '', ent: '' } });
   assert.equal((await post(env, sys, { super8: { news: 'https://evil.test/broadcast/abcd' } })).status, 400);
   assert.equal((await post(env, sys, { super8: 'x' })).status, 400);
-  const r = await post(env, sys, { super8: { news: 'https://console.no8.io/broadcast/news01/', ent: '' } });
+  assert.equal((await post(env, sys, { super8: {}, orgName: { news: 'a<b' } })).status, 400);
+  assert.equal((await post(env, sys, { super8: {}, orgName: { news: '名'.repeat(41) } })).status, 400);
+  const r = await post(env, sys, { super8: { news: 'https://console.no8.io/broadcast/news01/', ent: '' }, orgName: { news: '  測試  新聞 ' } });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.data, { super8: { news: 'https://console.no8.io/broadcast/news01', ent: '' } });
+  assert.deepEqual(r.body.data, { super8: { news: 'https://console.no8.io/broadcast/news01', ent: '' }, orgName: { news: '測試 新聞', ent: '' } });
   const read = await call(env, '/linepush/settings', { headers: staff });
   assert.equal(read.status, 200);
   assert.deepEqual(read.body.data.super8, { news: 'https://console.no8.io/broadcast/news01', ent: '' });
+  assert.deepEqual(read.body.data.orgName, { news: '測試 新聞', ent: '' });
   assert.equal((await call(env, '/linepush/settings', { method: 'POST', headers: staff })).status, 404);
 });
 

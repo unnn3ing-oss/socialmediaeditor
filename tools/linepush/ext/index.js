@@ -1,5 +1,6 @@
 import { _saveDraft } from './super8-editor.js';
-import { _createDraft } from './super8-template.js';
+import { _createDraft, _openTemplateList } from './super8-template.js';
+import { _composeDraft } from './super8-compose.js';
 
 const ORIGIN = 'https://console.no8.io';
 const ACCESS = { origins: [ORIGIN + '/*'] };
@@ -66,6 +67,8 @@ export async function super8_save_draft(input, sender) {
 
 export function _templatePayload(input) {
   const { target, name, mode, cards } = input || {};
+  const orgName = input?.orgName === undefined ? '' : input.orgName;
+  if (typeof orgName !== 'string' || [...orgName].length > 40 || /[\x00-\x1f\x7f<>]/.test(orgName)) return null;
   if (typeof target !== 'string' || target.length > 150 || !URL.canParse(target)) return null;
   const url = new URL(target);
   const match = /^\/broadcast\/([A-Za-z0-9_-]{4,40})\/?$/.exec(url.pathname);
@@ -75,7 +78,17 @@ export function _templatePayload(input) {
       || !Array.isArray(cards) || cards.length !== 2) return null;
   const checked = cards.map(_validatePayload);
   if (checked.some((card) => !card || card.areas.length !== slots)) return null;
-  return { org: match[1], name: name.trim(), cards: checked.map((card) => ({ image: card.image, urls: card.areas.map(({ url }) => url) })) };
+  const method = input.method === undefined ? 'copy' : input.method;
+  if (!['copy', 'new'].includes(method)) return null;
+  const base = { method, org: match[1], orgName: orgName.trim().replace(/\s+/g, ' '), name: name.trim() };
+  if (method === 'copy') return { ...base, cards: checked.map((card) => ({ image: card.image, urls: card.areas.map(({ url }) => url) })) };
+  // 新增群發：推播通知最多 100 字、單行；快速回覆最多 5 個，按鈕文字與回傳內容各 20 字
+  const notice = input.notice === undefined ? '' : input.notice;
+  const replies = input.quickReplies === undefined ? [] : input.quickReplies;
+  const plain = (value, max) => typeof value === 'string' && value.trim() === value && [...value].length <= max && !/[\x00-\x1f\x7f]/.test(value);
+  if (!plain(notice, 100) || !Array.isArray(replies) || replies.length > 5
+      || !replies.every((r) => r && plain(r.label, 20) && plain(r.text, 20) && r.label && r.text)) return null;
+  return { ...base, notice, quickReplies: replies.map(({ label, text }) => ({ label, text })), cards: checked };
 }
 
 let creatingTemplateDraft = false;
@@ -97,18 +110,32 @@ export async function super8_create_draft(input, sender) {
     tab = await chrome.tabs.create({ url, windowId: sender.tab.windowId });
     if (!Number.isInteger(tab?.id)) return fail('super8_tab', '無法開啟 Super8 群發分頁。');
     activeTabs.add(tab.id);
-    const deadline = Date.now() + 20000;
-    while (Date.now() < deadline) {
+    // Super8 會沿用上次的組織（例如停在娛樂），先切組織、回到指定群發列表，確認後才開始複製範本。
+    // 切組織或換頁可能讓頁面重新載入，所以每次載入完成就重跑一次確認步驟，最多 6 次。
+    const deadline = Date.now() + 60000;
+    let passes = 0;
+    while (Date.now() < deadline && passes < 6) {
       const current = await chrome.tabs.get(tab.id);
-      if (current.status === 'complete' && current.url) {
+      if (current.status === 'complete' && current.url && URL.canParse(current.url)) {
         const destination = new URL(current.url);
-        if (destination.origin === ORIGIN && destination.pathname.replace(/\/$/, '') === new URL(url).pathname) {
-          const [response] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: _createDraft, args: [payload] });
-          return response?.result?.saved === true ? { ok: true, data: { saved: true } }
-            : fail('super8_draft', response?.result?.message || '無法確認草稿結果，請先查看 Super8。');
-        }
         if (destination.origin === ORIGIN && /\/login(?:\/|$)/.test(destination.pathname)) {
           return fail('super8_login', '請先登入 Super8，再回 LINE 推播重新建立草稿。');
+        }
+        if (destination.origin === ORIGIN) {
+          passes++;
+          let opened = null;
+          try {
+            [{ result: opened } = {}] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: _openTemplateList, args: [{ org: payload.org, orgName: payload.orgName }] });
+          } catch { opened = { retry: true }; }   // 換頁時腳本會中斷，等下一次載入完成再確認
+          if (opened?.ready === true) {
+            const func = payload.method === 'new' ? _composeDraft : _createDraft;
+            const [response] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: [payload] });
+            return response?.result?.saved === true ? { ok: true, data: { saved: true } }
+              : fail('super8_draft', response?.result?.message || '無法確認草稿結果，請先查看 Super8。');
+          }
+          if (opened && !opened.retry) return fail('super8_tab', opened.message || '指定的 Super8 群發列表未載入，請檢查登入和權限。');
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          continue;
         }
       }
       await new Promise((resolve) => setTimeout(resolve, 250));

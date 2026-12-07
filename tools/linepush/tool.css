@@ -708,8 +708,8 @@ canvas {
 .s8p[hidden] { display: none; }
 .s8p fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .s8p legend { padding: 0; width: 100%; margin-bottom: 8px; }
-.s8p-pending { opacity: .55; }
-.s8p-wait { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted, #5f6b82); background: #EEF2F6; border-radius: var(--radius-control, 12px); padding: 8px 12px; }
+.s8p-alt { align-self: center; min-height: 32px; border: 0; background: none; padding: 4px 8px; color: var(--muted, #5f6b82); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+.s8p-alt[aria-disabled=true] { cursor: not-allowed; opacity: .6; }
 .s8p .s8p-qr li .s8p-qr-text { min-width: 0; }
 .s8p-fold > summary { display: none; }
 

@@ -4,6 +4,8 @@
 
 ## 目前進度
 
+- **LINE 推播 Super8 改為新增群發訊息（外掛 3.70）已併入 main**。「帶入 S8 建立草稿」先用右上角選單切到正確組織（名稱在管理頁「LINE 推播設定」填寫），再按「新增群發訊息」，建立兩則自訂熱區的圖文訊息、填每格網址，寫入推播通知與快速回覆，只按「儲存草稿」。受眾與發送時間維持預設。上傳檔名改為只含英數字，修正「檔名有特殊字元」。「複製最近一則已發送」保留為備案。模擬 Super8 e2e 12 項、背景頁 4 項通過。**網站與 Worker 待部署，外掛需更新到 3.70，管理員需填 Super8 組織名稱。** 正式 Super8 待實測，建議先試娛樂四格。[交接](docs/handoff/2026-12-06-video-youtube-super8.md)。
+
 - **排程發布改時間自動搬 RD 已併入 main**。已排程列表「改時間」成功後，有文章 ID 且粉專有 RD 區段就把 RD 稿子從舊時間搬到新時間（新後端 `POST /rundown/move`，權限同改時間）；RD 沒有這篇只提示、失敗會還原舊格並提示手動調整，不影響臉書。**需在 Apps Script 貼 `docs/rundown-gs/rdmove.js` 並部署新版本（見 `docs/rundown-gs-move.md`）、部署 Worker 與網站，外掛不升版。** 真實試算表搬移待實測。[交接](docs/handoff/2026-12-07-fbpost-rd-move.md)。
 
 - **排程發布寫入發文紀錄試算表已併入 main**。臉書粉專與 Threads 送出成功即寫一列（序號「工具箱-NNNN」跨月累加，9999 後改 `工具箱-A0001`），含 RD 位置與發文者；Threads 排程發布完成後由後端補貼文連結。Apps Script 建議由另一個帳號建獨立專案並設 `SHEET_ID`／`TOKEN`。**需部署 Apps Script、設定 Worker Secrets `POSTLOG_URL`／`POSTLOG_TOKEN`、部署 Worker 與網站，外掛不升版。** 真實試算表寫入與 Threads `permalink` 待實測。[交接](docs/handoff/2026-12-07-fbpost-postlog-sheet.md)。

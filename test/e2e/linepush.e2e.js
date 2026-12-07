@@ -544,7 +544,9 @@ test('Super8 側欄：寬螢幕在圖卡右側、1024 在圖卡下方、手機�
   assert.ok(panel.l >= next.r && panel.r <= 1280, '側欄在 › 右邊且在視窗內');
   assert.ok(stack.r <= cv.l, '左側欄不蓋圖卡');
   assert.equal(await f.evaluate(() => document.getElementById('s8pFold').open), true);
-  assert.equal(await f.evaluate(() => document.getElementById('s8pQrSec').disabled), true, '快速回覆待核對 Super8 欄位前停用');
+  assert.equal(await f.evaluate(() => document.getElementById('s8pQrSec').disabled), false, '新增群發時寫入快速回覆');
+  assert.equal(await f.evaluate(() => document.getElementById('s8pNoticeSec').disabled), false, '新增群發時寫入推播通知');
+  assert.equal(await f.getAttribute('#super8CopyBtn', 'aria-disabled'), 'true', '備案按鈕同樣要等畫面檢查');
   await f.click('.s8p-seg button[data-slot="晚"]');
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Taipei', year: '2-digit', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
   assert.equal(await f.inputValue('#s8pName'), `${p.year}${p.month}${p.day}晚`);
@@ -596,8 +598,15 @@ test('Super8 側欄：兩頁齊全後依版面帶管理頁設定的群發列表�
   assert.match(await f.textContent('#statusToast'), /群發訊息名稱/);
   assert.equal(await f.evaluate(() => window.__s8.length), 0);
   await f.click('.s8p-seg button[data-slot="早"]');
+  await f.fill('#s8pNotice', '  今晚 熱門\n新聞  ');
+  await f.fill('#s8pQr li:nth-child(1) .s8p-qr-text', '更多新聞');
+  await f.fill('#s8pQr li:nth-child(2) .s8p-qr-text', '天氣');
+  await f.click('#s8pQr li:nth-child(2) .s8p-qr-edit');
+  await f.fill('#s8pQr li:nth-child(2) .s8p-reply', '今天天氣');
   await f.click('#super8CreateBtn');
   await f.waitForFunction(() => /已儲存 Super8 草稿/.test(document.getElementById('statusToast').textContent));
+  await f.click('#super8CopyBtn');
+  await f.waitForFunction(() => window.__s8.length === 2);
   const sent = await f.evaluate(async () => Promise.all(window.__s8.map(async ({ cards, ...rest }) => ({
     ...rest,
     cards: await Promise.all(cards.map(async ({ image, width, height, areas }) => {
@@ -607,8 +616,13 @@ test('Super8 側欄：兩頁齊全後依版面帶管理頁設定的群發列表�
       return { jpeg: image.startsWith('/9j/'), bytes: atob(image).length, size: [img.width, img.height], width, height, areas };
     })),
   }))));
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2);
   assert.match(sent[0].name, /^\d{6}早$/);
+  assert.equal(sent[0].method, 'new');
+  assert.equal(sent[0].notice, '今晚 熱門 新聞');
+  assert.deepEqual(sent[0].quickReplies, [{ label: '更多新聞', text: '更多新聞' }, { label: '天氣', text: '今天天氣' }]);
+  assert.equal(sent[1].method, 'copy', '備案：複製最近一則');
+  assert.equal(sent[1].notice, undefined);
   assert.deepEqual([sent[0].target, sent[0].mode], ['https://console.no8.io/broadcast/news01', 'news']);
   for (const [p, card] of sent[0].cards.entries()) {
     assert.ok(card.jpeg && card.bytes <= 2_000_000);

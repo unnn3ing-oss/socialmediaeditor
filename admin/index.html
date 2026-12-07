@@ -183,8 +183,10 @@
         <p>LINE 推播「帶入 S8 建立草稿」會依選擇的版面，開啟對應粉專的 Super8 群發列表，複製最近一則已發送的多則訊息當範本，只儲存草稿。</p>
         <p class="msg" id="lpMsg" role="status"></p>
         <label>新聞：目標粉專的 Super8 群發列表網址<input type="url" id="lpNews" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
+        <label>新聞：Super8 組織名稱<input type="text" id="lpNewsOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
         <label>娛樂：目標粉專的 Super8 群發列表網址<input type="url" id="lpEnt" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
-        <p class="fb-hint">在 Super8 打開該粉專的「群發訊息」列表，複製網址列貼上。留空＝這個版面不能建立草稿。</p>
+        <label>娛樂：Super8 組織名稱<input type="text" id="lpEntOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
+        <p class="fb-hint">網址：在 Super8 打開該粉專的「群發訊息」列表，複製網址列貼上；留空＝這個版面不能建立草稿。組織名稱：Super8 停在別的組織時，外掛會用右上角選單切到這個名稱；留空就只能在 Super8 已經停在正確組織時建立草稿。</p>
         <div class="row"><button id="lpSave" class="primary" type="button">儲存</button></div>
       </section>
       <section class="card" id="trCard" data-card="trend">
