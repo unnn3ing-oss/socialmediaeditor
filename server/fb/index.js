@@ -8,6 +8,7 @@ import { saveToken, clearToken, savePageTokens, appCred, saveAppCred, clearAppCr
 import { GraphError, checkAppCred, graph } from './graph.js';
 import { parsePostForm, createPosts, MAX_IMAGES_TOTAL } from './post.js';
 import { rundownAdd, rundownDay, adminRundown } from './rundown.js';
+import { postlogAdd } from './postlog.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
 import { commentOpts, saveCommentOpts, validOpts, npOpts, saveNpOpts, validNpOpts, npApplies } from './comment.js';
 import { keepChunk } from '../core/pubvideo.js';
@@ -223,6 +224,8 @@ registerThreads(route);
 registerIg(route);
 
 route('POST', /^\/rundown$/, async (request, env) => rundownAdd(request, env, await readJsonBody(request, 16384)), ['post', 'vpost']);
+// 發文紀錄試算表（postlog.js）：排程發布送出成功後寫入
+route('POST', /^\/fb\/postlog$/, async (request, env, ctx, m, me) => postlogAdd(request, env, await readJsonBody(request, 131072), me.who), 'post');
 route('POST', /^\/rundown\/day$/, async (request, env, ctx) => rundownDay(request, env, await readJsonBody(request, 1024), ctx), ['post', 'vpost']);
 
 export async function handleFb(request, env, ctx, path) {

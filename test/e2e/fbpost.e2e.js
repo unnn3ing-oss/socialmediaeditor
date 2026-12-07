@@ -63,6 +63,14 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
     let ms = /^\/fb\/posts\/([^/]+)\/source$/.exec(p);
     if (ms) { api.sources = [...(api.sources || []), { id: decodeURIComponent(ms[1]), page: u.searchParams.get('page') }]; return opts.source ? (typeof opts.source === 'function' ? opts.source() : json(opts.source)) : json({ message: '', link: '', images: [], imageFailed: false }); }
     if (p === '/fb/presets') return json([{ name: '雙11抽獎', body: '留言＋分享抽 AirPods！\nhttps://example.com/a' }, { name: '訂閱', body: '記得訂閱 YouTube' }]);
+    if (p === '/fb/postlog') {
+      const b = JSON.parse(req.postData() || '{}');
+      api.postlog = [...(api.postlog || []), b];
+      if (!opts.postlog) return json({ ok: false, code: 'postlog_off', error: '' }, 503);
+      if (opts.postlog === 'fail') return json({ ok: false, code: 'postlog_failed', error: '發文紀錄：金鑰不符' }, 502);
+      api.serial = api.serial || 0;
+      return json({ results: b.rows.map(() => ({ ok: true, serial: '工具箱-' + String(++api.serial).padStart(4, '0'), cell: '2026.12!A2' })) });
+    }
     if (p === '/rundown') {
       const b = JSON.parse(req.postData() || '{}');
       api.rundown.push(b);
@@ -684,6 +692,53 @@ test('背景送出全部成功：不跳視窗、留在新增發文可接著寫�
   assert.equal(await page.inputValue('#msg'), '');
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('發文紀錄：送出成功就寫試算表（每個成功粉專一列、RD 位置、原文連結去參數）', async () => {
+  const { page, api, errors } = await newPage('admin', undefined, { postlog: true });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await page.click('.rd-switch');
+  await page.fill('#link', 'https://news.tvbs.com.tw/sports/4051394?utm_source=x');
+  await setTitle(page, '快訊／蔣萬安激戰沈伯洋\nTVBS封關民調出爐！');
+  await page.fill('#msg', '小編文\n【標題】\n#tag');
+  await page.click(chip(111) + ' .chip-l');
+  await page.click(chip(222) + ' .chip-l');   // 替身後端：娛樂一定失敗 → 不記
+  await page.click(chip(333) + ' .chip-l');
+  const before = Math.floor(Date.now() / 1000);
+  await withPhoto(page);
+  await sendAndWait(page);
+  assert.equal(api.postlog.length, 1);
+  const rows = api.postlog[0].rows;
+  assert.deepEqual(rows.map((r) => [r.page, r.articleId, r.postUrl, r.rd, r.link]), [
+    ['新聞', '4051394', 'https://www.facebook.com/111_9', '2026/11!AE255', 'https://news.tvbs.com.tw/sports/4051394'],
+    ['國際', '4051394', 'https://www.facebook.com/333_9', '', 'https://news.tvbs.com.tw/sports/4051394'],
+  ]);
+  assert.equal(rows[0].title, '快訊／蔣萬安激戰沈伯洋 TVBS封關民調出爐！', '標題換行改空格');
+  assert.match(rows[0].message, /^小編文\n【標題】\n#tag/);
+  assert.ok(rows[0].at >= before - 1 && rows[0].at <= before + 60, '立即發布用送出時間');
+  assert.match(await queueText(page), /發文紀錄：工具箱-0001、工具箱-0002/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('發文紀錄：寫入失敗只提醒；後端沒設定不顯示', async () => {
+  for (const [mode, want] of [['fail', /發文紀錄：寫入失敗（發文紀錄：金鑰不符）/], [false, null]]) {
+    const { page, api } = await newPage('admin', undefined, { postlog: mode });
+    await page.goto(srv.url + 'tools/fbpost/index.html');
+    await openPost(page);
+    await page.fill('#link', 'https://news.tvbs.com.tw/sports/4051394');
+    await setTitle(page, '標題');
+    await page.fill('#msg', 'm');
+    await page.click(chip(111) + ' .chip-l');
+    await withPhoto(page);
+    await sendAndWait(page);
+    assert.equal(api.postlog.length, 1);
+    const q = await queueText(page);
+    if (want) assert.match(q, want); else assert.doesNotMatch(q, /發文紀錄/);
+    assert.doesNotMatch(q, /送出失敗/);
+    await page.close();
+  }
 });
 
 test('RD 寫入失敗：仍算送出成功，清單提醒並可一鍵複製 RD 格式', async () => {

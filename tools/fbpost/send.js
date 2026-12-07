@@ -6,6 +6,7 @@ import { BG_MAX } from './compose.js';
 import { stepMode } from './steps.js';
 import { busy, idle, fail, ok } from '../../ui/fx.js';
 import { newJobId } from './queue.js';
+import { writePostlog } from './postlog.js';
 import { check, timeStr } from './time.js';
 
 const newSendId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
@@ -218,7 +219,10 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     const forRd = (list) => list.map((r) => (r.dup && r.ok && prevPending.has(r.page) ? { ...r, dup: false } : r));
     const now1 = forRd(results.filter((r) => !waiting.has(r.page)));
     const NONE = { lines: [], failed: null, missing: null };
-    const rdOut = !polls.length || now1.some((r) => r.ok) ? await rd.write({ results: now1, ...rdArgs }) : NONE;   // 只有等結果的 Threads：等結果出來再寫
+    const rdOut0 = !polls.length || now1.some((r) => r.ok) ? await rd.write({ results: now1, ...rdArgs }) : NONE;   // 只有等結果的 Threads：等結果出來再寫
+    // 發文紀錄試算表：臉書送出成功就寫（RD 位置用剛寫入的格子）
+    const logLines = await writePostlog(tb, { results, pageOf: targets.page, link: p.link, title: p.title, msg: p.msg, sentAt, cells: rdOut0.cells || {} });
+    const rdOut = logLines.length ? { ...rdOut0, lines: [...rdOut0.lines, ...logLines] } : rdOut0;
     const timing = { fb: tFb - sentAt, ...(thAll.length ? { th: tTh - tFb } : {}), rd: Date.now() - tTh, total: Date.now() - sentAt };
     const finish = (res, rdx) => {
       const all = [...(job.okBefore || []).filter((o) => !res.some((r) => r.page === o.page)), ...res];
