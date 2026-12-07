@@ -48,7 +48,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/access') return json({ mode: 'admin' });
     if (p === '/fb/me') return json(opts.me || { admin: true, perms: ['view', 'post', 'edit', 'delete'] });
     if (p === '/fb/presets') return json([{ name: '抽獎', body: '留言抽獎！' }]);
-    if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], youtubeSource: opts.youtubeSource, youtubeSources: opts.youtubeSources, ...(opts.taiwanOnly ? { taiwanOnly: true } : {}) });
+    if (p === '/fb/video/settings') return json({ prefixes: ['1118_'], suffixes: opts.suffixes || ['_v2'], reelsTag: '#焦點新聞影音都在TVBS', tags: ['#國際', '#TVBS新聞'], youtubeSource: opts.youtubeSource, youtubeSources: opts.youtubeSources, ...(opts.taiwanOnly ? { taiwanOnly: true } : {}) });
     if (p === '/fb/video/start') {
       const b = JSON.parse(req.postData()); api.start.push(b);
       if (opts.startHold) await opts.startHold;
@@ -714,6 +714,19 @@ test('放待排 2359：只有直式能選；排到今天 23:59；RD 用送出當
   await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('now');
   const opt = settings('111') + ' .pg-mode option[value="q2359"]';
   assert.deepEqual(await page.$eval(opt, (o) => [o.hidden, o.disabled]), [true, true]);
+  // 檔名是 Reels_ 但畫面是橫的：看長寬，不能選
+  await page.setInputFiles('#fileIn', [file('Reels_橫畫面.mp4', 'wide')]);
+  await pickPage(page, '111');
+  await until(async () => /橫式畫面|檔名/.test(await page.textContent(ED + ' .kind-why')));
+  await until(async () => page.$eval(opt, (o) => o.hidden));
+  assert.equal(await page.getAttribute(ED + ' .kind [data-kind=reel]', 'aria-pressed'), 'true', '類型仍照檔名＝Reels');
+  assert.deepEqual(await page.$eval(opt, (o) => [o.hidden, o.disabled]), [true, true]);
+  await page.locator('.vq-item').nth(1).locator('.vq-x, .vq-del, button:has-text("移除")').first().click();
+  // 沒有前綴的直式畫面：可以選
+  await page.setInputFiles('#fileIn', [file('直式畫面.mp4', 'tall')]);
+  await pickPage(page, '111');
+  assert.ok(await until(async () => page.$eval(opt, (o) => !o.hidden && !o.disabled)), '直式畫面可選');
+  await page.locator('.vq-item').nth(1).locator('button:has-text("移除")').first().click();
   // 直式（Shorts_）
   await page.setInputFiles('#fileIn', [file('Shorts_短.mp4', 'tall')]);
   await pickPage(page, '111');
@@ -861,7 +874,7 @@ test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點�
   ];
   const { page, errors } = await newPage('admin', undefined, { jobs });
   await page.waitForSelector('#app:not([hidden])');
-  await page.click('#videoLogOpen');
+  await page.click('#videoTabLog');
   await page.click('#logReload');
   await page.waitForSelector('#logList .log-card');
   assert.equal(await page.locator('#logList .log-card').count(), 2, '一支影片一張卡片');
@@ -984,7 +997,7 @@ test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、
   assert.match(txt, /新聞 IG：已發布．耗時 \d+ 秒．[\d.]+ [MK]B\/秒（封面已套用）/, 'IG 列有耗時與速度');
   assert.equal(await page.getAttribute(ED + ' .up-list a.log-open', 'href'), 'https://www.instagram.com/reel/abc/');
   if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-sent.png' });
-  await page.click('#videoLogOpen'); await page.click('#logReload');
+  await page.click('#videoTabLog'); await page.click('#logReload');
   await page.waitForSelector('#logList .log-card');
   await page.click('#logList .log-head');
   const rows = await page.$$eval('#logList .log-card tbody tr', (t) => t.map((r) => [...r.cells].map((c) => c.textContent)));
@@ -1116,13 +1129,14 @@ test('公司影片：窄版切換頻道、鍵盤加入排序，下載完成後�
 test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨重試失敗的 Instagram 上傳', async () => {
   const youtubeSource = 'https://www.youtube.com/@company/videos';
   const { page, api, errors } = await newPage('admin', { width: 1280, height: 900 }, {
-    ig: IGA, companyYt: true, youtubeSource, failTicket: true, igFail: [{ start: 0, code: 'unauthorized' }],
+    ig: IGA, companyYt: true, youtubeSource, failTicket: true, igFail: [{ start: 0, code: 'unauthorized' }], suffixes: ['_v2', ' 測試'],
   });
   try {
     const catalog = page.locator('#tab-youtube');
     await page.getByRole('tab', { name: 'YouTube 影片' }).click();
-    const card = catalog.locator('.yt-card').filter({ hasText: '公司影片測試' });
+    const card = catalog.locator('.yt-card').filter({ hasText: '公司影片' });
     await card.waitFor();
+    assert.equal(await card.locator('.yt-title').textContent(), '公司影片', '卡片片名依管理頁後綴去尾巴');
     assert.deepEqual(await catalog.evaluate(() => window.companySources), [youtubeSource]);
     assert.equal(await catalog.locator('.yt-card').count(), 3);
     assert.equal(await catalog.locator('.yt-catalog').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length), 3);
@@ -1145,6 +1159,7 @@ test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨�
     const editor = page.locator(ED);
     await editor.waitFor();
     assert.equal(await page.evaluate(() => window.companyDownloadRequests), 2);
+    assert.equal(await editor.locator('.title').inputValue(), '公司影片', '發佈列表標題也去掉後綴');
     await editor.locator('input[data-page="111"]').check();
     await editor.locator('input[data-page="ig:111"]').check();
 
@@ -1163,6 +1178,42 @@ test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨�
   } finally { await page.close(); }
 });
 
+test('橫式內文：【標題】／小編文／hashtag；切 Reels 小編文搬到標題上方；Facebook 與 Instagram 各一列', async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('立法院三讀.mp4', 'wide'));
+  await page.waitForSelector(ED);
+  await until(async () => (await page.getAttribute(ED + ' .kind [data-kind=video]', 'aria-pressed')) === 'true');
+  assert.equal(await msg(page), '【立法院三讀】\n');
+  await page.click(ED + ' .tag[data-tag="#國際"]');
+  assert.equal(await msg(page), '【立法院三讀】\n\n#國際');
+  await page.fill(ED + ' .msg', '【立法院三讀】\n小編文\n#國際');
+  await page.click(ED + ' .tag[data-tag="#TVBS新聞"]');
+  await page.fill(ED + ' .lic', '畫面：A台');
+  await page.dispatchEvent(ED + ' .lic', 'input');
+  assert.equal(await msg(page), '【立法院三讀】\n小編文\n#國際 #TVBS新聞\n畫面：A台');
+  // Facebook 與 Instagram 分兩列
+  const rows = await page.$$eval(ED + ' .pg-row:not([hidden])', (l) => l.map((r) => [r.querySelector('.pg-row-lbl').textContent, [...r.querySelectorAll('.pg-nm')].map((x) => x.textContent.trim())]));
+  assert.deepEqual(rows, [['Facebook', ['新聞', '娛樂']], ['Instagram', ['新聞 IG']]]);
+  const [fbY, igY] = await page.$$eval(ED + ' .pg-row', (l) => l.map((r) => r.getBoundingClientRect().top));
+  assert.ok(igY > fbY, 'IG 在 Facebook 下一列');
+  if (SHOT) await page.locator(ED).screenshot({ path: SHOT + '/fbvideo-rows-video.png' });
+  // 切 Reels：小編文搬到標題上方
+  await page.click(ED + ' .kind [data-kind=reel]');
+  assert.equal(await msg(page), '小編文\n【立法院三讀】\n#國際 #TVBS新聞\n畫面：A台');
+  await page.click(ED + ' .kind [data-kind=video]');
+  assert.equal(await msg(page), '【立法院三讀】\n小編文\n#國際 #TVBS新聞\n畫面：A台');
+  // 沒寫小編文：送出不留空行
+  await page.fill(ED + ' .msg', '【立法院三讀】\n\n#國際');
+  await pickPage(page, '111');
+  await until(async () => /已上傳/.test(await page.textContent('.vq-meta')), 10000);
+  await page.click('#sendBtn');
+  await until(() => api.publish.length === 1, 10000);
+  assert.equal(api.publish[0].description, '【立法院三讀】\n#國際');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發佈列表', async () => {
   const { page, errors } = await newPage('admin', undefined, { companyYt: true, youtubeSources: [] });
   try {
@@ -1170,9 +1221,16 @@ test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發�
     await page.getByText('尚未設定公司頻道。', { exact: false }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.companySources), []);
     await page.getByRole('tab', { name: '發佈列表' }).click();
-    await page.getByRole('button', { name: '送出紀錄' }).click();
-    await page.getByRole('button', { name: '返回發佈列表' }).click();
+    // 送出紀錄是第三個分頁，與 YouTube 影片／發佈列表並列
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['YouTube 影片', '發佈列表', '送出紀錄']);
+    await page.getByRole('tab', { name: '送出紀錄' }).click();
+    assert.equal(await page.getByRole('tab', { name: '送出紀錄' }).getAttribute('aria-selected'), 'true');
+    assert.equal(await page.isVisible('#tab-log'), true);
+    assert.equal(await page.isVisible('#tab-new'), false);
+    assert.equal(await page.isVisible('#foot'), false);
+    await page.getByRole('tab', { name: '發佈列表' }).click();
     await page.getByRole('button', { name: '＋ 加影片' }).waitFor();
+    assert.equal(await page.isVisible('#tab-log'), false);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

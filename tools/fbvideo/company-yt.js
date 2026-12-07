@@ -76,7 +76,7 @@ function helperMessage(error, fallback) {
   return error?.message || fallback;
 }
 
-export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, onActive = () => {} }) {
+export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, onActive = () => {}, cleanTitle = (t) => t }) {
   const $ = (id) => document.getElementById('companyYt' + id);
   const bar = $('Bar'), source = $('Source'), load = $('Load'), sourceNote = $('Note'), catalog = $('Videos');
   const pending = $('Jobs');
@@ -228,7 +228,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
         badge.setAttribute('aria-label', '片長 ' + badge.textContent);
         media.append(badge);
       }
-      const heading = text('h2', title, 'yt-title');
+      const heading = text('h2', cleanTitle(title) || title, 'yt-title');   // 卡片顯示去掉管理頁設定的後綴
       heading.id = 'yt-title-' + id;
       const info = text('div', '', 'yt-card-info');
       info.append(heading);

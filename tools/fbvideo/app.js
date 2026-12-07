@@ -6,7 +6,7 @@
 // 工具內切換一律用 hidden，不重建畫面。
 import { tb } from '../../sdk/toolbox.js';
 import { initConnPill } from '../../ui/connpill.js';
-import { autoKind, rdText, rdTextQ, routeOf } from './rules.js';
+import { autoKind, rdText, rdTextQ, routeOf, titleFromSource } from './rules.js';
 import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
 import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt, failureTime } from './util.js';
@@ -41,7 +41,7 @@ function setCompanyPreparing(active) {
 // ===== 分頁 =====
 function showTab(name) {
   for (const t of $('tabs').querySelectorAll('[data-tab]')) {
-    const on = t.dataset.tab === (name === 'log' ? 'new' : name);
+    const on = t.dataset.tab === name;
     t.classList.toggle('is-on', on); t.setAttribute('aria-selected', String(on));
   }
   for (const pane of ['new', 'youtube', 'log']) $('tab-' + pane).hidden = pane !== name;
@@ -50,8 +50,6 @@ function showTab(name) {
   document.dispatchEvent(new CustomEvent('fbvideo:tab', { detail: name }));
 }
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
-$('videoLogOpen').addEventListener('click', () => showTab('log'));
-$('videoLogBack').addEventListener('click', () => showTab('new'));
 
 // ===== 啟動：權限同排程發布 =====
 // 骨架收掉：ok＝能用（顯示內容），否則顯示停用卡片
@@ -190,7 +188,8 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
   if (!Array.isArray(destinations) || destinations.some((id) => !allowed.has(id))) {
     throw new Error('所選平台已無法使用，請重新勾選。');
   }
-  const sourceTitle = String(title || '').replace(/\s+/g, ' ').trim();
+  const raw = String(title || '').replace(/\s+/g, ' ').trim();
+  const sourceTitle = titleFromSource(raw, S.settings) || raw;   // 依管理頁「影片設定」後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
   const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false });
   v.igDraft = { ref: newId(), caption: v.ed.descriptionText(), jobs: [] };
   const pages = [...new Set(destinations)].map((page) => ({ page, cross: [] }));
@@ -995,6 +994,7 @@ updateFoot();
 
 initCompanyYt({
   tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
+  cleanTitle: (t) => titleFromSource(t, S.settings),
   getCompanySources: () => Array.isArray(S.settings.youtubeSources)
     ? S.settings.youtubeSources.filter(({ enabled }) => enabled)
     : S.settings.youtubeSource ? [{ name: '公司 YouTube', url: S.settings.youtubeSource }] : [],

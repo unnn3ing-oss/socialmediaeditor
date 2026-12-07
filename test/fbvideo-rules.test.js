@@ -87,3 +87,47 @@ test('routeOf：直式 3～90 秒走 Reels，其他（超過 90 秒、不到 3 �
   assert.match(routeText('reel', 120), /超過 90 秒/);
   assert.equal(routeText('reel', 30), '上傳方式：Reels');
 });
+
+test('YouTube 片名：依管理頁後綴去尾巴，空白差異不影響；整個都是後綴就不去', async () => {
+  const { titleFromSource } = await load();
+  const st = { suffixes: ['｜TVBS新聞 @TVBSNEWS01'] };
+  assert.equal(titleFromSource('立法院三讀通過｜TVBS新聞 @TVBSNEWS01', st), '立法院三讀通過');
+  assert.equal(titleFromSource('立法院三讀通過 ｜TVBS新聞  @TVBSNEWS01 ', st), '立法院三讀通過');
+  assert.equal(titleFromSource('立法院三讀通過｜tvbs新聞 @tvbsnews01', st), '立法院三讀通過');
+  assert.equal(titleFromSource('沒有後綴', st), '沒有後綴');
+  assert.equal(titleFromSource('｜TVBS新聞 @TVBSNEWS01', st), '｜TVBS新聞 @TVBSNEWS01');
+  assert.equal(titleFromSource('1118_不去前綴', { prefixes: ['1118_'], suffixes: [] }), '1118_不去前綴');
+});
+
+test('橫式排法：【標題】／小編文／hashtag／授權；送出去掉空的小編文行', async () => {
+  const { defaultText, setTitle, toggleTag, tagsIn, setLicense, stripLead, stripEmptyLead } = await load();
+  assert.equal(defaultText('標', '#t', '授權', 'video'), '【標】\n\n#t\n授權');
+  assert.equal(setTitle('', '新', 'video'), '【新】\n');
+  assert.equal(setTitle('【舊】\n小編\n#t', '新', 'video'), '【新】\n小編\n#t');
+  assert.equal(setTitle('只有小編文', '新', 'video'), '【新】\n只有小編文');
+  let r = toggleTag('【標】\n', '#a', 'video');
+  assert.equal(r.text, '【標】\n\n#a');
+  r = toggleTag('【標】\n小編第一行\n小編第二行', '#a', 'video');
+  assert.equal(r.text, '【標】\n小編第一行\n小編第二行\n#a');
+  r = toggleTag(r.text, '#b', 'video');
+  assert.equal(r.text, '【標】\n小編第一行\n小編第二行\n#a #b');
+  assert.deepEqual(tagsIn(r.text, 'video'), ['#a', '#b']);
+  r = toggleTag('【標】\n小編\n授權', '#a', 'video', '授權');
+  assert.equal(r.text, '【標】\n小編\n#a\n授權', '沒有 hashtag 行：插在授權前');
+  r = setLicense('【標】\n小編\n#a', 'X', '', 'video');
+  assert.equal(r.text, '【標】\n小編\n#a\nX');
+  r = setLicense('【標】\n小編', 'X', '', 'video');
+  assert.equal(r.text, '【標】\n小編\nX');
+  assert.equal(stripEmptyLead(stripLead('【標】\n\n#a')), '【標】\n#a');
+  assert.equal(stripEmptyLead(stripLead('【標】\n小編\n#a')), '【標】\n小編\n#a');
+});
+
+test('切換類型：小編文在標題上下搬動，hashtag／授權不動', async () => {
+  const { relayout } = await load();
+  assert.equal(relayout('小編\n【標】\n#a\n授權', 'video'), '【標】\n小編\n#a\n授權');
+  assert.equal(relayout('\n【標】\n#a', 'video'), '【標】\n\n#a');
+  assert.equal(relayout('【標】\n小編一\n小編二\n#a', 'reel'), '小編一\n小編二\n【標】\n#a');
+  assert.equal(relayout('【標】\n\n#a', 'reel'), '\n【標】\n#a');
+  assert.equal(relayout('【標】\n小編\n授權', 'reel', '授權'), '小編\n【標】\n授權');
+  assert.equal(relayout('沒有標題', 'video'), '沒有標題');
+});
