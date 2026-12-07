@@ -151,3 +151,39 @@ test('管理頁 rd-grid：預設、存取、驗證（from<to、HH:MM）、只給
   const d = await call('/rundown/day', await h('company', true), D());
   assert.deepEqual(d.body.data.range, { from: '07:30', to: '22:00' });
 });
+
+// ---- 改時間後搬移 RD（/rundown/move）----
+const M = (o = {}) => ({ page: 'news', aid: '4050001', from: { date: '2026-12-04', time: '15:00' }, to: { date: '2026-12-05', time: '09:30' }, ...o });
+
+test('rundown/move：轉送 action move（只帶需要的欄位）、回 result、清新舊兩天的讀取快取', async (t) => {
+  const { f, env, h, call } = await setup(t, () => ({ ok: true, result: { ok: true, page: 'news', from: '2026/12!B10', cell: '2026/12!C20', time: '09:30', status: 'insert', addedRow: false, junk: 1 } }));
+  await env.CACHE.put('rd:day:2026-12-04:news', '{"rows":[]}'); await env.CACHE.put('rd:day:2026-12-05:news', '{"rows":[]}'); await env.CACHE.put('rd:day:2026-12-04:ent', '{"rows":[]}');
+  const r = await call('/rundown/move', await h('company', true), M({ extra: 'x', from: { date: '2026-12-04', time: '15:00', x: 1 } }));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.data.result, { ok: true, page: 'news', from: '2026/12!B10', cell: '2026/12!C20', time: '09:30', status: 'insert', addedRow: false });
+  assert.deepEqual(f.calls[0].body, { token: 'rd-token-123456', action: 'move', ...M() });
+  assert.equal(await env.CACHE.get('rd:day:2026-12-04:news'), null);
+  assert.equal(await env.CACHE.get('rd:day:2026-12-05:news'), null);
+  assert.ok(await env.CACHE.get('rd:day:2026-12-04:ent'), '別的粉專不動');
+});
+
+test('rundown/move：RD 沒有這篇 → 200 notFound；找到但失敗 → 200 ok:false 帶原因', async (t) => {
+  const a = await setup(t, () => ({ ok: true, result: { ok: false, page: 'news', error: 'RD 這天沒有這篇', notFound: true } }));
+  assert.deepEqual((await a.call('/rundown/move', await a.h('company', true), M())).body.data.result, { ok: false, page: 'news', notFound: true, error: 'RD 這天沒有這篇' });
+  const b = await setup(t, () => ({ ok: true, result: { ok: false, error: '寫入新時間失敗，已還原：區塊滿了' } }));
+  assert.deepEqual((await b.call('/rundown/move', await b.h('company', true), M())).body.data.result, { ok: false, page: 'news', notFound: false, error: '寫入新時間失敗，已還原：區塊滿了' });
+  const c = await setup(t, () => ({ ok: true }));   // 舊版補丁沒回 result
+  assert.match((await c.call('/rundown/move', await c.h('company', true), M())).body.data.result.error, /補丁/);
+});
+
+test('rundown/move：參數驗證、權限（要能改時間）、未貼補丁 → rundown_nomove', async (t) => {
+  const { f, h, call } = await setup(t, () => ({ ok: false, error: '不支援的動作' }));
+  const H = await h('company', true);
+  for (const b of [M({ page: 'gkk' }), M({ aid: '12345' }), M({ aid: 4050001 }), M({ from: { date: '2026/12/04', time: '15:00' } }), M({ to: { date: '2026-12-05', time: '9:30' } }), M({ to: null })]) {
+    assert.equal((await call('/rundown/move', H, b)).status, 400, JSON.stringify(b));
+  }
+  assert.equal(f.calls.length, 0);
+  assert.equal((await call('/rundown/move', await h('company', false), M())).status, 401);
+  const r = await call('/rundown/move', H, M());
+  assert.equal(r.status, 502); assert.equal(r.body.code, 'rundown_nomove'); assert.match(r.body.error, /rundown-gs-move/);
+});

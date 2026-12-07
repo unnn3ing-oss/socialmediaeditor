@@ -4,6 +4,8 @@
 
 ## 目前進度
 
+- **排程發布改時間自動搬 RD 已併入 main**。已排程列表「改時間」成功後，有文章 ID 且粉專有 RD 區段就把 RD 稿子從舊時間搬到新時間（新後端 `POST /rundown/move`，權限同改時間）；RD 沒有這篇只提示、失敗會還原舊格並提示手動調整，不影響臉書。**需在 Apps Script 貼 `docs/rundown-gs/rdmove.js` 並部署新版本（見 `docs/rundown-gs-move.md`）、部署 Worker 與網站，外掛不升版。** 真實試算表搬移待實測。[交接](docs/handoff/2026-12-07-fbpost-rd-move.md)。
+
 - **排程發布寫入發文紀錄試算表已併入 main**。臉書粉專與 Threads 送出成功即寫一列（序號「工具箱-NNNN」跨月累加，9999 後改 `工具箱-A0001`），含 RD 位置與發文者；Threads 排程發布完成後由後端補貼文連結。Apps Script 建議由另一個帳號建獨立專案並設 `SHEET_ID`／`TOKEN`。**需部署 Apps Script、設定 Worker Secrets `POSTLOG_URL`／`POSTLOG_TOKEN`、部署 Worker 與網站，外掛不升版。** 真實試算表寫入與 Threads `permalink` 待實測。[交接](docs/handoff/2026-12-07-fbpost-postlog-sheet.md)。
 
 - **影片發佈擱置五項已併入 main**。「送出紀錄」改為與「YouTube 影片」「發佈列表」並列的分頁。發佈粉專分成 Facebook、Instagram 兩列。YouTube 片名依管理頁「影片設定」後綴去尾巴（需自行加入「｜TVBS新聞 @TVBSNEWS01」）。橫式內文改為【標題】／小編文／hashtag，切換類型會搬動小編文。放待排 2359 改依影片長寬判斷直式，其餘條件不變。影片發佈瀏覽器測試 34 項通過。**純網站，待發布網站；Worker 與外掛不需更新。** [交接](docs/handoff/2026-12-07-fbvideo-pending-five.md)。
