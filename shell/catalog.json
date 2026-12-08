@@ -79,7 +79,7 @@
       },
       "icon": "tools/fbpost/icon.svg",
       "thumb": "tools/fbpost/thumb.svg",
-      "entry": "tools/fbpost/index.html?v=503a201e15"
+      "entry": "tools/fbpost/index.html?v=72ac8e837e"
     },
     {
       "id": "fbvideo",
@@ -109,7 +109,7 @@
       },
       "icon": "tools/fbreports/icon.svg",
       "thumb": "tools/fbreports/thumb.svg",
-      "entry": "tools/fbreports/index.html?v=030729ffc6"
+      "entry": "tools/fbreports/index.html?v=90a4f9827e"
     },
     {
       "id": "livereq",

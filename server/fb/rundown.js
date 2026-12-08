@@ -26,7 +26,8 @@ export function rundownBody(body) {
   for (const e of list) {
     if (!e || !PAGES.includes(e.page) || !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || !/^\d{2}:\d{2}$/.test(e.time)) return null;
     if (typeof e.text !== 'string' || !e.text.trim() || e.text.length > 100 || /[\r\n]/.test(e.text)) return null;
-    if (e.style !== undefined && e.style !== 'video') return null;
+    // style 'hot'／'ad'：排程發布的發文類型（熱文黑 #000000、業配洋紅 #ff00ff，都粗體 Arial；見 docs/rundown-gs-video-style.md）
+    if (e.style !== undefined && !['video', 'hot', 'ad'].includes(e.style)) return null;
     // style 'video'：影片發布（純影／Reels）→ Apps Script 套綠色 #38761d、粗體；所有 RD 寫入都置中（見 docs/rundown-gs-video-style.md）
     // slot：影片草稿（'draft'）／被多文的粉專（'cross'）→ 不照時間插入，改填今天欄右邊的預留格（見 docs/rundown-gs-draft-slot.md）
     //   'q2359'＝放待排 2359（直式；今天欄右邊第 3～10 欄藍色粗體 2359 下的 reels/）

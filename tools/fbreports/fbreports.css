@@ -214,7 +214,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .st-chip:empty { display: none; }
 .st-state { margin-left: auto; text-align: right; }
 .st-p { display: inline-flex; align-items: center; gap: var(--space-micro); height: 32px; padding: 0 var(--space-snug); border-radius: 999px; font-weight: 700; font-size: var(--fs-sm); }
-.p-ok { background: var(--fill); color: var(--text); } .p-up { background: var(--accent-soft); color: var(--accent-strong); } .p-down { background: var(--warn-bg); color: var(--warn-text); }
+.p-ok { background: var(--fill); color: var(--text); } .p-pos { background: var(--bad-bg); color: var(--bad-text); } .p-neg { background: var(--ok-bg); color: var(--ok-text); } .p-up { background: var(--accent-soft); color: var(--accent-strong); } .p-down { background: var(--warn-bg); color: var(--warn-text); }
 .st-state small { display: block; color: var(--muted); font-size: var(--fs-xs); margin-top: var(--space-micro); }
 .st-bars { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 150px; padding: 10px 6px 0; background: #f7f9fc; border: 1px solid var(--line); border-radius: 12px; margin-top: 14px; }
 .st-chart-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-tight) var(--space-default); margin-block: var(--space-default); }
@@ -274,8 +274,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .st-point-tip span { font-size: var(--fs-md); font-weight: 700; }
 .st-point-tip small { opacity: .8; }
 .st-week { justify-self: start; margin-top: var(--space-tight); padding: 0 var(--space-tight); border-radius: 999px; font-style: normal; font-size: var(--fs-xs); line-height: 24px; background: rgba(255, 255, 255, .16); color: var(--surface); }
-.st-week.w-up { background: var(--accent-soft); color: var(--accent-strong); }
-.st-week.w-down { background: var(--warn-bg); color: var(--warn-text); }
+.st-week.w-pos { background: var(--bad-bg); color: var(--bad-text); }
+.st-week.w-neg { background: var(--ok-bg); color: var(--ok-text); }
 .st-point-tip.is-below { transform: translate(-50%, var(--space-tight)); }
 .st-point-tip[data-edge="start"] { transform: translate(-12px, calc(-100% - var(--space-tight))); }
 .st-point-tip[data-edge="end"] { transform: translate(calc(-100% + 12px), calc(-100% - var(--space-tight))); }

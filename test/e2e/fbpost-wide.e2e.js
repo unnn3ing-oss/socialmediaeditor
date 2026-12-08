@@ -43,6 +43,7 @@ async function open(viewport, opts = {}) {
     if (p === '/rundown/day') { (opts.rdCalls || []).push(req.postDataJSON()); return opts.rd ? json(opts.rd) : r.fulfill({ status: 502, headers: CORS, json: { ok: false, code: 'rundown_noread', error: 'RD 讀取尚未設定' } }); }
     if (p === '/fb/scheduled' && opts.sched) return json(opts.sched);
     if (p === '/fb/scheduled') return json([{ id: '111_7', message: '排好的貼文'.repeat(8), at: soon, picture: 'data:image/png;base64,' + fakeAsset().toString('base64'), comment: 'pending' }]);
+    if (p === '/fb/drafts') return json({ items: [], next: null });
     if (p === '/fb/published') return json({ items: [{ id: '111_5', message: '已發的貼文', time: new Date().toISOString(), picture: null, url: 'https://www.facebook.com/111/posts/5', comment: 'done' }], next: null });
     if (p === '/fb/presets') return json([]);
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });

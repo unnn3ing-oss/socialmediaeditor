@@ -271,7 +271,8 @@ function weekPill(x, d) {
   if (!week) return '';
   if (x.views == null || x.min === 0) return `<em class="st-week">近 7 日 ${num(week)}</em>`;
   const b = baseline(x.views, week);
-  return `<em class="st-week w-${b.tone}">近 7 日 ${num(week)}・${sign(b.d)}</em>`;
+  const p = Math.round(b.d * 100);   // 台股習慣：正紅負綠，依顯示的百分比正負（±0% 不上色）
+  return `<em class="st-week${p > 0 ? ' w-pos' : p < 0 ? ' w-neg' : ''}">近 7 日 ${num(week)}・${sign(b.d)}</em>`;
 }
 function showRtPoint(index) {
   const d = T.rtPlotData;
@@ -410,7 +411,8 @@ function renderRt() {
     `<span title="${hr.full ? '整點到現在' : 'GA4 即時報表回傳的分鐘不到整點，從最早那分鐘算'}">${esc(span)} 累計 <b>${hourPv == null ? '—' : approx + num(hourPv)}</b> PV</span>`;
   // 懸浮卡：和近 7 日此時均值比（圖上的虛線與深淺是和近 30 分平均比）
   const week = selected ? null : baseline(k.pv, base);
-  $('rtState').innerHTML = week ? `<span class="st-p p-${week.tone}" title="近 7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）">${week.tone === 'up' ? '▲ ' : week.tone === 'down' ? '▼ ' : ''}近 7 日 ${sign(week.d)}</span>`
+  const wp = week ? Math.round(week.d * 100) : 0;   // 正紅負綠（台股習慣），依顯示的百分比正負
+  $('rtState').innerHTML = week ? `<span class="st-p ${wp > 0 ? 'p-pos' : wp < 0 ? 'p-neg' : 'p-ok'}" title="近 7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）">${wp > 0 ? '▲ ' : wp < 0 ? '▼ ' : ''}近 7 日 ${sign(week.d)}</span>`
     : `<span class="st-p p-ok">${selected ? '近 7 日：無來源均值' : '近 7 日：尚無均值'}</span>`;
   renderRtChart(T.rtPlotData);
   renderRtTop();

@@ -392,6 +392,7 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.equal(await page.locator('#rtSrc .st-sc').count(), 5);
   assert.match(await page.textContent('#rtSrc .c-social'), /~1,586.*FB 61%/s);
   assert.match(await page.textContent('#rtState'), /近 7 日 −15%/);
+  assert.match(await page.locator('#rtState .st-p').getAttribute('class'), /\bp-neg\b/, '負值綠色');
   assert.match(await page.locator('#rtState .st-p').getAttribute('title'), /2,704 PV／分/);
   // 現在狀態快報暫時移除；上一分鐘改成浮在圖左側的懸浮卡
   assert.equal(await page.locator('#rtHero').isVisible(), true);
@@ -430,6 +431,9 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   await point.press('End');
   await point.press('ArrowLeft');
   assert.match(await page.textContent('#rtFoot .st-week'), /^近 7 日 [\d,]+・[+−]\d+%$/);
+  const wk = page.locator('#rtFoot .st-week');
+  const pct = Number((await wk.textContent()).match(/([+−])(\d+)%$/).slice(1).join('').replace('−', '-'));
+  assert.equal(await wk.getAttribute('class'), 'st-week' + (pct > 0 ? ' w-pos' : pct < 0 ? ' w-neg' : ''), '近 7 日正紅負綠');
   assert.equal(await page.locator('#rtHero').evaluate((el) => el.classList.contains('is-away')), false);
   assert.match(await page.textContent('#rtTop'), /台北耶誕季開跑/);
   if (SHOT) {
@@ -662,7 +666,8 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-todo b').allInnerTexts(), ['娛樂'], '熱門文章標出還沒發的粉專');
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-planned b').allInnerTexts(), ['少康 21:30'], 'RD 已排的另外標');
   const [todoBox, rdBox] = await Promise.all(['.al-todo', '.al-planned'].map((s) => page.locator('#rtTop .al-card').first().locator(s).boundingBox()));
-  assert.ok(Math.abs(todoBox.y - rdBox.y) < 2 && rdBox.x > todoBox.x && Math.abs(todoBox.width - rdBox.width) < 2, '還沒發、RD 已排同一行、各占一半');
+  assert.ok(Math.abs(todoBox.y - rdBox.y) < 2 && rdBox.x > todoBox.x + todoBox.width, '還沒發、RD 已排同一行，RD 接在後面');
+  assert.ok((await page.locator('#rtTop .al-card').first().locator('.al-pages').boundingBox()).height < 40, '還沒發不換成兩行（放不下就橫向捲動）');
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-act > *').allInnerTexts(), ['立即發文（1）', '原文'], '動作鈕在趨勢卡下方');
   // 粉專導流膠囊：近 5 分平均 42 PV／分 × 今天新聞占比 35%；頭貼只收 https，其他退回首字
   const pill = page.locator('#rtTop .al-card').first().locator('.al-story .al-share-pill');

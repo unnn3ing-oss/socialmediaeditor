@@ -29,7 +29,12 @@ export function articleId(url) {
   return m ? m[1] : '';
 }
 
-export const rdText = (id, slug, mode) => `${id}/${mode === 'text' ? '文字' : '圖文'}/${slug}`;
+// 發文類型（排入 RD 後方的切換鈕）：default＝照原本；hot＝熱文（RD 黑色粗體 Arial）；ad＝業配（RD 洋紅 #ff00ff 粗體 Arial）
+export const RD_KINDS = [['default', '預設'], ['hot', '熱文'], ['ad', '業配']];
+export const nextKind = (k) => RD_KINDS[(RD_KINDS.findIndex(([x]) => x === k) + 1) % RD_KINDS.length][0];
+// 熱文、業配都不分圖文、不需要文章 ID：`熱文/SLUG`、`業配/業配名稱`（SLUG 框填業配名稱）
+export const rdNeedsId = (kind) => kind !== 'hot' && kind !== 'ad';
+export const rdText = (id, slug, mode, kind = 'default') => kind === 'hot' ? `熱文/${slug}` : kind === 'ad' ? `業配/${slug}` : `${id}/${mode === 'text' ? '文字' : '圖文'}/${slug}`;
 
 // 送給後端的 RD 筆數：同一筆（區段＋日期＋時間＋文字都一樣）只寫一次；後端一次最多 10 筆，超過就分批
 export function rdBatches(entries, size = 10) {

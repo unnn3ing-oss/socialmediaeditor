@@ -1,4 +1,4 @@
-import { articleId, slugOf, rdText } from './slug.js';
+import { articleId, slugOf, rdText, rdNeedsId } from './slug.js';
 // 寬版左欄「RD 狀態」：讀 RD 某天某粉專區段，每 5 分鐘一列，空檔留空列（2026-12-04）
 // 資料：POST /rundown/day → { rows:[{t,text}], range:{from,to} }；規則在 rdgrid.js（純函式）
 // 讀取時機：打開、切粉專／日期、按「重新讀取」（fresh）、每 5 分鐘、送出寫 RD 後（fbpost:rd-written）
@@ -88,7 +88,8 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   function draftText() {
     const id = articleId($('link').value);
     const slug = slugOf($('rdSlug').value, $('title').value);
-    return id && slug ? rdText(id, slug, mode()) : '待補文章網址或 SLUG';
+    const kind = $('rdKind')?.dataset.kind || 'default';
+    return (id || !rdNeedsId(kind)) && slug ? rdText(id, slug, mode(), kind) : '待補文章網址或 SLUG';
   }
 
   function row(slot, item) {
@@ -233,6 +234,7 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
     if (current) current.textContent = draftText();
   };
   for (const id of ['link', 'rdSlug', 'title']) $(id).addEventListener('input', refreshPreview);
+  document.addEventListener('fbpost:rd-kind', refreshPreview);
   document.addEventListener('fbpost:draft-change', refreshPreview);
   document.addEventListener('fbpost:targets-change', refreshPreview);
   // 每 5 分鐘重讀；分頁在背景時不讀，回來時超過 5 分鐘就讀

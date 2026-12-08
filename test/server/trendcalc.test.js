@@ -17,6 +17,8 @@ test('articleId：新聞數字 ID、去 utm、解臉書轉址、其他網域、�
   assert.equal(articleId('https://news.tvbs.com.tw/politics/4046330?utm_source=fb'), '4046330');
   assert.equal(articleId('https://l.facebook.com/l.php?u=https%3A%2F%2Fnews.tvbs.com.tw%2Fworld%2F4053093%3Futm_medium%3Dx&h=AT1'), '4053093');
   assert.equal(articleId('https://supertaste.tvbs.com.tw/food/123/?utm_campaign=a'), 'supertaste.tvbs.com.tw/food/123');
+  assert.equal(articleId('https://news.tvbs.com.tw/entertainment/variety/4062309'), '4062309', '兩層分類也取最後的數字');
+  assert.equal(articleId('https://news.tvbs.com.tw/4062309'), 'news.tvbs.com.tw/4062309', '沒有分類不算文章');
   assert.equal(articleId('abc'), '');
   assert.equal(articleId('javascript:alert(1)'), '');
   assert.equal(unwrapFb('https://example.com/a'), 'https://example.com/a');

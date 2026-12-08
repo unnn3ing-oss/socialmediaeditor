@@ -15,10 +15,11 @@
 .al-list .al-card { padding:var(--space-snug); }
 .as-up { color:var(--bad-text); }
 .as-down { color:var(--ok-text); }
-.al-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(130px,.66fr) 200px; grid-template-areas:"story compare heat" "foot compare act"; gap:var(--space-tight) var(--space-default); align-items:start; }
+/* 每張卡同尺寸、各資訊固定位置：標題固定兩行高、還沒發｜RD 已排固定一行（橫跨到立即發文左邊，放不下可橫向捲動） */
+.al-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(130px,.66fr) 200px; grid-template-areas:"story compare heat" "foot foot act"; gap:var(--space-tight) var(--space-default); align-items:start; }
 .al-story { grid-area:story; display:flex; gap:var(--space-snug); min-width:0; }
 .al-story img { flex:none; width:80px; aspect-ratio:1; object-fit:cover; border-radius:var(--space-tight); }
-.al-story h3 { margin:var(--space-micro) 0; font-size:var(--fs-md); overflow-wrap:anywhere; }
+.al-story h3 { margin:var(--space-micro) 0; font-size:var(--fs-md); overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; min-height:2lh; }
 .al-meta { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-tight); color:var(--muted); font-size:var(--fs-xs); }
 .al-category { color:var(--accent-strong); background:var(--accent-soft); border-radius:var(--radius-control); padding-inline:var(--space-tight); }
 .al-compare { grid-area:compare; display:grid; gap:var(--space-micro); align-self:center; }
@@ -43,24 +44,23 @@
 .al-scale { display:flex; gap:var(--space-micro); }
 .al-scale i { width:20px; height:4px; border-radius:var(--radius-control); background:var(--line-strong); }
 .al-scale .on { background:var(--heat-color,var(--accent)); }
-.al-footer { grid-area:foot; display:flex; align-items:center; justify-content:space-between; gap:var(--space-tight); flex-wrap:wrap; }
+.al-footer { grid-area:foot; display:flex; align-items:center; gap:var(--space-tight); min-width:0; align-self:center; }
 /* 動作鈕放在右側趨勢卡下方；左邊（foot）只放還沒發、RD 已排、粉專占比 */
 .al-act { grid-area:act; display:flex; gap:var(--space-tight); }
 .al-act > .btn { white-space:nowrap; }
 .al-act > .btn-primary { flex:1; padding-inline:var(--space-tight); }
 .al-act > a { margin-inline-start:auto; }
-.al-pages { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:var(--space-tight) var(--space-default); flex:1 1 100%; max-width:100%; }   /* 還沒發｜RD 已排 同一行、各占一半 */
-.al-pages.with-pic { padding-inline-start:calc(80px + var(--space-snug)); }
+.al-pages { display:flex; flex-wrap:nowrap; align-items:center; min-height:30px; gap:var(--space-default); flex:1 1 auto; min-width:0; overflow-x:auto; scrollbar-width:thin; }   /* 還沒發 → RD 已排 同一行不換行 */
 .al-footer > a { margin-inline-start:auto; }
-.al-todo { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); margin:0; font-size:var(--fs-xs); }
+.al-todo { display:flex; flex-wrap:nowrap; flex:none; align-items:center; gap:var(--space-micro); margin:0; font-size:var(--fs-xs); white-space:nowrap; }
 .al-todo > span { color:var(--warn-text); font-weight:700; margin-inline-end:var(--space-micro); }
 .al-todo > b { padding:var(--space-micro) var(--space-tight); border-radius:999px; background:var(--warn-bg); border:1px solid var(--warn-line); color:var(--warn-text); }
 .al-todo.is-done { color:var(--muted); }
-.al-planned { grid-column:2; display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); margin:0; font-size:var(--fs-xs); color:var(--muted); }
+.al-planned { display:flex; flex-wrap:nowrap; flex:none; align-items:center; gap:var(--space-micro); margin:0; font-size:var(--fs-xs); color:var(--muted); white-space:nowrap; }
 .al-planned > span { font-weight:700; margin-inline-end:var(--space-micro); }
 .al-planned > b { font-weight:400; padding:var(--space-micro) var(--space-tight); border-radius:999px; border:1px dashed var(--line); }
-.al-share { display:flex; flex-wrap:wrap; gap:var(--space-micro); margin-top:var(--space-tight); }
-.al-share-pill { display:inline-flex; align-items:center; gap:var(--space-micro); padding:2px var(--space-tight) 2px 2px; border-radius:999px; background:var(--accent-soft); font-size:var(--fs-xs); color:var(--text); }
+.al-share { display:flex; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; gap:var(--space-micro); margin-top:var(--space-tight); min-height:24px; }
+.al-share-pill { flex:none; white-space:nowrap; display:inline-flex; align-items:center; gap:var(--space-micro); padding:2px var(--space-tight) 2px 2px; border-radius:999px; background:var(--accent-soft); font-size:var(--fs-xs); color:var(--text); }
 .al-share .al-share-pill :is(img, i) { flex:none; width:20px; height:20px; border-radius:50%; object-fit:cover; }
 .al-share-pill i { display:grid; place-items:center; background:var(--accent); color:var(--surface); font-style:normal; font-size:11px; }
 .al-share-pill b { font-variant-numeric:tabular-nums; }
@@ -117,7 +117,6 @@
   #trTabs button,.analytics-filters :is(input,select,button),.al-act .btn { min-height:44px; }
   .analytics-kpis { grid-template-columns:1fr; }
   .al-card { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"story story" "compare heat" "foot act"; }
-  .al-pages.with-pic { padding-inline-start:var(--space-default); }
 }
 @media(max-width:480px) {
   .al-card { grid-template-columns:1fr; grid-template-areas:"story" "heat" "compare" "foot" "act"; }

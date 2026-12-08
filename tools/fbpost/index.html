@@ -88,6 +88,7 @@
       <div class="seg tabs" role="tablist" aria-label="分頁" id="tabs">
         <button type="button" role="tab" class="is-on" aria-selected="true" data-tab="sched">已排程</button>
         <button type="button" role="tab" aria-selected="false" data-tab="pub">已發佈</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="draft">草稿</button>
       </div>
       <div class="bar ctl" id="ctl-sched">
         <label class="inline">粉專 <select id="schedPage" aria-label="粉專" title="粉專"></select></label>
@@ -100,6 +101,11 @@
         <label class="inline">粉專 <select id="pubPage" aria-label="粉專" title="粉專"></select></label>
         <label class="inline">類型 <select id="pubKind" aria-label="貼文類型" title="貼文類型"><option value="all">全部</option><option value="text">文字</option><option value="photo">相片</option><option value="video">影片</option><option value="reel">Reels</option></select></label>
         <button type="button" class="btn btn-secondary btn-sm" id="pubReload" aria-label="刷新貼文" title="刷新貼文">刷新</button>
+        <div class="seg view-seg" role="group" aria-label="顯示方式"><button type="button" title="列表顯示" aria-label="列表顯示" data-view="list" class="is-on" aria-pressed="true">列表</button><button type="button" title="卡片顯示" aria-label="卡片顯示" data-view="card" aria-pressed="false">卡片</button></div>
+      </div>
+      <div class="bar ctl" id="ctl-draft" hidden>
+        <label class="inline">粉專 <select id="draftPage" aria-label="粉專" title="粉專"></select></label>
+        <button type="button" class="btn btn-secondary btn-sm" id="draftReload" aria-label="刷新草稿" title="刷新草稿">刷新</button>
         <div class="seg view-seg" role="group" aria-label="顯示方式"><button type="button" title="列表顯示" aria-label="列表顯示" data-view="list" class="is-on" aria-pressed="true">列表</button><button type="button" title="卡片顯示" aria-label="卡片顯示" data-view="card" aria-pressed="false">卡片</button></div>
       </div>
     </div>
@@ -119,11 +125,19 @@
       <button type="button" class="btn btn-secondary btn-sm more-btn" id="pubMore" hidden>讀取更多</button>
       <p class="list-end" id="pubEnd" hidden>已經到底了</p>
     </div>
+
+    <div id="tab-draft" hidden>
+      <p class="hint" id="draftHint" role="status"></p>
+      <ul class="list" id="draftList"></ul>
+      <nav class="pager" id="draftPager" aria-label="草稿分頁" hidden><button type="button" class="btn btn-secondary btn-sm" id="draftPrev">‹ 上一頁</button><span id="draftNo" aria-live="polite"></span><button type="button" class="btn btn-secondary btn-sm" id="draftNext">下一頁 ›</button></nav>
+      <button type="button" class="btn btn-secondary btn-sm more-btn" id="draftMore" hidden>讀取更多</button>
+      <p class="list-end" id="draftEnd" hidden>已經到底了</p>
+    </div>
   </section>
   <!-- 滿版三欄（html.wide）：左欄 RD 狀態（內容由別的模組填進 #rdBoardBody）；A 抽屜版面的側邊條與遮罩。窄版／外掛側邊欄一律不顯示 -->
   <aside id="rdBoard" class="rd-board" aria-label="RD 狀態"><div id="rdBoardBody"></div></aside>
   <button type="button" class="wide-rail rail-l" id="railL" aria-expanded="false" aria-controls="rdBoard"><span class="rail-ar" aria-hidden="true">›</span><span class="rail-t">RD 狀態</span><b class="rail-badge" id="rdRailBadge" hidden></b></button>
-  <button type="button" class="wide-rail rail-r" id="railR" aria-expanded="false" aria-controls="listCard"><span class="rail-ar" aria-hidden="true">‹</span><span class="rail-t">已排程／已發佈</span></button>
+  <button type="button" class="wide-rail rail-r" id="railR" aria-expanded="false" aria-controls="listCard"><span class="rail-ar" aria-hidden="true">‹</span><span class="rail-t">已排程／已發佈／草稿</span></button>
   <div class="wide-shade" id="wideShade" hidden></div>
   <button type="button" class="col-grip grip-l" id="gripL" role="separator" aria-orientation="vertical" aria-label="調整 RD 狀態欄寬（左右方向鍵，雙擊恢復）" aria-controls="rdBoard"></button>
   <button type="button" class="col-grip grip-r" id="gripR" role="separator" aria-orientation="vertical" aria-label="調整已排程／已發佈欄寬（左右方向鍵，雙擊恢復）" aria-controls="listCard"></button>
@@ -245,6 +259,7 @@
         <div class="rd">
           <label class="rd-switch"><input type="checkbox" id="rdOn"><span class="track" aria-hidden="true"></span><span class="rd-lbl">排入 RD</span></label>
           <input type="text" id="rdSlug" maxlength="40" placeholder="SLUG（空白＝標題前 4 字）" aria-label="SLUG">
+          <button type="button" class="rd-kind" id="rdKind" data-kind="default" title="發文類型：按一下依序切換 預設→熱文→業配">預設</button>
         </div>
         <button type="button" class="btn btn-secondary clear-btn" id="clearBtn">清空頁面</button>
         <div class="send-wrap" id="sendWrap">

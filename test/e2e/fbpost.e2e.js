@@ -55,6 +55,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
     if (p === '/fb/scheduled' && opts.sched) return json(opts.sched);
     if (p === '/fb/scheduled') return json([{ id: '111_7', message: '排好的貼文'.repeat(20), at: soon, picture: 'data:image/png;base64,' + fakeAsset().toString('base64'), comment: 'pending' }]);
     if (p === '/staff/me/notices' && opts.notices) { api.noticeCalls = (api.noticeCalls || 0) + 1; return json(typeof opts.notices === 'function' ? opts.notices() : opts.notices); }
+    if (p === '/fb/drafts') return json({ items: opts.drafts || [{ id: '111_9', message: '還沒發的草稿', time: new Date().toISOString(), picture: null, kind: 'text' }], next: null });
     if (p === '/fb/published') api.pubPages = [...(api.pubPages || []), u.searchParams.get('page')];
     if (p === '/fb/comment/retry') { api.retries.push(JSON.parse(req.postData() || '{}')); return opts.retryFail ? json({ ok: false, code: 'bad_request', error: '沒有失敗的留言' }, 400) : json({ ok: true }); }
     if (p === '/fb/published' && opts.pubFn) return json(opts.pubFn(u));
@@ -259,7 +260,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   await page.waitForSelector('#fbpostApp:not([hidden])');
   assert.equal(await page.locator('#fbpostOff').isVisible(), false);
   assert.match(await page.textContent('#connTip'), /測試模式（僅管理員可用）/);
-  assert.deepEqual(await page.locator('#tabs [data-tab]').allTextContents(), ['已排程', '已發佈']);
+  assert.deepEqual(await page.locator('#tabs [data-tab]').allTextContents(), ['已排程', '已發佈', '草稿']);
   assert.equal(await page.isVisible('#tab-sched'), true, '預設是已排程');
   assert.equal(await page.isHidden('#postDlg'), true);
 
@@ -393,6 +394,15 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   await page.waitForFunction((n) => document.querySelectorAll('#schedList li').length === n, liBefore - 1);
   assert.deepEqual(api.cancels, [{ page: '111' }]);
 
+  // 草稿：第三個分頁，列出未發布貼文（只看不操作）
+  assert.deepEqual(await page.$$eval('#tabs [data-tab]', (b) => b.map((x) => x.textContent)), ['已排程', '已發佈', '草稿']);
+  await page.click('#tabs [data-tab=draft]');
+  await page.waitForSelector('#draftList li');
+  assert.match(await page.textContent('#draftList li'), /還沒發的草稿/);
+  assert.equal(await page.isVisible('#ctl-draft'), true);
+  assert.equal(await page.isVisible('#tab-sched'), false);
+  assert.deepEqual(await page.$$eval('#tabs [data-tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'false', 'true'], '草稿分頁選取');
+  if (SHOT) { await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOT, 'fbpost-draft-desktop.png') }); }
   // 已發佈
   await page.click('#tabs [data-tab=pub]');
   await page.click('#pubReload');
@@ -504,6 +514,42 @@ test('排入 RD：開關記住、SLUG 留空取標題（斜線後前 4 字）、
   await page.click('#sendBtn');
   for (let i = 0; i < 50 && api.rundown.length < 3; i++) await page.waitForTimeout(100);
   assert.equal(api.rundown[2].entries[0].text, '4051394/文字/純文字');
+  // 發文類型：預設 → 熱文 → 業配 → 預設；熱文不需要文章 ID、帶 style hot；業配帶 style ad；送出後回到預設
+  await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0');
+  assert.equal(await page.textContent('#rdKind'), '預設');
+  await page.click('#modeSeg [data-mode=image]').catch(() => {});
+  await page.click('#rdKind');
+  assert.equal(await page.textContent('#rdKind'), '熱文');
+  assert.equal(await page.$eval('#rdKind', (e) => { const c = getComputedStyle(e); return [c.color, c.fontWeight, c.fontFamily.split(',')[0].replace(/"/g, '')].join('|'); }), 'rgb(0, 0, 0)|700|Arial');
+  await page.fill('#link', 'https://news.tvbs.com.tw/entertainment/variety/4062309');   // 第 1 則留言仍要網址；RD 文字不帶 ID
+  await setTitle(page, '熱文測試');
+  await page.fill('#msg', 'm');
+  await page.click(chip(111) + ' .chip-l');
+  await page.fill('#rdSlug', '熱文');
+  await withPhoto(page);
+  await page.click('#sendBtn');
+  for (let i = 0; i < 50 && api.rundown.length < 4; i++) await page.waitForTimeout(100);
+  assert.ok(api.rundown[3], '熱文寫入 RD');
+  assert.equal(api.rundown[3].entries[0].style, 'hot');
+  assert.equal(api.rundown[3].entries[0].text, '熱文/熱文', '熱文寫「熱文/SLUG」，不分圖文、不帶文章 ID');
+  await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0');
+  assert.equal(await page.textContent('#rdKind'), '預設', '送出後回到預設');
+  await page.click('#rdKind'); await page.click('#rdKind');
+  assert.equal(await page.textContent('#rdKind'), '業配');
+  assert.equal(await page.$eval('#rdKind', (e) => getComputedStyle(e).color), 'rgb(255, 0, 255)');
+  assert.match(await page.getAttribute('#rdSlug', 'placeholder'), /^業配名稱/);
+  await page.fill('#link', 'https://news.tvbs.com.tw/sports/4051394');
+  await setTitle(page, '業配測試');
+  await page.fill('#msg', 'm');
+  await page.click(chip(111) + ' .chip-l');
+  await page.fill('#rdSlug', '某品牌');
+  await withPhoto(page);
+  await page.click('#sendBtn');
+  for (let i = 0; i < 50 && api.rundown.length < 5; i++) await page.waitForTimeout(100);
+  assert.equal(api.rundown[4].entries[0].style, 'ad');
+  assert.equal(api.rundown[4].entries[0].text, '業配/某品牌', '業配寫「業配/業配名稱」，不帶文章 ID');
+  await page.click('#rdKind'); await page.click('#rdKind'); await page.click('#rdKind');
+  assert.equal(await page.textContent('#rdKind'), '預設', '再按回到預設');
   // 重新整理後開關還記得
   await page.reload();
   await openPost(page);

@@ -36,6 +36,7 @@ async function newPage(viewport = { width: 1280, height: 900 }, { threads = [{ i
     if (p === '/fb/post') { api.fb.push(req.postData() || ''); const t = JSON.parse(/name="targets"\r\n\r\n([^\r]*)\r\n/.exec(req.postData())[1]); return json({ results: t.map((x) => ({ page: x.page, ok: true, postId: x.page + '_9', scheduled: false, comment: 'done' })) }); }
     if (p === '/rundown') { const b = JSON.parse(req.postData() || '{}'); api.rd.push(b); return json({ results: (b.entries || []).map((e) => ({ ok: true, page: e.page, time: e.time, cell: 'AE1370', how: '插入' })) }); }
     if (p === '/fb/scheduled') return json([]);
+    if (p === '/fb/drafts') return json({ items: [], next: null });
     if (p === '/fb/published') return json({ items: [], next: null });
     if (p === '/fb/presets') return json([]);
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });

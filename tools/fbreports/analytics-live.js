@@ -66,7 +66,7 @@ export function cardHtml(o) {
       <b class="al-heat-name">${esc(o.heatName)}</b>
       ${o.level ? `<div class="al-scale" aria-hidden="true">${heatNames.map((_, i) => `<i${i < o.level ? ' class="on"' : ''}></i>`).join('')}</div>` : ''}
     </div>
-    ${o.todo ? `<div class="al-footer"><div class="al-pages${o.pic ? ' with-pic' : ''}">${o.todo}</div></div>` : ''}
+    ${o.todo ? `<div class="al-footer"><div class="al-pages">${o.todo}</div></div>` : ''}
     ${o.act ? `<div class="al-act">${o.act}</div>` : ''}
   </li>`;
 }
@@ -97,7 +97,7 @@ function articleCard(item, index, peers, estimated, pages, canPost) {
   return cardHtml({
     id, dir: direction, level, pic: url(item.pic), rank: index + 1, tag: category, meta: id ? '文章 ID ' + id : '', title,
     sub: `近 30 分鐘 ${estimated ? '約 ' : ''}${num(views)} PV`,
-    share: pageChips ? `<div class="al-share" title="過去一分鐘（近 5 分平均）× 今天這篇各粉專導流占比，估算">${pageChips}</div>` : '',
+    share: `<div class="al-share"${pageChips ? ' title="過去一分鐘（近 5 分平均）× 今天這篇各粉專導流占比，估算"' : ''}>${pageChips}</div>`,   // 沒膠囊也留位置，卡片同高
     unit: (estimated ? '估算 ' : '') + 'PV／分', rows: [['前 5 分', previous], ['近 5 分', recent, true]],
     big: (estimated && recent != null ? '約 ' : '') + num(recent), bigUnit: 'PV／分・近 5 分平均',
     trend: change == null ? trend : trend + ' ' + (change > 0 ? '+' : '') + change + '%', trendUnit: '較前 5 分',

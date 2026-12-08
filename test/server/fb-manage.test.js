@@ -301,3 +301,19 @@ test('探測限台灣：臉書拒絕時回各步驟錯誤；不是影片不送�
   const s = await w.fetch(new Request('https://api.test/fb/video/geo-probe', { method: 'POST', headers: h, body: JSON.stringify({ page: '111', postId: '111_8' }) }), env, { waitUntil() {} });
   assert.equal(s.status, 403); assert.equal((await s.json()).code, 'fb_no_perm');
 });
+
+test('草稿：讀 /feed，只列 is_published=false 且沒有排程時間的貼文', async (t) => {
+  const { f, call } = await setup(t, {
+    'GET /111/feed': () => ({ data: [
+      { id: '111_1', message: '已發的', created_time: '2026-12-08T01:00:00+0000', is_published: true },
+      { id: '111_2', message: '草稿', created_time: '2026-12-08T02:00:00+0000', is_published: false, full_picture: 'https://cdn/d.jpg' },
+      { id: '111_3', message: '排程的', created_time: '2026-12-08T03:00:00+0000', is_published: false, scheduled_publish_time: 1900000000 }
+    ], paging: { cursors: { after: 'NXT' }, next: 'https://next' } })
+  });
+  const r = await call('/fb/drafts?page=111');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.data.items, [{ id: '111_2', message: '草稿', time: '2026-12-08T02:00:00+0000', picture: 'https://cdn/d.jpg', kind: 'photo' }]);
+  assert.equal(r.body.data.next, 'NXT');
+  assert.match(f.calls.find((c) => c.path === '/111/feed').query.fields, /is_published/);
+  assert.equal((await call('/fb/drafts?page=999')).status, 400, '沒有這個粉專');
+});

@@ -27,7 +27,7 @@ export function articleId(url) {
   try { u = new URL(unwrapFb(url)); } catch { return ''; }
   if (!/^https?:$/.test(u.protocol)) return '';
   const host = u.hostname.toLowerCase();
-  const m = /^\/[^/]+\/(\d{3,12})\/?$/.exec(u.pathname);
+  const m = /^\/(?:[^/]+\/)+(\d{3,12})\/?$/.exec(u.pathname);   // 取網址最後一段數字（含 /entertainment/variety/4062309 這種兩層分類）
   if (host === 'news.tvbs.com.tw' && m) return m[1];
   return (host + u.pathname.replace(/\/+$/, '')).toLowerCase();
 }

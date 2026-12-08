@@ -187,3 +187,12 @@ test('rundown/move：參數驗證、權限（要能改時間）、未貼補丁 �
   const r = await call('/rundown/move', H, M());
   assert.equal(r.status, 502); assert.equal(r.body.code, 'rundown_nomove'); assert.match(r.body.error, /rundown-gs-move/);
 });
+
+test('發文類型：style hot（熱文）、ad（業配）原樣轉送；其他 style 擋掉', async (t) => {
+  const { f, h, call } = await setup(t, () => ({ ok: true, results: [] }));
+  const H = await h('company', true);
+  const r = await call('/rundown', H, { entries: [E({ text: '圖文/熱文', style: 'hot' }), E({ style: 'ad' })] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(f.calls[0].body.entries.map((e) => e.style), ['hot', 'ad']);
+  assert.equal((await call('/rundown', H, { entries: [E({ style: 'red' })] })).status, 400);
+});

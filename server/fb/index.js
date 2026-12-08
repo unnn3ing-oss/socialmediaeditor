@@ -16,7 +16,7 @@ import { videoOpts, saveVideoOpts, validVideoOpts, streamApplies, receiveChunkSt
 import { ensureStaff } from '../core/staff.js';
 import { listBackgrounds, findBackground } from './bgpresets.js';
 import { adminState as bgAdminState, parseImport as bgParseImport, importDiff as bgImportDiff, importApply as bgImportApply, updateOne as bgUpdate, setRandom as bgSetRandom, deleteOne as bgDelete, fetchBatch as bgFetchBatch, readImage as bgReadImage, ID_RE as BG_ID_RE, MAX_NAME as BG_MAX_NAME } from './bgstore.js';
-import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk } from './manage.js';
+import { pageToken, listScheduled, listPublished, listDrafts, reschedule, removePost, timeOk } from './manage.js';
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
 import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, saveCover, MAX_COVER } from './video.js';
@@ -113,6 +113,14 @@ route('GET', /^\/fb\/published$/, async (request, env) => {
   // 臉書翻頁游標長度不固定（可能超過 500 字）：放寬到 4000，只收游標會用到的字元
   if (!token || after.length > 4000 || !/^[A-Za-z0-9_\-=%]*$/.test(after)) return fail(request, env, 'bad_request');
   return ok(request, env, await listPublished(env, page, token, after));
+}, 'view');
+route('GET', /^\/fb\/drafts$/, async (request, env) => {
+  const q = new URL(request.url).searchParams;
+  const page = q.get('page') || '';
+  const after = q.get('after') || '';
+  const token = await pageToken(env, page);
+  if (!token || after.length > 4000 || !/^[A-Za-z0-9_\-=%]*$/.test(after)) return fail(request, env, 'bad_request');
+  return ok(request, env, await listDrafts(env, page, token, after));
 }, 'view');
 route('POST', /^\/fb\/posts\/(\d{1,30}(?:_\d{1,30})?)\/(reschedule|cancel|delete)$/, async (request, env, ctx, m, me) => {
   const body = await readJsonBody(request, 4096);

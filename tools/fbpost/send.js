@@ -212,7 +212,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     results = [...results, ...thResults];
     if (history && job.hist) history.save(job.hist, results.filter((r) => r.ok && r.postId).map((r) => String(r.postId)));
     // RD：還在等 Threads 結果的先不寫，等結果出來再寫（發布失敗就不寫）
-    const rdArgs = { pageOf: targets.page, link: p.link, title: p.title, sentAt, mode: p.mode, on: p.rd && p.rd.on, slug: p.rd ? p.rd.slug : '' };
+    const rdArgs = { pageOf: targets.page, link: p.link, title: p.title, sentAt, mode: p.mode, on: p.rd && p.rd.on, slug: p.rd ? p.rd.slug : '', kind: (p.rd && p.rd.kind) || 'default' };
     if (p.rd && p.rd.on) progress('寫入 RD');
     // 上次等 Threads 結果時關了頁面（重送全是 dup）：那些 Threads 的 RD 還沒寫，照新的寫
     const prevPending = new Set(job.rdPending || []);

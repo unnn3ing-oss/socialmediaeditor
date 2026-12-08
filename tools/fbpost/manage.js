@@ -474,6 +474,15 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     }
   });
 
+  // ===== 草稿（粉專的未發布貼文，只列出；後端 /fb/drafts）=====
+  const draft = makeList({
+    ids: { page: 'draftPage', list: 'draftList', hint: 'draftHint', pager: 'draftPager', prev: 'draftPrev', no: 'draftNo', next: 'draftNext', more: 'draftMore', end: 'draftEnd' },
+    empty: '沒有草稿（未發布的貼文）', recIndex, kindSel: null,
+    fetchBatch: async (page, after) => norm(await tb.api.call('/fb/drafts?' + q(page, after))),
+    sort: (items) => items,
+    build(it, { pageName }) { return rowBase(it, new Date(it.time).getTime(), pageName); }
+  });
+
   // 畫面開著時，時間到了的排程每分鐘拿掉（不重查臉書）
   function pruneSched() {
     let changed = false;
@@ -508,6 +517,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   };
   $('schedReload').onclick = reloader('schedReload', sched);
   $('pubReload').onclick = reloader('pubReload', pub);
+  $('draftReload').onclick = reloader('draftReload', draft);
   // 排序作用在全部資料（不只當頁），只重排、不重查臉書；排序後回第 1 頁
   $('schedSort').onchange = () => { const e = sched.entry(); if (e) e.pageNo = 0; sched.render(); };
   // 類型：只篩已讀到的、不重查；各分頁記住上次選的；換類型回第 1 頁
@@ -520,6 +530,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   let touched = false;
   $('schedPage').onchange = () => { touched = true; sched.show(); };
   $('pubPage').onchange = () => { touched = true; pub.show(); };
+  $('draftPage').onchange = () => { touched = true; draft.show(); };
 
   // 列表／卡片：同一份 DOM，只切 data-view（CSS 換版面），記在瀏覽器
   const card = $('listCard');
@@ -538,9 +549,9 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   };
   function applyDefault() {
     const d = defaultPage(); if (!d) return;
-    $('schedPage').value = d; $('pubPage').value = d;
+    $('schedPage').value = d; $('pubPage').value = d; $('draftPage').value = d;
   }
-  function start() { started = true; applyDefault(); sched.load(false); pub.load(false); }
+  function start() { started = true; applyDefault(); sched.load(false); pub.load(false); draft.load(false); }
   function maybeStart() {
     if (started || !pagesReady || !viewOk) return;
     if (waitDuty && !getDuty().length && !document.hidden) return;   // 值班視窗選完再讀，免得先讀錯粉專
@@ -565,14 +576,14 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       if (touched) return;
       const before = $('schedPage').value;
       applyDefault();
-      if ($('schedPage').value !== before) { sched.show(); pub.show(); }
+      if ($('schedPage').value !== before) { sched.show(); pub.show(); draft.show(); }
     },
     setRdBoard(b) { rdBoard = b; },
     // 系統管理者：影片／Reels 列多「探測：限台灣」（/fb/me 讀完才知道）
     setAdmin(v) { if (isAdmin === !!v) return; isAdmin = !!v; sched.render(); pub.render(); },
     setPages(pages) {
       rdPageOf = (id) => ((pages.find((p) => p.id === id) || {}).rd || '');
-      for (const id of ['schedPage', 'pubPage']) {
+      for (const id of ['schedPage', 'pubPage', 'draftPage']) {
         const el = $(id), keep = el.value; el.textContent = '';
         for (const p of pages) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.short; el.append(o); }
         if (keep && pages.some((p) => p.id === keep) && (touched || started)) el.value = keep;   // 重新整理粉專不動目前選的粉專與列表
