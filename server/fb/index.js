@@ -6,6 +6,7 @@ import { audit } from '../core/staff.js';
 import { listPages, validPages, savePages, clearPageCache, tokenStatus, connectToken, refreshPages, quickWarn, FbSetupError, activePageTokens, pageTokens } from './pages.js';
 import { saveToken, clearToken, savePageTokens, appCred, saveAppCred, clearAppCred, APP_ID_RE, APP_SECRET_RE, readProfiles, createProfile, renameProfile, activateProfile, deleteProfile, forProfile, storedPageTokens, userToken, brokenAt, PROFILE_ID_RE, MAX_PROFILES } from './tokenstore.js';
 import { GraphError, checkAppCred, graph } from './graph.js';
+import { logEvent } from '../core/logs.js';
 import { parsePostForm, createPosts, MAX_IMAGES_TOTAL } from './post.js';
 import { rundownAdd, rundownDay, rundownMove, adminRundown } from './rundown.js';
 import { postlogAdd } from './postlog.js';
@@ -32,9 +33,13 @@ import { registerThreads } from './threads.js';
 import { registerIg, cachedIgNames, adminPageList } from './ig.js';
 
 // 把例外轉成回應：設定錯誤（fb_off／fb_token）、臉書錯誤（fb_error 附原因）
-export function fbFail(request, env, e) {
+export async function fbFail(request, env, e) {
   if (e instanceof FbSetupError) return fail(request, env, e.code);
-  if (e instanceof GraphError) return fail(request, env, 'fb_error', '臉書：' + String(e.message).slice(0, 200));
+  if (e instanceof GraphError) {
+    // 臉書碼 1（未知錯誤）中文看不出原因：英文原文記到管理頁「錯誤紀錄」，游標移到錯誤碼可看
+    if (e.code === 1 && env.DB) { try { await logEvent(env, 'fbpost', 'fb_code_1', '', String(e.raw || '').slice(0, 300) + ' @ ' + new URL(request.url).pathname); } catch { /* 記不了不影響 */ } }
+    return fail(request, env, 'fb_error', '臉書：' + String(e.message).slice(0, 200));
+  }
   throw e;
 }
 

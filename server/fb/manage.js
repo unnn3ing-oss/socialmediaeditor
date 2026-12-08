@@ -37,10 +37,19 @@ const nextOf = (d) => (d.paging && d.paging.next && d.paging.cursors ? d.paging.
 // 類型（2026-12-01）：影片也有縮圖，只看 full_picture 會把影片標成相片 → 多讀 attachments 的 media_type。
 // 臉書不接受這個欄位（錯誤碼 100）就用原本的欄位再讀一次，類型退回看縮圖。
 const KIND_FIELD = 'attachments{media_type,type,target{id}}';
+// 臉書碼 1（2026-12-08 新聞粉專已排程列表實際出現）：推論是一次要的資料太多（attachments × 50 則），
+//   改少量重讀（25 → 10 則，翻頁游標照常）；仍失敗就照原錯誤回
+export const LIST_LIMITS = [50, 25, 10];
 async function readList(env, path, fields, after, token) {
-  const q = { limit: 50, after: after || undefined };
-  try { return await graph(env, 'GET', path, { ...q, fields: fields + ',' + KIND_FIELD }, token); }
-  catch (e) { if (!e || e.code !== 100) throw e; return graph(env, 'GET', path, { ...q, fields }, token); }
+  for (let i = 0; ; i++) {
+    const q = { limit: LIST_LIMITS[i], after: after || undefined };
+    try {
+      try { return await graph(env, 'GET', path, { ...q, fields: fields + ',' + KIND_FIELD }, token); }
+      catch (e) { if (!e || e.code !== 100) throw e; return await graph(env, 'GET', path, { ...q, fields }, token); }
+    } catch (e) {
+      if (!e || e.code !== 1 || i === LIST_LIMITS.length - 1) throw e;
+    }
+  }
 }
 // Reels（2026-12-05，推論：文件沒寫 Reels 的 attachments 樣子）：type 含 reel，或 permalink 含 /reel/ → reel；
 // 其他影片再用本工具上傳紀錄（fb_video_jobs.kind）補判（refineReels）

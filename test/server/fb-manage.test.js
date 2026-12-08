@@ -317,3 +317,23 @@ test('草稿：讀 /feed，只列 is_published=false 且沒有排程時間的貼
   assert.match(f.calls.find((c) => c.path === '/111/feed').query.fields, /is_published/);
   assert.equal((await call('/fb/drafts?page=999')).status, 400, '沒有這個粉專');
 });
+
+test('已排程列表：臉書碼 1 改少量重讀（50 → 25 → 10），都失敗才回錯誤並記英文原文', async (t) => {
+  const { gErr } = require('../helpers/fake-fb.js');
+  let okAt = 25;
+  const { f, call, env } = await setup(t, {
+    'GET /111/scheduled_posts': (c) => (Number(c.query.limit) > okAt ? gErr(1, 500, 'Please reduce the amount of data you\'re asking for, then retry your request') : { data: [{ id: '111_1', message: 'm', scheduled_publish_time: 1900000000 }] })
+  });
+  const r = await call('/fb/scheduled?page=111&v=2');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.items.length, 1);
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit)), ['50', '25']);
+  okAt = 0;
+  const bad = await call('/fb/scheduled?page=111&v=2');
+  assert.equal(bad.body.code, 'fb_error');
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['50', '25', '10']);
+  if (env) {
+    const row = env.DB.raw.prepare("SELECT detail FROM logs WHERE code = 'fb_code_1'").get();
+    assert.match(row.detail, /reduce the amount of data.*@ \/fb\/scheduled/);
+  }
+});
