@@ -40,14 +40,24 @@ const KIND_FIELD = 'attachments{media_type,type,target{id}}';
 // 每批 25 則（2026-12-08 使用者指定：新聞粉專一次 50 則出現臉書碼 1，推論是 attachments 資料量太大）；
 //   仍遇碼 1 再改 10 則重讀（翻頁游標照常），還失敗就照原錯誤回。前端一次讀一批、其餘背景慢慢讀
 export const LIST_LIMITS = [25, 10];
+// 2026-12-08 實測（錯誤紀錄 fb_code_1）：新聞粉專 /scheduled_posts 帶 attachments 連 10 則都回「Please reduce the amount of data」
+//   → 再不帶 attachments 讀（類型退回看縮圖）。這個路徑 1 小時內直接不帶，免得每次先失敗兩次（記在這個 Worker 執行個體）
+export const NO_KIND_MS = 60 * 60 * 1000;
+const noKind = new Map();   // path → 到期時間
+export const _resetNoKind = () => noKind.clear();
 async function readList(env, path, fields, after, token) {
+  const skipKind = (noKind.get(path) || 0) > Date.now();
+  const steps = [...(skipKind ? [] : LIST_LIMITS.map((limit) => ({ limit, kind: true }))), ...LIST_LIMITS.map((limit) => ({ limit, kind: false }))];
   for (let i = 0; ; i++) {
-    const q = { limit: LIST_LIMITS[i], after: after || undefined };
+    const { limit, kind } = steps[i];
+    const q = { limit, after: after || undefined };
     try {
+      if (!kind) return await graph(env, 'GET', path, { ...q, fields }, token);
       try { return await graph(env, 'GET', path, { ...q, fields: fields + ',' + KIND_FIELD }, token); }
       catch (e) { if (!e || e.code !== 100) throw e; return await graph(env, 'GET', path, { ...q, fields }, token); }
     } catch (e) {
-      if (!e || e.code !== 1 || i === LIST_LIMITS.length - 1) throw e;
+      if (!e || e.code !== 1 || i === steps.length - 1) throw e;
+      if (kind && !steps[i + 1].kind) noKind.set(path, Date.now() + NO_KIND_MS);
     }
   }
 }

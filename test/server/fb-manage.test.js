@@ -321,6 +321,7 @@ test('草稿：讀 /feed，只列 is_published=false 且沒有排程時間的貼
 test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗才回錯誤並記英文原文', async (t) => {
   const { gErr } = require('../helpers/fake-fb.js');
   let okAt = 10;
+  (await import('../../server/fb/manage.js'))._resetNoKind();
   const { f, call, env } = await setup(t, {
     'GET /111/scheduled_posts': (c) => (Number(c.query.limit) > okAt ? gErr(1, 500, 'Please reduce the amount of data you\'re asking for, then retry your request') : { data: [{ id: '111_1', message: 'm', scheduled_publish_time: 1900000000 }] })
   });
@@ -331,9 +332,27 @@ test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗
   okAt = 0;
   const bad = await call('/fb/scheduled?page=111&v=2');
   assert.equal(bad.body.code, 'fb_error');
-  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10']);
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10', '25', '10'], '帶類型與不帶類型各試 25、10 則');
+  (await import('../../server/fb/manage.js'))._resetNoKind();
   {
     const row = env.DB.raw.prepare("SELECT detail FROM logs WHERE code = 'fb_code_1'").get();
     assert.match(row.detail, /reduce the amount of data.*@ \/fb\/scheduled/);
   }
+});
+
+test('已排程列表：帶類型連 10 則都碼 1 → 不帶 attachments 再讀（類型看縮圖），之後 1 小時直接不帶', async (t) => {
+  const { gErr } = require('../helpers/fake-fb.js');
+  (await import('../../server/fb/manage.js'))._resetNoKind();
+  const { f, call } = await setup(t, {
+    'GET /111/scheduled_posts': (c) => (/attachments/.test(c.query.fields) ? gErr(1, 500, "Please reduce the amount of data you're asking for, then retry your request")
+      : { data: [{ id: '111_1', message: 'm', scheduled_publish_time: 1900000000, full_picture: 'https://x/p.jpg' }] })
+  });
+  const r = await call('/fb/scheduled?page=111&v=2');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.items[0].kind, 'photo');
+  const calls = () => f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit) + (/attachments/.test(c.query.fields) ? '+k' : ''));
+  assert.deepEqual(calls(), ['25+k', '10+k', '25']);
+  await call('/fb/scheduled?page=111&v=2');
+  assert.deepEqual(calls().slice(3), ['25'], '記住：直接不帶 attachments');
+  (await import('../../server/fb/manage.js'))._resetNoKind();
 });

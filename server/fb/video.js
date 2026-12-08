@@ -29,7 +29,10 @@ export const KINDS = ['video', 'reel'];
 const DONE = ['processing', 'scheduled', 'published', 'draft', 'failed', 'unknown', 'stopped', 'canceled'];
 export const MAX_CROSS = 10;
 const MAX_REWINDS_AT_OFFSET = 2;
+// 每支上限＝分段數＋4，至少 12（2026-12-08 錯誤紀錄：128MB 檔約一半分段被臉書退回前一段，傳到 104MB 時 12 次用完；
+//   同一位置最多 2 次的限制已保證每次續傳都有前進，不會無限重試）
 const MAX_REWINDS_PER_UPLOAD = 12;
+export const maxRewinds = (size) => Math.max(MAX_REWINDS_PER_UPLOAD, Math.ceil((Number(size) || 0) / REEL_CHUNK) + 4);
 
 const ready = new WeakSet();
 async function ensure(env) {
@@ -228,7 +231,7 @@ export async function recoverReelOffset(env, r, token, start, e) {
   const offset = active && usable ? confirmed : active && fallback ? e.maxOffset : null;
   const complete = offset === r.size;
   const attempts = start > r.reel_rewind_at ? 0 : r.reel_rewinds_at;
-  const exhausted = attempts >= MAX_REWINDS_AT_OFFSET || r.reel_rewinds >= MAX_REWINDS_PER_UPLOAD;
+  const exhausted = attempts >= MAX_REWINDS_AT_OFFSET || r.reel_rewinds >= maxRewinds(r.size);
   const resume = offset !== null && !exhausted;
   let fields;
   if (complete) fields = { state: 'uploaded', next_start: r.size, next_end: r.size };

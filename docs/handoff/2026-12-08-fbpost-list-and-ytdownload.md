@@ -33,3 +33,8 @@
 
 ## 下一步
 部署 Worker 與網站；使用者在側邊欄更新下載助手到 0.7.13 後重試公司影片下載。
+
+## 追加（2026-12-08 晚，使用者回報錯誤紀錄原文）
+- `fb_code_1`「Please reduce the amount of data … @ /fb/scheduled」：新版 Worker 已在跑，帶 attachments 連 10 則都失敗 → `readList` 最後改不帶 attachments 讀 25／10 則（類型退回看縮圖，影片可能標成相片），同一路徑 1 小時內直接不帶（執行個體記憶體）。
+- `reel_offset_412`（擠看看，128MB，`exhausted`，requestOffset 104MB、acceptedOffset 96MB、rewinds 12、offsetSource error_message）：上傳一直有前進，是每支 12 次續傳上限用完 → 上限改為 max(12, 分段數＋4)；同位置最多 2 次的限制不變。臉書為何約一半分段退回前一段仍未查明。
+- 測試：fb-manage、fb-video、fb-video-stream 62 項通過；npm test 1068／1071（3 項既有失敗）。狀態：開發分支，待使用者決定併入 main。
