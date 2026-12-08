@@ -368,6 +368,8 @@ $("start-all").addEventListener("click", async () => {
     const result = await send({ type: wasRunning ? "queue_stop" : "queue_start" });
     bad = result?.ok === false;
     setNote("note", bad ? result.error : "", "error");
+    // 使用紀錄：開始下載時記一筆（支數＝排隊中的影片）；停止不記
+    if (!bad && !wasRunning) { const n = queue ? summarize(queue).waiting : 0; tb.log.use("download", n > 0 ? { n } : {}); }
   } catch (error) {
     bad = true;
     setNote("note", error.message, "error");

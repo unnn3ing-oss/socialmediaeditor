@@ -1927,16 +1927,28 @@ if (window.top !== window.self) {
   var AU_OPEN = { publish: 1, schedule: 1, reschedule: 1, video_publish: 1, video_schedule: 1, video_draft: 1, comment_retry: 1, geo_probe: 1 };   // 這些的 post 是貼文／影片 ID
   var AU_KIND = { template: '套版', textimg: '字圖', text: '文字', photo: '照片' };
   function auKind(detail) { var m = /(?:^|\s)kind=(\w+)/.exec(detail || ''); return m && AU_KIND[m[1]] ? AU_KIND[m[1]] : ''; }
+  // 使用紀錄（server/core/usage.js）：action＝use_<工具>_<動作>，detail 的 n＝張數／支數、mode＝LINE 推播版型
+  var USE_TOOL = { pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', ytdl: 'YT 批量下載', fbreports: '數據報表', livereq: '直播需求單' };
+  var USE_ACT = { open: '進入', download: '下載', super8: '載入 Super8' };
+  var USE_MODE = { news: '新聞', ent: '娛樂', grid4: '四格' };
+  function auUse(r) {
+    var m = /^use_([a-z0-9]+)_([a-z0-9]+)$/.exec(r.action || '');
+    if (!m) return '';
+    var d = r.detail || '', n = /(?:^|\s)n=(\d+)/.exec(d), md = /(?:^|\s)mode=(\w+)/.exec(d), bits = [];
+    if (md && USE_MODE[md[1]]) bits.push(USE_MODE[md[1]]);
+    if (n) bits.push(n[1] + (m[1] === 'ytdl' ? ' 支' : ' 張'));
+    return (USE_TOOL[m[1]] || m[1]) + '・' + (USE_ACT[m[2]] || m[2]) + (bits.length ? '（' + bits.join('，') + '）' : '');
+  }
   // 類別篩選在後端（?src=），這裡只畫這一頁
   function auRender(list) {
     var tb = $('auRows'); tb.textContent = '';
     list.forEach(function (r) {
-      var tr = document.createElement('tr'), tool = !!AU_TOOL[r.action];
+      var tr = document.createElement('tr'), tool = !!AU_TOOL[r.action], use = auUse(r);
       tr.appendChild(sfEl('td', 'num', fmtTime(r.at)));
       tr.appendChild(sfEl('td', '', r.uid === 'ADMIN' ? 'ADMIN（管理員密碼）' : r.uid === 'SYSTEM' ? '系統' : r.uid)); tr.appendChild(sfEl('td', '', r.name || ''));
-      var ts = document.createElement('td'); ts.appendChild(sfEl('span', 'au-src' + (tool ? '' : ' is-admin'), tool ? '工具' : '後台')); tr.appendChild(ts);
+      var ts = document.createElement('td'); ts.appendChild(sfEl('span', 'au-src' + (use ? ' is-use' : tool ? '' : ' is-admin'), use ? '使用' : tool ? '工具' : '後台')); tr.appendChild(ts);
       var k = auKind(r.detail), act = SF_ACT[r.action] || r.action;
-      tr.appendChild(sfEl('td', '', k ? act + '（' + k + '）' : act));
+      tr.appendChild(sfEl('td', '', use || (k ? act + '（' + k + '）' : act)));
       var tdPg = sfEl('td', r.pageName ? '' : 'num', r.pageName || r.page || ''); if (r.pageName) tdPg.title = '粉專 ID ' + r.page; tr.appendChild(tdPg);   // 顯示簡稱，游標移上去看 ID
       var tp = document.createElement('td');
       if (r.post && AU_OPEN[r.action] && /^\d{1,30}(_\d{1,30})?$/.test(r.post)) {

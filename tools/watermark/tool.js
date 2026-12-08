@@ -516,6 +516,7 @@ tb.init('watermark');
   downloadBtn.addEventListener('click', () => run(downloadBtn, async () => {
     const { blob, filename, note } = await exportPhoto(photo());
     tb.download(blob, filename);
+    tb.log.use('download', { n: 1 });
     statusEl.textContent = `已下載：${filename}${note}`;
   }));
   // 全部下載：檔名是「YYMMDDHHMM_第幾張」，例如 2610122312_1。時間只在按下按鈕的那一刻取一次；每張之間隔 0.5～1 秒（tb.download.batch）。
@@ -530,6 +531,7 @@ tb.init('watermark');
       items.push({ blob, name: `${tb.stampName(now, i + 1)}.${extFor(list[i])}` });
     }
     await tb.download.batch(items, { onProgress: (i, total) => { statusEl.textContent = `儲存第 ${i}／${total} 張`; say(`儲存第 ${i}／${total} 張`); } });
+    tb.log.use('download', { n: items.length });
     statusEl.textContent = `已下載 ${list.length} 張（${items[0].name} ～ ${items[items.length - 1].name}）${notes.join('')}`;
   }));
 

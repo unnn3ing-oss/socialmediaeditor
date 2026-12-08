@@ -18,6 +18,7 @@
 | `tb.download(blob, name)` | 下載單一檔案 | `tb.download(blob, tb.stampName(new Date(), 1) + '.png')` |
 | `tb.download.batch(items, { rng })` | 批次下載，每張間隔 500～1000ms | `await tb.download.batch([{ blob, name }])` |
 | `tb.log.error(code)` | 回報錯誤代碼（只留小寫英數與 `_.-`，最長 60 字），失敗靜默 | `tb.log.error('save-failed')` |
+| `tb.log.use(act, { n, mode })` | 使用紀錄（管理頁操作紀錄「使用」類）：`act` 為 `open` 進入／`download` 下載／`super8` 載入 Super8，`n` 張數或支數，`mode` 為 LINE 推播版型 `news`／`ent`／`grid4`。只有員工編號登入才送，工具與動作要先加進 `server/core/usage.js` 白名單；`open` 同一人 30 分鐘只記一次；失敗靜默 | `tb.log.use('download', { n: 3 })` |
 
 ## 連線
 

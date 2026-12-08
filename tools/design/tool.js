@@ -4,6 +4,7 @@
 import { tb } from '../../sdk/toolbox.js';
 
 tb.init('design');
+tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分鐘只記一次）
 
 const Q = window.QPTDesign;
 const stickerIds = Q.core.STICKERS;
@@ -31,6 +32,7 @@ Q.host = {
   stickerUrl: (s) => stickerUrls[s] || '',
   shownStickers: () => [...stickerIds, ...extraIds],
   download: (blob, name) => tb.download(blob, name),
+  used: (n) => tb.log.use('download', { n }),   // 匯出下載完成（複製、存檔不算）
 };
 
 await new Promise((resolve, reject) => {

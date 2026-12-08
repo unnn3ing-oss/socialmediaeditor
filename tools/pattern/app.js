@@ -1159,6 +1159,7 @@ dlBtn.addEventListener('click', async () => {
   try {
     const { blob, name } = await renderItemBlob(item);
     PA.tb.download(blob, name);
+    PA.tb.log.use('download', { n: 1 });
     if (fx) fx.ok(dlBtn, '已下載', back, syncDlButtons);
   } catch (e) {
     if (fx) fx.fail(dlBtn, back);
@@ -1193,6 +1194,7 @@ batchDownloadAllBtn.addEventListener('click', async () => {
     const files = [];
     for (let i = 0; i < ready.length; i++) { say(`產生中 ${i + 1}／${ready.length}`); files.push(await renderItemBlob(ready[i])); }
     await PA.tb.download.batch(files.map(f => ({ blob: f.blob, name: f.name })), { onProgress: (i, total) => say(`儲存第 ${i}／${total} 張`) });
+    PA.tb.log.use('download', { n: files.length });
     if (fx) fx.ok(btn, '已下載', back, syncDlButtons);
   } catch (e) {
     if (fx) fx.fail(btn, back);

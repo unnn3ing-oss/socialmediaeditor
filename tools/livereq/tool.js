@@ -4,6 +4,7 @@ import * as fx from '../../ui/fx.js';
 import { PAGES, parse, check, build, weatherNote, dutyExpiry, fmtTime } from './parse.js';
 
 tb.init('livereq');
+tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分鐘只記一次）
 
 const $ = (id) => document.getElementById(id);
 const src = $('src'), list = $('list'), empty = $('empty'), count = $('count');

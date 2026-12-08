@@ -176,6 +176,9 @@ function staffRoute(req, u, key) {
   const body = req.postData() ? JSON.parse(req.postData()) : null;
   if (req.method() !== 'GET') SF.bodies.push({ key, body });
   if (key === 'GET /admin/audit') { SF.audit.push(u.search); return { ok: true, data: [
+    { id: 7, at: Date.UTC(2026, 10, 17, 4, 10), uid: 'A001', name: '王小明', action: 'use_linepush_super8', page: '', post: '', detail: 'n=2 mode=news' },
+    { id: 6, at: Date.UTC(2026, 10, 17, 4, 5), uid: 'A001', name: '王小明', action: 'use_ytdl_download', page: '', post: '', detail: 'n=3' },
+    { id: 5, at: Date.UTC(2026, 10, 17, 4, 0), uid: 'A001', name: '王小明', action: 'use_fbreports_open', page: '', post: '', detail: '' },
     { id: 4, at: Date.UTC(2026, 10, 17, 3, 5), uid: 'ADMIN', name: '', action: 'reset', page: '', post: '', detail: 'A001' },
     { id: 3, at: Date.UTC(2026, 10, 17, 2, 30), uid: 'A001', name: '王小明', action: 'publish', page: '111', post: '111_444', detail: 'kind=textimg' },
     { id: 2, at: Date.UTC(2026, 10, 17, 2, 5), uid: 'A001', name: '王小明', action: 'schedule', page: '111', post: '111_222', detail: 'at=1795000000 kind=template' },
@@ -875,13 +878,13 @@ test('操作紀錄：查詢帶期間與員工編號或姓名；來源欄與篩�
   await page.waitForSelector('#auWrap:not([hidden])');
   assert.equal(SF.audit.pop(), '?days=30&limit=21&offset=0&q=a001');
   await page.fill('#auUid', '王小明'); await page.press('#auUid', 'Enter');
-  await page.waitForFunction(() => document.getElementById('auBtn').disabled === false && document.querySelectorAll('#auRows tr').length === 4);
+  await page.waitForFunction(() => document.getElementById('auBtn').disabled === false && document.querySelectorAll('#auRows tr').length === 7);
   assert.equal(SF.audit.pop(), '?days=30&limit=21&offset=0&q=' + encodeURIComponent('王小明'));
   const rows = await page.$$eval('#auRows tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent)));
-  assert.deepEqual(rows.map((r) => [r[3], r[4]]), [['後台', '重置密碼'], ['工具', '立即發布（字圖）'], ['工具', '排程（套版）'], ['工具', '刪除']]);
+  assert.deepEqual(rows.map((r) => [r[3], r[4]]), [['使用', 'LINE 推播・載入 Super8（新聞，2 張）'], ['使用', 'YT 批量下載・下載（3 支）'], ['使用', '數據報表・進入'], ['後台', '重置密碼'], ['工具', '立即發布（字圖）'], ['工具', '排程（套版）'], ['工具', '刪除']]);
   const links = await page.$$eval('#auRows a.au-open', (as) => as.map((a) => [a.href, a.target, a.rel, a.textContent]));
   assert.deepEqual(links, [['https://www.facebook.com/111/posts/444', '_blank', 'noopener noreferrer', '開啟貼文 ↗'], ['https://www.facebook.com/111/posts/222', '_blank', 'noopener noreferrer', '開啟貼文 ↗']]);
-  assert.equal(rows[3][6], '111_333', '刪除的貼文只顯示 ID');
+  assert.equal(rows[6][6], '111_333', '刪除的貼文只顯示 ID');
   const hs = await page.$$eval('#auRows tr', (trs) => trs.map((tr) => Math.round(tr.getBoundingClientRect().height)));
   assert.ok(Math.max(...hs) - Math.min(...hs) <= 2, '有按鈕的列和沒按鈕的列一樣高：' + hs);
   if (SHOT) await page.locator('#auCard').screenshot({ path: path.join(SHOT, 'admin-audit.png') });
@@ -890,6 +893,10 @@ test('操作紀錄：查詢帶期間與員工編號或姓名；來源欄與篩�
   await page.waitForFunction(() => document.getElementById('auBtn').disabled === false);
   await page.waitForTimeout(100);
   assert.equal(SF.audit.pop(), '?days=30&limit=21&offset=0&q=' + encodeURIComponent('王小明') + '&src=admin');
+  await page.selectOption('#auSrc', 'use');
+  await page.waitForFunction(() => document.getElementById('auBtn').disabled === false);
+  await page.waitForTimeout(100);
+  assert.equal(SF.audit.pop(), '?days=30&limit=21&offset=0&q=' + encodeURIComponent('王小明') + '&src=use');
 });
 
 test('授權名單：320px 頁面不橫向捲動（表格自己橫捲）', async () => {

@@ -429,11 +429,11 @@
       <h1>使用紀錄</h1>
       <section class="card" id="auCard" data-card="audit">
         <h2>操作紀錄</h2>
-        <p>誰在什麼時候從工具發布、排程、改時間或刪除了哪一則貼文，以及在後台做了哪些操作，保存 90 天。</p>
+        <p>誰在什麼時候從工具發布、排程、改時間或刪除了哪一則貼文、用了哪些工具（下載、載入 Super8、進入工具頁），以及在後台做了哪些操作，保存 90 天。</p>
         <div class="sf-add">
           <label class="sf-f">期間<select id="auDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select></label>
           <label class="sf-f">員工編號或姓名（選填）<input id="auUid" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-          <label class="sf-f">類別<select id="auSrc"><option value="">全部</option><option value="tool">工具</option><option value="admin">後台</option></select></label>
+          <label class="sf-f">類別<select id="auSrc"><option value="">全部</option><option value="tool">工具</option><option value="use">使用</option><option value="admin">後台</option></select></label>
           <label class="sf-f">每頁<select id="auSize" class="pg-size"><option value="20">20 筆</option><option value="50">50 筆</option><option value="100">100 筆</option></select></label>
           <button id="auBtn" type="button">查詢</button>
         </div>

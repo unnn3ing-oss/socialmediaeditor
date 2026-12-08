@@ -14,6 +14,7 @@ import * as fx from '../../ui/fx.js';
 import { askConfirm, isImageFile } from '../../ui/imgtool/confirm.js';
 
 tb.init('collage');
+tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分鐘只記一次）
 
 (function () {
   const $ = id => document.getElementById(id);
@@ -494,6 +495,7 @@ tb.init('collage');
     const blob = await withDpi(raw, 300);
     const name = `${stampDay()}拼圖.jpg`;
     tb.download(blob, name);
+    tb.log.use('download', { n: 1 });
     say(`已下載：${name}（${S}×${c.height}）`);
   }));
   $('cgCopyBtn').addEventListener('click', (e) => guarded(e.currentTarget, '複製中', '已複製', async () => {

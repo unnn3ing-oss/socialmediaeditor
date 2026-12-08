@@ -13,6 +13,7 @@ import {
 import { initTrends, setTrendsActive } from './trends.js';
 
 tb.init('fbreports');
+tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分鐘只記一次）
 
 export const ROUND_MAX = 40;    // 一次查詢最多讀幾批（每批最多 5 篇）
 const MAX_DAYS = 31;

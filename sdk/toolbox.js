@@ -49,17 +49,38 @@ function busy(msg) {
   if (!viaShell && busyMsg) window.addEventListener('beforeunload', onUnload);
 }
 
+// 使用紀錄（後端 /usage → 管理頁操作紀錄）：只有員工編號登入時才送；失敗一律靜默，不影響工具
+//   act：open 進入工具頁／download 下載／super8 載入 Super8；extra：{ n 張數或支數, mode LINE 推播版型 'news'|'ent'|'grid4' }
+function makeLog(toolId) {
+  const log = createLog(toolId);
+  const send = (body) => { try { api.call('/usage', { method: 'POST', body }).catch(() => {}); } catch { /* 靜默 */ } };
+  // 工具頁剛載入時外殼可能還在確認憑證（pending）：每 0.5 秒再看一次，最多等 10 秒
+  const whenStaff = (fn, tries = 20) => {
+    if (staffInfo()) return fn();
+    if (tries > 0 && isCompany()) setTimeout(() => whenStaff(fn, tries - 1), 500);
+  };
+  log.use = (act, extra = {}) => {
+    try {
+      const body = { tool: toolId, act };
+      if (Number.isInteger(extra.n) && extra.n > 0) body.n = Math.min(extra.n, 999);
+      if (extra.mode) body.mode = extra.mode;
+      whenStaff(() => send(body));
+    } catch { /* 靜默 */ }
+  };
+  return log;
+}
+
 export const tb = {
   toolId: null,
   init(toolId) {
     tb.toolId = toolId;
-    tb.log = createLog(toolId);
+    tb.log = makeLog(toolId);
     return tb;
   },
   files,
   download,
   stampName,
-  log: createLog('unknown'),
+  log: makeLog('unknown'),
   ext: createExt(),
   api,
   assets: createAssets({ api, getSpec, isCompany, isAdmin }),

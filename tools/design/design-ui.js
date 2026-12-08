@@ -2009,7 +2009,7 @@
         download(blob, `${spec.name}.zip`);
         say(`已下載 ${pages.length} 頁（ZIP，每頁 ${FMT}，${spec.dpi} DPI）`);
       }
-      if (spec.kind !== 'copy') fxResult = 'ok';
+      if (spec.kind !== 'copy') { fxResult = 'ok'; if (host.used) host.used(pages.length); }   // 使用紀錄（tool.js → tb.log.use）
     } catch (e) {
       const m = (e && e.message) || String(e);
       say('匯出失敗：' + m + (/太大/.test(m) ? '' : '（圖片可能來自不同來源，請改用上傳的圖片）'), 'err');

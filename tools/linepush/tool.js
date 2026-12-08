@@ -2334,6 +2334,7 @@ document.getElementById('downloadJpgBtn').addEventListener('click', async () => 
     const donePage = activePageIndex;
     const res1 = await exportCanvas(off, exportFileName(donePage));
     reportExport([res1]);
+    tb.log.use('download', { n: 1, mode });
     fx.ok(btn, '已下載', back);
   } catch (err) {
     fx.fail(btn, back);
@@ -2360,6 +2361,7 @@ async function runDownloadAll() {
       if (p < PAGE_COUNT - 1) await new Promise(r => setTimeout(r, 600));
     }
     reportExport(results);
+    tb.log.use('download', { n: results.length, mode });
     fx.ok(btn, '已下載', back);
   } catch (err) {
     fx.fail(btn, back);
@@ -3068,6 +3070,7 @@ async function s8Run(method, button) {
       { method, target, orgName, name: draftName, mode: startMode, cards, ...extra }, { timeout: 240000 });
     if (result?.saved !== true) throw new Error('無法確認草稿結果，請先查看 Super8。');
     statusEl.show(`已儲存 Super8 草稿「${draftName}」。`, 'success');
+    tb.log.use('super8', { n: cards.length, mode: startMode });
     fx.ok(button, '草稿已儲存', back);
   } catch (error) {
     statusEl.show(error.code === 'unknown_op' ? '請更新小編工具箱外掛後再試。' : error.message, 'error');

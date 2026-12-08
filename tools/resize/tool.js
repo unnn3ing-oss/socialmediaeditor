@@ -359,6 +359,7 @@ tb.init('resize');
   downloadBtn.addEventListener('click', () => run(downloadBtn, async () => {
     const { blob, filename } = await exportPhoto(photo());
     tb.download(blob, filename);
+    tb.log.use('download', { n: 1 });
     statusEl.textContent = `已下載：${filename}`;
   }));
   downloadAllBtn.addEventListener('click', () => run(downloadAllBtn, async (say) => {
@@ -371,6 +372,7 @@ tb.init('resize');
       items.push({ blob, name: `${tb.stampName(now, i + 1)}.${ext}` });
     }
     await tb.download.batch(items, { onProgress: (i, total) => { statusEl.textContent = `儲存第 ${i}／${total} 張`; say(`儲存第 ${i}／${total} 張`); } });   // 每張間隔 0.5～1 秒，瀏覽器比較不會擋掉連續下載
+    tb.log.use('download', { n: items.length });
     statusEl.textContent = `已下載 ${list.length} 張（${items[0].name} ～ ${items[items.length - 1].name}）`;
   }));
 

@@ -489,7 +489,7 @@ export async function adminStaff(request, env, path, who) {
     return ok(request, env, await state(env, who));
   }
 
-  // 操作紀錄：?days=1～90（預設 7）、?q=員工編號或姓名（選填；舊參數 ?uid= 相容）、?src=tool／admin（類別）、
+  // 操作紀錄：?days=1～90（預設 7）、?q=員工編號或姓名（選填；舊參數 ?uid= 相容）、?src=tool／use／admin（類別）、
   //   ?limit=（≤101，前端多要 1 筆判斷下一頁；沒帶＝最多 500 筆）&offset=
   //   員工編號完全相同，或紀錄當時姓名包含，或目前名單姓名包含（改名後用新名字也查得到）；% _ 跳脫
   if (path === '/admin/audit' && method === 'GET') {
@@ -503,7 +503,9 @@ export async function adminStaff(request, env, path, who) {
     const offset = Number.isInteger(off) && off >= 0 ? Math.min(off, 100000) : 0;
     const src = String(q.get('src') || '');
     const inTool = '(' + TOOL_ACTIONS.map(() => '?').join(', ') + ')';
-    const srcSql = src === 'tool' ? ' AND action IN ' + inTool : src === 'admin' ? ' AND action NOT IN ' + inTool : '';
+    // use：工具使用紀錄（core/usage.js，action 以 use_ 開頭），不算在「工具」（發文類）也不算「後台」
+    const notUse = " AND action NOT LIKE 'use\\_%' ESCAPE '\\'";
+    const srcSql = src === 'tool' ? ' AND action IN ' + inTool : src === 'admin' ? ' AND action NOT IN ' + inTool + notUse : src === 'use' ? " AND action LIKE 'use\\_%' ESCAPE '\\'" : '';
     const srcArgs = src === 'tool' || src === 'admin' ? TOOL_ACTIONS : [];
     const since = Date.now() - days * DAY;
     const cols = 'SELECT id, at, uid, name, action, page, post, detail FROM fb_audit WHERE at >= ?' + srcSql;
