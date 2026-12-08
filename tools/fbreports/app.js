@@ -93,7 +93,7 @@ async function loadPages() {
   }
   booted(true);
   $('app').hidden = false;
-  initTrends({ canPost: !!(me0 && (me0.admin || (me0.perms || []).includes('post'))) });
+  initTrends({ canPost: !!(me0 && (me0.admin || (me0.perms || []).includes('post'))), admin: !!(me0 && me0.admin) });
   showMode('trend');   // 進入一律先看趨勢 → 即時數據監控（不記上次）
   tb.api.call('/fb/access').then((a) => { if (a && a.mode === 'company') for (const el of document.querySelectorAll('.test-pill')) el.hidden = true; }).catch(() => {});
   tb.api.call('/fb/me').then((me) => {

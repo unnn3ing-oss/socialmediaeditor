@@ -66,6 +66,7 @@
       <button type="button" role="tab" data-tv="site" id="tv-site" aria-controls="tp-site" aria-selected="true" class="is-on">即時數據監控</button>
       <button type="button" role="tab" data-tv="content" id="tv-content" aria-controls="tp-analysis" aria-selected="false" tabindex="-1">內容成效分析</button>
       <button type="button" role="tab" data-tv="fb" id="tv-fb" aria-controls="tp-fb" aria-selected="false" tabindex="-1">臉書即時飆升</button>
+      <button type="button" role="tab" data-tv="duty" id="tv-duty" aria-controls="tp-duty" aria-selected="false" tabindex="-1">值班流量</button>
       <button type="button" role="tab" data-mode="report" id="m-report" aria-controls="reportMain" aria-selected="false" tabindex="-1">成效報表</button>
     </div>
     <span class="grow"></span>
@@ -134,6 +135,41 @@
           </div>
           <ol class="rank al-list" id="ctTop"></ol>
           <p class="hint tr-empty" id="ctTopEmpty" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+    <section id="tp-duty" class="tr-col" role="tabpanel" aria-labelledby="tv-duty" hidden>
+      <p class="tr-msg" id="dtMsg" role="status" hidden></p>
+      <div class="tr-col" id="dtBody" hidden>
+        <div class="box st-box">
+          <div class="c-head">
+            <h2 id="dtTitle">值班流量</h2><span class="hint" id="dtLatest"></span><span class="grow"></span>
+            <div class="dt-nav">
+              <button type="button" class="btn btn-secondary btn-sm" id="dtPrev">‹ 前一天</button>
+              <label for="dtDate" class="sr">日期</label><input type="date" id="dtDate">
+              <button type="button" class="btn btn-secondary btn-sm" id="dtNext">後一天 ›</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="dtCopy">複製紀錄</button>
+          </div>
+          <div class="st-src st-src-rt dt-src" id="dtCards"></div>
+        </div>
+        <div class="box">
+          <div class="c-head"><h2>紀錄</h2><span class="hint">08:00 起每 2 小時；另記 15:00、23:00、23:59</span><span class="grow"></span>
+            <a class="btn btn-secondary btn-sm" id="dtSheetLink" target="_blank" rel="noopener noreferrer" hidden>開啟試算表</a>
+            <button type="button" class="btn btn-secondary btn-sm" id="dtSheetSet" hidden>設定試算表</button>
+          </div>
+          <form class="dt-sheet" id="dtSheetForm" hidden>
+            <label for="dtSheetUrl">寫入的 Google 試算表網址（GA4 連結的 Google 帳號要能編輯；留空＝不寫）</label>
+            <div class="dt-sheet-row"><input type="url" id="dtSheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…"><button type="submit" class="btn btn-primary btn-sm">儲存</button></div>
+            <p class="hint" id="dtSheetStatus" role="status"></p>
+          </form>
+          <p class="hint" id="dtSheetNone" hidden>尚未設定寫入的試算表（請系統管理者設定）。</p>
+          <div class="tbl-wrap dt-desk"><table class="tbl tr-tbl">
+            <thead><tr><th class="l">時間</th><th>FB 工作階段瀏覽<small>今天累計</small></th><th>比上一筆</th><th>近 30 分活躍使用者</th><th>FB 招攬活躍使用者</th><th>FB 招攬占比</th></tr></thead>
+            <tbody id="dtRows"></tbody>
+          </table></div>
+          <ol class="dt-list" id="dtList"></ol>
+          <p class="hint">FB 工作階段瀏覽：GA4 標準報表，「工作階段來源/媒介」包含 facebook（不分大小寫，同 GA4 報表搜尋框），當天 00:00 到記錄當下累計；標準報表有處理延遲，數字會比稍後查的少一些。活躍使用者：GA4 即時報表過去 30 分鐘；FB 招攬＝最初招攬到使用者的來源完全符合 <span id="dtSources"></span>。23:59 那筆在跨午夜後第一次背景執行時記錄。</p>
         </div>
       </div>
     </section>

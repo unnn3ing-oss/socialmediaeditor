@@ -51,6 +51,8 @@ async function newPage({ viewport = { width: 1280, height: 900 }, hasTouch = fal
     if (p === '/fb/me') return json(me);
     if (p === '/fb/trends/fb') { st.trend.push('fb'); return json(st.fb); }
     if (p === '/fb/trends/live-articles' && st.live) return json(st.live);
+    if (p === '/fb/duty' && req.method() === 'GET') { st.dutyDays = [...(st.dutyDays || []), url.searchParams.get('day')]; return json(dutyFixture(url.searchParams.get('day'), st.dutySheet)); }
+    if (p === '/fb/duty/sheet') { st.dutySheet = JSON.parse(req.postData()).url; return json({ sheet: { url: 'https://docs.google.com/spreadsheets/d/' + st.dutySheet + '/edit' } }); }
     if (p === '/fb/trends/history' && st.history) return json(st.history(url.searchParams));
     if (p === '/fb/trends/site') {
       const v = url.searchParams.get('view'), channel = url.searchParams.get('ch'), range = url.searchParams.get('r');
@@ -107,7 +109,7 @@ test('進入預設趨勢 → 即時數據監控；成效報表是分頁列最後
   assert.equal(await page.locator('#tv-site').getAttribute('aria-selected'), 'true');
   assert.equal(await page.locator('#tp-site').isVisible(), true);
   assert.equal(await page.locator('#reportMain').isHidden(), true);
-  assert.deepEqual(await page.locator('#trTabs [role="tab"]').allInnerTexts(), ['即時數據監控', '內容成效分析', '臉書即時飆升', '成效報表']);
+  assert.deepEqual(await page.locator('#trTabs [role="tab"]').allInnerTexts(), ['即時數據監控', '內容成效分析', '臉書即時飆升', '值班流量', '成效報表']);
   assert.deepEqual(st.trend.slice(0, 1), ['realtime'], '只讀即時，不讀臉書');
   await page.click('#m-report');
   assert.equal(await page.locator('#m-report').getAttribute('aria-selected'), 'true');
@@ -117,7 +119,7 @@ test('進入預設趨勢 → 即時數據監控；成效報表是分頁列最後
   assert.equal(calls.length, 0, '切到成效報表不自動查詢');
   await page.focus('#m-report');
   await page.keyboard.press('ArrowLeft');
-  assert.equal(await page.locator('#tv-fb').getAttribute('aria-selected'), 'true', '方向鍵在整列分頁間移動');
+  assert.equal(await page.locator('#tv-duty').getAttribute('aria-selected'), 'true', '方向鍵在整列分頁間移動');
   assert.equal(await page.locator('#reportMain').isHidden(), true);
   await page.click('#tv-site');
   assert.equal(await page.locator('#tp-site').isVisible(), true);
@@ -721,5 +723,47 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   const handoff = JSON.parse(await page.evaluate(() => sessionStorage.getItem('tbx.fbpost.sync')));
   assert.equal(handoff.url, article.href);
   assert.deepEqual(handoff.pages, ['333']);
+  await page.close();
+});
+
+// 值班流量替身：今天 08:00、10:00 已記，10:00 試算表沒寫進去；12:00 記錄失敗；其他時段依現在時間是待記錄或沒記到
+function dutyFixture(day, sheet) {
+  const tpe = (t) => new Date(t + 8 * 3600e3).toISOString().slice(0, 10);
+  const today = tpe(Date.now());
+  const d = day || today;
+  const slot = (s, o) => ({ slot: s, at: Date.parse(d + 'T' + s + ':00+08:00') + 60e3, error: '', sheet: 'ok', ...o });
+  return { day: d, today, at: Date.now(), next: '15:00', sources: ['m.facebook.com', 'facebook'],
+    slots: ['08:00', '10:00', '12:00', '14:00', '15:00', '16:00', '18:00', '20:00', '22:00', '23:00', '23:59'],
+    rows: [slot('08:00', { fbViews: 41200, active: 9830, fbActive: 3120 }), slot('10:00', { fbViews: 86400, active: 14210, fbActive: 5260, sheet: '打不開試算表' }),
+      slot('12:00', { fbViews: null, active: null, fbActive: null, error: 'FB 招攬：GA4 回應錯誤' })],
+    sheet: sheet ? { url: 'https://docs.google.com/spreadsheets/d/' + sheet + '/edit' } : null };
+}
+
+test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、換日、複製文字、管理者設定試算表', async () => {
+  const { page, errors, st } = await newPage({ setup: (st) => { st.site = siteFixture(); } });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url() || 'http://localhost').origin }).catch(() => {});
+  await page.click('#tv-duty');
+  await page.waitForSelector('#dtRows tr');
+  assert.equal(await page.isVisible('#analyticsFilters'), false, '值班流量不用時間／來源篩選');
+  const first = await page.locator('#dtRows tr').nth(0).innerText();
+  assert.match(first, /08:00.*41,200.*9,830.*3,120.*32%/s);
+  assert.match(await page.locator('#dtRows tr').nth(1).innerText(), /10:00.*86,400.*\+45,200.*37%/s);
+  assert.match(await page.locator('#dtRows').innerText(), /記錄失敗：FB 招攬：GA4 回應錯誤/);
+  assert.match(await page.locator('#dtCards').innerText(), /86,400.*比 08:00 \+45,200/s, '最新一筆＝最後一筆成功的');
+  assert.equal(await page.isVisible('#dtSheetSet'), true, '系統管理者可設定試算表');
+  await page.click('#dtSheetSet');
+  await page.fill('#dtSheetUrl', 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit');
+  await page.click('#dtSheetForm button[type="submit"]');
+  await page.waitForSelector('#dtSheetLink:not([hidden])');
+  assert.match(await page.locator('#dtRows tr').nth(1).innerText(), /試算表未寫入/, '設了試算表才標沒寫進去的');
+  assert.equal(st.dutySheet, 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit');
+  const text = await page.evaluate(async () => { const { dutyText, D } = await import('./duty.js'); return dutyText(D.data); });
+  assert.match(text, /值班流量\n08:00｜FB 瀏覽 41,200｜近 30 分活躍 9,830｜FB 招攬 3,120（32%）\n10:00｜FB 瀏覽 86,400（\+45,200）/);
+  await page.click('#dtPrev');
+  await page.waitForFunction(() => document.getElementById('dtNext').disabled === false);
+  assert.equal(st.dutyDays.at(-1).length, 10, '前一天帶日期查詢');
+  await page.click('#tv-site');
+  assert.equal(await page.isVisible('#tp-duty'), false);
+  assert.deepEqual(errors, []);
   await page.close();
 });

@@ -8,7 +8,8 @@ import { ensureSettings } from './once.js';
 import { encryptToken, decryptToken } from '../fb/tokenstore.js';
 
 const KEY = 'ga4';
-export const GA4_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly openid email';
+// spreadsheets：值班流量自動寫入試算表（2026-12-08 加；之前連結的要重新連結才有）
+export const GA4_SCOPE = 'https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/spreadsheets openid email';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DATA_URL = 'https://analyticsdata.googleapis.com/v1beta/properties/';

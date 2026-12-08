@@ -20,6 +20,7 @@ import { handlePublic, cleanupPublic } from './core/pubimg.js';
 import { handlePubVideo, cleanupVideo } from './core/pubvideo.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
+import { dutyTick } from './fb/duty.js';
 import { ensureSettings } from './core/once.js';
 import { adminGa4, handleGa4Callback } from './core/ga4.js';
 import { handleLinepush, adminLinepush } from './core/linepushset.js';
@@ -92,7 +93,11 @@ export default {
     const cron = event && event.cron;
     // 每 4 分鐘：背景巡檢（趨勢採樣＋留言巡檢）
     if (cron === SWEEP_CRON) {
-      ctx.waitUntil(sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})));
+      // 值班流量：時段到了就記（與背景巡檢開關無關）；兩件事各自失敗各自記
+      ctx.waitUntil(Promise.all([
+        sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
+        dutyTick(env, Date.now()).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {}))
+      ]));
       return;
     }
     // 其他 cron 一律當每日清理（本機 wrangler.toml 拼法可能不同），但一天最多跑一次（防每幾分鐘的 cron 拼錯而一直清理、續期）

@@ -26,6 +26,7 @@ import { readUsage } from './usage.js';
 import { registerReports } from './reports.js';
 import { registerGeoProbe } from './geoprobe.js';
 import { registerTrends } from './trends.js';
+import { registerDuty } from './duty.js';
 import { trendAdminState, saveTrendCfg, cleanTrendCfg } from './sweep.js';
 import { registerThreads } from './threads.js';
 import { registerIg, cachedIgNames, adminPageList } from './ig.js';
@@ -218,6 +219,7 @@ route('GET', /^\/fb\/video\/jobs$/, async (request, env) => ok(request, env, awa
 registerReports(route);
 registerGeoProbe(route, readJsonBody);
 registerTrends(route);
+registerDuty(route);
 
 // Threads 發文（threads.js）、Instagram 影片（ig.js），2026-12-04
 registerThreads(route);

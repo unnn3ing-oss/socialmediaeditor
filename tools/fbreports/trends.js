@@ -7,6 +7,7 @@ import * as fx from '../../ui/fx.js';
 import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderContent, initContent } from './analytics-content.js';
+import { initDuty, setDutyActive, loadDuty } from './duty.js';
 import { baseline, briefData, cuesHtml } from './analytics-brief.js';
 import { TYPE_NAME } from './calc.js';
 
@@ -14,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v == null ? '—' : Number(v).toLocaleString('zh-TW'));
 const LAB = { surge: '飆升', rise: '上升', hot: '熱門', calc: '計算中', '': '' };
-export const POLL_MS = { fb: 120000, realtime: 75000, today: 300000 };
+export const POLL_MS = { fb: 120000, realtime: 75000, today: 300000, duty: 300000 };
 export const SYNC_KEY = 'tbx.fbpost.sync';
 
 const CHANNELS = { social: '社群', search: '搜尋', line: 'LINE', direct: '直接／其他' };
@@ -649,7 +650,7 @@ function initDrill(view, prefix) {
 }
 
 // ---- 讀取 ----
-const curKey = () => T.view === 'fb' ? 'fb' : T.site === 'realtime' ? 'realtime' : 'history';
+const curKey = () => T.view === 'duty' ? 'duty' : T.view === 'fb' ? 'fb' : T.site === 'realtime' ? 'realtime' : 'history';
 const chooseSource = (source) => {
   const input = $('analyticsSource');
   if (![...input.options].some((option) => option.value === source)) return;
@@ -769,6 +770,7 @@ async function readTrend(key) {
 function load() {
   const key = curKey();
   if (key === 'history') return loadHistory(true);
+  if (key === 'duty') return loadDuty().finally(schedule);
   if (T.pending[key]) return T.pending[key];
   const detail = key !== 'fb' && loadDrill(key, true);
   T.pending[key] = readTrend(key).then((ok) => {
@@ -786,6 +788,7 @@ function schedule() {
   clearTimeout(T.timer); T.timer = 0;
   if (!T.on || document.visibilityState !== 'visible') return;
   const key = curKey();
+  if (key === 'duty') { T.timer = setTimeout(load, POLL_MS.duty); return; }
   if (key === 'history') {
     const query = historyParams();
     if (!query || analytics.pending.has(query)) return;
@@ -821,10 +824,11 @@ function showView(v) {
     b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
     if (b.dataset.tv === 'site' || b.dataset.tv === 'fb') $('tp-' + b.dataset.tv).hidden = !on;
   }
-  $('analyticsFilters').hidden = v === 'fb';
+  $('analyticsFilters').hidden = v === 'fb' || v === 'duty';
   $('tp-analysis').hidden = !analysisTab();
   if (analysisTab()) $('tp-analysis').setAttribute('aria-labelledby', 'tv-' + v);
-  if (v === 'fb') renderFb(); else renderAnalytics();
+  setDutyActive(v === 'duty');
+  if (v === 'fb') renderFb(); else if (v !== 'duty') renderAnalytics();
   schedule();
 }
 function showSite(value) {
@@ -838,6 +842,7 @@ export function setTrendsActive(on) {
   T.on = on;
   if (on) { showView(T.view); return; }
   for (const b of $('trTabs').querySelectorAll('[data-tv]')) { b.classList.remove('is-on'); b.setAttribute('aria-selected', 'false'); b.tabIndex = -1; }
+  setDutyActive(false);
   schedule();
 }
 
@@ -887,8 +892,9 @@ function onBrief(e) {
   card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
   card.classList.remove('is-flash'); void card.offsetWidth; card.classList.add('is-flash');
 }
-export function initTrends({ canPost }) {
+export function initTrends({ canPost, admin = false }) {
   T.canPost = !!canPost;
+  initDuty({ admin });
   const savedChannel = localStorage.getItem(CHANNEL_KEY);
   const savedRange = localStorage.getItem(RANGE_KEY);
   if (Object.hasOwn(CHANNELS, savedChannel)) drill.channel = savedChannel;
