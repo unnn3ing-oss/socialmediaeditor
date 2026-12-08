@@ -28,6 +28,14 @@ export function dutyRows(data, now = Date.now()) {
   });
 }
 
+// 單筆複製格式：GA4整體00K / 臉書0.0K / 累計瀏覽000.0萬（K 取整數、臉書 K 與萬取一位小數，四捨五入）；沒值的留空（例：臉書K）方便自己補
+const fix = (v, d, n) => (v == null ? '' : (v / d).toFixed(n));
+export function rowText(r) {
+  return `GA4整體${fix(r.active, 1000, 0)}K / 臉書${fix(r.fbActive, 1000, 1)}K / 累計瀏覽${fix(r.fbViews, 10000, 1)}萬`;
+}
+const copyBtn = (slot) => `<button type="button" class="btn btn-ghost btn-sm dt-copy" data-dt-copy="${slot}">複製數據</button>`;
+const K = (t) => `<b class="dt-k">${t}</b>`;
+
 export function dutyText(data, now = Date.now()) {
   const lines = dutyRows(data, now).filter((x) => x.row && x.state === 'ok').map(({ slot, row, inc }) =>
     `${slot}｜FB 瀏覽 ${num(row.fbViews)}${inc == null ? '' : `（+${num(inc)}）`}｜近 30 分活躍 ${num(row.active)}｜FB 招攬 ${num(row.fbActive)}（${share(row)}）`);
@@ -56,7 +64,7 @@ function render() {
   const sc = (k, h, head, v, s) => `<div class="st-sc c-${k}"><span class="h">${esc(h)}<span>${esc(head)}</span></span><span class="v">${v}</span><span class="s">${s}</span></div>`;
   $('dtCards').innerHTML = sc('all', 'FB 工作階段瀏覽', '今天累計', num(r?.fbViews), last?.inc != null ? `<span class="as-up">▲ 比 ${esc(prevOk?.slot || '')} +${num(last.inc)}</span>` : '<span class="u">來源/媒介包含 facebook</span>')
     + sc('social', '近 30 分活躍使用者', '所有使用者', num(r?.active), 'GA4 即時')
-    + sc('search', 'FB 招攬活躍使用者', '近 30 分', num(r?.fbActive), '最初招攬來源符合 FB 清單')
+    + sc('search', 'FB 招攬活躍使用者', '近 30 分', num(r?.fbActive), data.fbFirstUser === false ? 'GA4 API 不支援，暫不記錄' : '最初招攬來源符合 FB 清單')
     + sc('line', 'FB 招攬占比', '', share(r), 'FB 招攬 ÷ 所有活躍使用者')
     + sc('direct', '下一筆', '', today && data.next ? esc(data.next) : '—', `每天 ${data.slots.length} 筆`);
   const cell = (x) => {
@@ -68,16 +76,16 @@ function render() {
   const sheetMark = (x) => (x.row && x.row.sheet && x.row.sheet !== 'ok' && data.sheet ? `<small class="dt-err" title="${esc(x.row.sheet)}">試算表未寫入</small>` : '');
   $('dtRows').innerHTML = rows.map((x) => {
     const at = x.row ? `<small class="u">${hhmm(x.row.at)} 記錄</small>` : '';
-    if (x.state !== 'ok') return `<tr class="dt-${x.state}"><td class="l"><b>${x.slot}</b>${at}</td><td colspan="5" class="l">${cell(x)}</td></tr>`;
+    if (x.state !== 'ok') return `<tr class="dt-${x.state}"><td class="l"><b>${x.slot}</b>${at}</td><td colspan="6" class="l">${cell(x)}</td></tr>`;
     const w = x.row;
-    return `<tr${x === last ? ' class="dt-last"' : ''}><td class="l"><b>${x.slot}</b>${at}${sheetMark(x)}</td><td><span class="big">${num(w.fbViews)}</span></td><td>${x.inc == null ? '—' : '+' + num(x.inc)}</td><td>${num(w.active)}</td><td>${num(w.fbActive)}</td><td>${share(w)}</td></tr>${w.error ? `<tr class="dt-note"><td></td><td colspan="5" class="l"><span class="dt-err">部分沒讀到：${esc(w.error)}</span></td></tr>` : ''}`;
+    return `<tr${x === last ? ' class="dt-last"' : ''}><td class="l"><b>${x.slot}</b>${at}${sheetMark(x)}</td><td><span class="big">${num(w.fbViews)}</span></td><td>${x.inc == null ? '—' : '+' + num(x.inc)}</td><td>${num(w.active)}</td><td>${num(w.fbActive)}</td><td>${share(w)}</td><td>${copyBtn(x.slot)}</td></tr>${w.error ? `<tr class="dt-note"><td></td><td colspan="6" class="l"><span class="dt-err">部分沒讀到：${esc(w.error)}</span></td></tr>` : ''}`;
   }).join('');
   $('dtList').innerHTML = rows.map((x) => {
     const w = x.row;
     const head = `<div class="dt-ch"><b>${x.slot}</b><span class="u">${w ? hhmm(w.at) + ' 記錄' : x.state === 'todo' ? '待記錄' : '沒記到'}</span></div>`;
     if (x.state !== 'ok') return `<li class="box dt-card dt-${x.state}">${head}${x.state === 'fail' ? `<p class="dt-err">${esc(w.error)}</p>` : ''}</li>`;
-    return `<li class="box dt-card">${head}<dl><dt>FB 工作階段瀏覽（今天累計）</dt><dd><b>${num(w.fbViews)}</b>${x.inc == null ? '' : `<small>+${num(x.inc)}</small>`}</dd>
-      <dt>近 30 分活躍使用者</dt><dd>${num(w.active)}</dd><dt>FB 招攬活躍使用者</dt><dd>${num(w.fbActive)}<small>${share(w)}</small></dd></dl>${sheetMark(x)}</li>`;
+    return `<li class="box dt-card">${head}<dl><dt>${K('累計瀏覽')}FB 工作階段瀏覽（今天累計）</dt><dd><b>${num(w.fbViews)}</b>${x.inc == null ? '' : `<small>+${num(x.inc)}</small>`}</dd>
+      <dt>${K('GA4整體')}近 30 分活躍使用者</dt><dd>${num(w.active)}</dd><dt>${K('臉書')}FB 招攬活躍使用者</dt><dd>${num(w.fbActive)}<small>${share(w)}</small></dd></dl>${sheetMark(x)}${copyBtn(x.slot)}</li>`;
   }).join('');
   $('dtSources').textContent = data.sources.join('、');
   $('dtSheetLink').hidden = !data.sheet;
@@ -118,6 +126,16 @@ export function initDuty({ admin }) {
     catch { $('dtCopy').textContent = '無法複製'; }
     setTimeout(() => { $('dtCopy').textContent = '複製紀錄'; }, 1500);
   });
+  const copyRow = async (e) => {
+    const b = e.target.closest('[data-dt-copy]');
+    const r = b && D.data?.rows.find((x) => x.slot === b.dataset.dtCopy);
+    if (!r) return;
+    try { await navigator.clipboard.writeText(rowText(r)); b.textContent = '已複製'; }
+    catch { b.textContent = '無法複製'; }
+    setTimeout(() => { b.textContent = '複製數據'; }, 1500);
+  };
+  $('dtRows').addEventListener('click', copyRow);
+  $('dtList').addEventListener('click', copyRow);
   $('dtSheetSet').addEventListener('click', () => { $('dtSheetForm').hidden = !$('dtSheetForm').hidden; if (!$('dtSheetForm').hidden) $('dtSheetUrl').focus(); });
   $('dtSheetForm').addEventListener('submit', async (e) => {
     e.preventDefault();

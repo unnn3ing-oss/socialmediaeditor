@@ -149,3 +149,6 @@
   .dt-desk { display:none; } .dt-list { display:grid; }
   .dt-nav { flex-wrap:wrap; } .dt-nav .btn, .dt-nav input, #dtCopy, .dt-sheet :is(input, button) { min-height:44px; }
 }
+/* 值班流量欄位上方的口語標籤：使用者指定純黑粗體（Token 例外，見 docs/handoff/2026-12-08-duty-traffic.md） */
+.dt-k { display:block; color:#000; font-weight:700; }
+.dt-card .dt-copy { margin-top:var(--space-tight); width:100%; min-height:44px; }

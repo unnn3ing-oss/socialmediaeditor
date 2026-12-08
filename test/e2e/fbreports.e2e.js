@@ -759,6 +759,17 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
   assert.equal(st.dutySheet, 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit');
   const text = await page.evaluate(async () => { const { dutyText, D } = await import('./duty.js'); return dutyText(D.data); });
   assert.match(text, /值班流量\n08:00｜FB 瀏覽 41,200｜近 30 分活躍 9,830｜FB 招攬 3,120（32%）\n10:00｜FB 瀏覽 86,400（\+45,200）/);
+  assert.deepEqual(await page.locator('#tp-duty thead .dt-k').allInnerTexts(), ['累計瀏覽', 'GA4整體', '臉書'], '三個欄位上方的口語標籤');
+  assert.equal(await page.locator('#tp-duty thead .dt-k').first().evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).fontWeight].join()), 'rgb(0, 0, 0),700', '純黑粗體');
+  assert.equal(await page.locator('#dtRows [data-dt-copy]').count(), 2, '只有記到的時段可複製');
+  const rowCopy = await page.evaluate(async () => { const { rowText, D } = await import('./duty.js'); return rowText(D.data.rows[1]); });
+  assert.equal(rowCopy, 'GA4整體14K / 臉書5.3K / 累計瀏覽8.6萬');
+  assert.equal(await page.evaluate(async () => (await import('./duty.js')).rowText({ active: 27056, fbActive: null, fbViews: 164255 })),
+    'GA4整體27K / 臉書K / 累計瀏覽16.4萬', '臉書沒值就留空');
+  await page.locator('#dtRows [data-dt-copy="10:00"]').click();
+  await page.waitForFunction(() => document.querySelector('#dtRows [data-dt-copy="10:00"]').textContent !== '複製數據');
+  const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
+  if (clip != null) assert.equal(clip, rowCopy);
   await page.click('#dtPrev');
   await page.waitForFunction(() => document.getElementById('dtNext').disabled === false);
   assert.equal(st.dutyDays.at(-1).length, 10, '前一天帶日期查詢');
