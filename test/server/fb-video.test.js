@@ -83,7 +83,7 @@ test('nextRange：取最小 start；同 start 取最大 end；上限 32MB 與檔
   assert.deepEqual(nextRange([{ state: 'uploading', kind: 'video', next_start: 100, next_end: 200 }, { state: 'uploading', kind: 'video', next_start: 0, next_end: 50 }], 1000), { start: 0, end: 50 });
   assert.deepEqual(nextRange([{ state: 'uploaded', kind: 'video', next_start: 0, next_end: 0 }], 10), null);
   assert.deepEqual(nextRange([{ state: 'uploading', kind: 'reel', next_start: 0, next_end: 0 }], 100), { start: 0, end: 100 });
-  assert.deepEqual(nextRange([{ state: 'uploading', kind: 'reel', next_start: 0, next_end: 0 }], 10 * REEL_CHUNK), { start: 0, end: REEL_CHUNK });
+  assert.deepEqual(nextRange([{ state: 'uploading', kind: 'reel', next_start: 0, next_end: 0 }], 4 * REEL_CHUNK), { start: 0, end: REEL_CHUNK });
   assert.deepEqual(nextRange([{ state: 'uploading', kind: 'video', next_start: 0, next_end: 99 * 1024 * 1024 }], 200 * 1024 * 1024), { start: 0, end: MAX_CHUNK });
 });
 
@@ -585,4 +585,15 @@ test('Reels 分段：臉書中間段回 HTTP 206＋debug_info（PartialRequestEr
   assert.equal(j.state, 'uploading', JSON.stringify(j)); assert.equal(j.uploaded, 4);
   r = await call(env, headers, `/fb/video/chunk?u=${id}&start=4`, undefined, bytes(4));
   assert.equal(r.body.data.jobs[0].state, 'uploaded', JSON.stringify(r.body.data.jobs[0]));
+});
+
+test('reelChunk：Reels 分段依檔案大小，約 8 段、每段 8～32MB、1MB 為單位', async () => {
+  const { reelChunk, nextRange, REEL_CHUNK, MAX_CHUNK } = await vm();
+  const MB = 1024 * 1024;
+  assert.equal(reelChunk(10 * MB), REEL_CHUNK);
+  assert.equal(reelChunk(64 * MB), REEL_CHUNK);
+  assert.equal(reelChunk(134632725), 17 * MB);   // 2026-12-08 失敗的 128MB 檔：16 段 → 8 段
+  assert.equal(reelChunk(1024 * MB), MAX_CHUNK);
+  assert.deepEqual(nextRange([{ state: 'uploading', kind: 'reel', next_start: 17 * MB, next_end: 17 * MB }], 134632725), { start: 17 * MB, end: 34 * MB });
+  assert.deepEqual(nextRange([{ state: 'uploading', kind: 'reel', next_start: 119 * MB, next_end: 119 * MB }], 134632725), { start: 119 * MB, end: 134632725 });
 });

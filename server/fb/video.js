@@ -16,7 +16,12 @@ import { logEvent } from '../core/logs.js';
 class StartError extends Error {}
 
 export const MAX_CHUNK = 32 * 1024 * 1024;       // 一次轉送最多 32MB（Worker 請求上限 100MB、記憶體 128MB）
-export const REEL_CHUNK = 8 * 1024 * 1024;       // Reels 自己決定分段大小（8MB：Worker 記憶體與執行時間較穩）
+export const REEL_CHUNK = 8 * 1024 * 1024;       // Reels 分段下限（8MB：Worker 記憶體與執行時間較穩）
+// Reels 分段依檔案大小（2026-12-08 使用者選定）：約切 8 段，每段 8～32MB、以 1MB 為單位。
+//   推論：臉書退回都發生在分段交界（回成功但沒收下），分段少、交界少，退回機會就少；原因仍未查明
+const MB = 1024 * 1024;
+export const REEL_PARTS = 8;
+export const reelChunk = (size) => Math.min(MAX_CHUNK, Math.max(REEL_CHUNK, Math.ceil((Number(size) || 0) / REEL_PARTS / MB) * MB));
 export const MAX_SIZE = 10 * 1024 * 1024 * 1024; // 10GB（臉書粉專影片上限）
 export const MIN_LEAD = 600;                      // 排程至少 10 分鐘後
 export const MAX_LEAD = { video: 180 * 86400, reel: 29 * 86400 };   // 橫式 6 個月內（保守取 180 天）、Reels 29 天內
@@ -29,10 +34,10 @@ export const KINDS = ['video', 'reel'];
 const DONE = ['processing', 'scheduled', 'published', 'draft', 'failed', 'unknown', 'stopped', 'canceled'];
 export const MAX_CROSS = 10;
 const MAX_REWINDS_AT_OFFSET = 2;
-// 每支上限＝分段數＋4，至少 12（2026-12-08 錯誤紀錄：128MB 檔約一半分段被臉書退回前一段，傳到 104MB 時 12 次用完；
+// 每支上限＝分段數×2（每個交界最多退 2 次）＋4，至少 12（2026-12-08 錯誤紀錄：128MB 檔約一半分段被臉書退回前一段，傳到 104MB 時 12 次用完；
 //   同一位置最多 2 次的限制已保證每次續傳都有前進，不會無限重試）
 const MAX_REWINDS_PER_UPLOAD = 12;
-export const maxRewinds = (size) => Math.max(MAX_REWINDS_PER_UPLOAD, Math.ceil((Number(size) || 0) / REEL_CHUNK) + 4);
+export const maxRewinds = (size) => Math.max(MAX_REWINDS_PER_UPLOAD, Math.ceil((Number(size) || 0) / reelChunk(size)) * MAX_REWINDS_AT_OFFSET + 4);
 
 const ready = new WeakSet();
 async function ensure(env) {
@@ -114,10 +119,10 @@ export function nextRange(list, size) {
   let end = start;
   for (const r of up) {
     if (r.next_start !== start) continue;
-    end = Math.max(end, r.kind === 'reel' ? start + REEL_CHUNK : r.next_end);
+    end = Math.max(end, r.kind === 'reel' ? start + reelChunk(size) : r.next_end);
   }
   end = Math.min(end, start + MAX_CHUNK, size);
-  if (end <= start) end = Math.min(start + REEL_CHUNK, size);
+  if (end <= start) end = Math.min(start + reelChunk(size), size);
   return { start, end };
 }
 

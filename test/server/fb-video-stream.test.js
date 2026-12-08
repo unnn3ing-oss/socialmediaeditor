@@ -317,9 +317,9 @@ test('臉書沒讀完本文就先回錯誤：不會卡住，明確錯誤標失�
   assert.deepEqual(r.body.data.jobs.map((j) => [j.page, j.state]), [['222', 'failed']]);
 });
 
-test('Reels 續傳上限依檔案大小：至少 12，128MB 檔可續傳到分段數＋4', async () => {
-  const { maxRewinds, REEL_CHUNK } = await import('../../server/fb/video.js');
+test('Reels 續傳上限依檔案大小：至少 12，128MB 檔可續傳到分段數×2＋4', async () => {
+  const { maxRewinds, reelChunk } = await import('../../server/fb/video.js');
   assert.equal(maxRewinds(8), 12);
-  assert.equal(maxRewinds(134632725), Math.ceil(134632725 / REEL_CHUNK) + 4);
+  assert.equal(maxRewinds(134632725), Math.ceil(134632725 / reelChunk(134632725)) * 2 + 4);
   assert.ok(maxRewinds(134632725) > 12, '2026-12-08 實際失敗的檔案（12 次用完）現在有足夠次數');
 });

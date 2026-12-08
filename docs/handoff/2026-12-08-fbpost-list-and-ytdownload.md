@@ -38,3 +38,10 @@
 - `fb_code_1`「Please reduce the amount of data … @ /fb/scheduled」：新版 Worker 已在跑，帶 attachments 連 10 則都失敗 → `readList` 最後改不帶 attachments 讀 25／10 則（類型退回看縮圖，影片可能標成相片），同一路徑 1 小時內直接不帶（執行個體記憶體）。
 - `reel_offset_412`（擠看看，128MB，`exhausted`，requestOffset 104MB、acceptedOffset 96MB、rewinds 12、offsetSource error_message）：上傳一直有前進，是每支 12 次續傳上限用完 → 上限改為 max(12, 分段數＋4)；同位置最多 2 次的限制不變。臉書為何約一半分段退回前一段仍未查明。
 - 測試：fb-manage、fb-video、fb-video-stream 62 項通過；npm test 1068／1071（3 項既有失敗）。狀態：開發分支，待使用者決定併入 main。
+
+## 追加 2（2026-12-08 晚，使用者選「B＋續傳上限」）
+- Reels 分段改依檔案大小：`reelChunk(size)`＝檔案 1/8，以 1MB 為單位，下限 8MB、上限 32MB（`MAX_CHUNK`；`/fb/video/chunk` 本來就收到 32MB）。128MB 檔由 16 段變 8 段（每段 17MB）。推論：退回發生在分段交界，交界少、退回機會少；原因仍未查明，若部署後仍有 412，下一步是每段送完先查 `bytes_transfered` 確認收下（方案 C）。
+- 續傳上限改為 max(12, 分段數×2＋4)（每個交界最多退 2 次，最壞情況也夠用）。
+- 已核對官方文件（Reels Publishing API、Resumable Upload）：沒有規定分段大小；續傳以 `status.uploading_phase.bytes_transfered` 為 offset（現行做法）。
+- 測試：fb-video、fb-video-stream、fb-manage 63 項通過；fbvideo e2e 34 項通過；npm test 1069／1072（3 項既有失敗）。
+- 列表類型判讀（碼 1）：已提方案「先列表、再用 `?ids=` 分小批查 attachments」，待使用者決定。
