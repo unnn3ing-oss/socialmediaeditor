@@ -47,14 +47,14 @@
 .al-act > .btn { white-space:nowrap; }
 .al-act > .btn-primary { flex:1; padding-inline:var(--space-tight); }
 .al-act > a { margin-inline-start:auto; }
-.al-pages { display:flex; flex:1 0 auto; flex-wrap:wrap; gap:var(--space-micro); max-width:100%; }
+.al-pages { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:var(--space-tight) var(--space-default); flex:1 1 100%; max-width:100%; }   /* 還沒發｜RD 已排 同一行、各占一半 */
 .al-pages.with-pic { padding-inline-start:calc(80px + var(--space-snug)); }
 .al-footer > a { margin-inline-start:auto; }
-.al-todo { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); flex-basis:100%; margin:0; font-size:var(--fs-xs); }
+.al-todo { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); margin:0; font-size:var(--fs-xs); }
 .al-todo > span { color:var(--warn-text); font-weight:700; margin-inline-end:var(--space-micro); }
 .al-todo > b { padding:var(--space-micro) var(--space-tight); border-radius:999px; background:var(--warn-bg); border:1px solid var(--warn-line); color:var(--warn-text); }
 .al-todo.is-done { color:var(--muted); }
-.al-planned { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); flex-basis:100%; margin:0; font-size:var(--fs-xs); color:var(--muted); }
+.al-planned { grid-column:2; display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); margin:0; font-size:var(--fs-xs); color:var(--muted); }
 .al-planned > span { font-weight:700; margin-inline-end:var(--space-micro); }
 .al-planned > b { font-weight:400; padding:var(--space-micro) var(--space-tight); border-radius:999px; border:1px dashed var(--line); }
 .al-share { display:flex; flex-wrap:wrap; gap:var(--space-micro); margin-top:var(--space-tight); }

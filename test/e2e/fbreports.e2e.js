@@ -646,6 +646,8 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.match(await page.locator('#rtTop').innerText(), /文章 ID 4046330/);
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-todo b').allInnerTexts(), ['娛樂'], '熱門文章標出還沒發的粉專');
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-planned b').allInnerTexts(), ['少康 21:30'], 'RD 已排的另外標');
+  const [todoBox, rdBox] = await Promise.all(['.al-todo', '.al-planned'].map((s) => page.locator('#rtTop .al-card').first().locator(s).boundingBox()));
+  assert.ok(Math.abs(todoBox.y - rdBox.y) < 2 && rdBox.x > todoBox.x && Math.abs(todoBox.width - rdBox.width) < 2, '還沒發、RD 已排同一行、各占一半');
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-act > *').allInnerTexts(), ['立即發文（1）', '原文 ↗'], '動作鈕在趨勢卡下方');
   // 粉專導流膠囊：近 5 分平均 42 PV／分 × 今天新聞占比 35%；頭貼只收 https，其他退回首字
   const pill = page.locator('#rtTop .al-card').first().locator('.al-story .al-share-pill');
