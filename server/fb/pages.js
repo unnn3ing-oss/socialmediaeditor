@@ -155,6 +155,26 @@ export async function pageSetting(env, pageId) {
 export const pageUtm = async (env, pageId, text = false) => { const s = await pageSetting(env, pageId); return text ? s.utmText : s.utm; };
 export const pageRd = async (env, pageId) => (await pageSetting(env, pageId)).rd;
 
+// 粉專頭貼網址（數據報表的粉專膠囊用）：Graph /{page}?fields=picture{url}，網址會過期 → KV 快取 6 小時；
+// 只回 https 網址；讀不到的粉專不放（前端退回首字圓點）。pages 需帶 token（listPages withToken）
+const PIC_KEY = 'fb:pagepic', PIC_TTL = 6 * 3600;
+export async function pagePictures(env, pages) {
+  let pics = null;
+  try { pics = env.CACHE ? await env.CACHE.get(PIC_KEY, 'json') : null; } catch { pics = null; }
+  pics = pics && typeof pics === 'object' ? pics : {};
+  const miss = pages.filter((p) => p.token && !Object.hasOwn(pics, p.id));
+  if (!miss.length) return pics;
+  await Promise.all(miss.map(async (p) => {
+    try {
+      const d = await graph(env, 'GET', '/' + p.id, { fields: 'picture{url}' }, p.token);
+      const url = String(d?.picture?.data?.url || '');
+      pics[p.id] = /^https:\/\//.test(url) ? url.slice(0, 1000) : '';
+    } catch { pics[p.id] = ''; }   // 讀不到也記下來，6 小時內不重試
+  }));
+  if (env.CACHE) { try { await env.CACHE.put(PIC_KEY, JSON.stringify(pics), { expirationTtl: PIC_TTL }); } catch { /* 寫不進去下次再讀 */ } }
+  return pics;
+}
+
 const UTM_RE = /^[A-Za-z0-9?&=_.~%+\-]*$/;
 // 驗證管理頁送來的整份設定；不合法回 null
 export function validPages(body) {

@@ -13,7 +13,7 @@
 #rtTop { display:grid; gap:var(--space-tight); padding:0; margin:0; }
 /* .rank li 的 padding 會蓋掉 .box，卡片內容貼邊；這裡補回卡片內距 */
 #rtTop .al-card { padding:var(--space-snug); }
-.al-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(130px,.66fr) 180px; grid-template-areas:"story compare heat" "foot compare heat"; gap:var(--space-tight) var(--space-default); align-items:start; }
+.al-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(130px,.66fr) 200px; grid-template-areas:"story compare heat" "foot compare act"; gap:var(--space-tight) var(--space-default); align-items:start; }
 .al-story { grid-area:story; display:flex; gap:var(--space-snug); min-width:0; }
 .al-story img { flex:none; width:80px; aspect-ratio:1; object-fit:cover; border-radius:var(--space-tight); }
 .al-story h3 { margin:var(--space-micro) 0; font-size:var(--fs-md); overflow-wrap:anywhere; }
@@ -42,6 +42,11 @@
 .al-scale i { width:20px; height:4px; border-radius:var(--radius-control); background:var(--line-strong); }
 .al-scale .on { background:var(--heat-color,var(--accent)); }
 .al-footer { grid-area:foot; display:flex; align-items:center; justify-content:space-between; gap:var(--space-tight); flex-wrap:wrap; }
+/* 動作鈕放在右側趨勢卡下方；左邊（foot）只放還沒發、RD 已排、粉專占比 */
+.al-act { grid-area:act; display:flex; gap:var(--space-tight); }
+.al-act > .btn { white-space:nowrap; }
+.al-act > .btn-primary { flex:1; padding-inline:var(--space-tight); }
+.al-act > a { margin-inline-start:auto; }
 .al-pages { display:flex; flex:1 0 auto; flex-wrap:wrap; gap:var(--space-micro); max-width:100%; }
 .al-pages.with-pic { padding-inline-start:calc(80px + var(--space-snug)); }
 .al-footer > a { margin-inline-start:auto; }
@@ -52,8 +57,12 @@
 .al-planned { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-micro); flex-basis:100%; margin:0; font-size:var(--fs-xs); color:var(--muted); }
 .al-planned > span { font-weight:700; margin-inline-end:var(--space-micro); }
 .al-planned > b { font-weight:400; padding:var(--space-micro) var(--space-tight); border-radius:999px; border:1px dashed var(--line); }
-.al-page { display:inline-flex; align-items:center; flex-wrap:wrap; gap:var(--space-micro); padding:var(--space-micro) var(--space-tight); font-size:var(--fs-xs); background:var(--accent-soft); border-radius:999px; color:var(--text); }
-.al-page i { display:grid; place-items:center; width:18px; height:18px; border-radius:50%; background:var(--accent); color:var(--surface); font-style:normal; }
+.al-share { display:flex; flex-wrap:wrap; gap:var(--space-micro); margin-top:var(--space-tight); }
+.al-share-pill { display:inline-flex; align-items:center; gap:var(--space-micro); padding:2px var(--space-tight) 2px 2px; border-radius:999px; background:var(--accent-soft); font-size:var(--fs-xs); color:var(--text); }
+.al-share .al-share-pill :is(img, i) { flex:none; width:20px; height:20px; border-radius:50%; object-fit:cover; }
+.al-share-pill i { display:grid; place-items:center; background:var(--accent); color:var(--surface); font-style:normal; font-size:11px; }
+.al-share-pill b { font-variant-numeric:tabular-nums; }
+.al-share-pill small { color:var(--muted); }
 .al-card.is-flash { animation:al-flash 1.6s ease-out; }
 @keyframes al-flash { from { box-shadow:0 0 0 3px var(--accent); } to { box-shadow:0 0 0 3px transparent; } }
 @media (prefers-reduced-motion: reduce) { .al-card.is-flash { animation:none; outline:3px solid var(--accent); } }
@@ -101,12 +110,12 @@
   .sb-act { grid-column:2; justify-content:flex-start; }
   .sb-act .btn { min-height:44px; }
   #trTabs { gap:var(--space-tight); }
-  #trTabs button,.analytics-filters :is(input,select,button),.al-footer a { min-height:44px; }
+  #trTabs button,.analytics-filters :is(input,select,button),.al-act .btn { min-height:44px; }
   .analytics-kpis { grid-template-columns:1fr; }
-  .al-card { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"story story" "compare heat" "foot foot"; }
+  .al-card { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"story story" "compare heat" "foot act"; }
   .al-pages.with-pic { padding-inline-start:var(--space-default); }
 }
 @media(max-width:480px) {
-  .al-card { grid-template-columns:1fr; grid-template-areas:"story" "heat" "compare" "foot"; }
+  .al-card { grid-template-columns:1fr; grid-template-areas:"story" "heat" "compare" "foot" "act"; }
   .al-story img { width:64px; }
 }

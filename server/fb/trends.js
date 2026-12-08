@@ -4,7 +4,7 @@
 //   設計：docs/superpowers/specs/2026-12-04-trends-guard-poll-design.md §5
 import { registerAnalyticsHistory } from './analytics-history.js';
 import { ok, fail } from '../core/http.js';
-import { listPages, cachedPageNames, pageSettings, FbSetupError } from './pages.js';
+import { listPages, cachedPageNames, pageSettings, pagePictures, FbSetupError } from './pages.js';
 import { readSnaps, readTrendCfg, readSweepState } from './sweep.js';
 import { rundownReady, readRdDay } from './rundown.js';
 import { baseOf, label, hotIdsOf, articleId } from './trendcalc.js';
@@ -359,11 +359,12 @@ const liveWindows = (env, now) => cached(env, 'rt-windows', 60, now, () => ga4Ru
 export async function realtimeArticles(env, now = Date.now()) {
   const [top, windows, source, pages, snaps, shown] = await Promise.all([
     topRealtime(env, now), soft(liveWindows(env, now)), soft(articleSources(env, now)),
-    drillPages(env).catch(() => []), readSnaps(env).catch(() => null), listPages(env).catch(() => null)
+    drillPages(env).catch(() => []), readSnaps(env).catch(() => null), listPages(env, { withToken: true }).catch(() => null)
   ]);
   // 各粉專狀態：先看今天 RD 有沒有排，再比對近 24 小時已發布貼文（同臉書即時飆升）；快照讀不到就不標，避免全部誤標成沒發
   const posted = snaps && shown ? postedMap(shown, snaps) : null;
-  const plan = posted ? await rdPlanSoft(env, shown, now) : null;
+  // RD（Apps Script）與粉專頭貼同時讀；shown 帶粉專 token，只在後端用、不回前端
+  const [plan, pics] = await Promise.all([posted ? rdPlanSoft(env, shown, now) : null, shown ? pagePictures(env, shown).catch(() => ({})) : {}]);
   const statusOf = (id) => {
     if (!posted || !id) return { todo: null, planned: [] };
     const { todo, planned } = split(shown, posted.get(id) || new Set(), plan?.get(id));
@@ -412,7 +413,7 @@ export async function realtimeArticles(env, now = Date.now()) {
     });
   }
   return { at: now, items, rankLimit: 100, windowsAvailable: !!windows, sourceAvailable: !!matched && !matched.incomplete,
-    pages: (shown || []).map((page) => ({ id: page.id, name: page.short })) };
+    pages: (shown || []).map((page) => ({ id: page.id, name: page.short, pic: pics[page.id] || '' })) };   // 不回 token
 }
 
 export function registerTrends(route) {

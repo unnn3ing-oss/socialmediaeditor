@@ -208,7 +208,7 @@ test('渠道明細：GA4 推估、今天實數、未標示粉專與巡檢快照�
 });
 
 test('即時文章：用完成的兩個 5 分鐘區間，並用同名 GA4 資料辨識原文與粉專占比', async (t) => {
-  const { env, call } = await setup(t);
+  const { env, call } = await setup(t, { 'GET /111': (c) => (c.query.fields === 'picture{url}' ? { picture: { data: { url: 'https://scontent.example/111.jpg' } } } : {}) });
   await linkGa4(env);
   await seedSnap(env, '111', [P('111_1', { url: '4046330' })]);
   const res = await call('/fb/trends/live-articles');
@@ -224,6 +224,9 @@ test('即時文章：用完成的兩個 5 分鐘區間，並用同名 GA4 資料
   assert.equal(article.pages.reduce((sum, p) => sum + p.share, 0), 0.5);
   assert.deepEqual(article.todo, ['222', '333'], '新聞已發，其餘顯示中的粉專列為還沒發');
   assert.deepEqual(res.body.data.pages.map((p) => p.id), ['111', '222', '333']);
+  assert.equal(res.body.data.pages[0].pic, 'https://scontent.example/111.jpg', '粉專頭貼網址');
+  assert.equal(res.body.data.pages[1].pic, '', '讀不到頭貼回空字串，前端退回首字');
+  assert.ok(!JSON.stringify(res.body.data).includes('PT111'), '不回粉專 token');
 });
 
 test('還沒發：先看今天 RD 有沒有排，再看 24 小時內已發布；RD 讀不到就只比對已發布', async (t) => {

@@ -631,7 +631,7 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   };
   const { page, errors, st } = await newPage({ viewport: { width: 390, height: 844 }, setup: (st) => {
     st.site = siteFixture();
-    st.live = { at, items: [article], pages: PG3 };
+    st.live = { at, items: [article], pages: PG3.map((p) => (p.id === '111' ? { ...p, pic: 'data:,x' } : p)) };
     st.history = (query) => ({
       at, range:query.get('range'), source:query.get('source'), start:at - 8 * 3600_000, end:at, timezone:'Asia/Taipei', granularity:'hour',
       kpi:{ views:5000, social:3000, search:700, selected:2200, previous:null, growth:null },
@@ -646,6 +646,14 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.match(await page.locator('#rtTop').innerText(), /文章 ID 4046330/);
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-todo b').allInnerTexts(), ['娛樂'], '熱門文章標出還沒發的粉專');
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-planned b').allInnerTexts(), ['少康 21:30'], 'RD 已排的另外標');
+  assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-act > *').allInnerTexts(), ['立即發文（1）', '原文 ↗'], '動作鈕在趨勢卡下方');
+  // 粉專導流膠囊：近 5 分平均 42 PV／分 × 今天新聞占比 35%；頭貼只收 https，其他退回首字
+  const pill = page.locator('#rtTop .al-card').first().locator('.al-story .al-share-pill');
+  assert.match(await pill.innerText(), /新聞\s*35%\s*約 14\.7 PV／分/);
+  assert.equal(await pill.locator('i').innerText(), '新', '非 https 頭貼不載入，退回首字');
+  // https 頭貼載入失敗（網址過期）也退回首字
+  await page.evaluate(() => { const li = document.querySelector('#rtTop .al-card .al-share'); li.insertAdjacentHTML('beforeend', '<span class="al-share-pill"><img src="https://127.0.0.1:9/x.png" alt="" data-initial="娛">娛樂</span>'); });
+  await page.waitForFunction(() => document.querySelector('#rtTop .al-share-pill:last-child i')?.textContent === '娛');
   if (SHOT) await page.locator('#rtTop .al-card').first().screenshot({ path: path.join(SHOT, 'rt-card-todo.png') });
   assert.match(await page.locator('#rtTop').innerText(), /升溫 \+110%/);
   assert.equal(await page.locator('#rtTop a').getAttribute('href'), article.href);

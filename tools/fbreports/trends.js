@@ -316,7 +316,7 @@ function renderRtTop() {
   const all = T.rt?.top || [];
   const source = drill.channel || $('analyticsSource').value;
   if (analytics.live) {
-    const rows = liveRanking(analytics.live.items, { source, sort: $('rtSort').value, pages: analytics.live.pages || [],
+    const rows = liveRanking(analytics.live.items, { source, sort: $('rtSort').value, pages: analytics.live.pages || [], canPost: T.canPost,
       query: $('rtSearch').value.trim().normalize('NFKC').toLowerCase() });
     if (rows !== T.rtRows) { $('rtTop').innerHTML = rows; T.rtRows = rows; }
     $('rtTopEmpty').hidden = !!rows;
@@ -878,6 +878,14 @@ export function initTrends({ canPost }) {
   $('rtSearch').addEventListener('input', renderRtTop);
   $('rtSort').addEventListener('change', renderRtTop);
   $('rtSide').addEventListener('click', onBrief);
+  $('rtTop').addEventListener('click', onBrief);   // 文章卡的「立即發文」
+  // 粉專頭貼網址會過期：載入失敗就換回首字圓點
+  $('rtTop').addEventListener('error', (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.closest('.al-share-pill')) return;
+    const i = document.createElement('i'); i.setAttribute('aria-hidden', 'true'); i.textContent = img.dataset.initial || '';
+    img.replaceWith(i);
+  }, true);
   const point = $('rtPoint'), plot = $('rtPlot');
   const pickPoint = (e) => {
     const bounds = plot.getBoundingClientRect();
