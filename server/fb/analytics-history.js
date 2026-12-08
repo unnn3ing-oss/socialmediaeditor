@@ -196,9 +196,20 @@ function aggregateArticles(report, source) {
 
 const cache = new WeakMap();
 
+// 比較截到「上一個完整小時」：今天／近 N 小時這類還沒結束的區間也能比，
+// 但最近不到一小時的 GA4 資料常還在處理、偏低，不算進比較（仍標暫計）。
+// 已結束的自訂區間 cut＝end；不到一個完整小時就不比。
+export function compareCut(window, now) {
+  const hour = Math.floor(now / HOUR) * HOUR;
+  const cut = Math.min(window.end, hour);
+  return cut > window.start ? cut : null;
+}
+
 async function readReports(env, window, config, now) {
   const { start, end, comparison } = window;
-  const key = [config.property, config.linkedAt, start, end, comparison.start, comparison.end].join(':');
+  const cut = compareCut(window, now);
+  const shift = start - comparison.start;
+  const key = [config.property, config.linkedAt, start, end, comparison.start, comparison.end, cut].join(':');
   const bucket = cache.get(env.DB) || new Map();
   cache.set(env.DB, bucket);
   for (const [k, entry] of bucket) if (entry.expires <= now) bucket.delete(k);
@@ -207,24 +218,39 @@ async function readReports(env, window, config, now) {
   const query = (from, to, dims) => ga4Run(env, 'report', reportBody(from, to, dims), now);
   const traffic = ['dateHour', ...CHANNELS];
   const articles = ['hostName', 'pagePath', 'pageTitle', ...CHANNELS];
-  const canCompare = end <= midnight(now);
   // 次要查詢失敗保持各模組可讀，前期缺值不能當成 0。
   const optional = (req) => req.catch(() => null);
+  const partialCut = cut !== null && cut < end;
   const promise = Promise.all([
     query(start, end, traffic),
     optional(query(start, end, articles)),
-    canCompare ? optional(query(comparison.start, comparison.end, traffic)) : null,
-    canCompare ? optional(query(comparison.start, comparison.end, articles)) : null
+    // 前期走勢取完整對照區間，總數只加到 cut 對應的時間
+    cut !== null ? optional(query(comparison.start, comparison.end, traffic)) : null,
+    cut !== null ? optional(query(comparison.start, cut - shift, articles)) : null,
+    partialCut ? optional(query(start, cut, articles)) : null
   ]);
   if (bucket.size >= 24) bucket.delete(bucket.keys().next().value);
   bucket.set(key, { expires: now + CACHE_MS, promise });
   promise.then(
-    ([, top, baseline, baselineTop]) => {
-      if ((!top || (canCompare && (!baseline || !baselineTop))) && bucket.get(key)?.promise === promise) bucket.delete(key);
+    ([, top, baseline, baselineTop, cutTop]) => {
+      const missing = !top || (cut !== null && (!baseline || !baselineTop)) || (partialCut && !cutTop);
+      if (missing && bucket.get(key)?.promise === promise) bucket.delete(key);
     },
     () => { if (bucket.get(key)?.promise === promise) bucket.delete(key); }
   );
   return promise;
+}
+
+// dateHour 列中，起點早於 until 的已選來源 PV（cut 都在整點，不會切到半小時）
+function selectedUntil(report, until, source) {
+  let sum = 0;
+  for (const row of report?.rows || []) {
+    const hour = dimension(row, 0);
+    const views = pageviews(row);
+    if (!/^\d{10}$/.test(hour) || views === null || bucketStart(hour, 'hour') >= until) continue;
+    if (selected(attribution(row, 1), source)) sum += views;
+  }
+  return sum;
 }
 
 const change = (current, previous) => current !== null && previous > 0 ? (current - previous) / previous : null;
@@ -234,30 +260,40 @@ const sameShape = (a, b) => a.series.length === b.series.length && a.series.ever
 export async function analyticsHistory(env, window, now = Date.now()) {
   const { start, end, comparison, source } = window;
   const provisional = end > midnight(now);
+  const cut = compareCut(window, now);
+  const shift = start - comparison.start;
   const config = await readGa4(env);
   if (!config?.linked || !config.property) throw new Ga4Error('ga4_off');
-  const reports = end === start ? [null, null, null, null] : await readReports(env, window, config, now);
-  const [main, articles, baseline, baselineArticles] = reports;
+  const reports = end === start ? [null, null, null, null, null] : await readReports(env, window, config, now);
+  const [main, articles, baseline, baselineArticles, cutArticles] = reports;
   const traffic = aggregateTraffic(main, window);
   const compare = aggregateTraffic(baseline, { ...window, ...comparison });
-  // GA4 Today 沒有可驗證的已完成截止時間；暫計窗口不計同期成長。
-  const comparable = !provisional && !traffic.partial && !compare.partial && traffic.totals.views !== null && compare.totals.views !== null;
+  const comparable = cut !== null && !traffic.partial && !compare.partial && traffic.totals.views !== null && compare.totals.views !== null;
   const matched = comparable && sameShape(traffic, compare);
-  const complete = comparable && traffic.series.every((bucket) => bucket.views !== null) && compare.series.every((bucket) => bucket.views !== null);
-  const previous = complete ? compare.totals.selected : null;
+  // 比較範圍內（本期到 cut、前期到 cut - shift）每個時段都要有資料
+  const filled = (series, until) => series.every((bucket) => bucket.at >= until || bucket.views !== null);
+  const complete = comparable && filled(traffic.series, cut) && filled(compare.series, cut - shift);
+  const previous = complete ? selectedUntil(baseline, cut - shift, source) : null;
+  const current = complete ? selectedUntil(main, cut, source) : null;
   const ranking = aggregateArticles(articles, source);
   const rankedBefore = aggregateArticles(baselineArticles, source);
+  const rankedCut = cut !== null && cut < end ? aggregateArticles(cutArticles, source) : ranking;
   const priorById = new Map(rankedBefore.items.map(({ id, views }) => [id, views]));
+  const cutById = new Map(rankedCut.items.map(({ id, views }) => [id, views]));
+  const articleComparable = complete && !ranking.partial && !rankedBefore.partial && !rankedCut.partial &&
+    !!baselineArticles && (rankedCut === ranking || !!cutArticles);
   const top = ranking.items.slice(0, RANK_LIMIT).map((item) => {
-    const previous = complete && !ranking.partial && !rankedBefore.partial ? priorById.get(item.id) ?? null : null;
-    return { ...item, previous, growth: change(item.views, previous) };
+    // compared＝本期算到 cut 的 PV（與 previous 同口徑）；views 仍是到現在的總數
+    const compared = articleComparable ? cutById.get(item.id) ?? 0 : null;
+    const previous = articleComparable ? priorById.get(item.id) ?? null : null;
+    return { ...item, compared, previous, growth: change(compared, previous) };
   });
   const series = traffic.series.map((bucket, i) => ({
     ...bucket, previous: matched && bucket.views !== null ? compare.series[i].selected : null
   }));
   return {
-    ...window, comparison: end === start ? null : comparison, at: now, timezone: ZONE,
-    kpi: { ...traffic.totals, previous, growth: change(traffic.totals.selected, previous) },
+    ...window, comparison: end === start ? null : { ...comparison, until: cut }, at: now, timezone: ZONE,
+    kpi: { ...traffic.totals, previous, growth: change(current, previous) },
     groups: traffic.groups, series, top,
     coverage: {
       provisional,
@@ -272,13 +308,22 @@ export async function analyticsHistory(env, window, now = Date.now()) {
   };
 }
 
-export function registerAnalyticsHistory(route) {
+// status(env, now)：選用，回 { statusOf(id), pages }，替排行補各粉專還沒發／RD 已排（同即時文章）
+export function registerAnalyticsHistory(route, { status } = {}) {
   route('GET', /^\/fb\/trends\/history$/, async (request, env) => {
     const now = Date.now();
     const window = historyWindow(new URL(request.url).searchParams, now);
     if (!window) return fail(request, env, 'bad_request', '請選擇可用的時間範圍及來源。自訂區間最長 7 天，並以分鐘為單位。');
     try {
-      return ok(request, env, await analyticsHistory(env, window, now));
+      const [data, st] = await Promise.all([
+        analyticsHistory(env, window, now),
+        status ? status(env, now).catch(() => null) : null
+      ]);
+      if (st) {
+        data.top = data.top.map((item) => ({ ...item, ...st.statusOf(item.id) }));
+        data.pages = st.pages;
+      }
+      return ok(request, env, data);
     } catch (error) {
       if (error instanceof Ga4Error) return fail(request, env, error.code, error.code === 'ga4_error' ? 'GA4 回應錯誤：' + error.message : undefined);
       throw error;

@@ -219,7 +219,17 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .st-bars { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 150px; padding: 10px 6px 0; background: #f7f9fc; border: 1px solid var(--line); border-radius: 12px; margin-top: 14px; }
 .st-chart-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-tight) var(--space-default); margin-block: var(--space-default); }
 .st-chart-head h3 { margin: 0; font-size: 15px; }
-.st-legend { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-default); color: var(--muted); font-size: 12px; }
+/* 圖表標題右側：所選渠道的即時使用者、這小時累計瀏覽 */
+.st-now { display: flex; flex-wrap: wrap; gap: var(--space-micro) var(--space-snug); margin: 0 0 0 auto; color: var(--muted); font-size: var(--fs-sm); }
+.st-now:empty { display: none; }
+.st-now b { color: var(--text); font-variant-numeric: tabular-nums; }
+.st-now + .st-legend-tip { margin-inline-start: 0; }
+/* 圖說收在圖表右上角：游標移入或鍵盤聚焦才顯示 */
+.st-legend-tip { position: relative; margin-inline-start: auto; }
+.st-legend-btn { display: inline-flex; align-items: center; gap: var(--space-micro); min-height: 28px; padding: 0 var(--space-tight); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-xs); cursor: help; }
+.st-legend-btn:hover, .st-legend-btn:focus-visible { color: var(--text); background: var(--fill); }
+.st-legend { position: absolute; z-index: 5; inset-block-start: calc(100% + var(--space-micro)); inset-inline-end: 0; width: max-content; max-width: min(320px, 80vw); display: none; flex-direction: column; gap: var(--space-tight); padding: var(--space-tight) var(--space-snug); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-menu); box-shadow: var(--shadow-menu); color: var(--muted); font-size: 12px; }
+.st-legend-tip:hover .st-legend, .st-legend-tip:focus-within .st-legend, .st-legend-tip.is-open .st-legend { display: flex; }
 .st-legend span { display: inline-flex; align-items: center; gap: var(--space-micro); }
 .st-legend span::before { content: ''; width: 16px; border-top: 2px solid var(--accent); }
 .st-legend span + span::before { border-top: 2px dashed var(--line-strong); }
@@ -315,7 +325,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
   .st-fbr { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
-  .st-legend { flex-basis: 100%; }
 }
 
 /* 總站流量渠道明細 */

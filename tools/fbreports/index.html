@@ -11,7 +11,6 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="../../ui/tokens.css">
 <link rel="stylesheet" href="fbreports.css">
-<link rel="stylesheet" href="analytics-sections.css">
 <link rel="stylesheet" href="analytics-live.css">
 <link rel="stylesheet" href="../../ui/fx.css">
 <link rel="stylesheet" href="../../ui/segslide.css">
@@ -76,27 +75,27 @@
 
   <!-- 趨勢（trends.js） -->
   <section id="trendMain" class="tr" aria-label="趨勢">
-    <section id="tp-fb" role="tabpanel" aria-labelledby="tv-fb" class="box" hidden>
-      <div class="c-head">
-        <h2>正在衝的貼文</h2>
-        <div class="seg seg-sm" role="group" aria-label="標籤" id="trLab">
-          <button type="button" data-lab="" class="is-on" aria-pressed="true">全部</button>
-          <button type="button" data-lab="surge" aria-pressed="false">飆升</button>
-          <button type="button" data-lab="rise" aria-pressed="false">上升</button>
-          <button type="button" data-lab="hot" aria-pressed="false">熱門</button>
+    <section id="tp-fb" role="tabpanel" aria-labelledby="tv-fb" class="dash" hidden>
+      <aside class="box st-side" id="fbSide" aria-label="建議先看" hidden></aside>
+      <div class="box st-box">
+        <div class="c-head">
+          <h2>臉書即時飆升｜正在衝的貼文</h2>
+          <span class="grow"></span>
+          <label class="f-inline"><span class="sr">粉專</span><select id="trPage" aria-label="粉專"><option value="">全部粉專</option></select></label>
+          <label class="f-inline tr-chk"><input type="checkbox" id="trTodo" checked> 只看還有粉專沒發的</label>
         </div>
-        <span class="grow"></span>
-        <label class="f-inline"><span class="sr">粉專</span><select id="trPage" aria-label="粉專"><option value="">全部粉專</option></select></label>
-        <label class="f-inline tr-chk"><input type="checkbox" id="trTodo" checked> 只看還有粉專沒發的</label>
+        <p class="tr-msg" id="trFbMsg" role="status" hidden></p>
+        <div class="st-src st-src-rt fb-src" id="trLab" role="group" aria-label="狀態篩選"></div>
       </div>
-      <p class="tr-msg" id="trFbMsg" role="status" hidden></p>
-      <div class="tbl-wrap tr-desk"><table class="tbl tr-tbl">
-        <thead><tr><th class="l">狀態</th><th class="l">貼文</th><th>累計瀏覽</th><th><button type="button" id="trSortSpeed" title="依每分鐘速度排序">每分鐘</button></th><th>近 20 分鐘</th><th>加速</th><th class="l">還沒發（點選取消）</th><th><span class="sr">操作</span></th></tr></thead>
-        <tbody id="trRows"></tbody>
-      </table></div>
-      <div class="tr-cards" id="trCards"></div>
-      <p class="hint tr-note">「還沒發」只比對各粉專 24 小時內已發佈的貼文；排程中、還沒發佈的不算。</p>
-      <p class="hint tr-empty" id="trEmpty" hidden></p>
+      <div class="box">
+        <div class="c-head"><h2>貼文</h2><span class="hint">點粉專膠囊可取消同步；還沒發＝今天 RD 沒排、近 24 小時也沒發</span></div>
+        <div class="st-rank-controls">
+          <label for="trSort" class="sr">排序</label>
+          <select id="trSort"><option value="">依狀態排序</option><option value="speed">每分鐘速度高到低</option></select>
+        </div>
+        <ol class="rank al-list" id="trCards"></ol>
+        <p class="hint tr-empty" id="trEmpty" role="status" hidden></p>
+      </div>
     </section>
     <div class="analytics-filters" id="analyticsFilters" hidden>
       <label class="f-inline">時間 <select id="siteTabs">
@@ -119,7 +118,24 @@
     </div>
     <section id="tp-analysis" class="tr-col" role="tabpanel" aria-labelledby="tv-content" hidden>
       <p id="analyticsStatus" class="tr-msg" role="status" hidden></p>
-      <div id="analyticsSection"></div>
+      <div id="contentDash" class="dash" hidden>
+        <aside class="box st-side" id="ctSide" aria-label="建議先看"></aside>
+        <div class="box st-box">
+          <div class="c-head"><h2 id="ctTitle">內容成效</h2><span class="hint" id="ctCompare"></span></div>
+          <div class="st-src st-src-rt" id="ctSrc"></div>
+        </div>
+        <div class="box">
+          <div class="c-head"><h2 id="ctRankH">文章排行</h2><span class="hint" id="ctRankNote"></span></div>
+          <div class="st-rank-controls">
+            <label for="ctSearch" class="sr">搜尋標題、分類或文章 ID</label>
+            <input type="search" id="ctSearch" placeholder="搜尋標題、分類或 ID">
+            <label for="ctSort" class="sr">排序</label>
+            <select id="ctSort"><option value="views">PV 高到低</option><option value="growth">成長最多</option><option value="todo">還沒發優先</option></select>
+          </div>
+          <ol class="rank al-list" id="ctTop"></ol>
+          <p class="hint tr-empty" id="ctTopEmpty" role="status" hidden></p>
+        </div>
+      </div>
     </section>
     <section id="tp-site" role="tabpanel" aria-labelledby="tv-site" class="tr-col">
       <section id="analyticsHistory" class="tr-col" hidden></section>
@@ -140,8 +156,8 @@
           <div class="st-drill-results"></div>
         </section>
       </template>
-      <div id="siteRt" class="tr-col" hidden>
-        <aside class="box st-side" id="rtSide" aria-labelledby="rtSideTitle" hidden></aside>
+      <div id="siteRt" class="tr-col dash" hidden>
+        <aside class="box st-side" id="rtSide" aria-label="建議先看" hidden></aside>
         <div class="box st-box">
           <div class="c-head"><h2>總站流量｜即時</h2></div>
           <div class="st-src st-src-rt" id="rtSrc"></div>
@@ -150,7 +166,11 @@
             <section aria-labelledby="rtChartTitle">
               <div class="st-chart-head">
                 <h3 id="rtChartTitle">近 30 分鐘流量</h3>
-                <div class="st-legend" aria-hidden="true"><span>每分鐘 PV · 台北時間</span><span id="rtBaseline" hidden>7 日此時均值</span><span class="st-shade" id="rtShade"></span></div>
+                <p class="st-now" id="rtNow" aria-live="off"></p>
+                <div class="st-legend-tip">
+                  <button type="button" class="st-legend-btn" aria-describedby="rtLegend"><svg viewBox="0 0 16 16" aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4.5" stroke-linecap="round"/><circle cx="8" cy="4.8" r=".6" fill="currentColor" stroke="none"/></svg>圖說</button>
+                  <div class="st-legend" id="rtLegend" role="tooltip"><span>每分鐘 PV · 台北時間</span><span id="rtBaseline" hidden>7 日此時均值</span><span class="st-shade" id="rtShade"></span></div>
+                </div>
               </div>
               <div class="st-chart">
                 <div class="st-y-axis" id="rtScale" aria-hidden="true"></div>
@@ -186,7 +206,7 @@
               <option value="asc">PV 低到高</option>
             </select>
           </div>
-          <ol class="rank" id="rtTop"></ol>
+          <ol class="rank al-list" id="rtTop"></ol>
           <p class="hint tr-empty" id="rtTopEmpty" role="status" hidden></p>
         </div>
       </div>

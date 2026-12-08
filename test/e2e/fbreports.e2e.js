@@ -90,7 +90,7 @@ function trendFb() {
     items: [T('1', 'surge', { speed: 90 }), T('2', 'surge', { speed: 60, views: null, basis: 'eng' }), T('3', 'rise', { todo: ['222'], planned: [{ id: '333', t: '21:30' }] }), T('4', 'hot', { speed: 5 }), T('5', '', { speed: null, posted: ['111', '222', '333'], todo: [] })] };
 }
 // 進入預設「趨勢 → 即時數據監控」；臉書即時飆升與成效報表要自己切
-const openTrend = async (page) => { await page.click('#tv-fb'); await page.waitForFunction(() => document.querySelectorAll('#trRows tr').length > 0); };
+const openTrend = async (page) => { await page.click('#tv-fb'); await page.waitForFunction(() => document.querySelectorAll('#trCards .al-card').length > 0); };
 const openReport = (page) => page.click('#m-report');
 
 // 下拉多選：打開 → 勾／取消 → 按 Esc 關閉
@@ -296,29 +296,37 @@ test('權限：沒有 report 顯示「沒有權限」且不載入報表；有 re
   await ok.page.close();
 });
 
-test('趨勢：臉書即時飆升表格、標籤篩選、只看還沒發、粉專膠囊與同步發文', async () => {
+test('趨勢：臉書即時飆升卡片、狀態卡篩選、只看還沒發、粉專膠囊與同步發文', async () => {
   const { page, errors, st } = await newPage();
   await openTrend(page);
-  assert.equal(await page.locator('#trRows tr').count(), 4, '預設只看還有粉專沒發的');
-  assert.match(await page.locator('#trRows tr').first().innerText(), /飆升/);
-  assert.match(await page.locator('#trRows tr').nth(1).innerText(), /入帳中/);
-  assert.match(await page.locator('#trRows tr').nth(2).innerText(), /RD 已排 娛樂 21:30/, 'RD 已排的粉專不列還沒發');
-  assert.equal(await page.locator('#trRows tr').nth(2).locator('.tr-pg').count(), 1);
-  await page.uncheck('#trTodo');
-  assert.equal(await page.locator('#trRows tr').count(), 5);
+  const cards = page.locator('#trCards .al-card');
+  assert.equal(await cards.count(), 4, '預設只看還有粉專沒發的');
+  assert.match(await cards.first().innerText(), /飆升/);
+  assert.match(await cards.nth(1).innerText(), /入帳中/);
+  assert.deepEqual(await cards.nth(2).locator('.al-planned b').allInnerTexts(), ['娛樂 21:30'], 'RD 已排的粉專不列還沒發');
+  assert.equal(await cards.nth(2).locator('.tr-pg').count(), 1);
+  assert.match(await page.locator('#fbSide .sb-cue.t-hot').first().innerText(), /飆升.*\+90.*標題1/s, '建議先看列出還沒發的飆升貼文');
+  assert.match(await page.locator('#fbSide .sb-cue.t-warn').innerText(), /還沒發.*4 篇/s);
+  assert.equal(await page.locator('#trLab [data-fb-todo]').getAttribute('aria-pressed'), 'true');
+  await page.locator('#trLab [data-fb-todo]').click();
+  assert.equal(await page.locator('#trTodo').isChecked(), false, '還沒發狀態卡與勾選同步');
+  assert.equal(await cards.count(), 5);
   await page.click('#trLab [data-lab="hot"]');
-  assert.equal(await page.locator('#trRows tr').count(), 1);
-  assert.match(await page.textContent('#trLab [data-lab="surge"]'), /飆升 2/);
+  assert.equal(await cards.count(), 1);
+  assert.match(await page.innerText('#trLab [data-lab="surge"]'), /飆升\s*2/);
   await page.click('#trLab [data-lab=""]');
-  const row = page.locator('#trRows tr').first();
-  assert.equal(await row.locator('.tr-sync').innerText(), '同步發文（2）');
-  await row.locator('[data-pg="333"]').click();
-  assert.equal(await page.locator('#trRows tr').first().locator('.tr-sync').innerText(), '同步發文（1）');
-  assert.equal(await page.locator('#trRows tr').first().locator('[data-pg="333"]').getAttribute('aria-pressed'), 'false');
+  assert.equal(await cards.first().locator('a[href="https://www.facebook.com/1"]').count(), 0, '貼文 ID 不是 頁面_貼文 格式就不給連結');
+  const card = cards.first();
+  assert.equal(await card.locator('.tr-sync').innerText(), '同步發文（2）');
+  await card.locator('[data-pg="333"]').click();
+  assert.equal(await cards.first().locator('.tr-sync').innerText(), '同步發文（1）');
+  assert.equal(await cards.first().locator('[data-pg="333"]').getAttribute('aria-pressed'), 'false');
+  await page.locator('#fbSide [data-brief-goto="2"]').click();
+  await page.waitForSelector('#trCards li[data-id="2"].is-flash');
   await page.addInitScript(() => {
     if (location.pathname.includes('/fbpost/')) window.syncAtLoad = sessionStorage.getItem('tbx.fbpost.sync');
   });
-  await page.locator('#trRows tr').first().locator('.tr-sync').click();
+  await cards.first().locator('.tr-sync').click();
   await page.waitForURL(/fbpost/);
   const sync = JSON.parse(await page.evaluate(() => window.syncAtLoad));
   assert.equal(sync.url, 'https://news.tvbs.com.tw/politics/401');
@@ -331,8 +339,7 @@ test('趨勢：臉書即時飆升表格、標籤篩選、只看還沒發、粉�
 test('趨勢：手機顯示卡片；沒有發文權限不顯示同步發文；文字不用表情符號', async () => {
   const { page, errors } = await newPage({ viewport: { width: 390, height: 844 }, me: { admin: false, perms: ['report'] } });
   await openTrend(page);
-  assert.equal(await page.isVisible('.tr-desk'), false);
-  assert.equal(await page.locator('#trCards .tr-card').count(), 4);
+  assert.equal(await page.locator('#trCards .al-card').count(), 4);
   assert.equal(await page.locator('.tr-sync').count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '手機寬不超出');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbreports-trend-mobile.png'), fullPage: true });
@@ -357,7 +364,7 @@ function siteFixture() {
   const B = [48, 29, 20, 13, 11, 15, 33, 70, 112, 131, 139, 146, 160, 150, 148, 140, 130, 128, 135, 140, 120, 100, 80, 60].map((x) => x * 600);
   const total = 1386000;
   return {
-    realtime: { view: 'realtime', at, kpi: { pv: 2299, users: 1512, active5: 1662, views30: series.reduce((sum, x) => sum + (x.views ?? 0), 0) }, series, base: { pvMin: 2704, hour: 14 }, groups, top: [{ title: '台北耶誕季開跑', views: 300 }, { title: '台北交通消息', views: 180 }, { title: '高雄活動', views: 120 }] },
+    realtime: { view: 'realtime', at, kpi: { pv: 2299, users: 1512, active5: 1662, views30: series.reduce((sum, x) => sum + (x.views ?? 0), 0), hour: { views: 41000, from: at - 25 * 60000, full: true } }, series, base: { pvMin: 2704, hour: 14 }, groups, top: [{ title: '台北耶誕季開跑', views: 300 }, { title: '台北交通消息', views: 180 }, { title: '高雄活動', views: 120 }] },
     today: {
       view: 'today', at, hour: 14, min: 3, total, baseToNow: 1307000, hours: H.map((v, h) => ({ h, views: v, base: B[h] })),
       groups: groups.map((g) => ({ ...g, views: Math.round(total * g.share), hours: H.map((v) => v * g.share) })),
@@ -401,6 +408,10 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.equal(await page.locator('#rtBars .st-pv-bar.is-current').count(), 1);
   assert.equal(await page.locator('#rtBars .st-pv-bar.is-high, #rtBars .st-pv-bar.is-mid, #rtBars .st-pv-bar.is-low').count(), 28, '完成的分鐘依近 30 分平均分深淺');
   assert.match(await page.textContent('#rtBaseline'), /近 30 分平均 [\d,]+ PV／分/);
+  assert.match(await page.innerText('#rtNow'), /全站即時使用者 1,662 人.*\d\d:\d\d–現在 累計 41,000 PV/s);
+  assert.equal(await page.isVisible('#rtLegend'), false, '圖說收起');
+  await page.hover('.st-legend-btn');
+  assert.equal(await page.isVisible('#rtLegend'), true, '游標移入才顯示圖說');
   assert.equal(await page.getByRole('button', { name: '折線', exact: true }).count(), 0);
   const point = page.locator('#rtPoint');
   await point.focus();
@@ -634,9 +645,11 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
     st.live = { at, items: [article], pages: PG3.map((p) => (p.id === '111' ? { ...p, pic: 'data:,x' } : p)) };
     st.history = (query) => ({
       at, range:query.get('range'), source:query.get('source'), start:at - 8 * 3600_000, end:at, timezone:'Asia/Taipei', granularity:'hour',
-      kpi:{ views:5000, social:3000, search:700, selected:2200, previous:null, growth:null },
+      comparison:{ kind:'previous', start:at - 16 * 3600_000, end:at - 8 * 3600_000, until:at - 1800_000 },
+      kpi:{ views:5000, social:3000, search:700, selected:2200, previous:1800, growth:0.2 },
       series:[{ at:at - 8 * 3600_000, end:at - 7 * 3600_000, selected:700, previous:null }],
-      top:[{ ...article, views:2200, previous:null }], groups:[],
+      top:[{ ...article, views:2200, compared:2000, previous:1000, growth:1 }], pages: PG3,
+      groups:[{ key:'social', name:'社群', views:3000, share:0.6, subs:[{ key:'fb', name:'FB', views:2500, share:0.5 }] }],
       coverage:{ provisional:true, rankingLimit:50 }
     });
   } });
@@ -648,7 +661,7 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-planned b').allInnerTexts(), ['少康 21:30'], 'RD 已排的另外標');
   const [todoBox, rdBox] = await Promise.all(['.al-todo', '.al-planned'].map((s) => page.locator('#rtTop .al-card').first().locator(s).boundingBox()));
   assert.ok(Math.abs(todoBox.y - rdBox.y) < 2 && rdBox.x > todoBox.x && Math.abs(todoBox.width - rdBox.width) < 2, '還沒發、RD 已排同一行、各占一半');
-  assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-act > *').allInnerTexts(), ['立即發文（1）', '原文 ↗'], '動作鈕在趨勢卡下方');
+  assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-act > *').allInnerTexts(), ['立即發文（1）', '原文'], '動作鈕在趨勢卡下方');
   // 粉專導流膠囊：近 5 分平均 42 PV／分 × 今天新聞占比 35%；頭貼只收 https，其他退回首字
   const pill = page.locator('#rtTop .al-card').first().locator('.al-story .al-share-pill');
   assert.match(await pill.innerText(), /新聞\s*35%\s*約 14\.7 PV／分/);
@@ -683,9 +696,15 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.match(await page.locator('#analyticsHistory').innerText(), /5,000 PV/);
   await page.selectOption('#analyticsSource', 'fb');
   await page.click('#tv-content');
-  await page.waitForSelector('#analyticsSection .as-article');
-  assert.match(await page.locator('#analyticsSection').innerText(), /文章排行/);
-  assert.match(await page.locator('#analyticsSection').innerText(), /2,200/);
+  await page.waitForSelector('#ctTop .al-card');
+  assert.match(await page.locator('#ctRankH').innerText(), /文章排行｜Facebook・近 8 小時/);
+  assert.match(await page.locator('#ctTop .al-card').innerText(), /近 8 小時 2,200 PV.*成長 \+100%/s);
+  assert.match(await page.locator('#ctCompare').innerText(), /前一段等長區間（算到 \d\d:\d\d）/);
+  assert.match(await page.locator('#ctSide .sb-cue.t-hot').innerText(), /成長.*\+100%.*台北耶誕季開跑/s, '成長 ≥ +50%、本期 ≥ 1,000 PV 列入建議先看');
+  assert.equal(await page.locator('#ctTop [data-brief-sync]').getAttribute('data-brief-pages'), '333');
+  assert.equal(await page.locator('#ctSrc [data-as-source="social"]').getAttribute('aria-pressed'), 'true', 'FB 屬於社群卡');
+  await page.selectOption('#ctSort', 'todo');
+  assert.equal(await page.locator('#ctTop .al-card').count(), 1);
   assert.equal(await page.locator('#siteTabs').inputValue(), '8h', '使用者自己選的區間不改');
   assert.equal(await page.locator('#analyticsSource').inputValue(), 'fb');
   assert.equal(await page.locator('#tv-social, #tv-insights').count(), 0, '社群成效分析、智慧洞察已併入');

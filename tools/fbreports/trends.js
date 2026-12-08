@@ -4,9 +4,9 @@
 //   同步發文：寫 sessionStorage['tbx.fbpost.sync']＝{url, pages, at} 再開排程發布（排程發布讀一次就刪）
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
-import { liveRanking, sourceShare } from './analytics-live.js';
+import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
-import { renderAnalyticsSection } from './analytics-sections.js';
+import { renderContent, initContent } from './analytics-content.js';
 import { baseline, briefData, cuesHtml } from './analytics-brief.js';
 import { TYPE_NAME } from './calc.js';
 
@@ -38,7 +38,7 @@ const analysisTab = () => T.view === 'content';
 const T = {
   on: false, view: 'site', site: 'realtime', canPost: false,
   fb: null, rt: null, today: null, loadedAt: { fb: 0, realtime: 0, today: 0 },
-  lab: '', page: '', onlyTodo: true, sortSpeed: false,
+  lab: '', page: '', onlyTodo: true, sort: '',
   off: new Map(),        // 列 key → 取消勾選的粉專 id
   timer: 0, pending: {}, siteErrors: {}, rtMinute: 1, rtMax: 1, rtRows: ''
 };
@@ -81,72 +81,99 @@ function syncBtn(key, url, todo, primary) {
   return `<button type="button" class="btn ${primary ? 'btn-primary' : 'btn-secondary'} btn-sm tr-sync" data-sync="${esc(key)}"${n ? '' : ' disabled'}>同步發文（${n}）</button>`;
 }
 
-// ---- 臉書即時飆升 ----
+// ---- 臉書即時飆升（左側建議先看＋狀態卡＋貼文卡，2026-12-08）----
 const rowKey = (it) => 'fb:' + it.id;
 function fbList() {
   const d = T.fb;
   if (!d) return [];
   let list = d.items.filter((it) => (!T.lab || it.label === T.lab) && (!T.page || it.page === T.page) && (!T.onlyTodo || it.todo.length));
-  if (T.sortSpeed) list = [...list].sort((a, b) => (b.speed || 0) - (a.speed || 0));
+  if (T.sort === 'speed') list = [...list].sort((a, b) => (b.speed || 0) - (a.speed || 0));
   return list;
 }
-function spark(h) {
-  const a = (h || []).filter((x) => x != null);
-  if (!a.length) return '<span class="u">—</span>';
-  const m = Math.max(...a, 1);
-  return `<span class="tr-spark" aria-label="最近速度 ${a.join('、')}">${a.map((x) => `<i style="height:${Math.max(3, Math.round(x / m * 22))}px"></i>`).join('')}</span>`;
-}
-const speedCell = (it) => (it.speed == null ? '<span class="u">—</span>' : `<span class="big">+${num(it.speed)}</span> <span class="u">${it.basis === 'view' ? '瀏覽' : '互動'}</span>`);
-const viewsCell = (it) => (it.views > 0 ? `<span class="big">${num(it.views)}</span>` : '<span class="u">入帳中</span>');
-const accCell = (it) => (it.acc == null ? '—' : it.acc + '×');
-const thumb = (it) => (it.pic ? `<img class="tr-th" src="${esc(it.pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="tr-th" aria-hidden="true"></span>');
-const meta = (it) => `${esc(it.pageName)}．${esc(TYPE_NAME[it.type] || '貼文')}．${ago(it.created)}`;
+const isHot = (it) => it.label === 'surge' || it.label === 'rise' || it.label === 'hot';
+const LEVEL = { surge: 5, rise: 4, hot: 3 };
+const unitOf = (it) => it.basis === 'view' ? '瀏覽／分' : '互動／分';
+const metaTxt = (it) => `${it.pageName}・${TYPE_NAME[it.type] || '貼文'}・${ago(it.created)}`;
 const urlOf = (it) => it.href || '';
+const postUrl = (it) => /^\d+_\d+$/.test(String(it.id)) ? 'https://www.facebook.com/' + it.id : '';
+// 還沒發（可點選取消）｜RD 已排：與文章卡同一列各占一半
+function fbTodo(k, it, pages) {
+  if (!it.href) return '';
+  const rd = (it.planned || []).length ? `<p class="al-planned"><span>RD 已排</span>${it.planned.map((x) => `<b>${esc(pageName(pages, x.id))} ${esc(x.t)}</b>`).join('')}</p>` : '';
+  return (it.todo.length ? `<p class="al-todo"><span>還沒發</span>${chips(k, it.todo, pages)}</p>` : '<p class="al-todo is-done">顯示中的粉專都已發或已排</p>') + rd;
+}
+function fbCard(it, i, pages) {
+  const k = rowKey(it);
+  const prev = it.acc > 0 && it.speed != null ? Math.round(it.speed / it.acc) : null;
+  const dir = it.acc == null ? 'unknown' : it.acc > 1 ? 'up' : it.acc < 1 ? 'down' : 'steady';
+  return cardHtml({
+    id: it.id, dir, level: LEVEL[it.label] || 0, pic: safeHttps(it.pic), rank: i + 1, tag: LAB[it.label], meta: metaTxt(it),
+    title: it.title || '（沒有標題）', sub: it.views > 0 ? `累計 ${num(it.views)} 瀏覽` : '累計瀏覽入帳中',
+    unit: unitOf(it), rows: [['前一輪', prev], ['這一輪', it.speed, true]],
+    big: it.speed == null ? '—' : '+' + num(it.speed), bigUnit: unitOf(it),
+    trend: it.acc == null ? '加速計算中' : '加速 ' + it.acc + '×', trendUnit: it.acc == null ? '' : '較前一輪巡檢',
+    heatName: LAB[it.label] || '一般', todo: fbTodo(k, it, pages),
+    act: syncBtn(k, urlOf(it), it.todo, isHot(it)) + linkBtn(postUrl(it), '貼文', '開啟臉書貼文')
+  });
+}
+// 建議先看：還有粉專沒發的飆升／上升貼文（最多 3 則）＋還沒發總結
+function fbCues(d) {
+  const items = d.items.filter((it) => !T.page || it.page === T.page);
+  const cues = items.filter((it) => (it.label === 'surge' || it.label === 'rise') && it.todo.length).slice(0, 3).map((it) => {
+    const k = rowKey(it);
+    const go = `<button type="button" class="btn btn-secondary btn-sm" data-brief-goto="${esc(it.id)}">看貼文</button>`;
+    const link = it.href ? `<a class="btn btn-secondary btn-sm sb-link" href="${esc(it.href)}" target="_blank" rel="noopener noreferrer" aria-label="開啟原文（新分頁）" title="開啟原文">${EXT}</a>` : '';
+    return { tone: 'hot', label: LAB[it.label], badge: it.speed == null ? '—' : '+' + num(it.speed), title: it.title || '（沒有標題）',
+      meta: `${it.pageName}・${unitOf(it)}${it.acc == null ? '' : '・加速 ' + it.acc + '×'}`, act: syncBtn(k, urlOf(it), it.todo, true) + go + link };
+  });
+  const todo = items.filter((it) => isHot(it) && it.todo.length);
+  if (todo.length) {
+    const per = new Map();
+    for (const it of todo) for (const id of it.todo) per.set(id, (per.get(id) || 0) + 1);
+    cues.push({ tone: 'warn', label: '還沒發', badge: todo.length + ' 篇', title: '熱門貼文還有粉專沒發',
+      meta: [...per].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${pageName(d.pages, id)} ${n} 篇`).join('、'),
+      act: T.onlyTodo ? '' : '<button type="button" class="btn btn-secondary btn-sm" data-fb-only-todo>只看還沒發</button>' });
+  }
+  return { at: d.at, cues };
+}
+function fbStatus(d) {
+  const items = d.items.filter((it) => !T.page || it.page === T.page);
+  const n = (lab) => items.filter((it) => it.label === lab).length;
+  const todoPosts = items.filter((it) => it.todo.length);
+  const sc = (k, name, head, v, sub, on, attr) => `<button type="button" class="st-sc c-${k}" ${attr} aria-pressed="${on}"><span class="h">${esc(name)}<span>${esc(head)}</span></span><span class="v">${v}</span><span class="s">${sub}</span></button>`;
+  return sc('all', '全部', items.length + ' 篇', num(items.length), '近 24 小時巡檢到的貼文', !T.lab, 'data-lab=""')
+    + sc('surge', '飆升', '', num(n('surge')), '速度遠高於基準', T.lab === 'surge', 'data-lab="surge"')
+    + sc('rise', '上升', '', num(n('rise')), '速度高於基準', T.lab === 'rise', 'data-lab="rise"')
+    + sc('hot', '熱門', '', num(n('hot')), '累計量大', T.lab === 'hot', 'data-lab="hot"')
+    + sc('todo', '還沒發', '', num(todoPosts.reduce((t, it) => t + it.todo.length, 0)) + ' 次', `${todoPosts.length} 篇 × 粉專・點選只看這些`, T.onlyTodo, 'data-fb-todo');
+}
 
 function renderFb() {
   const d = T.fb;
   const msg = $('trFbMsg');
   if (!d) return;
-  // 標籤切換：顯示數量
-  const c = d.counts || {};
-  for (const b of $('trLab').querySelectorAll('[data-lab]')) {
-    const k = b.dataset.lab;
-    b.textContent = (k ? LAB[k] : '全部') + ' ' + (k ? (c[k] || 0) : (c.all || 0));
-    b.classList.toggle('is-on', k === T.lab); b.setAttribute('aria-pressed', String(k === T.lab));
-  }
   const sel = $('trPage'), keep = T.page;
   sel.innerHTML = '<option value="">全部粉專</option>' + (d.pages || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
   sel.value = (d.pages || []).some((p) => p.id === keep) ? keep : '';
   T.page = sel.value;
-  const th = $('trSortSpeed').closest('th');
-  if (T.sortSpeed) th.setAttribute('aria-sort', 'descending'); else th.removeAttribute('aria-sort');
-  $('trSortSpeed').textContent = T.sortSpeed ? '每分鐘 ▾' : '每分鐘';
+  $('trTodo').checked = T.onlyTodo;
+  $('trSort').value = T.sort;
   if (!d.on) { msg.textContent = '背景採樣還沒開（到管理頁「發文設定 → 趨勢設定」打開，之後每 4 分鐘更新）。'; msg.hidden = false; }
   else if (d.state && d.state.error) { msg.textContent = '上次巡檢有錯誤：' + d.state.error; msg.hidden = false; }
   else msg.hidden = true;
   $('trAt').textContent = d.at ? '背景每 4 分鐘更新・上次 ' + hhmm(d.at) : '還沒有巡檢資料';
+  const row = $('trLab');
+  const focus = row.contains(document.activeElement) ? [...row.children].indexOf(document.activeElement) : -1;
+  row.innerHTML = fbStatus(d);
+  if (focus >= 0) row.children[focus]?.focus({ preventScroll: true });
+  const side = cuesHtml(fbCues(d), { canPost: T.canPost, hint: d.at ? hhmm(d.at) + ' 巡檢' : '',
+    rule: '飆升、上升、熱門依各粉專自己的近期基準；還沒發＝今天 RD 沒排、近 24 小時也沒發。', empty: '目前沒有還沒發的飆升、上升貼文。' });
+  if ($('fbSide').innerHTML !== side) $('fbSide').innerHTML = side;
+  $('fbSide').hidden = !d.items.length;
   const list = fbList();
   $('trEmpty').hidden = !!list.length;
   $('trEmpty').textContent = d.items.length ? '沒有符合條件的貼文。' : '還沒有資料（背景採樣打開後約 4 分鐘出現）。';
-  $('trRows').innerHTML = list.map((it) => {
-    const k = rowKey(it), hot = it.label === 'surge' || it.label === 'rise' || it.label === 'hot';
-    return `<tr class="tr-${it.label || 'none'}" data-key="${esc(k)}">
-<td class="l">${it.label ? `<span class="tr-st s-${it.label}">${LAB[it.label]}</span>` : ''}</td>
-<td class="l tr-ttl"><div class="tr-post">${thumb(it)}<div><span class="tr-t">${esc(it.title || '（沒有標題）')}</span><small>${meta(it)}</small></div></div></td>
-<td>${viewsCell(it)}</td><td>${speedCell(it)}</td><td>${spark(it.hist)}</td><td>${accCell(it)}</td>
-<td class="l"><div class="tr-pgs">${it.href ? chips(k, it.todo, d.pages) + plannedTxt(it.planned, d.pages) : ''}</div></td>
-<td>${syncBtn(k, urlOf(it), it.todo, hot)}</td></tr>`;
-  }).join('');
-  $('trCards').innerHTML = list.map((it) => {
-    const k = rowKey(it), hot = it.label === 'surge' || it.label === 'rise' || it.label === 'hot';
-    return `<article class="tr-card tr-${it.label || 'none'}" data-key="${esc(k)}">
-<div class="tr-cl">${it.label ? `<span class="tr-st s-${it.label}">${LAB[it.label]}</span>` : ''}<span class="u">${meta(it)}</span></div>
-<h3>${esc(it.title || '（沒有標題）')}</h3>
-<div class="tr-mn"><div><b>${it.views > 0 ? num(it.views) : '入帳中'}</b><span>累計瀏覽</span></div><div><b>${it.speed == null ? '—' : '+' + num(it.speed)}</b><span>每分鐘${it.speed == null ? '' : it.basis === 'view' ? '瀏覽' : '互動'}</span></div><div><b>${accCell(it)}</b><span>加速</span></div></div>
-${it.href && it.todo.length ? `<div class="tr-pgs"><span class="u">還沒發：</span>${chips(k, it.todo, d.pages)}</div>` : ''}
-${it.href && (it.planned || []).length ? `<div class="tr-pgs">${plannedTxt(it.planned, d.pages)}</div>` : ''}
-${syncBtn(k, urlOf(it), it.todo, hot)}</article>`;
-  }).join('');
+  $('trCards').innerHTML = list.map((it, i) => fbCard(it, i, d.pages)).join('');
 }
 
 // ---- 總站流量 ----
@@ -371,6 +398,15 @@ function renderRt() {
   $('rtPv').textContent = selected && estimate(k.pv) != null ? '約 ' + num(estimate(k.pv)) : num(estimate(k.pv));
   $('rtOn').textContent = selected ? (CHANNELS[selection] || $('analyticsSource').selectedOptions[0].text) + ' · 依今日來源占比估算' : '近 5 分鐘活躍 ' + num(k.active5) + ' 人';
   $('rtGaps').hidden = !hasGaps;
+  // 圖表標題右側：所選渠道的即時使用者（近 5 分鐘活躍×今日來源占比）與這小時（整點起）累計 PV；選渠道時為估算
+  const hr = k.hour || {};
+  const name = selected ? (CHANNELS[selection] || $('analyticsSource').selectedOptions[0].text) : '全站';
+  const approx = selected ? '約 ' : '';
+  const users = estimate(k.active5), hourPv = estimate(hr.views);
+  const span = hr.from ? `${hhmm(hr.from)}${hr.full ? '' : ' 起'}–現在` : '';
+  $('rtNow').innerHTML = users == null && hourPv == null ? '' :
+    `<span>${esc(name)}即時使用者 <b>${users == null ? '—' : approx + num(users)}</b> 人</span>` +
+    `<span title="${hr.full ? '整點到現在' : 'GA4 即時報表回傳的分鐘不到整點，從最早那分鐘算'}">${esc(span)} 累計 <b>${hourPv == null ? '—' : approx + num(hourPv)}</b> PV</span>`;
   // 懸浮卡：和近 7 日此時均值比（圖上的虛線與深淺是和近 30 分平均比）
   const week = selected ? null : baseline(k.pv, base);
   $('rtState').innerHTML = week ? `<span class="st-p p-${week.tone}" title="近 7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）">${week.tone === 'up' ? '▲ ' : week.tone === 'down' ? '▼ ' : ''}近 7 日 ${sign(week.d)}</span>`
@@ -496,7 +532,7 @@ function articleCard(item, view, range, channel) {
       </div>` : ''}
     </div>
     ${sourceChart(item.sources || [], channel, articleKey, realtime)}
-    ${href ? `<a class="st-news-link" href="${href}" target="_blank" rel="noopener">看新聞 ↗</a>` : ''}
+    ${href ? `<a class="st-news-link" href="${href}" target="_blank" rel="noopener">看新聞${EXT}</a>` : ''}
   </article>`;
 }
 
@@ -631,14 +667,12 @@ function renderAnalytics() {
   const entry = query ? analytics.data.get(query) : null;
   const historical = entry?.data;
   if (analysisTab()) {
-    const data = key === 'realtime' && T.rt ? { ...T.rt, ...analytics.live } : historical;
     const status = $('analyticsStatus');
     status.textContent = key === 'history' ? entry?.error || (!query ? '請設定自訂期間。' : '') : T.siteErrors.realtime || '';
     status.hidden = !status.textContent;
-    renderAnalyticsSection(T.view, $('analyticsSection'), data, {
-      source: historical?.source || $('analyticsSource').value,
-      range: T.site, onSource: chooseSource
-    });
+    renderContent(historical || null, { source: historical?.source || $('analyticsSource').value, canPost: T.canPost });
+    if (!historical && !status.textContent && query) { status.textContent = '正在讀取 GA4 資料…'; status.hidden = false; }
+    $('trAt').textContent = historical ? '上次讀取 ' + hhmm(historical.at) + '・每 5 分鐘重查' : '';
     return;
   }
   if (key === 'realtime') { renderSite(); return; }
@@ -816,6 +850,10 @@ function onChip(e) {
     if (k.startsWith('fb:')) renderFb(); else renderToday();
     return;
   }
+  const lab = e.target.closest('#trLab [data-lab]');
+  if (lab) { T.lab = lab.dataset.lab; renderFb(); return; }
+  if (e.target.closest('[data-fb-todo]')) { T.onlyTodo = !T.onlyTodo; renderFb(); return; }
+  if (e.target.closest('[data-fb-only-todo]')) { T.onlyTodo = true; renderFb(); return; }
   const s = e.target.closest('[data-sync]');
   if (!s) return;
   const k = s.dataset.sync;
@@ -831,16 +869,20 @@ function onChip(e) {
 function onBrief(e) {
   const sync = e.target.closest('[data-brief-sync]');
   if (sync) {   // 帶入還沒發的粉專；比對不到（todo 為 null）就不預選，由使用者在排程發布勾選
-    const item = analytics.live?.items.find((x) => String(x.id ?? '') === sync.dataset.briefId);
-    openSync(sync.dataset.briefSync, Array.isArray(item?.todo) ? item.todo : []);
+    const pages = sync.dataset.briefPages;
+    openSync(sync.dataset.briefSync, pages ? pages.split(',') : []);
     return;
   }
   const tab = e.target.closest('[data-brief-tab]');
   if (tab) { $('tv-' + tab.dataset.briefTab).click(); return; }
   const go = e.target.closest('[data-brief-goto]');
   if (!go) return;
-  if ($('rtSearch').value) { $('rtSearch').value = ''; T.rtRows = null; renderRtTop(); }
-  const card = [...$('rtTop').children].find((li) => li.dataset.id === go.dataset.briefGoto);
+  // 在同一個版面（.dash）內找卡片；有搜尋字先清掉，讓卡片一定在清單裡
+  const dash = go.closest('.dash');
+  const search = dash?.querySelector('input[type="search"]');
+  if (search?.value) { search.value = ''; search.dispatchEvent(new Event('input')); }
+  if (!dash?.querySelector('.al-list [data-id="' + CSS.escape(go.dataset.briefGoto) + '"]') && dash?.id === 'tp-fb' && (T.lab || T.onlyTodo)) { T.lab = ''; T.onlyTodo = false; renderFb(); }
+  const card = [...(dash?.querySelector('.al-list')?.children || [])].find((li) => li.dataset.id === go.dataset.briefGoto);
   if (!card) return;
   card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
   card.classList.remove('is-flash'); void card.offsetWidth; card.classList.add('is-flash');
@@ -897,11 +939,17 @@ export function initTrends({ canPost }) {
   addEventListener('resize', () => { if (T.rtPlotData && !$('siteRt').hidden) showRtPoint(Number(point.value)); });
   plot.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') pickPoint(e); });
   plot.addEventListener('click', (e) => { pickPoint(e); point.focus({ preventScroll: true }); });
-  $('trLab').addEventListener('click', (e) => { const b = e.target.closest('[data-lab]'); if (b) { T.lab = b.dataset.lab; renderFb(); } });
   $('trPage').addEventListener('change', () => { T.page = $('trPage').value; renderFb(); });
   $('trTodo').addEventListener('change', () => { T.onlyTodo = $('trTodo').checked; renderFb(); });
-  $('trSortSpeed').addEventListener('click', () => { T.sortSpeed = !T.sortSpeed; renderFb(); });
+  $('trSort').addEventListener('change', () => { T.sort = $('trSort').value; renderFb(); });
   $('tp-fb').addEventListener('click', onChip);
+  $('tp-fb').addEventListener('click', onBrief);
+  initContent({ onSource: chooseSource, onBrief });
+  // 圖說：滑鼠移入、鍵盤聚焦即顯示；觸控點一下切換、Esc 關閉
+  const legend = document.querySelector('.st-legend-tip');
+  legend.querySelector('button').addEventListener('click', () => legend.classList.toggle('is-open'));
+  legend.addEventListener('keydown', (e) => { if (e.key === 'Escape') { legend.classList.remove('is-open'); e.target.blur(); } });
+  document.addEventListener('pointerdown', (e) => { if (!legend.contains(e.target)) legend.classList.remove('is-open'); });
   $('siteToday').addEventListener('click', onChip);
   $('trReload').addEventListener('click', async () => {
     const b = $('trReload'); fx.busy(b, '讀取中');

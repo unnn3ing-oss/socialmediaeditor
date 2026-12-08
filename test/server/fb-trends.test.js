@@ -112,6 +112,11 @@ test('trends/site 即時：每分鐘 PV、7 日此時均值、來源占比；60 
   assert.equal(d.kpi.pv, 2299, '取上一分鐘（完整）');
   assert.equal(d.kpi.active5, 1512);
   assert.equal(d.kpi.views30, 3099);
+  // 這小時累計：整點到現在，GA4 只回到 2 分鐘前時從最早那分鐘起算
+  const min = new Date(d.at).getUTCMinutes();
+  const reach = Math.min(min, 2);
+  assert.deepEqual(d.kpi.hour, { views: [800, 2299, 0].slice(0, reach + 1).reduce((a, b) => a + b, 0),
+    from: Math.floor(d.at / 60000) * 60000 - reach * 60000, full: reach === min });
   assert.deepEqual(d.base, { pvMin: 100, hour: HOUR });
   const soc = d.groups.find((x) => x.key === 'social');
   assert.equal(soc.share, 0.6);

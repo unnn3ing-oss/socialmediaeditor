@@ -168,13 +168,17 @@ async function realtime(env, now) {
   for (let m = 29; m >= 0; m--) series.push({ min: m, ...(by.get(m) || { views: null, users: null }), base: baseAt(m) });
   const a0 = rows(act)[0], last = series[28];
   const t = tpe(now);
+  // 這小時（整點到現在）累計：用 GA4 實際回傳的分鐘（minutesAgo 0＝這一分鐘）；回傳不到整點就從最早那分鐘算，from 標起算時間
+  const reach = Math.min(t.min, Math.max(-1, ...by.keys()));
+  const hourViews = reach < 0 ? null : Array.from({ length: reach + 1 }, (_, m) => by.get(m)?.views ?? 0).reduce((a, b) => a + b, 0);
   return {
     view: 'realtime', at: now,
     kpi: {
       pv: last.views,
       users: last.users,
       active5: a0 ? mv(a0, 0) : null,
-      views30: series.some((x) => x.views != null) ? series.reduce((s, x) => s + (x.views ?? 0), 0) : null
+      views30: series.some((x) => x.views != null) ? series.reduce((s, x) => s + (x.views ?? 0), 0) : null,
+      hour: { views: hourViews, from: Math.floor(now / 60000) * 60000 - Math.max(0, reach) * 60000, full: reach === t.min }
     },
     series,
     base: base ? { pvMin: Math.round(base[t.hour] / 60), hour: t.hour } : null,
@@ -356,20 +360,30 @@ const liveWindows = (env, now) => cached(env, 'rt-windows', 60, now, () => ga4Ru
   limit: 250, orderBys: [{ metric: { metricName: 'screenPageViews' }, desc: true }]
 }));
 
-export async function realtimeArticles(env, now = Date.now()) {
-  const [top, windows, source, pages, snaps, shown] = await Promise.all([
-    topRealtime(env, now), soft(liveWindows(env, now)), soft(articleSources(env, now)),
-    drillPages(env).catch(() => []), readSnaps(env).catch(() => null), listPages(env, { withToken: true }).catch(() => null)
+// 各文章在顯示中粉專的狀態（即時文章、內容成效分析共用）：先看今天 RD 有沒有排，再比對近 24 小時已發布貼文
+// （同臉書即時飆升）；快照讀不到就不標，避免全部誤標成沒發。snaps 傳 undefined 時自己讀。
+// pages 只回 id／簡稱／頭貼，粉專 token 只在後端用
+export async function pageStatus(env, now = Date.now(), snaps) {
+  const [shown, snap] = await Promise.all([
+    listPages(env, { withToken: true }).catch(() => null),
+    snaps === undefined ? readSnaps(env).catch(() => null) : snaps
   ]);
-  // 各粉專狀態：先看今天 RD 有沒有排，再比對近 24 小時已發布貼文（同臉書即時飆升）；快照讀不到就不標，避免全部誤標成沒發
-  const posted = snaps && shown ? postedMap(shown, snaps) : null;
-  // RD（Apps Script）與粉專頭貼同時讀；shown 帶粉專 token，只在後端用、不回前端
+  const posted = snap && shown ? postedMap(shown, snap) : null;
   const [plan, pics] = await Promise.all([posted ? rdPlanSoft(env, shown, now) : null, shown ? pagePictures(env, shown).catch(() => ({})) : {}]);
   const statusOf = (id) => {
     if (!posted || !id) return { todo: null, planned: [] };
     const { todo, planned } = split(shown, posted.get(id) || new Set(), plan?.get(id));
     return { todo, planned };
   };
+  return { statusOf, pages: (shown || []).map((page) => ({ id: page.id, name: page.short, pic: pics[page.id] || '' })) };
+}
+
+export async function realtimeArticles(env, now = Date.now()) {
+  const [top, windows, source, pages, snaps] = await Promise.all([
+    topRealtime(env, now), soft(liveWindows(env, now)), soft(articleSources(env, now)),
+    drillPages(env).catch(() => []), readSnaps(env).catch(() => null)
+  ]);
+  const { statusOf, pages: shownPages } = await pageStatus(env, now, snaps);
   const titles = [...new Set(rows(top).map((row) => dv(row, 0)))].filter((title) => title && title !== '(not set)').slice(0, 100);
   const matched = source?.incomplete && titles.length ? await soft(cached(
     env, 'rt-source:' + tpe(now).day, 60, now, () => readArticleSources(env, titles)
@@ -413,11 +427,11 @@ export async function realtimeArticles(env, now = Date.now()) {
     });
   }
   return { at: now, items, rankLimit: 100, windowsAvailable: !!windows, sourceAvailable: !!matched && !matched.incomplete,
-    pages: (shown || []).map((page) => ({ id: page.id, name: page.short, pic: pics[page.id] || '' })) };   // 不回 token
+    pages: shownPages };
 }
 
 export function registerTrends(route) {
-  registerAnalyticsHistory(route);
+  registerAnalyticsHistory(route, { status: pageStatus });
   route('GET', /^\/fb\/trends\/live-articles$/, async (request, env) => {
     try { return ok(request, env, await realtimeArticles(env)); }
     catch (e) { if (e instanceof Ga4Error) return fail(request, env, e.code); throw e; }

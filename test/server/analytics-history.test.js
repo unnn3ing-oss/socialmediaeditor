@@ -47,7 +47,7 @@ test('跨午夜的 GA4 篩選精確到分鐘，文章查詢採相同區間', asy
   const { env, calls } = await ga4(t, () => ({ rows: [] }));
   const range = { start: '2026-12-04T23:48:00+08:00', end: '2026-12-05T01:17:00+08:00' };
   const d = await analyticsHistory(env, historyWindow(params('custom', range), NOW), NOW);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4, '已過完整小時的區間也查前期');
   assert.deepEqual(calls[0].dateRanges, [{ startDate: '2026-12-04', endDate: '2026-12-05' }]);
   assert.deepEqual(calls[0].dimensionFilter, calls[1].dimensionFilter);
   const expressions = calls[0].dimensionFilter.orGroup.expressions;
@@ -91,7 +91,7 @@ test('來源互斥、自然搜尋排除付費、平台排行穩定分組，完�
   assert.deepEqual(d.series.map((x) => [x.selected, x.previous]), [[15, 10]]);
   assert.equal(d.groups.find((x) => x.key === 'direct').views, 35);
   assert.deepEqual(d.top, [{ id: '1234567', href: 'https://news.tvbs.com.tw/politics/1234567', category: '政治',
-    title: '測試文章', views: 16, previous: 11, growth: 5 / 11 }]);
+    title: '測試文章', views: 16, compared: 16, previous: 11, growth: 5 / 11 }]);
   assert.equal(d.coverage.comparisonPartial, false);
   assert.equal(d.coverage.rankingPartial, false);
   const social = await analyticsHistory(env, { ...window, source: 'search' }, NOW);
@@ -115,6 +115,40 @@ test('當天報表暫計；有缺漏時保留 gap、零值與排行榜狀態', a
   assert.equal(d.coverage.latestBucketEnd, Date.parse('2026-12-05T03:00:00+08:00'));
 });
 
+test('今天比到上一個完整小時：本期與昨天同時段都截到整點，走勢保留完整對照', async (t) => {
+  const { historyWindow, analyticsHistory, compareCut } = await module();
+  const hours = ['00', '01', '02', '03', '04', '05'];
+  const match = (body, value) => {
+    const f = body.dimensionFilter;
+    const list = f.orGroup ? f.orGroup.expressions : [f];
+    return list.some(({ filter }) => new RegExp('^(?:' + filter.stringFilter.value + ')$').test(value));
+  };
+  const { env, calls } = await ga4(t, (body) => {
+    const yesterday = match(body, '202612040000');
+    const date = yesterday ? '20261204' : '20261205';
+    const has = (h) => match(body, date + h + '00');
+    if (body.dimensions[0].name === 'dateHour') {
+      const rows = hours.filter(has).map((h) => row([date + h, 'facebook', 'news', 'Organic Social'], yesterday ? 10 : 20));
+      return { rows, rowCount: rows.length, metadata: { timeZone: 'Asia/Taipei' } };
+    }
+    // 文章：本期到現在 999、本期到 05:00 為 100、昨天到 05:00 為 40
+    const views = yesterday ? 40 : has('05') ? 999 : 100;
+    return { rows: [row(['news.tvbs.com.tw', '/politics/1234567', '測試文章', 'facebook', 'news', 'Organic Social'], views)], rowCount: 1 };
+  });
+  const window = historyWindow(params('today'), NOW);
+  assert.equal(compareCut(window, NOW), Date.parse('2026-12-05T05:00:00+08:00'));
+  const d = await analyticsHistory(env, window, NOW);
+  assert.equal(calls.length, 5);
+  assert.equal(d.comparison.until, Date.parse('2026-12-05T05:00:00+08:00'));
+  assert.equal(d.coverage.provisional, true);
+  assert.equal(d.kpi.views, 120, '總數仍算到現在');
+  assert.equal(d.kpi.previous, 50, '昨天只加到 05:00');
+  assert.equal(d.kpi.growth, 1, '本期 00–05 共 100 比 50');
+  assert.deepEqual(d.series.map((x) => x.previous), [10, 10, 10, 10, 10, 10]);
+  assert.deepEqual(d.top.map(({ views, compared, previous, growth }) => ({ views, compared, previous, growth })), [{ views: 999, compared: 100, previous: 40, growth: 1.5 }]);
+  assert.equal(compareCut(historyWindow(params('today'), Date.parse('2026-12-05T00:40:00+08:00')), Date.parse('2026-12-05T00:40:00+08:00')), null, '不到一小時不比');
+});
+
 test('歷史路由沿用 report 權限，未連線回 ga4_off', async () => {
   const { registerAnalyticsHistory } = await module();
   const routes = [];
@@ -127,4 +161,22 @@ test('歷史路由沿用 report 權限，未連線回 ga4_off', async () => {
   const response = await handler(new Request('https://api.test/fb/trends/history?range=7d'), env);
   assert.equal(response.status, 503);
   assert.equal((await response.json()).code, 'ga4_off');
+});
+
+test('歷史路由替排行補各粉專還沒發／RD 已排', async (t) => {
+  const { registerAnalyticsHistory } = await module();
+  const { env } = await ga4(t, (body) => ({
+    rows: [row(body.dimensions[0].name === 'dateHour' ? ['2026120503', 'facebook', 'news', 'Organic Social'] :
+      ['news.tvbs.com.tw', '/politics/1234567', '測試文章', 'facebook', 'news', 'Organic Social'], 9)], rowCount: 1
+  }));
+  const routes = [];
+  const status = async () => ({ statusOf: (id) => ({ todo: id === '1234567' ? ['111'] : null, planned: [{ id: '222', t: '09:30' }] }),
+    pages: [{ id: '111', name: '新聞', pic: '' }] });
+  registerAnalyticsHistory((...args) => routes.push(args), { status });
+  const response = await routes[0][2](new Request('https://api.test/fb/trends/history?range=8h'), env);
+  const body = await response.json();
+  const d = body.data || body;
+  assert.deepEqual(d.top[0].todo, ['111']);
+  assert.deepEqual(d.top[0].planned, [{ id: '222', t: '09:30' }]);
+  assert.deepEqual(d.pages, [{ id: '111', name: '新聞', pic: '' }]);
 });

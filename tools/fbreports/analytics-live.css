@@ -10,9 +10,11 @@
 .analytics-distribution { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:var(--space-tight); }
 .analytics-distribution button { display:grid; justify-items:start; height:auto; padding-block:var(--space-tight); }
 .analytics-distribution button[aria-pressed=true] { color:var(--accent-strong); background:var(--accent-soft); }
-#rtTop { display:grid; gap:var(--space-tight); padding:0; margin:0; }
+.al-list { display:grid; gap:var(--space-tight); padding:0; margin:0; }
 /* .rank li 的 padding 會蓋掉 .box，卡片內容貼邊；這裡補回卡片內距 */
-#rtTop .al-card { padding:var(--space-snug); }
+.al-list .al-card { padding:var(--space-snug); }
+.as-up { color:var(--bad-text); }
+.as-down { color:var(--ok-text); }
 .al-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(130px,.66fr) 200px; grid-template-areas:"story compare heat" "foot compare act"; gap:var(--space-tight) var(--space-default); align-items:start; }
 .al-story { grid-area:story; display:flex; gap:var(--space-snug); min-width:0; }
 .al-story img { flex:none; width:80px; aspect-ratio:1; object-fit:cover; border-radius:var(--space-tight); }
@@ -94,15 +96,17 @@
 .st-side .sb-act .btn { height:32px; min-height:32px; padding-inline:var(--space-snug); font-size:var(--fs-sm); }
 .st-side .sb-act .btn-primary { flex:1 1 auto; }
 .sb-link { min-width:32px; padding-inline:var(--space-tight); }
+/* 三個分頁共用版面（.dash）：手機與窄螢幕直向排，建議先看在最上面 */
+.dash:not([hidden]) { display:grid; gap:var(--space-snug); }
 @media(min-width:1100px) {
-  #siteRt:not([hidden]) { display:grid; grid-template-columns:minmax(232px,1fr) minmax(0,3fr); align-items:start; gap:var(--space-snug) var(--space-default); }
-  #siteRt > * { grid-column:2; min-width:0; }
-  #siteRt > .st-side { grid-column:1; grid-row:1 / span 20; position:sticky; top:var(--space-default); max-height:calc(100vh - var(--space-section)); overflow:auto; }
+  .dash:not([hidden]) { display:grid; grid-template-columns:minmax(232px,1fr) minmax(0,3fr); align-items:start; gap:var(--space-snug) var(--space-default); }
+  .dash > * { grid-column:2; min-width:0; }
+  .dash > .st-side { grid-column:1; grid-row:1 / span 20; position:sticky; top:var(--space-default); max-height:calc(100vh - var(--space-section)); overflow:auto; }
 }
 @media(max-width:820px) { .st-side .sb-act .btn { height:44px; min-height:44px; } .sb-link { min-width:44px; } }
 
-/* 內容／社群分頁的搜尋與排序：與即時排行同一套控制項外觀 */
-.as-controls :is(input, select) { min-height:36px; padding-inline:var(--space-snug); color:var(--text); background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--radius-control); font:inherit; }
+/* 臉書即時飆升的狀態卡：沿用來源卡外觀，按下＝篩選 */
+.fb-src .c-surge .h { color:var(--bad-text); } .fb-src .c-rise .h { color:var(--warn-text); } .fb-src .c-hot .h { color:var(--accent-strong); } .fb-src .c-todo .h { color:var(--warn-text); }
 @media(max-width:820px) {
   #trTabs { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
   #trTabs button { flex:none; }
@@ -119,3 +123,6 @@
   .al-card { grid-template-columns:1fr; grid-template-areas:"story" "heat" "compare" "foot" "act"; }
   .al-story img { width:64px; }
 }
+
+.ext-ic { flex:none; margin-inline-start:var(--space-micro); vertical-align:-1px; }
+.sb-link .ext-ic { margin:0; }

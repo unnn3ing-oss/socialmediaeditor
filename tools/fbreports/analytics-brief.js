@@ -1,5 +1,6 @@
 // 「建議先看」：把即時總量、7 日均值、來源與文章升降溫整理成 5 秒能讀完的建議。
 // 純計算（briefData）與畫面（cuesHtml）分開，計算可單獨測試。（「現在狀態」快報 2026-12-07 移除）
+import { EXT } from './analytics-live.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v == null ? '—' : Math.round(v).toLocaleString('zh-TW'));
 const sign = (d) => (d >= 0 ? '+' : '−') + Math.abs(Math.round(d * 100)) + '%';
@@ -52,22 +53,23 @@ export function briefData(rt, items) {
 
 const hhmm = (ms) => new Date(ms).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, hour: '2-digit', minute: '2-digit' });
 // 左側「建議先看」：精簡卡片，關鍵數字（變化 %）放最大；建議做法放在提示（title）
-export function cuesHtml(b, { canPost = false } = {}) {
+//   三個分頁共用：c.label 蓋過預設分類字、c.act 蓋過預設按鈕（已組好的 HTML）；opts 可換標題提示、規則、沒建議時的文字
+export function cuesHtml(b, { canPost = false, hint, rule, empty } = {}) {
   if (!b) return '';
   const KIND = { hot: '升溫', cool: '降溫', warn: '低於常態', good: '高於常態' };
   const cue = (c) => {
     // 立即發文：帶入還沒發的粉專（todo）；todo 是空陣列＝顯示中的粉專都已發或 RD 已排，不給按鈕
     const n = Array.isArray(c.todo) ? c.todo.length : null;
-    const post = canPost && c.kind === 'article' && c.href && n !== 0 ? `<button type="button" class="btn btn-primary btn-sm" data-brief-sync="${esc(c.href)}" data-brief-id="${esc(c.id)}">立即發文${n ? `（${n}）` : ''}</button>` : '';
+    const post = canPost && c.kind === 'article' && c.href && n !== 0 ? `<button type="button" class="btn btn-primary btn-sm" data-brief-sync="${esc(c.href)}" data-brief-id="${esc(c.id)}"${n ? ` data-brief-pages="${esc(c.todo.join(','))}"` : ''}>立即發文${n ? `（${n}）` : ''}</button>` : '';
     const goto = c.kind === 'article' && c.id ? `<button type="button" class="btn btn-secondary btn-sm" data-brief-goto="${esc(c.id)}">排行</button>` : '';
-    const link = c.href ? `<a class="btn btn-secondary btn-sm sb-link" href="${esc(c.href)}" target="_blank" rel="noopener noreferrer" aria-label="開啟原文（新分頁）" title="開啟原文">↗</a>` : '';
+    const link = c.href ? `<a class="btn btn-secondary btn-sm sb-link" href="${esc(c.href)}" target="_blank" rel="noopener noreferrer" aria-label="開啟原文（新分頁）" title="開啟原文">${EXT}</a>` : '';
     const fb = c.action === 'fb' ? '<button type="button" class="btn btn-secondary btn-sm" data-brief-tab="fb">臉書即時飆升</button>' : '';
-    return `<li class="sb-cue t-${c.tone}" title="${esc(c.tip)}">
-      <span class="sb-badge"><small>${KIND[c.tone]}</small>${esc(c.badge)}</span>
+    return `<li class="sb-cue t-${c.tone}"${c.tip ? ` title="${esc(c.tip)}"` : ''}>
+      <span class="sb-badge"><small>${esc(c.label || KIND[c.tone])}</small>${esc(c.badge)}</span>
       <div class="sb-txt"><b class="sb-title">${esc(c.short || c.title)}</b><span class="sb-meta">${esc(c.meta)}</span></div>
-      <div class="sb-act">${post}${goto}${link}${fb}</div></li>`;
+      <div class="sb-act">${c.act ?? post + goto + link + fb}</div></li>`;
   };
-  return `<div class="c-head"><h2 id="rtSideTitle">建議先看</h2><span class="hint">${b.at ? hhmm(b.at) + ' ' : ''}更新</span></div>
-  ${b.cues.length ? `<ol class="sb-cues">${b.cues.map(cue).join('')}</ol>` : '<p class="hint sb-none">目前沒有明顯升溫、降溫的文章，全站也在常態範圍內。</p>'}
-  <p class="hint sb-rule">升溫 ≥ +${Math.round(RISE * 100)}%、降溫 ≤ −${Math.round(-FALL * 100)}%（前 5 名）；近 5 分比前 5 分，前 5 分未滿 ${MIN_PREV} PV 不比較。</p>`;
+  return `<div class="c-head"><h2>建議先看</h2><span class="hint">${esc(hint ?? (b.at ? hhmm(b.at) + ' 更新' : ''))}</span></div>
+  ${b.cues.length ? `<ol class="sb-cues">${b.cues.map(cue).join('')}</ol>` : `<p class="hint sb-none">${esc(empty ?? '目前沒有明顯升溫、降溫的文章，全站也在常態範圍內。')}</p>`}
+  <p class="hint sb-rule">${esc(rule ?? `升溫 ≥ +${Math.round(RISE * 100)}%、降溫 ≤ −${Math.round(-FALL * 100)}%（前 5 名）；近 5 分比前 5 分，前 5 分未滿 ${MIN_PREV} PV 不比較。`)}</p>`;
 }
