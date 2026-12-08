@@ -195,9 +195,9 @@ def test_config_store(tmp_path):
             ConfigStore(path).set_output_dir(bad)
 
 
-def test_default_output_dir_is_the_downloads_folder_itself(tmp_path, monkeypatch):
+def test_default_output_dir_is_ytdownload_in_the_extension_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    assert ConfigStore(tmp_path / "config.json").output_dir == tmp_path / "Downloads"
+    assert ConfigStore(tmp_path / "config.json").output_dir == tmp_path / "Documents" / "toolbox-ext" / "ytdownload"
 
 
 def test_default_output_dir_keeps_the_old_subfolder_for_those_who_already_used_it(tmp_path, monkeypatch):
@@ -212,7 +212,7 @@ def test_default_output_dir_keeps_the_old_subfolder_for_those_who_already_used_i
 def test_default_output_dir_ignores_an_empty_old_subfolder(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     (tmp_path / "Downloads" / "YT下載").mkdir(parents=True)
-    assert ConfigStore(tmp_path / "config.json").output_dir == tmp_path / "Downloads"
+    assert ConfigStore(tmp_path / "config.json").output_dir == tmp_path / "Documents" / "toolbox-ext" / "ytdownload"
 
 
 def test_old_archive_name_in_config_matches_the_archive(tmp_path):

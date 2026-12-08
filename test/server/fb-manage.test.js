@@ -64,7 +64,7 @@ test('列表類型：attachments 的 media_type 判斷影片／相片，影片�
   assert.equal(f.calls.filter((c) => c.path === '/111/published_posts').length, 2);
 });
 
-test('已排程列表：v=2 回 {items,next}、帶 after、limit 50；舊前端不帶 v 仍回陣列', async (t) => {
+test('已排程列表：v=2 回 {items,next}、帶 after、limit 25；舊前端不帶 v 仍回陣列', async (t) => {
   const { f, call } = await setup(t, {
     'GET /111/scheduled_posts': () => ({ data: [{ id: '111_1', message: 'm', scheduled_publish_time: 1900000000 }], paging: { cursors: { after: 'NXT' }, next: 'https://next' } })
   });
@@ -73,7 +73,7 @@ test('已排程列表：v=2 回 {items,next}、帶 after、limit 50；舊前端�
   assert.equal(r.body.data.next, 'NXT');
   assert.equal(r.body.data.items.length, 1);
   const q = f.calls.find((c) => c.path === '/111/scheduled_posts').query;
-  assert.equal(q.after, 'ABC'); assert.equal(String(q.limit), '50');
+  assert.equal(q.after, 'ABC'); assert.equal(String(q.limit), '25');
   assert.ok(Array.isArray((await call('/fb/scheduled?page=111')).body.data), '沒帶 v=2 照舊回陣列');
   assert.equal((await call('/fb/scheduled?page=111&v=2&after=' + encodeURIComponent('a b<'))).status, 400);
   assert.equal((await call('/fb/scheduled?page=111&v=2&after=' + 'a'.repeat(4001))).status, 400);
@@ -82,7 +82,7 @@ test('已排程列表：v=2 回 {items,next}、帶 after、limit 50；舊前端�
 test('已發佈列表：每批 50 則', async (t) => {
   const { f, call } = await setup(t, { 'GET /111/published_posts': () => ({ data: [] }) });
   await call('/fb/published?page=111');
-  assert.equal(String(f.calls.find((c) => c.path === '/111/published_posts').query.limit), '50');
+  assert.equal(String(f.calls.find((c) => c.path === '/111/published_posts').query.limit), '25');
 });
 
 test('已發佈列表：分頁游標', async (t) => {
@@ -318,21 +318,21 @@ test('草稿：讀 /feed，只列 is_published=false 且沒有排程時間的貼
   assert.equal((await call('/fb/drafts?page=999')).status, 400, '沒有這個粉專');
 });
 
-test('已排程列表：臉書碼 1 改少量重讀（50 → 25 → 10），都失敗才回錯誤並記英文原文', async (t) => {
+test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗才回錯誤並記英文原文', async (t) => {
   const { gErr } = require('../helpers/fake-fb.js');
-  let okAt = 25;
+  let okAt = 10;
   const { f, call, env } = await setup(t, {
     'GET /111/scheduled_posts': (c) => (Number(c.query.limit) > okAt ? gErr(1, 500, 'Please reduce the amount of data you\'re asking for, then retry your request') : { data: [{ id: '111_1', message: 'm', scheduled_publish_time: 1900000000 }] })
   });
   const r = await call('/fb/scheduled?page=111&v=2');
   assert.equal(r.status, 200);
   assert.equal(r.body.data.items.length, 1);
-  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit)), ['50', '25']);
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit)), ['25', '10']);
   okAt = 0;
   const bad = await call('/fb/scheduled?page=111&v=2');
   assert.equal(bad.body.code, 'fb_error');
-  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['50', '25', '10']);
-  if (env) {
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10']);
+  {
     const row = env.DB.raw.prepare("SELECT detail FROM logs WHERE code = 'fb_code_1'").get();
     assert.match(row.detail, /reduce the amount of data.*@ \/fb\/scheduled/);
   }

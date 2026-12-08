@@ -397,7 +397,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   // 草稿：第三個分頁，列出未發布貼文（只看不操作）
   assert.deepEqual(await page.$$eval('#tabs [data-tab]', (b) => b.map((x) => x.textContent)), ['已排程', '已發佈', '草稿']);
   await page.click('#tabs [data-tab=draft]');
-  await page.waitForSelector('#draftList li');
+  await page.waitForFunction(() => /還沒發的草稿/.test(document.getElementById('draftList').textContent));   // 切過來才讀（先顯示骨架）
   assert.match(await page.textContent('#draftList li'), /還沒發的草稿/);
   assert.equal(await page.isVisible('#ctl-draft'), true);
   assert.equal(await page.isVisible('#tab-sched'), false);
@@ -1492,11 +1492,13 @@ test('列表類型篩選：全部／文字／相片／影片／Reels，只篩不
   assert.deepEqual(await ids(), ['111_2']);
   await page.selectOption('#schedKind', 'video');
   assert.deepEqual(await ids(), ['111_1']);
-  await page.click('#tabs [data-tab=pub]');
+  assert.equal(nList(), calls);   // 不重查
+  await page.click('#tabs [data-tab=pub]');   // 已發佈切過來才讀
   await page.waitForSelector('#pubList li[data-id]');
+  const callsPub = nList();
   await page.selectOption('#pubKind', 'photo');
   assert.match(await page.textContent('#pubHint'), /沒有這個類型/);
-  assert.equal(nList(), calls);   // 不重查
+  assert.equal(nList(), callsPub);   // 不重查
   await page.reload();
   await page.waitForSelector('#schedList li[data-id]');
   assert.equal(await page.inputValue('#schedKind'), 'video');
@@ -1675,7 +1677,10 @@ test('已排程、已發佈每 10 分鐘自動刷新；不到 10 分鐘不查；
   const n = () => fbCalls.filter((p) => p === '/fb/scheduled').length;
   const m = () => fbCalls.filter((p) => p === '/fb/published').length;
   await page.waitForFunction(() => /共 1 則/.test(document.getElementById('schedHint').textContent));
+  assert.equal(m(), 0, '已發佈沒切過去不讀');
+  await page.click('#tabs [data-tab=pub]');
   await page.waitForFunction(() => /共 \d+ 則/.test(document.getElementById('pubHint').textContent));
+  await page.click('#tabs [data-tab=sched]');
   assert.equal(n(), 1, '開頁自動讀一次');
   const p0 = m();
   await page.clock.fastForward('09:00');
@@ -1764,13 +1769,13 @@ test('網頁版：留言失敗時關閉新增發文回列表，直接切到已�
   await closeNew(page);
   await page.waitForTimeout(300);
   assert.equal(await page.isVisible('#tab-sched'), true, '沒有失敗留在已排程');
-  assert.deepEqual(api.pubPages, ['111'], '只有進入時自動讀第一個粉專');
+  assert.deepEqual(api.pubPages || [], [], '已發佈沒切過去不讀');
   fail = true;
   await openNew(page); await page.waitForSelector('#postDlg:not([hidden])');
   await closeNew(page);
   await page.waitForFunction(() => document.getElementById('pubPage').value === '222' && !document.getElementById('tab-pub').hidden && /共 3 則/.test(document.getElementById('pubHint').textContent));
   assert.equal(await page.isVisible('#tab-pub'), true);
-  assert.deepEqual(api.pubPages, ['111', '222']);
+  assert.deepEqual(api.pubPages, ['222']);
   await page.close();
 });
 
@@ -1778,41 +1783,60 @@ test('網頁版：留言失敗時關閉新增發文回列表，直接切到已�
 const mkSched = (n, from, soon) => Array.from({ length: n }, (_, i) => ({ id: '111_' + (from + i), message: '排程 ' + (from + i), at: soon + (from + i) * 60, picture: null, comment: 'none' }));
 const mkPub = (n, from) => Array.from({ length: n }, (_, i) => ({ id: '111_p' + (from + i), message: '已發 ' + (from + i), time: new Date(Date.now() - (from + i) * 60000).toISOString(), picture: null, url: 'https://www.facebook.com/111/posts/' + (from + i), comment: 'done' }));
 
-test('進入自動讀兩批（50＋50）；第 2 批背景接著讀；只有 1 頁以上才有分頁器；不再自動讀第 3 批', async () => {
+test('進入先讀一批（25）就顯示；其餘背景每隔一下讀一批到 100 則為止；分頁器與讀取更多', async () => {
   const soon = Math.floor(Date.now() / 1000) + 7200;
+  const nextOf = { '': 'C2', C2: 'C3', C3: 'C4', C4: 'C5', C5: null };
+  const fromOf = { '': 0, C2: 25, C3: 50, C4: 75, C5: 100 };
   const { page, errors, fbCalls, api } = await newPage('admin', undefined, {
-    schedFn: (u) => (u.searchParams.get('after') === 'C3' ? { items: mkSched(50, 100, soon), next: null } : u.searchParams.get('after') ? { items: mkSched(50, 50, soon), next: 'C3' } : { items: mkSched(50, 0, soon), next: 'C2' }),
-    pubFn: (u) => (u.searchParams.get('after') ? { items: mkPub(30, 50), next: null } : { items: mkPub(50, 0), next: 'P2' })
+    schedFn: (u) => { const a = u.searchParams.get('after') || ''; return { items: mkSched(25, fromOf[a], soon), next: nextOf[a] }; },
+    pubFn: (u) => (u.searchParams.get('after') ? { items: mkPub(5, 25), next: null } : { items: mkPub(25, 0), next: 'P2' })
   });
+  const sc = () => fbCalls.filter((c) => c === '/fb/scheduled').length;
   await page.goto(srv.url + 'tools/fbpost/index.html');
-  await page.waitForFunction(() => /共 100 則/.test(document.getElementById('schedHint').textContent));
-  assert.equal(fbCalls.filter((c) => c === '/fb/scheduled').length, 2, '兩批');
-  assert.match(api.schedQs[0], /v=2/); assert.match(api.schedQs[1], /after=C2/);
+  await page.waitForFunction(() => /共 25 則/.test(document.getElementById('schedHint').textContent));
+  assert.equal(sc(), 1, '先只讀一批');
+  assert.match(await page.textContent('#schedHint'), /背景讀取中/);
+  assert.equal(await page.isVisible('#schedMore'), false, '背景讀取中不顯示讀取更多');
+  assert.equal(fbCalls.filter((c) => c === '/fb/published').length, 0, '已發佈沒切過去不讀');
+  await page.waitForTimeout(700);
+  assert.equal(sc(), 1, '背景不是馬上連讀');
+  await page.waitForFunction(() => /共 100 則（還有更多）/.test(document.getElementById('schedHint').textContent), null, { timeout: 15000 });
+  assert.equal(sc(), 4, '背景讀到 4 批就停');
+  assert.match(api.schedQs[1], /after=C2/); assert.match(api.schedQs[3], /after=C4/);
   assert.equal(await page.locator('#schedList li').count(), 50, '每頁 50 則');
-  assert.equal(await page.isVisible('#schedPager'), true);
   assert.match(await page.textContent('#schedNo'), /第 1／2 頁/);
-  assert.equal(await page.isVisible('#schedMore'), false, '不在最後一頁不顯示讀取更多');
   await page.click('#schedNext');
-  assert.match(await page.textContent('#schedNo'), /第 2／2 頁/);
-  assert.equal(await page.locator('#schedList li').count(), 50);
-  assert.equal(await page.isVisible('#schedMore'), true, '100 則後還有 next：最後一頁出現讀取更多');
-  const n = fbCalls.filter((c) => c === '/fb/scheduled').length;
-  await page.click('#schedPrev');
-  await page.waitForTimeout(150);
-  assert.equal(fbCalls.filter((c) => c === '/fb/scheduled').length, n, '換頁不重查');
-  // 已發佈：80 則，2 頁，沒有 next → 沒有讀取更多
+  assert.equal(await page.isVisible('#schedMore'), true, '最後一頁出現讀取更多');
+  // 已發佈：切過去才讀，背景讀第 2 批後沒有 next
   await page.click('[data-tab=pub]');
-  await page.waitForFunction(() => /共 80 則/.test(document.getElementById('pubHint').textContent));
-  assert.match(await page.textContent('#pubNo'), /第 1／2 頁/);
-  await page.click('#pubNext');
-  assert.equal(await page.locator('#pubList li').count(), 30);
+  await page.waitForFunction(() => /共 30 則$/.test(document.getElementById('pubHint').textContent), null, { timeout: 10000 });
+  assert.equal(fbCalls.filter((c) => c === '/fb/published').length, 2);
   assert.equal(await page.isVisible('#pubMore'), false);
   // 讀取更多：已排程再讀一批接在後面
   await page.click('[data-tab=sched]');
-  await page.click('#schedNext');
   await page.click('#schedMore');
-  await page.waitForFunction(() => /共 150 則/.test(document.getElementById('schedHint').textContent));
-  assert.match(await page.textContent('#schedNo'), /第 \d／3 頁/);
+  await page.waitForFunction(() => /共 125 則/.test(document.getElementById('schedHint').textContent));
+  assert.equal(sc(), 5);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('背景讀取：切到別的分頁就暫停，切回來接著讀', async () => {
+  const soon = Math.floor(Date.now() / 1000) + 7200;
+  const nextOf = { '': 'C2', C2: 'C3', C3: null };
+  const fromOf = { '': 0, C2: 25, C3: 50 };
+  const { page, errors, fbCalls } = await newPage('admin', undefined, {
+    schedFn: (u) => { const a = u.searchParams.get('after') || ''; return { items: mkSched(25, fromOf[a], soon), next: nextOf[a] }; }
+  });
+  const sc = () => fbCalls.filter((c) => c === '/fb/scheduled').length;
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.waitForFunction(() => /共 25 則/.test(document.getElementById('schedHint').textContent));
+  await page.click('[data-tab=draft]');
+  await page.waitForTimeout(2500);
+  assert.equal(sc(), 1, '已排程不在畫面上不讀');
+  await page.click('[data-tab=sched]');
+  await page.waitForFunction(() => /共 75 則$/.test(document.getElementById('schedHint').textContent), null, { timeout: 10000 });
+  assert.equal(sc(), 3);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -2046,14 +2070,15 @@ test('外掛側邊欄：不分頁，先 20 則、載入更多 +20 不重查；�
   });
   await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('is-side')));
   await page.goto(srv.url + 'tools/fbpost/index.html');
-  await page.waitForFunction(() => /共 100 則/.test(document.getElementById('schedHint').textContent));
+  await page.waitForFunction(() => /共 50 則/.test(document.getElementById('schedHint').textContent));
   const calls = () => fbCalls.filter((c) => c === '/fb/scheduled').length;
-  assert.equal(calls(), 2, '進入照舊自動讀兩批');
+  assert.equal(calls(), 1, '進入只讀一批（側邊欄不背景連讀）');
   assert.equal(await page.locator('#schedList li').count(), 20, '先 20 則');
   assert.equal(await page.isVisible('#schedPager'), false, '側邊欄不分頁');
   assert.equal((await page.textContent('#schedMore')).trim(), '載入更多');
   if (SHOT) { await page.evaluate(() => document.getElementById('schedMore').scrollIntoView({ block: 'end' })); await page.screenshot({ path: SHOT + '/fbpost-side-more.png' }); }
   await page.click('#schedMore'); await page.click('#schedMore'); await page.click('#schedMore');
+  await page.waitForFunction(() => /共 100 則/.test(document.getElementById('schedHint').textContent));   // 剩不到 20 則時先讀了第 2 批
   assert.equal(await page.locator('#schedList li').count(), 80);
   await page.waitForTimeout(200);
   assert.equal(calls(), 2, '還剩 20 則，不先讀');
@@ -2102,7 +2127,7 @@ test('預設粉專＝值班粉專第一個；值班改了且沒手動換過就�
   await page.waitForSelector('#schedList li');
   assert.equal(await page.inputValue('#schedPage'), '222');
   assert.equal(await page.inputValue('#pubPage'), '222');
-  assert.deepEqual(api.pubPages, ['222']);
+  assert.deepEqual(api.pubPages || [], [], '已發佈沒切過去不讀');
   // 改值班（沒手動換過）：兩個列表都切到新值班粉專並讀取
   await page.click('#dutyBtn');
   await page.click('#dutyList input[value="222"]');

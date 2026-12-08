@@ -1,0 +1,35 @@
+# 排程發布列表少量讀取＋下載助手預設資料夾與讀檔修正
+- 狀態：開發分支已完成，待使用者決定併入 main　- 分支：claude/intelligent-volta-q53e2m　- 最後更新：2026-12-08
+- 使用者原始需求：
+  1. 新聞粉專已排程出現「臉書碼 1」→「直接改為全部都少量讀取，依照當前顯示的已排程／已發佈／草稿先讀取 25 個，其餘背景緩慢讀取，不用一次全讀。」
+  2. 「下載助手無法順利從影片下載位置讀取影片。預設下載影片資料夾在下載外掛插件時，裡面創一個 ytdownload，如：/toolbox-ext/ytdownload」（截圖路徑 ~/Documents/toolbox-ext/yt…，訊息「下載完成，但助手無法讀取檔案」）
+
+## 已定案的決定
+
+| 項目 | 決定 | 來源 |
+|---|---|---|
+| 每批則數 | 後端 25 則；仍遇碼 1 改 10 則重讀 | 使用者（25）；10 則為我的判斷 |
+| 讀哪個列表 | 只讀目前畫面上的分頁；切分頁（`fbpost:tab` 事件）才讀 | 使用者 |
+| 背景讀取 | 每 1.5 秒一批，讀到 4 批（100 則）為止，之後照舊按「讀取更多」；分頁不在畫面上就暫停、切回接續；失敗就停 | 使用者「背景緩慢讀取」；上限 100 沿用舊行為（我的判斷） |
+| 側邊欄 | 沿用既有「剩不到 20 則才先讀」，不加背景讀 | 我的判斷 |
+| 預設下載資料夾 | `文件/toolbox-ext/ytdownload`（Windows 用系統「文件」位置，同外掛安裝檔）；有舊 `Downloads/YT下載` 紀錄者照舊 | 使用者 |
+| 重新安裝外掛 | Mac／Windows 安裝檔清空舊檔時保留 `ytdownload`；資料夾只有 `ytdownload` 也能安裝 | 我的判斷：原本會把影片一起刪掉 |
+| 讀檔失敗 | 檔案身分不再比對 ctime（只比 dev、inode、大小、mtime）；舊紀錄的第 5 欄忽略 | 推論（見下） |
+
+## 讀檔失敗原因（推論，未取得使用者 host.log）
+`company_file_unavailable` 只會在助手開檔驗證時丟出。驗證比對 `st_ctime_ns`，macOS 的「文件」若開 iCloud 同步，或 Spotlight／Finder 標籤寫入延伸屬性，ctime 就會變，下載完成後被判成「檔案已變更」。其他可能（助手重啟導致票券遺失、權限 errno）要看 `<助手資料夾>/logs/host.log` 的 `company file ... failed:` 那行確認。
+
+## 改哪裡
+- `server/fb/manage.js`（`LIST_LIMITS = [25, 10]`）、`server/fb/index.js`（碼 1 英文原文記錯誤紀錄 `fb_code_1`）
+- `tools/fbpost/manage.js`（`bgNext`／`resume`、`loadShown`）、`tools/fbpost/app.js`（`fbpost:tab`）
+- `tools/ytdl/host/config.py`、`company.py`、`jobs.py`、`version.py`（0.7.13）、`installers/*`
+- `shell/installer.js`
+
+## 驗證
+- 後端 `fb-manage` 20 項、下載助手 pytest 678 通過（5 項 installer／covers 既有失敗，基準相同）、`test/installer.test.js` 10 項（含重裝保留 ytdownload）。
+- 新增 ctime 測試在舊程式碼會失敗、新程式碼通過。
+- fbpost 四檔 e2e：128 通過、8 失敗，8 項皆為改動前就失敗的項目（基準 9 項，其一這次通過）；更新 6 項測試為新行為（只讀目前分頁、每批 25、背景讀到 100），新增「切分頁暫停、切回接續」。npm test 1066／1069（3 項既有失敗）。
+- 未驗：真 Mac iCloud 環境、正式臉書新聞粉專。
+
+## 下一步
+使用者決定併入 main；部署 Worker 與網站；使用者在側邊欄更新下載助手到 0.7.13 後重試公司影片下載。

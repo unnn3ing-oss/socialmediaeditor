@@ -81,10 +81,11 @@ function Install-Ext($report) {
     & $report 1 '檢查資料夾' 5
     if (Test-Path $Dir) {
         $ours = IsOurs $Dir
-        $empty = -not (Get-ChildItem -Force $Dir | Select-Object -First 1)
+        $empty = -not (Get-ChildItem -Force $Dir | Where-Object { $_.Name -ne 'ytdownload' } | Select-Object -First 1)
         if (-not ($ours -or $empty)) { throw "「$Dir」已經存在，但裡面不是這個外掛。請把它改名或移走，再執行一次安裝檔。" }
         # 舊版的檔案整批換掉，免得留下新版已經刪掉的檔案
-        if ($ours) { Get-ChildItem -Force $Dir | Remove-Item -Recurse -Force }
+        # 下載助手的預設影片資料夾 ytdownload 保留（tools/ytdl/host/config.py VIDEO_FOLDER）
+        if ($ours) { Get-ChildItem -Force $Dir | Where-Object { $_.Name -ne 'ytdownload' } | Remove-Item -Recurse -Force }
     }
     & $report 2 '寫入外掛檔案' 25
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -510,8 +511,9 @@ exit 0
       '  [ -d "$DIR" ] || fail "「$DIR」已經存在，但不是資料夾。請把它改名或移走，再執行一次。"',
       '  if [ -f "$DIR/manifest.json" ] && grep -qF "\\"$NAME\\"" "$DIR/manifest.json"; then',
       '    # 舊版的檔案整批換掉，免得留下新版已經刪掉的檔案',
-      '    find "$DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} +',
-      '  elif [ -n "$(ls -A "$DIR")" ]; then',
+      '    # 下載助手的預設影片資料夾 ytdownload 保留（tools/ytdl/host/config.py VIDEO_FOLDER）',
+      '    find "$DIR" -mindepth 1 -maxdepth 1 ! -name ytdownload -exec rm -rf {} +',
+      '  elif [ -n "$(ls -A "$DIR" | grep -vx ytdownload)" ]; then',
       '    fail "「$DIR」已經存在，但裡面不是這個外掛。請把它改名或移走，再執行一次。"',
       '  fi',
       'fi',

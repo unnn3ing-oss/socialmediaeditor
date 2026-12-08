@@ -97,6 +97,20 @@ test('Mac .sh：bash 執行後放到 ~/Documents/toolbox-ext；只覆蓋自己�
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert(!fs.existsSync(path.join(dir, 'old.js')));
 
+  // 下載助手預設影片資料夾 ytdownload：重新安裝時保留，裡面的影片不刪
+  fs.mkdirSync(path.join(dir, 'ytdownload'));
+  fs.writeFileSync(path.join(dir, 'ytdownload', 'a.mp4'), 'video');
+  r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(fs.readFileSync(path.join(dir, 'ytdownload', 'a.mp4'), 'utf8'), 'video');
+  assert.equal(fs.readFileSync(path.join(dir, 'bridge.js'), 'utf8'), '// b');
+  // 資料夾裡只有 ytdownload（助手先建的）：照常安裝
+  for (const f of fs.readdirSync(dir)) if (f !== 'ytdownload') fs.rmSync(path.join(dir, f), { recursive: true });
+  r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert(fs.existsSync(path.join(dir, 'bridge.js')));
+  assert(fs.existsSync(path.join(dir, 'ytdownload', 'a.mp4')));
+
   // 同名資料夾裝的是別的東西：停下，不動任何檔案
   fs.rmSync(dir, { recursive: true });
   fs.mkdirSync(dir);

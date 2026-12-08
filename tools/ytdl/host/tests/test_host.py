@@ -560,3 +560,33 @@ def test_update_engine_is_refused_while_a_download_runs(tmp_path, monkeypatch):
     h.handle({"type": "update_engine", "reqId": 6})
     h.wait(10)
     assert called == [] and events[-1]["type"] == "error" and events[-1]["code"] == "busy" and events[-1]["reqId"] == 6
+
+
+def test_company_file_still_reads_after_metadata_only_change(tmp_path):
+    # macOS: iCloud Drive syncing Documents / Spotlight / Finder tags add extended attributes, which moves ctime only
+    import os as _os
+    from company import CompanyFiles, completed_identity
+    video = tmp_path / "a.mp4"
+    video.write_bytes(b"video-bytes")
+    files = CompanyFiles()
+    ticket = files.remember(tmp_path, "a.mp4", completed_identity(tmp_path, "a.mp4"))
+    assert ticket
+    _os.chmod(video, 0o600)  # a metadata-only change: ctime moves, mtime and content do not
+    with files.open(ticket) as (name, size, f):
+        assert (name, size, f.read()) == ("a.mp4", 11, b"video-bytes")
+    video.write_bytes(b"changed")  # real content change is still refused
+    try:
+        with files.open(ticket):
+            raise AssertionError("changed file must not be readable")
+    except ValueError:
+        pass
+
+
+def test_archive_identity_written_with_ctime_still_matches(tmp_path):
+    from jobs import Archive
+    from company import completed_identity
+    (tmp_path / "a.mp4").write_bytes(b"x")
+    ident = completed_identity(tmp_path, "a.mp4")
+    archive = Archive(tmp_path)
+    archive.record("vid", "a.mp4", list(ident) + [123456789])  # old records carried ctime as a fifth field
+    assert archive.completed_identity("vid", "a.mp4") == ident

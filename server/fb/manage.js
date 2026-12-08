@@ -37,9 +37,9 @@ const nextOf = (d) => (d.paging && d.paging.next && d.paging.cursors ? d.paging.
 // 類型（2026-12-01）：影片也有縮圖，只看 full_picture 會把影片標成相片 → 多讀 attachments 的 media_type。
 // 臉書不接受這個欄位（錯誤碼 100）就用原本的欄位再讀一次，類型退回看縮圖。
 const KIND_FIELD = 'attachments{media_type,type,target{id}}';
-// 臉書碼 1（2026-12-08 新聞粉專已排程列表實際出現）：推論是一次要的資料太多（attachments × 50 則），
-//   改少量重讀（25 → 10 則，翻頁游標照常）；仍失敗就照原錯誤回
-export const LIST_LIMITS = [50, 25, 10];
+// 每批 25 則（2026-12-08 使用者指定：新聞粉專一次 50 則出現臉書碼 1，推論是 attachments 資料量太大）；
+//   仍遇碼 1 再改 10 則重讀（翻頁游標照常），還失敗就照原錯誤回。前端一次讀一批、其餘背景慢慢讀
+export const LIST_LIMITS = [25, 10];
 async function readList(env, path, fields, after, token) {
   for (let i = 0; ; i++) {
     const q = { limit: LIST_LIMITS[i], after: after || undefined };

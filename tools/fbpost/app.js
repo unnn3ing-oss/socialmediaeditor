@@ -28,6 +28,7 @@ function showTab(name) {
     const on = t.dataset.tab === name; t.classList.toggle('is-on', on); t.setAttribute('aria-selected', String(on));
     $('tab-' + t.dataset.tab).hidden = !on; $('ctl-' + t.dataset.tab).hidden = !on;
   }
+  document.dispatchEvent(new CustomEvent('fbpost:tab', { detail: name }));   // manage.js：切到的列表才讀
 }
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab);
@@ -139,7 +140,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     if (canPost) tb.api.call('/fb/threads/accounts').then((l) => { if (Array.isArray(l) && l.length) targets.setThreads(l.filter((x) => !x.broken)); }).catch(() => {});
   })().catch((e) => { loading = null; throw e; }));
   // 留言失敗：回到列表就切到「已發佈」並讀出錯誤（最新一則失敗的粉專）；外掛側邊欄另有即時狀態燈
-  const goFailed = (items) => { if (!items.length || !$('tab-pub')) return; showTab('pub'); manage.showPub(items[0].page); };
+  const goFailed = (items) => { if (!items.length || !$('tab-pub')) return; manage.showPub(items[0].page); showTab('pub'); };   // 先換粉專再切分頁：不先讀舊粉專
   // 即時狀態放哪：外掛側邊欄＝列表頁「已連線」右邊（新增發文打開時搬到新增發文標題列）；網頁＝列表頁頂端「● 已連線」右邊（已連線也移到右側）
   function placeLive() {
     const lw = $('liveState').parentElement, cw = $('connPill').parentElement;

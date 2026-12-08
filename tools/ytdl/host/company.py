@@ -52,8 +52,13 @@ def video_id(url: object) -> str | None:
     return None
 
 
+# ctime is left out: it moves on metadata changes alone (macOS extended attributes from iCloud Drive syncing
+# Documents, Spotlight, Finder tags), which made finished downloads read as "changed". Content changes move mtime/size.
+IDENTITY_LEN = 4
+
+
 def _identity(info: os.stat_result) -> tuple:
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
 def _completed_file(directory: Path, name: str):

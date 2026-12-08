@@ -100,8 +100,9 @@ function skel(ul) {
   }
 }
 
-const PAGE = 50;        // 每頁（也是後端每批）則數
-const AUTO_BATCHES = 2; // 進入／換粉專自動讀幾批（最多 100 則）；之後按「讀取更多」每次再讀一批
+const PAGE = 50;        // 網頁版每頁顯示則數（後端每批 25 則，server/fb/manage.js LIST_LIMITS）
+const AUTO_BATCHES = 4; // 先讀 1 批就顯示，其餘背景慢慢讀到 4 批（最多 100 則）；之後按「讀取更多」每次再讀一批
+const BG_GAP_MS = 1500; // 背景每批間隔：不一次全讀，避免臉書資料量過大／限流
 const SIDE_STEP = 20;   // 外掛側邊欄：不分頁，先顯示 20 則、每按「載入更多」再 +20
 const isSide = () => document.documentElement.classList.contains('is-side');
 const VIEW_KEY = 'tbx.fbpost.view';
@@ -118,7 +119,9 @@ const dedupe = (arr) => { const seen = new Set(); return (arr || []).filter((x) 
 function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
   const empty0 = empty;
   const cache = new Map(), gen = new Map(), loading = new Map();   // gen：晚到的舊回應丟掉；loading：粉專 → 'first'｜'more'
+  const bgOn = new Set();   // 背景慢慢讀中的粉專
   const cur = () => $(ids.page).value;
+  const shown = () => !document.hidden && !$(ids.list).closest('[hidden]');   // 這個列表正在畫面上（目前的分頁）
   const hint = (t, bad) => say(ids.hint, t, bad);
   let idx = new Map();
   const L = {
@@ -145,14 +148,15 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
       $(ids.pager).hidden = pages <= 1;
       $(ids.no).textContent = `第 ${e.pageNo + 1}／${pages} 頁`;
       $(ids.prev).disabled = e.pageNo === 0; $(ids.next).disabled = e.pageNo >= pages - 1;
-      $(ids.more).hidden = !(e.next && e.pageNo === pages - 1 && !ph);
-      hint(ph === 'more' ? `共 ${all.length} 則，讀取更多中…` : all.length ? `共 ${all.length} 則${e.next ? '（還有更多）' : ''}` : empty);
+      $(ids.more).hidden = !(e.next && e.pageNo === pages - 1 && !ph && !bgOn.has(page));
+      hint(ph === 'more' ? `共 ${all.length} 則，讀取更多中…` : bgOn.has(page) && e.next ? `共 ${all.length} 則，背景讀取中…` : all.length ? `共 ${all.length} 則${e.next ? '（還有更多）' : ''}` : empty);
     },
     // 讀目前粉專。force＝按刷新／自動刷新（成功才換掉快取）；沒 force 且記憶體有就直接顯示
     // auto＝每 10 分鐘自動刷新：只讀第一批、不顯示骨架；之前讀過更多的，後面那些保留（不重查）、頁碼不跳回
     async load(force, auto = false) {
       const page = cur(); if (!page) return;
-      if (cache.has(page) && !force) { L.render(); return true; }
+      if (cache.has(page) && !force) { L.render(); L.resume(); return true; }
+      if (!force && loading.get(page) === 'first') return;   // 已在讀這個粉專（例：先 showPub 再切分頁）
       const old = cache.get(page);
       const g = (gen.get(page) || 0) + 1; gen.set(page, g);
       if (!auto) { loading.set(page, 'first'); L.render(); }
@@ -173,12 +177,14 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
         return false;
       }
       if (auto) { loading.delete(page); if (cur() === page) L.render(); return true; }
-      // 第 1 批先顯示；第 2 批背景接著讀
-      if (e.next && e.batches < AUTO_BATCHES) { loading.set(page, 'more'); if (cur() === page) L.render(); return await L.more(page, g); }
+      // 第 1 批先顯示；其餘背景每隔 BG_GAP_MS 讀一批（只讀畫面上的列表）
       loading.delete(page); if (cur() === page) L.render();
+      bgNext(page, g);
       prefetch(page);
       return true;
     },
+    // 切回這個分頁／粉專、頁面回到前景：背景還沒讀完的接著讀
+    resume() { const page = cur(); if (page && cache.has(page)) bgNext(page, gen.get(page) || 0); },
     // 再讀一批接在後面；g＝自動第 2 批沿用同一代，不帶＝「讀取更多」按鈕（開新的一代）
     // quiet＝側邊欄背景先讀：不改提示文字、失敗不顯示錯誤（按「載入更多」時再試並顯示）
     async more(page, g, quiet = false) {
@@ -201,6 +207,21 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
     // 只動記憶體裡的資料（刪除），不重查臉書
     remove(page, id) { const e = cache.get(page); if (e) e.items = e.items.filter((x) => x.id !== id); }
   };
+  // 背景慢慢讀：一次一批、間隔 BG_GAP_MS；列表不在畫面上就暫停（resume 接續），失敗就停（改按「讀取更多」）
+  //   外掛側邊欄不用：它有自己的「剩不到 20 則才先讀」（prefetch）
+  function bgNext(page, g) {
+    const e = cache.get(page);
+    if (isSide() || bgOn.has(page) || !e || !e.next || e.batches >= AUTO_BATCHES || loading.get(page)) return;
+    bgOn.add(page);
+    setTimeout(async () => {
+      if (gen.get(page) !== g || cur() !== page || !shown()) { bgOn.delete(page); if (cur() === page) L.render(); return; }
+      const ok = await L.more(page, g, true);
+      bgOn.delete(page);
+      if (ok === true) bgNext(page, g);
+      if (cur() === page) L.render();
+    }, BG_GAP_MS);
+    if (cur() === page) L.render();
+  }
   $(ids.prev).onclick = () => { const e = L.entry(); if (e) { e.pageNo--; L.render(); } };
   $(ids.next).onclick = () => { const e = L.entry(); if (e) { e.pageNo++; L.render(); } };
   // ===== 外掛側邊欄：載入更多＋背景先讀 =====
@@ -245,7 +266,7 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
     if (cur() === page) L.render();
     prefetch(page);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) prefetch(cur()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { prefetch(cur()); L.resume(); } });
   L.prefetch = () => prefetch(cur());
   $(ids.more).onclick = () => (isSide() ? sideMore() : L.more(cur()));
   return L;
@@ -551,7 +572,12 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     const d = defaultPage(); if (!d) return;
     $('schedPage').value = d; $('pubPage').value = d; $('draftPage').value = d;
   }
-  function start() { started = true; applyDefault(); sched.load(false); pub.load(false); draft.load(false); }
+  // 只讀目前畫面上的列表；其他分頁切過去才讀（app.js showTab 發 fbpost:tab）
+  const LISTS = [['schedList', sched], ['pubList', pub], ['draftList', draft]];
+  const onScreen = (id) => !$(id).closest('[hidden]');
+  function loadShown() { for (const [id, L] of LISTS) if (onScreen(id)) L.show(); }
+  function start() { started = true; applyDefault(); loadShown(); }
+  document.addEventListener('fbpost:tab', () => { if (started) loadShown(); });
   function maybeStart() {
     if (started || !pagesReady || !viewOk) return;
     if (waitDuty && !getDuty().length && !document.hidden) return;   // 值班視窗選完再讀，免得先讀錯粉專
@@ -576,7 +602,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       if (touched) return;
       const before = $('schedPage').value;
       applyDefault();
-      if ($('schedPage').value !== before) { sched.show(); pub.show(); draft.show(); }
+      if ($('schedPage').value !== before) loadShown();
     },
     setRdBoard(b) { rdBoard = b; },
     // 系統管理者：影片／Reels 列多「探測：限台灣」（/fb/me 讀完才知道）

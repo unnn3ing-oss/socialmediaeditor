@@ -12,7 +12,7 @@ from collections import deque
 from pathlib import Path
 from typing import Callable
 
-from company import CompanyFiles, completed_identity
+from company import IDENTITY_LEN, CompanyFiles, completed_identity
 from hidden import hide
 from hostlog import tail_lines
 from naming import PARTIAL_DIR, partial_dir, resolve_target
@@ -85,7 +85,7 @@ class Archive:
         entry = records.get(video_id) if isinstance(records, dict) else None
         if not isinstance(entry, dict) or entry.get("name") != filename or not isinstance(entry.get("identity"), list):
             return None
-        return tuple(entry["identity"])
+        return tuple(entry["identity"][:IDENTITY_LEN])  # records written before 2026-12-08 also carry ctime
 
     def record(self, video_id: str, filename: str, identity: tuple | None = None) -> None:
         data = self._read()
