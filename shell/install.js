@@ -46,6 +46,12 @@ function zhError(err, lead) {
 
   // 回傳 [{ path, bytes }]；每個檔案都用 git blob SHA 驗證內容，任何一個不符就整批取消
   async function fetchExtensionFiles(onProgress) {
+    return (await fetchWithExtras(onProgress, [])).files;
+  }
+
+  // extraPaths：repo 裡其他要一起取的檔案（完整路徑，例如 YT 下載助手安裝檔）；同一個 commit、同樣用 blob SHA 驗證。
+  // 回傳 { files（外掛檔案）, extras（和 extraPaths 同順序的 bytes） }
+  async function fetchWithExtras(onProgress, extraPaths) {
     onProgress('取得最新版檔案清單…');
     const commit = await getJson(`${API}/commits/${REPO.branch}`);
     const tree = await getJson(`${API}/git/trees/${commit.commit.tree.sha}?recursive=1`);
@@ -53,6 +59,12 @@ function zhError(err, lead) {
     const list = tree.tree.filter(t => t.type === 'blob' && t.path.startsWith(PREFIX))
       .map(t => ({ path: t.path.slice(PREFIX.length), repoPath: t.path, sha: t.sha }));
     if (!list.some(f => f.path === 'manifest.json')) throw new Error('GitHub 上找不到 manifest.json');
+    const extraList = extraPaths.map(path => {
+      const hit = tree.tree.find(t => t.type === 'blob' && t.path === path);
+      if (!hit) throw new Error(`GitHub 上找不到 ${path}`);
+      return { path, repoPath: path, sha: hit.sha, extra: true };
+    });
+    list.push(...extraList);
     if (list.some(f => !isSafePath(f.path))) throw new Error('GitHub 上的檔案清單含有不安全的路徑，已停止');
     // 最多 5 個並發；結果依清單順序放回，進度數字照完成數遞增，任一檔失敗就整批失敗（其餘請求不再開始）
     const files = new Array(list.length);
@@ -76,7 +88,8 @@ function zhError(err, lead) {
     };
     await Promise.all(Array.from({ length: Math.min(5, list.length) }, worker));
     if (failure) throw failure;
-    return files;
+    const n = list.length - extraList.length;
+    return { files: files.slice(0, n), extras: files.slice(n).map(f => f.bytes) };
   }
 
   // ---- A. 寫入資料夾 -----------------------------------------------------------
@@ -178,14 +191,16 @@ function zhError(err, lead) {
   }
 
   // 一鍵安裝檔：ZIP 不含最上層資料夾（安裝檔自己建 toolbox-ext），版本取自 manifest.json
+  // 同時取得 YT 下載助手安裝檔（tools/ytdl/installers，同一個 commit、同樣驗證），嵌進安裝檔一併安裝，使用者不用再跑第二個安裝檔
   async function buildInstaller(os, onProgress) {
-    const files = await fetchExtensionFiles(onProgress);
+    const hostPath = `tools/ytdl/installers/${os === 'mac' ? YT_MAC_INSTALLER_NAME : YT_WIN_INSTALLER_NAME}`;
+    const { files, extras } = await fetchWithExtras(onProgress, [hostPath]);
     onProgress('打包安裝檔…');
     const manifest = files.find(f => f.path === 'manifest.json');
     let version;
     try { version = (m => m.version_name || m.version)(JSON.parse(new TextDecoder().decode(manifest.bytes))); } catch (e) { throw new Error('manifest.json 讀不懂，已停止'); }
     const zip = new Uint8Array(await buildZip(files.map(f => ({ name: f.path, bytes: f.bytes }))).arrayBuffer());
-    return Installer.build(os, zip, version);
+    return Installer.build(os, zip, version, extras[0]);
   }
 
   async function buildZipOfExtension(onProgress) {
@@ -198,10 +213,9 @@ function zhError(err, lead) {
 
 // 教學畫面的 HTML 放在 shell/install.html，第一次打開時才載入。
 let mounted = null;
-// YT 下載助手安裝檔（見 tools/ytdl/PROTOCOL.md）：Windows 從網站下載，Mac 貼一行指令
+// YT 下載助手安裝檔（tools/ytdl/installers，由 tools/ytdl/build_installers.py 產生）：網頁取得後嵌進外掛安裝檔，一次裝好
 const YT_WIN_INSTALLER_NAME = 'ytdl-install-windows.cmd';
-const YT_WIN_INSTALLER_URL = new URL('../tools/ytdl/installers/' + YT_WIN_INSTALLER_NAME, import.meta.url).href;
-const YT_MAC_COMMAND = 'curl -fsSL https://raw.githubusercontent.com/unnn3ing-oss/socialmediaeditor/main/tools/ytdl/installers/ytdl-install-mac.sh | bash';
+const YT_MAC_INSTALLER_NAME = 'ytdl-install-mac.sh';
 
 function mount() {
   if (!mounted) {
@@ -231,9 +245,6 @@ function wireUp() {
   const zipBtn = document.getElementById('deployZipBtn');
   const copyUrlBtn = document.getElementById('deployCopyUrl');
   const copyCmdBtn = document.getElementById('deployCopyCmd');
-  const ytCheck = document.getElementById('deployYtCheck');
-  const ytMacBox = document.getElementById('deployYtMac');
-  const ytCopyBtn = document.getElementById('deployYtCopy');
   const statusEl = document.getElementById('deployStatus');
   const prevBtn = document.getElementById('deployPrevBtn');
   const nextBtn = document.getElementById('deployNextBtn');
@@ -267,11 +278,6 @@ function wireUp() {
   document.getElementById('deployMacCmd').textContent = Installer.macCommand;
   loadFolderEl.textContent = installedPath;
 
-  document.getElementById('deployYtCmd').textContent = YT_MAC_COMMAND;
-  // 勾選「也要 YT 批量下載」：Mac 才顯示一行指令（Windows 在按下載時多下載一個檔案）；不勾就完全不影響原流程
-  const syncYt = () => { ytMacBox.hidden = !(ytCheck.checked && overlay.dataset.os === 'mac'); };
-  ytCheck.addEventListener('change', syncYt);
-  syncYt();
 
   const setStatus = (msg, kind) => { statusEl.textContent = msg; statusEl.className = 'ds-status' + (kind ? ` ${kind}` : ''); };
   const refreshNav = () => {
@@ -367,15 +373,6 @@ function wireUp() {
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
 
-  function saveUrl(url, name) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.append(a);
-    a.click();
-    a.remove();
-  }
-
   installBtn.addEventListener('click', async () => {
     if (busy) return;
     setBusy(true);
@@ -383,19 +380,9 @@ function wireUp() {
       const { name, text, type } = await buildInstaller(overlay.dataset.os, msg => setStatus(msg));
       save(new Blob([text], { type }), name);
       loadFolderEl.textContent = installedPath;
-      let ytNote = '';
-      if (ytCheck.checked) {
-        if (overlay.dataset.os === 'win') {
-          await new Promise(r => setTimeout(r, 700)); // 隔一下再下載第二個檔案，Chrome 比較不會擋
-          saveUrl(YT_WIN_INSTALLER_URL, YT_WIN_INSTALLER_NAME);
-          ytNote = `也下載了 YT 下載助手安裝檔「${YT_WIN_INSTALLER_NAME}」（Chrome 若問是否允許下載多個檔案，請按允許；裝好外掛後再雙擊它）。`;
-        } else {
-          ytNote = '另外請複製下方的 YT 一行指令，貼到終端機執行。';
-        }
-      }
       downloaded = true;
       refreshNav();
-      setStatus(`已下載安裝檔「${name}」。${ytNote}請按「下一步」執行它。`, 'ok');
+      setStatus(`已下載安裝檔「${name}」（外掛和 YT 下載助手一起裝）。請按「下一步」執行它。`, 'ok');
     } catch (err) {
       setStatus(zhError(err, '發生錯誤'), 'err');
     } finally { setBusy(false); }
@@ -441,7 +428,6 @@ function wireUp() {
   }
   bindCopy(copyUrlBtn, 'chrome://extensions');
   bindCopy(copyCmdBtn, Installer.macCommand);
-  bindCopy(ytCopyBtn, YT_MAC_COMMAND);
 
   return { open, close, isOpen };
 }

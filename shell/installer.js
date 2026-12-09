@@ -11,16 +11,18 @@ const api = (function () {
   const MARK = '#PS-START';
 
   // 嵌進安裝檔的字串不能打斷引號或指令：base64 只會有 A–Z a–z 0–9 + / =，版本只允許 x.y.z
-  function check(zipB64, version) {
+  function check(zipB64, version, hostB64) {
     if (typeof zipB64 !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(zipB64)) throw new Error('安裝檔內容格式不對');
+    // 下載助手安裝檔（tools/ytdl/installers 產生的那一份）：沒有就不裝助手；有的話一樣只允許 base64
+    if (hostB64 != null && hostB64 !== '' && (typeof hostB64 !== 'string' || !/^[A-Za-z0-9+/]+=*$/.test(hostB64))) throw new Error('下載助手安裝檔內容格式不對');
     if (!/^\d+(\.\d+){1,3}$/.test(String(version))) throw new Error('版本號格式不對');
   }
 
   // Windows：.cmd 前半段叫 PowerShell 讀這個檔案自己、執行 #PS-START 之後的部分（和 videodownload 相同寫法）。
   // PowerShell 開一般的安裝視窗（WinForms：開始 → 進度 → 圖解兩步；失敗可重試）；
   // 視窗開不起來（公司鎖住 .NET 之類）就退回原本的文字輸出，結束碼 1 讓 .cmd 停在 pause 給人看。
-  function windows(zipB64, version) {
-    check(zipB64, version);
+  function windows(zipB64, version, hostB64) {
+    check(zipB64, version, hostB64);
     const cmd = [
       '@echo off',
       'chcp 65001 >nul',
@@ -32,7 +34,7 @@ const api = (function () {
       'if errorlevel 1 pause',
       'exit /b',
     ];
-    const ps = WIN_PS.split('__ZIP__').join(zipB64).split('__VERSION__').join(version)
+    const ps = WIN_PS.split('__HOST__').join(hostB64 || '').split('__ZIP__').join(zipB64).split('__VERSION__').join(version)
       .split('__NAME__').join(EXT_NAME).split('__FOLDER__').join(FOLDER);
     return cmd.join('\r\n') + '\r\n' + MARK + '\r\n' + ps.replace(/\r?\n/g, '\r\n');
   }
@@ -49,8 +51,17 @@ $OldDir = Join-Path $env:USERPROFILE '__FOLDER__'
 $Name = '__NAME__'
 $Version = '__VERSION__'
 $ZipBytes = [Convert]::FromBase64String('__ZIP__')
-$StepNames = @('檢查資料夾', '寫入外掛檔案', '複製資料夾路徑', '開啟 Chrome 擴充功能頁')
-$S = @{ n = 0; busy = $false; err = '' }
+# 下載助手：安裝檔裡多嵌一份 tools/ytdl/installers 產生的 .cmd（內含助手程式與安裝流程），裝外掛後在背景執行它
+$HostB64 = '__HOST__'
+$HasHost = ($HostB64.Length -gt 0)
+$O = 0
+if ($HasHost) {
+    $O = 1
+    $StepNames = @('檢查資料夾', '寫入外掛檔案', '安裝 YT 下載助手', '複製資料夾路徑', '開啟 Chrome 擴充功能頁')
+} else {
+    $StepNames = @('檢查資料夾', '寫入外掛檔案', '複製資料夾路徑', '開啟 Chrome 擴充功能頁')
+}
+$S = @{ n = 0; busy = $false; err = ''; hostErr = ''; hasOld = $false }
 try { Add-Type -AssemblyName System.IO.Compression } catch {}
 
 function IsOurs($d) { $m = Join-Path $d 'manifest.json'; if (-not (Test-Path $m)) { return $false }; try { return ((Get-Content -Raw -Encoding UTF8 $m | ConvertFrom-Json).name -eq $Name) } catch { return $false } }
@@ -76,6 +87,60 @@ function Extract-Zip($root, $report) {
     } finally { $za.Dispose() }
 }
 
+# 讀一個正在被別的程式寫入的文字檔（不鎖檔、去掉開頭的 BOM）；讀不到就回空字串
+function Read-Shared($f) {
+    try {
+        $fs = New-Object IO.FileStream ($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try { $sr = New-Object IO.StreamReader ($fs, [Text.Encoding]::UTF8); $sr.ReadToEnd().TrimStart([char]0xFEFF) } finally { $fs.Dispose() }
+    } catch { '' }
+}
+
+# 裝下載助手：把嵌在裡面的助手安裝檔寫到暫存，用另一個隱藏的 PowerShell 執行（只取檔案裡 PowerShell 本體那段，不跑檔頭的 pause），
+# 輸出寫進暫存檔，這裡一邊等一邊讀「==>」開頭的行當進度。結束碼 0 才算成功。回傳 @{ Ok; Err }；不丟例外，助手失敗不影響外掛
+function Install-Host($report) {
+    $res = @{ Ok = $false; Err = '' }
+    $tmp = Join-Path $env:TEMP 'tbx-ytdl-ext-host'
+    try {
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        $script = Join-Path $tmp 'ytdl-host-install.cmd'
+        $outF = Join-Path $tmp 'out.log'; $errF = Join-Path $tmp 'err.log'
+        Remove-Item -Force $outF, $errF -ErrorAction SilentlyContinue
+        [IO.File]::WriteAllBytes($script, [Convert]::FromBase64String($HostB64))
+        $env:TBX_HOST = $script
+        # 注意：這裡不能直接寫出 #PS 加 -START 連在一起的字串，外層 .cmd 是用 LastIndexOf 找它來切出 PowerShell 本體的
+        $cmdLine = '"$f = [IO.File]::ReadAllText($env:TBX_HOST, [Text.Encoding]::UTF8); $i = $f.LastIndexOf(''#PS-'' + ''START''); Invoke-Expression $f.Substring($i + 9)"'
+        $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmdLine)
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+        $null = $p.Handle   # 先拿著 handle，結束後才讀得到 ExitCode
+        while (-not $p.HasExited) {
+            Start-Sleep -Milliseconds 300
+            $marks = [regex]::Matches((Read-Shared $outF), '(?m)^==> (.+?)\s*$')
+            if ($marks.Count -gt 0) {
+                $last = $marks[$marks.Count - 1].Groups[1].Value
+                if ($last.Length -gt 22) { $last = $last.Substring(0, 22) + '…' }
+                & $report 3 "安裝 YT 下載助手（$last）" (76 + 2 * [Math]::Min($marks.Count, 8))
+            }
+            try { [Windows.Forms.Application]::DoEvents() } catch {}
+        }
+        $p.WaitForExit()
+        if ($p.ExitCode -eq 0) { $res.Ok = $true; return $res }
+        $lines = @((Read-Shared $outF) -split "\r?\n" | Where-Object { $_.Trim() })
+        $err = @((Read-Shared $errF) -split "\r?\n" | Where-Object { $_.Trim() })
+        $from = 0
+        for ($i = $lines.Count - 1; $i -ge 0; $i--) { if ($lines[$i] -match '安裝失敗|✘') { $from = $i; break } }
+        $keep = @($lines[$from..($lines.Count - 1)]) + $err
+        if ($keep.Count -gt 12) { $keep = $keep[($keep.Count - 12)..($keep.Count - 1)] }
+        $res.Err = (($keep -join [Environment]::NewLine)).Trim()
+        if (-not $res.Err) { $res.Err = "下載助手安裝程式異常結束（結束碼 $($p.ExitCode)）" }
+    } catch {
+        $res.Err = "沒辦法執行下載助手安裝程式：$($_.Exception.Message)"
+    } finally {
+        Remove-Item Env:\TBX_HOST -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    }
+    $res
+}
+
 # 文字模式和視窗共用；$report 收到（第幾步, 顯示文字, 百分比）
 function Install-Ext($report) {
     & $report 1 '檢查資料夾' 5
@@ -91,24 +156,40 @@ function Install-Ext($report) {
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
     Extract-Zip $Dir $report
     $hasOld = ($OldDir -ne $Dir) -and (Test-Path $OldDir) -and (IsOurs $OldDir)
-    & $report 3 '複製資料夾路徑' 80
+    $hostRes = $null
+    $pcCopy = 80; $pcChrome = 90
+    if ($HasHost) {
+        & $report 3 '安裝 YT 下載助手' 76
+        $hostRes = @(Install-Host $report)[-1]
+        $pcCopy = 94; $pcChrome = 97
+    }
+    & $report (3 + $O) '複製資料夾路徑' $pcCopy
     $copied = $true
     try { Set-Clipboard -Value $Dir } catch { $copied = $false }
-    & $report 4 '開啟 Chrome 擴充功能頁' 90
+    & $report (4 + $O) '開啟 Chrome 擴充功能頁' $pcChrome
     $chrome = $true
     try { Start-Process 'chrome.exe' 'chrome://extensions' } catch { $chrome = $false }
-    & $report 5 '' 100
-    [pscustomobject]@{ Copied = $copied; Chrome = $chrome; HasOld = $hasOld }
+    & $report (5 + $O) '' 100
+    [pscustomobject]@{ Copied = $copied; Chrome = $chrome; HasOld = $hasOld; Host = $hostRes }
 }
 
 # ---------- 文字模式（視窗開不起來時） ----------
 function Run-Text {
-    $rep = { param($n, $t, $p) if ($n -ne $S.n -and $n -le 4) { $S.n = $n; Write-Host ''; Write-Host "==> $t" -ForegroundColor Cyan } }
+    $rep = { param($n, $t, $p) if ($n -ne $S.n -and $n -le $StepNames.Count) { $S.n = $n; Write-Host ''; Write-Host "==> $t" -ForegroundColor Cyan } }
     try {
         $r = @(Install-Ext $rep)[-1]
         Write-Host "    $Dir"
         if (-not $r.Copied) { Write-Host '    無法複製路徑，請自己記下上面的路徑' }
         if (-not $r.Chrome) { Write-Host '    打不開 Chrome，請自己在 Chrome 網址列輸入 chrome://extensions' }
+        if ($r.Host) {
+            Write-Host ''
+            if ($r.Host.Ok) { Write-Host 'YT 下載助手也裝好了。' -ForegroundColor Green }
+            else {
+                Write-Host '外掛已裝好，但 YT 下載助手沒裝成功（外掛本身可以照常使用）：' -ForegroundColor Yellow
+                Write-Host $r.Host.Err
+                Write-Host '  處理後重新執行這個安裝檔即可補裝；不用的話可以忽略。'
+            }
+        }
         Write-Host ''
         Write-Host '安裝檔完成！接著回到 Chrome：' -ForegroundColor Green
         Write-Host '  1. 打開擴充功能頁右上角的「開發人員模式」'
@@ -248,9 +329,22 @@ function Logo-Image {
     } catch { $null }
 }
 
+function Show-AfterInstall($hostRes, $hasOld) {
+    if ($HasHost) {
+        if ($hostRes -and $hostRes.Ok) { $ok.Text = '✓ 外掛檔案放好了，YT 下載助手也裝好了！' }
+        else { $ok.Text = '✓ 外掛檔案已經放好了（下載助手沒裝）' }
+    }
+    $S.hasOld = $hasOld
+    if ($HasHost -and -not ($hostRes -and $hostRes.Ok)) {
+        $S.hostErr = $hostRes.Err
+        $HostErrMsg.Text = $hostRes.Err
+        Show-Page $PgHostErr
+    } elseif ($hasOld) { Show-Page $PgOld } else { Show-Page $PgDone }
+}
+
 function Start-Install {
     $S.busy = $true
-    for ($i = 0; $i -lt 4; $i++) { $Names[$i].Text = $StepNames[$i] }
+    for ($i = 0; $i -lt $StepNames.Count; $i++) { $Names[$i].Text = $StepNames[$i] }
     & $GuiReport 0 '' 0
     Show-Page $PgProg
     try {
@@ -259,13 +353,29 @@ function Start-Install {
         else { $DoneLead.Text = '請在 Chrome 網址列輸入 chrome://extensions，再照下面兩步：' }
         if ($r.Copied) { $DoneTip.Text = '路徑已經複製好了；不小心蓋掉的話按「再複製一次路徑」。' }
         else { $DoneTip.Text = '路徑沒有複製成功，請按「再複製一次路徑」。' }
-        if ($r.HasOld) { Show-Page $PgOld } else { Show-Page $PgDone }
+        Show-AfterInstall $r.Host $r.HasOld
         # Chrome 開起來會蓋在上面：等一下把安裝視窗叫回前面，圖解才看得到
         if ($r.Chrome) { $Timer.Start() }
     } catch {
         $S.err = $_.Exception.Message
         $ErrMsg.Text = $S.err
         Show-Page $PgErr
+    } finally { $S.busy = $false }
+}
+
+# 只重跑下載助手（外掛和路徑複製、開 Chrome 都已經做完了）
+function Retry-Host {
+    $S.busy = $true
+    & $GuiReport 3 '安裝 YT 下載助手' 76
+    Show-Page $PgProg
+    try {
+        $h = @(Install-Host $GuiReport)[-1]
+        Show-AfterInstall $h $S.hasOld
+        $Timer.Start()
+    } catch {
+        $S.hostErr = $_.Exception.Message
+        $HostErrMsg.Text = $S.hostErr
+        Show-Page $PgHostErr
     } finally { $S.busy = $false }
 }
 
@@ -316,7 +426,9 @@ try {
 
     # ① 開始
     $PgStart = Page
-    Lbl $PgStart '這個安裝程式會幫你把「小編工具箱」外掛放到電腦上，大約 5 秒完成。' 22 20 516 46 $FontBody '#1b1f27' | Out-Null
+    if ($HasHost) { $intro = '這個安裝程式會幫你把「小編工具箱」外掛放到電腦上（約 5 秒），並一併安裝 YT 下載助手（要連網下載工具，可能要幾分鐘）。' }
+    else { $intro = '這個安裝程式會幫你把「小編工具箱」外掛放到電腦上，大約 5 秒完成。' }
+    Lbl $PgStart $intro 22 20 516 46 $FontBody '#1b1f27' | Out-Null
     Lbl $PgStart '會放在這裡（不用改）：' 22 74 516 20 $FontSmall '#5d6676' | Out-Null
     $pathBox = Card $PgStart 22 96 516 46 '#e3e7ee' '#f5f7fb'
     Lbl $pathBox $Dir 10 6 494 34 $FontMono '#1b1f27' | Out-Null
@@ -330,26 +442,27 @@ try {
     # ② 安裝中
     $PgProg = Page
     $Dots = @(); $Names = @()
-    for ($i = 0; $i -lt 4; $i++) {
+    for ($i = 0; $i -lt $StepNames.Count; $i++) {
         $y = 18 + $i * 34
         $Dots += Lbl $PgProg '○' 22 $y 26 26 $FontDot '#c3cbd8'
         $Names += Lbl $PgProg $StepNames[$i] 52 ($y + 3) 460 24 $FontBody '#5d6676'
     }
-    $BarBg = Box $PgProg 22 168 516 6 '#e6ebf3'
+    $BarY = 18 + $StepNames.Count * 34 + 14
+    $BarBg = Box $PgProg 22 $BarY 516 6 '#e6ebf3'
     $BarFg = Box $BarBg 0 0 0 6 '#004aad'
-    $Pct = Lbl $PgProg '' 22 182 516 20 $FontSmall '#5d6676'
+    $Pct = Lbl $PgProg '' 22 ($BarY + 14) 516 20 $FontSmall '#5d6676'
     $b1 = Btn $PgProg.Tag '取消' 96 $false
     $b2 = Btn $PgProg.Tag '安裝中…' 110 $true
     $b1.Enabled = $false; $b2.Enabled = $false
     Foot $PgProg @($b1, $b2)
     $GuiReport = {
         param($n, $t, $p)
-        for ($i = 0; $i -lt 4; $i++) {
+        for ($i = 0; $i -lt $StepNames.Count; $i++) {
             if ($i + 1 -lt $n) { $Dots[$i].Text = '✓'; $Dots[$i].ForeColor = C '#15803d'; $Names[$i].ForeColor = C '#1b1f27'; $Names[$i].Font = $FontBody }
             elseif ($i + 1 -eq $n) { $Dots[$i].Text = '●'; $Dots[$i].ForeColor = C '#004aad'; $Names[$i].ForeColor = C '#004aad'; $Names[$i].Font = $FontBodyB }
             else { $Dots[$i].Text = '○'; $Dots[$i].ForeColor = C '#c3cbd8'; $Names[$i].ForeColor = C '#5d6676'; $Names[$i].Font = $FontBody }
         }
-        if ($t -and $n -ge 1 -and $n -le 4) { $Names[$n - 1].Text = $t }
+        if ($t -and $n -ge 1 -and $n -le $StepNames.Count) { $Names[$n - 1].Text = $t }
         $BarFg.Width = [int]($BarBg.Width * $p / 100)
         $Pct.Text = "$p%・請稍候，不要關掉這個視窗"
         [Windows.Forms.Application]::DoEvents()
@@ -363,7 +476,7 @@ try {
     $flow.Location = Pt 22 12; $flow.Size = Sz 516 48; $flow.BackColor = [Drawing.Color]::White
     $PgDone.Controls.Add($flow)
     $ok = New-Object Windows.Forms.Label
-    $ok.Text = '✓ 檔案已經放好了！'; $ok.AutoSize = $true; $ok.Font = $FontBodyB; $ok.ForeColor = C '#15803d'; $ok.Margin = New-Object Windows.Forms.Padding 0
+    $ok.Text = '✓ 檔案已經放好了！'; $ok.AutoSize = $true; $ok.MaximumSize = Sz 516 0; $ok.Font = $FontBodyB; $ok.ForeColor = C '#15803d'; $ok.Margin = New-Object Windows.Forms.Padding 0
     $DoneLead = New-Object Windows.Forms.Label
     $DoneLead.AutoSize = $true; $DoneLead.MaximumSize = Sz 516 0; $DoneLead.Font = $FontBody; $DoneLead.ForeColor = C '#1b1f27'; $DoneLead.Margin = New-Object Windows.Forms.Padding 0
     $flow.Controls.Add($ok); $flow.Controls.Add($DoneLead)
@@ -419,6 +532,22 @@ try {
     $bClose.Add_Click({ $Form.Close() })
     $bRetry.Add_Click({ Start-Install })
 
+    # ✕' 外掛裝好了，但下載助手沒裝成功（外掛可以照常用，所以只讓助手重試／略過）
+    $PgHostErr = Page
+    $bigH = Lbl $PgHostErr '!' 22 20 36 36 $FontTitle
+    $bigH.BackColor = C '#c42b1c'; $bigH.ForeColor = [Drawing.Color]::White; $bigH.TextAlign = 'MiddleCenter'
+    Round-It $bigH
+    Lbl $PgHostErr '外掛已裝好，但下載助手沒裝成功' 72 22 466 26 $FontTitle '#1b1f27' | Out-Null
+    $HostErrMsg = Lbl $PgHostErr '' 72 54 466 130 $FontUI '#1b1f27'
+    Lbl $PgHostErr '外掛本身可以照常使用，只有「YT 下載」要等助手裝好。處理後按「只重試下載助手」，不用整個重跑。詳細紀錄在 %LOCALAPPDATA%\TbxYtdl\logs\install.log。' 72 190 466 60 $FontUI '#5d6676' | Out-Null
+    $bHErrCopy = Btn $PgHostErr.Tag '複製錯誤訊息' 120 $false
+    $bHSkip = Btn $PgHostErr.Tag '先略過，用外掛' 140 $false
+    $bHRetry = Btn $PgHostErr.Tag '只重試下載助手' 150 $true
+    Foot $PgHostErr @($bHErrCopy, $bHSkip, $bHRetry)
+    $bHErrCopy.Add_Click({ Copy-Text ("$Name 安裝程式 $Version（下載助手）" + [Environment]::NewLine + "錯誤：" + $S.hostErr + [Environment]::NewLine + [Environment]::OSVersion.VersionString); $bHErrCopy.Text = '已複製' })
+    $bHSkip.Add_Click({ if ($S.hasOld) { Show-Page $PgOld } else { Show-Page $PgDone } })
+    $bHRetry.Add_Click({ Retry-Host })
+
     $Timer = New-Object Windows.Forms.Timer
     $Timer.Interval = 1500
     # 只用 Activate 的話 Windows 常常只閃工作列，先切 TopMost 再切回來才會真的到最上面
@@ -445,8 +574,12 @@ exit 0
   // Mac：.sh 用「bash 檔案路徑」在終端機執行（不用改執行權限，也不會被 Gatekeeper 擋）。
   // 有 osascript（Mac）就用系統對話框：開始確認 → 舊位置提醒 → 完成後兩步說明；失敗可重試。
   // 沒有 osascript（或設 SNN_NO_DIALOG=1）就只有終端機文字，流程不變。
-  function mac(zipB64, version) {
-    check(zipB64, version);
+  function mac(zipB64, version, hostB64) {
+    check(zipB64, version, hostB64);
+    const hasHost = !!hostB64;
+    const startText = hasHost
+      ? '這個安裝程式會幫你把「小編工具箱」外掛放到電腦上（約 5 秒），並一併安裝 YT 下載助手（要連網下載工具，可能要幾分鐘）。'
+      : '這個安裝程式會幫你把「小編工具箱」外掛放到電腦上，大約 5 秒完成。';
     return [
       '#!/bin/bash',
       `# ${EXT_NAME} 安裝程式 ${version}`,
@@ -456,6 +589,8 @@ exit 0
       `OLD="$HOME/${FOLDER}"`,
       `NAME='${EXT_NAME}'`,
       `PAYLOAD='${zipB64}'`,
+      `HOST_PAYLOAD='${hostB64 || ''}'`,
+      "HOSTNOTE=''",
       '',
       'GUI=0',
       'if [ -z "${SNN_NO_DIALOG:-}" ] && command -v osascript >/dev/null 2>&1; then GUI=1; fi',
@@ -501,7 +636,7 @@ exit 0
       "step() { printf '\\n==> %s\\n' \"$1\"; }",
       '',
       "printf '%s 安裝程式 %s\\n' \"$NAME\" " + `'${version}'`,
-      "START=\"$(printf '這個安裝程式會幫你把「小編工具箱」外掛放到電腦上，大約 5 秒完成。\\n\\n會放在這裡（不用改）：\\n%s\\n\\n裝好後還要在 Chrome 點兩下，安裝程式會一步一步教你。' \"$DIR\")\"",
+      "START=\"$(printf '" + startText + "\\n\\n會放在這裡（不用改）：\\n%s\\n\\n裝好後還要在 Chrome 點兩下，安裝程式會一步一步教你。' \"$DIR\")\"",
       'if [ "$GUI" = 1 ] && [ "$(dlg note "$START" \'取消\' \'開始安裝\')" != \'開始安裝\' ]; then',
       "  echo '已取消，沒有安裝任何東西。'",
       '  exit 0',
@@ -529,6 +664,28 @@ exit 0
       'rm -f "$ZIP"',
       'echo "    $DIR"',
       '',
+      ...(hasHost ? [
+        "step '安裝 YT 下載助手（要連網下載工具，可能要幾分鐘）'",
+        '# 助手安裝檔是 tools/ytdl/installers 產生的那一份：在背景執行、輸出寫進暫存檔再即時顯示，結束碼不是 0 就是失敗。',
+        '# 助手失敗不讓整個安裝停下來：外掛已經放好了，只在最後提醒、可以只重試助手。',
+        'HOST_OK=1; HOST_ERR=""',
+        'install_host() {',
+        '  local f out tp st',
+        '  f="$(mktemp -t tbx-ytdl-host.XXXXXX)"; out="$(mktemp -t tbx-ytdl-hostlog.XXXXXX)"',
+        "  printf '%s' \"$HOST_PAYLOAD\" | base64 \"$DEC\" > \"$f\"",
+        '  tail -f "$out" 2>/dev/null & tp=$!',
+        '  if bash "$f" </dev/null >>"$out" 2>&1; then st=0; else st=$?; fi',
+        '  sleep 1; kill "$tp" 2>/dev/null || true; wait "$tp" 2>/dev/null || true',
+        '  HOST_OK=1; HOST_ERR=""',
+        '  if [ "$st" -ne 0 ]; then',
+        '    HOST_OK=0; HOST_ERR="$(tail -n 12 "$out")"',
+        '    [ -n "$HOST_ERR" ] || HOST_ERR="下載助手安裝程式異常結束（結束碼 $st）"',
+        '  fi',
+        '  rm -f "$f" "$out"',
+        '}',
+        'install_host',
+        '',
+      ] : []),
       "step '複製資料夾路徑'",
       'COPIED=0',
       'if copy_path "$DIR"; then',
@@ -547,6 +704,24 @@ exit 0
       'fi',
       '',
       'trap - ERR',
+      ...(hasHost ? [
+        '# 下載助手沒裝成功：外掛已經裝好，所以只讓助手重試／略過',
+        'if [ "$HOST_OK" = 1 ]; then',
+        "  HOSTNOTE=$'\\n✓ YT 下載助手也裝好了！\\n'",
+        'else',
+        "  HOSTNOTE=$'\\n（YT 下載助手沒裝）\\n'",
+        "  printf '\\n外掛已裝好，但 YT 下載助手沒裝成功（外掛本身可以照常使用）：\\n%s\\n處理後重新執行這個安裝檔即可補裝；詳細紀錄在 ~/Library/Application Support/TbxYtdl/logs/install.log\\n' \"$HOST_ERR\"",
+        '  while [ "$GUI" = 1 ]; do',
+        "    HMSG=\"$(printf '外掛已裝好，但下載助手沒裝成功\\n\\n%s\\n\\n外掛本身可以照常使用，只有「YT 下載」要等助手裝好。處理後按「只重試下載助手」，不用整個重跑。' \"$HOST_ERR\")\"",
+        "    case \"$(dlg caution \"$HMSG\" '複製錯誤訊息' '先略過，用外掛' '只重試下載助手')\" in",
+        "      複製錯誤訊息) copy_path \"$(printf '%s 安裝程式 %s（下載助手）\\n錯誤：%s\\n%s' \"$NAME\" '" + version + "' \"$HOST_ERR\" \"$(sw_vers -productVersion 2>/dev/null || uname -sr)\")\" || true ;;",
+        "      只重試下載助手) step '安裝 YT 下載助手'; install_host; if [ \"$HOST_OK\" = 1 ]; then HOSTNOTE=$'\\n✓ YT 下載助手也裝好了！\\n'; break; fi ;;",
+        '      *) break ;;',
+        '    esac',
+        '  done',
+        'fi',
+        '',
+      ] : []),
       "printf '\\n安裝檔完成！接著回到 Chrome：\\n'",
       "echo '  1. 打開擴充功能頁右上角的「開發人員模式」'",
       "echo '  2. 按左上角「載入未封裝項目」，按 ⌘⇧G 貼上路徑後按 Enter，再按「選取」'",
@@ -566,6 +741,7 @@ exit 0
       'fi',
       "if [ \"$CHROME\" = 1 ]; then LEAD='Chrome 的擴充功能頁已經幫你打開，照下面兩步完成：'; else LEAD='請在 Chrome 網址列輸入 chrome://extensions，再照下面兩步：'; fi",
       "if [ \"$COPIED\" = 1 ]; then TIP='路徑已經複製好了；不小心蓋掉的話按「再複製一次路徑」。'; else TIP='路徑沒有複製成功，請按「再複製一次路徑」。'; fi",
+      'LEAD="$HOSTNOTE$LEAD"',
       'while :; do',
       "  DONE=\"$(printf '✓ 檔案已經放好了！%s\\n\\n① 打開「開發人員模式」\\n在擴充功能頁右上角，把開關打開（變藍色）。\\n\\n② 按「載入未封裝項目」\\n出現選資料夾的視窗時，按 ⌘⇧G、⌘V 貼上路徑後按 Enter，再按「選取」。\\n\\n%s' \"$LEAD\" \"$TIP\")\"",
       '  case "$(dlg note "$DONE" \'再複製一次路徑\' \'重新打開擴充功能頁\' \'完成\')" in',
@@ -585,10 +761,12 @@ exit 0
   }
 
   // os：'win' | 'mac'；zipBytes：外掛檔案（不含最上層資料夾）的 ZIP。回傳 { name, text, type }
-  function build(os, zipBytes, version) {
+  // hostBytes（選填）：tools/ytdl/installers 的下載助手安裝檔（Windows 用 .cmd、Mac 用 .sh）；有給就一併安裝助手
+  function build(os, zipBytes, version, hostBytes) {
     const b64 = base64(zipBytes);
-    if (os === 'mac') return { name: FILES.mac, text: mac(b64, version), type: 'text/x-shellscript' };
-    return { name: FILES.win, text: windows(b64, version), type: 'application/octet-stream' };
+    const hostB64 = hostBytes && hostBytes.length ? base64(hostBytes) : '';
+    if (os === 'mac') return { name: FILES.mac, text: mac(b64, version, hostB64), type: 'text/x-shellscript' };
+    return { name: FILES.win, text: windows(b64, version, hostB64), type: 'application/octet-stream' };
   }
 
   // 終端機要貼的指令：Chrome 預設下載到「下載項目」資料夾

@@ -201,3 +201,92 @@ test('Mac .sh：失敗跳錯誤對話框，重試會重跑一次，關閉就結�
   assert.match(d[1], /^caution .*你的電腦還有一份舊位置的外掛.* 下一步\|$/);
   assert.match(d[2], /^note .*檔案已經放好了！/);
 });
+
+// ---- 一併安裝 YT 下載助手（build 的第 4 個參數：tools/ytdl/installers 產生的助手安裝檔）----
+// 假的助手安裝檔：記下每次執行，印一行「==>」進度；結束碼由 FAKE_HOST_EXIT 決定，FAKE_HOST_FAIL_FIRST=1 時只有第一次失敗
+const FAKE_HOST = [
+  '#!/bin/bash',
+  'echo run >> "$HOME/host-runs"',
+  'echo "==> 假的下載引擎"',
+  'n=$(wc -l < "$HOME/host-runs")',
+  'if [ "${FAKE_HOST_FAIL_FIRST:-}" = 1 ] && [ "$n" -gt 1 ]; then exit 0; fi',
+  'if [ "${FAKE_HOST_EXIT:-0}" != 0 ]; then echo "安裝失敗：假的原因"; exit "$FAKE_HOST_EXIT"; fi',
+  'echo "安裝完成！"',
+].join('\n');
+const hostBytes = () => new Uint8Array(Buffer.from(FAKE_HOST, 'utf8'));
+
+test('Windows .cmd：有給助手安裝檔就嵌進去並多一步；沒給就維持原樣', () => {
+  const zip = zipOf(FILES);
+  const withHost = I.build('win', zip, '0.7.0', hostBytes()).text;
+  assert.equal(withHost.match(/\$HostB64 = '([^']*)'/)[1], Buffer.from(FAKE_HOST, 'utf8').toString('base64'));
+  assert.match(withHost, /安裝 YT 下載助手/);
+  const without = I.build('win', zip, '0.7.0').text;
+  assert.equal(without.match(/\$HostB64 = '([^']*)'/)[1], '', '沒給助手安裝檔：不嵌、也不多一步');
+  assert(!/__HOST__|__ZIP__|__VERSION__/.test(withHost + without), '佔位字都換掉了');
+});
+
+test('助手安裝檔內容不是 base64 就拒絕（不讓壞字元打斷安裝檔的引號）', () => {
+  assert.throws(() => I.windows('QQ==', '0.7.0', "x'y"), /下載助手安裝檔內容格式不對/);
+  assert.throws(() => I.mac('QQ==', '0.7.0', 'a b'), /下載助手安裝檔內容格式不對/);
+});
+
+test('Mac .sh：有助手安裝檔就在放好外掛後執行它，成功時完成頁多一行', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'snn-home-'));
+  const script = path.join(home, I.FILES.mac);
+  fs.writeFileSync(script, I.build('mac', zipOf(FILES), '0.7.0', hostBytes()).text);
+  const env = fakeDialogs(home, ['開始安裝', '完成']);
+  const r = spawnSync('bash', [script], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert(fs.existsSync(path.join(home, 'Documents', 'toolbox-ext', 'bridge.js')));
+  assert.equal(fs.readFileSync(path.join(home, 'host-runs'), 'utf8').trim().split('\n').length, 1, '助手安裝檔只跑一次');
+  assert.match(r.stdout, /==> 安裝 YT 下載助手/);
+  assert.match(r.stdout, /假的下載引擎/, '助手的輸出即時顯示');
+  const d = fs.readFileSync(path.join(home, 'dialogs'), 'utf8').trim().split('\n');
+  assert.match(d[0], /並一併安裝 YT 下載助手/);
+  assert.match(d[1], /YT 下載助手也裝好了/);
+});
+
+test('Mac .sh：助手失敗不讓整個安裝停下來；對話框可略過，外掛照常放好、結束碼 0', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'snn-home-'));
+  const script = path.join(home, I.FILES.mac);
+  fs.writeFileSync(script, I.build('mac', zipOf(FILES), '0.7.0', hostBytes()).text);
+  const env = { ...fakeDialogs(home, ['開始安裝', '先略過，用外掛', '完成']), FAKE_HOST_EXIT: '3' };
+  const r = spawnSync('bash', [script], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert(fs.existsSync(path.join(home, 'Documents', 'toolbox-ext', 'bridge.js')), '外掛已經放好');
+  const d = fs.readFileSync(path.join(home, 'dialogs'), 'utf8').trim().split('\n');
+  assert.equal(d.length, 3, '開始 → 助手失敗（略過）→ 完成');
+  assert.match(d[1], /^caution 外掛已裝好，但下載助手沒裝成功.*假的原因.*複製錯誤訊息 先略過，用外掛 只重試下載助手\|$/);
+  assert.match(d[2], /（YT 下載助手沒裝）/);
+});
+
+test('Mac .sh：助手失敗後「只重試下載助手」會再跑一次助手，成功就接著完成頁', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'snn-home-'));
+  const script = path.join(home, I.FILES.mac);
+  fs.writeFileSync(script, I.build('mac', zipOf(FILES), '0.7.0', hostBytes()).text);
+  const env = { ...fakeDialogs(home, ['開始安裝', '只重試下載助手', '完成']), FAKE_HOST_EXIT: '3', FAKE_HOST_FAIL_FIRST: '1' };
+  const r = spawnSync('bash', [script], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(fs.readFileSync(path.join(home, 'host-runs'), 'utf8').trim().split('\n').length, 2, '助手安裝檔跑了兩次');
+  const d = fs.readFileSync(path.join(home, 'dialogs'), 'utf8').trim().split('\n');
+  assert.equal(d.length, 3, '開始 → 助手失敗（重試）→ 完成');
+  assert.match(d[2], /YT 下載助手也裝好了/);
+});
+
+test('Mac .sh：沒有對話框（終端機文字）時，助手失敗只印出原因，仍然結束碼 0', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'snn-home-'));
+  const script = path.join(home, I.FILES.mac);
+  fs.writeFileSync(script, I.build('mac', zipOf(FILES), '0.7.0', hostBytes()).text);
+  const env = { PATH: '/usr/bin:/bin', HOME: home, LANG: 'C.UTF-8', FAKE_HOST_EXIT: '3' };
+  const r = spawnSync('bash', [script], { env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /外掛已裝好，但 YT 下載助手沒裝成功/);
+  assert.match(r.stdout, /假的原因/);
+});
+
+test('Windows .cmd：PowerShell 起點標記只出現在外層（指令列一次、標記行一次），嵌入助手的那段程式不能再出現', () => {
+  const text = I.build('win', zipOf(FILES), '0.7.0', hostBytes()).text;
+  assert.equal(text.split('#PS-START').length - 1, 2);
+  const last = text.lastIndexOf('#PS-START');
+  assert.match(text.slice(last), /^#PS-START\r\n\$ErrorActionPreference = 'Stop'/, '最後一個標記之後才是 PowerShell 本體');
+});
