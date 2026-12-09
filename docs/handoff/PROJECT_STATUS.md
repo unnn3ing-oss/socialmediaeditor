@@ -4,6 +4,13 @@
 
 ## 目前進度
 
+- **外掛安裝檔一併安裝 YT 下載助手；排程列表附件空的貼文改讀 `status_type` 已併入 main（開發分支驗證，真機未驗）**。
+  - **安裝檔合併**：外掛安裝檔（`shell/installer.js`）多嵌一份 `tools/ytdl/installers` 的助手安裝檔（網頁 `shell/install.js` 從同一 commit 取得並以 blob SHA 驗證），裝完外掛接著安裝助手，引擎（yt-dlp、Deno、ffmpeg、Windows 的 Python）**安裝時連網下載**，使用者不用再跑第二個安裝檔。曾評估預先嵌入引擎，實測 Windows 合計約 283 MB（ffmpeg 206、Deno 42.7、yt-dlp 23.9、Python 內嵌版約 10 為估計）而放棄。
+  - **失敗處理**：助手失敗不拖垮外掛；Windows 跳「外掛已裝好，但下載助手沒裝成功」，可「只重試下載助手」「先略過」「複製錯誤訊息」，Mac 以對話框提供同樣選項。Windows 助手安裝檔模板補上結束碼（`exit $LASTEXITCODE`、catch 內 `exit 1`），已重新產生 `tools/ytdl/installers/`。安裝教學頁移除「也要 YT 批量下載」勾選與 Mac 一行指令，獨立助手安裝檔保留作修復。視窗標題移除「TVBS 網路新聞中心」。
+  - **排程列表類型**：原本 `status_type` 備援只在補查遇碼 1 才執行，碼 1 消失後從不跑，影片被標成相片。現在 `?ids=` 查得到但附件空的貼文逐則讀 `status_type`（結果只算暫時），仍判不出來記錯誤紀錄 `fb_kind_empty`。根因為推論（排程貼文讀不到附件），官方文件未載明，部署後依 `fb_kind_empty` 判讀，見 `2026-12-09-open-items.md` 第 4 節。
+  - **測試**：installer 17／17（含 Mac 助手成功、失敗略過、只重試）、npm test 1079／1082（3 項既有失敗）、ytdl e2e 9／9、fb-manage 24／24、pytest 722（5 項既有失敗）。GitHub CI `ytdl-host.yml` 在 main 上本來就失敗。
+  - **未驗證**：Windows 安裝視窗與隱藏 PowerShell 子程序、Mac 真機、約 280 MB 完整下載流程、排程列表類型在真實粉專的結果。上線前需在 Windows、Mac 各跑一次完整安裝。
+  - **部署**：網站與後端 Worker 都要部署；外掛 `extension/` 沒改，不升版號。尚未做：側邊欄更新卡「全部更新」。
 - **排程發布列表共享快取＋類型補查、Reels 分段依檔案大小已併入 main**。列表不再帶 `attachments`（新聞粉專帶了連 10 則都碼 1）；類型改由 D1 `fb_post_kind` 永久記住，新貼文每 5 則用 `?ids=` 補查，碼 1 拆單則，仍失敗改讀 `status_type` 並把貼文 ID 記到錯誤紀錄 `fb_code_1`。同粉專同分頁的臉書回應在 D1 `fb_list_cache` 共用 60 秒（過期只有一人重讀、其他人先拿舊的；按「刷新」帶 `fresh=1` 直接讀臉書；本工具發文、改時間、刪除、影片發布後清快照）。Reels 每段約檔案 1/8（8～32MB），續傳上限 max(12, 段數×2＋4)。npm test 1071／1074（3 項既有失敗）、fb-manage 23、fb-video 系列 63、fbvideo e2e 34。**Worker 與網站需部署（新表由程式自動建立），外掛不升版。** `?ids=` 能否查排程中貼文、`status_type` 在排程貼文是否可讀待正式粉專實測。交接：`docs/handoff/2026-12-08-fbpost-list-and-ytdownload.md`（追加 2、3）。
 - **排程發布列表少量讀取＋下載助手 0.7.13 已併入 main**。列表每批 25 則（臉書碼 1 再改 10 則重讀，英文原文記錯誤紀錄 `fb_code_1`），只讀目前分頁，其餘背景每 1.5 秒一批讀到 100 則，切走暫停、切回接續；側邊欄沿用原本先讀規則。下載助手預設資料夾改「文件／toolbox-ext／ytdownload」，外掛安裝檔重裝保留 ytdownload；讀檔驗證不再比 ctime（推論 macOS iCloud／Spotlight 改延伸屬性導致「下載完成，但助手無法讀取檔案」）。npm test 1066／1069、fbpost e2e 128／136（8 項既有失敗）、下載助手 pytest 678（5 項既有失敗）。**Worker 與網站需部署，下載助手需更新到 0.7.13，外掛不升版。** 正式新聞粉專與 iCloud Mac 待實測。交接：`docs/handoff/2026-12-08-fbpost-list-and-ytdownload.md`。
 - **工具使用紀錄已併入 main**。員工編號登入時，圖片套版／浮水印／尺寸／拼圖／設計下載、LINE 推播下載與成功載入 Super8、YT 批量下載開始下載、拼圖／設計／數據報表／直播需求單進入工具頁，寫進管理頁操作紀錄（新類別「使用」，90 天）；進入同一人同一工具 30 分鐘只記一次，未登入與複製不記。新後端 `POST /usage`（白名單 `server/core/usage.js`）、SDK `tb.log.use`。npm test 1065／1068（3 項既有失敗）、受影響 e2e 全過。**後端與網站需部署，外掛不升版。** 正式寫入待實測。交接：`docs/handoff/2026-12-08-tool-usage-log.md`。
