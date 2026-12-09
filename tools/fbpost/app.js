@@ -14,6 +14,7 @@ import { createWide } from './wide.js';
 import { createDuty } from './duty.js';
 import { createHistory } from './history.js';
 import { createLive } from './live.js';
+import { createTicker } from './ticker.js';
 const SYNC_KEY = 'tbx.fbpost.sync';   // 同步發文交接（tools/fbreports/trends.js 寫入）
 const SYNC_TTL = 10 * 60 * 1000;
 import { createQueue } from './queue.js';
@@ -87,11 +88,14 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   }).catch(() => {});
   // 依權限顯示：讀不到 /fb/me 就當全部都有（後端仍會擋）；之後才問值班粉專（沒有發文權限不問）
   let canPost = true;
+  let ticker = null, tickAllow = null;   // null＝/fb/me 還沒回來（先不顯示）；讀不到 /fb/me 視為有權限   // 頁首「社群即時」（建好前先記權限）
   let fbAdmin = false, setAdminHook = null;   // 系統管理者：列表影片多「探測：限台灣」（manage 建好前先記著）
   tb.api.call('/fb/me').then((me) => {
     if (!me) return;
     const perms = me.admin ? ['view', 'post', 'edit', 'delete'] : (me.perms || []);
     canPost = perms.includes('post');
+    tickAllow = me.admin === true || perms.includes('ticker');
+    if (ticker) { ticker.allow(tickAllow); ticker.refresh(); }
     const app = $('fbpostApp');
     for (const k of ['view', 'post', 'edit', 'delete']) app.classList.toggle('no-' + k, !perms.includes(k));
     $('noView').hidden = perms.includes('view');
@@ -102,6 +106,8 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     $('npChk').hidden = !me.noPreview || document.documentElement.classList.contains('is-side');
     if (me.tokenWarn && me.tokenWarn.text) { const w = $('tokWarn'); w.textContent = me.tokenWarn.text; w.classList.toggle('bad', me.tokenWarn.level === 'bad'); w.hidden = false; }
   }).catch(() => {}).then(() => {
+    if (tickAllow === null) tickAllow = true;
+    if (ticker) ticker.allow(tickAllow);
     wide.setCanPost(canPost); if ($('fbpostApp').hidden) reveal();
     $('dutyBtn').hidden = !canPost; duty.check();
     // 有檢視權限才自動讀列表；還得先選值班粉專（值班視窗開著）就等選完再讀
@@ -114,7 +120,11 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   // 列表頁只載 manage／dialog；做圖、粉專膠囊、送出、素材、活動留言等到第一次按「＋ 新增發文」才載入（只載一次，之後內容保留）
   let currentPages = pages, targets = null, loading = null, composer = null, sender = null, steps = null;
   const history = createHistory();
-  const duty = createDuty({ pages: () => currentPages, canAsk: () => canPost, onChange: () => { if (targets) targets.applyDefaults(); manage.dutyChanged(); } });
+  const duty = createDuty({ pages: () => currentPages, canAsk: () => canPost, onChange: () => { if (targets) targets.applyDefaults(); manage.dutyChanged(); syncTicker(); } });
+  // 頁首「社群即時」：值班粉專含「新聞」才顯示；點一篇文章帶到新增發文（pickArticle）
+  ticker = createTicker({ tb, onPick: (it) => pickArticle(it), canPick: () => canPost });
+  if (tickAllow !== null) ticker.allow(tickAllow);
+  const syncTicker = () => ticker.setDuty(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).short));
   const ensureCompose = () => loading || (loading = (async () => {
     const [{ loadComposeAssets }, { createComposer }, { createTargets }, { createSender }, { createTimePop }, { createRd }, { createComments }] =
       await Promise.all([import('../../ui/compose/assets.js'), import('./compose.js'), import('./targets.js'), import('./send.js'),
@@ -199,6 +209,19 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     wide.closeDrawers();
     dialog.open();
   }
+  // 頁首「社群即時」點一篇：開新增發文、清空後帶入文章網址（照貼上網址的流程自動帶標題與圖，粉專照值班粉專預勾）；正在編輯的內容先問
+  async function pickArticle(it) {
+    if (!canPost || !it || !/^https?:\/\//i.test(it.href || '')) return;
+    try { await ensureCompose(); } catch (e) { $('pagesState').textContent = '載入新增發文失敗：' + errText(e); return; }
+    const busy = $('link').value.trim() || $('title').value.trim() || $('msg').value.trim() || composer.snapshot().photo;
+    if (busy && !(await confirmBox('要用這篇文章覆蓋嗎？', '新增發文裡已經有內容，帶入文章會清空它（網址、照片、標題、貼文內容、粉專勾選）。'))) return;
+    sender.clearAll();
+    wide.closeDrawers();
+    dialog.open();
+    $('link').value = it.href;
+    $('link').dispatchEvent(new Event('input', { bubbles: true }));
+    $('link').dispatchEvent(new Event('paste', { bubbles: true }));
+  }
   // 幫直出：讀這則已發佈貼文的文字、圖片、文章連結（後端去 utm），開新增發文帶入；粉專全部不勾
   async function direct(it, page, btn) {
     try { await ensureCompose(); } catch (e) { $('pagesState').textContent = '載入新增發文失敗：' + errText(e); return; }
@@ -228,7 +251,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   }
   const manage = createManage({ tb, history, onResend: resend, onDirect: direct, getDuty: () => duty.ids() });
   setAdminHook = (v) => manage.setAdmin(v); manage.setAdmin(fbAdmin);
-  const showPages = (list) => { currentPages = list; $('pagesState').textContent = `已連線 ${list.length} 個粉專`; if (targets) targets.setPages(list); manage.setPages(list); duty.paint(); };
+  const showPages = (list) => { currentPages = list; $('pagesState').textContent = `已連線 ${list.length} 個粉專`; if (targets) targets.setPages(list); manage.setPages(list); duty.paint(); syncTicker(); };
   showPages(pages);
 
   // 同步發文（數據報表「趨勢」）：sessionStorage 交接 {url, pages, at}，10 分鐘內有效、讀完就刪

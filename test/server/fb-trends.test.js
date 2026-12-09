@@ -234,6 +234,25 @@ test('即時文章：用完成的兩個 5 分鐘區間，並用同名 GA4 資料
   assert.ok(!JSON.stringify(res.body.data).includes('PT111'), '不回粉專 token');
 });
 
+test('社群即時跑馬燈：社群每分鐘 PV、近 5 分鐘 ≥30 且 ≥ 前 5 分鐘 1.5 倍才列；回共用快取欄位；不碰 KV', async (t) => {
+  const { env, call, ga } = await setup(t);
+  await linkGa4(env);
+  const res = await call('/fb/trends/social-ticker');
+  assert.equal(res.status, 200);
+  const d = res.body.data;
+  assert.equal(d.pvMin, 1379, '社群每分鐘＝上一分鐘 PV 2299 × 社群占比 0.6（估算，占比同總站流量測試）');
+  assert.equal(d.windowsAvailable, true);
+  assert.equal(d.items.length, 1);
+  assert.deepEqual(d.items[0], { id: '4046330', title: '台北耶誕季開跑', href: 'https://news.tvbs.com.tw/politics/4046330', recent: 60, previous: 40, accel: 1.5 }, '120×0.5、80×0.5');
+  assert.equal(d.nextRefreshAt - d.fetchedAt, 60000);
+  assert.equal(d.stale, false);
+  const n = ga();
+  await call('/fb/trends/social-ticker');
+  assert.equal(ga(), n, '60 秒內不再打 GA4');
+  assert.equal(env.CACHE.puts?.length ?? 0, 0, '不寫 KV');
+  assert.ok(!JSON.stringify(d).includes('PT111'));
+});
+
 test('還沒發：先看今天 RD 有沒有排，再看 24 小時內已發布；RD 讀不到就只比對已發布', async (t) => {
   const GAS = 'https://script.google.com/macros/s/AKfy_rd/exec';
   let rdCalls = 0;

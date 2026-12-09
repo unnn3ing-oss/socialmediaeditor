@@ -25,7 +25,7 @@ const del = (env, h, path) => call(env, path, { method: 'DELETE', headers: h });
 const gid = (d, name) => d.groups.find((g) => g.name === name).id;
 
 // 權限組：主管（含管理頁 3 張卡片）、發文（主管的真子集）、檢視、同級（和主管完全相同，順序不同）
-const MGR_PERMS = ['view', 'post', 'edit', 'delete', 'vview', 'vpost', 'report', 'card:fbstate', 'card:staff', 'card:logs'];
+const MGR_PERMS = ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report', 'card:fbstate', 'card:staff', 'card:logs'];
 // 名單：M1／M2 主管、U1 發文、U2 檢視、S1 同級
 async function setup(t) {
   const f = installFetch({ 'GET /me/accounts': () => ({ data: [] }) }); t.after(f.restore);
@@ -164,8 +164,8 @@ test('舊資料搬移：post→vpost、view→vview＋report、有 mgr 成員的
   const { findStaff, MIGRATE_KEY, DASH_PERMS } = await stm();
   const a1 = await findStaff(env, 'A1'), b1 = await findStaff(env, 'B1'), c1 = await findStaff(env, 'C1');
   // 首頁儀表板（perms_v3）：有 card:staff 的組補全部 dash:*，其他組不動
-  assert.deepEqual(a1.perms, ['view', 'post', 'edit', 'delete', 'vview', 'vpost', 'report', 'bypass', 'card:staff', 'card:logs', ...DASH_PERMS], '敏感卡片 fbconn 與 levels 不搬');
-  assert.deepEqual(b1.perms, ['view', 'vview', 'report', 'card:assets']);
+  assert.deepEqual(a1.perms, ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report', 'bypass', 'card:staff', 'card:logs', ...DASH_PERMS], '敏感卡片 fbconn 與 levels 不搬');
+  assert.deepEqual(b1.perms, ['view', 'ticker', 'vview', 'report', 'card:assets']);
   assert.deepEqual(c1.perms, ['card:assets']);
   assert.equal(a1.level, 'staff');
   const mark = await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(MIGRATE_KEY).first();
@@ -190,8 +190,8 @@ test('舊資料搬移：讀不到 admin_levels 用舊預設管理者清單；全
   const all = d.groups.find((x) => x.name === '管理').perms;
   assert.ok(all.includes('bypass') && all.includes('vpost') && all.includes('report') && all.includes('card:bg'));
   assert.ok(!all.includes('card:groups') && !all.includes('card:access'), '敏感卡片不能勾');
-  assert.deepEqual(d.groups.find((x) => x.name === '檢視').perms, ['view', 'vview', 'report']);
-  assert.deepEqual(d.groups.find((x) => x.name === '發文').perms, ['view', 'post', 'edit', 'delete', 'vview', 'vpost', 'report']);
+  assert.deepEqual(d.groups.find((x) => x.name === '檢視').perms, ['view', 'ticker', 'vview', 'report']);
+  assert.deepEqual(d.groups.find((x) => x.name === '發文').perms, ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report']);
 });
 
 test('?p=<組別> 只有系統管理者能指定', async (t) => {
@@ -237,4 +237,14 @@ test('趨勢設定權限搬移（perms_v4）：有 card:guard 的組補 card:tre
   assert.equal((await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(TREND_MIGRATE_KEY).first()).v, '1');
   await env.DB.prepare('UPDATE staff_groups SET perms = ? WHERE id = 1').bind(JSON.stringify(['view', 'card:guard'])).run();
   assert.ok(!(await findStaff(env, 'A1')).perms.includes('card:trend'), '只做一次');
+});
+
+test('跑馬燈權限搬移（perms_v5）：有 view 的組補 ticker，只做一次', async (t) => {
+  const env = await oldEnv(t, JSON.stringify({ mgr: ['guard'], user: [] }));
+  const { findStaff, TICKER_MIGRATE_KEY } = await stm();
+  assert.ok((await findStaff(env, 'A1')).perms.includes('ticker'));
+  assert.ok((await findStaff(env, 'B1')).perms.includes('ticker'));
+  assert.equal((await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(TICKER_MIGRATE_KEY).first()).v, '1');
+  await env.DB.prepare('UPDATE staff_groups SET perms = ? WHERE id = 1').bind(JSON.stringify(['view'])).run();
+  assert.ok(!(await findStaff(env, 'A1')).perms.includes('ticker'), '只做一次：管理者取消勾選後不會被補回');
 });

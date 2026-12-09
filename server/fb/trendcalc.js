@@ -10,7 +10,7 @@ const HIST = 6;                    // 「近 20 分鐘」小長條：最近 6 �
 const BASE_KEEP = 50;              // 每粉專滾動基準樣本數
 export const BASE_MIN_SAMPLES = 3; // 樣本不足不標飆升／上升（冷啟動 base=0 會全部標飆升）
 
-export const TREND_DEFAULTS = { on: false, surgeX: 3, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8 };
+export const TREND_DEFAULTS = { on: false, surgeX: 3, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8, tickerMax: 10 };
 
 // ---- 網址 ----
 // 臉書外連轉址 l.facebook.com/l.php?u=… → 原網址

@@ -13,7 +13,7 @@ import { ensureSettings } from './once.js';
 
 // 權限 key：排程發布 view／post／edit／delete；影片發布 vview／vpost（vpost 含改時間、刪除）；數據報表 report；
 //   共用 bypass（關閉時仍可使用）；管理頁卡片 card:<key>（只有非敏感卡片能勾，敏感卡片只有系統管理者）
-export const BASE_PERMS = ['view', 'post', 'edit', 'delete', 'vview', 'vpost', 'report', 'bypass', 'notify'];
+export const BASE_PERMS = ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report', 'bypass', 'notify'];
 export const CARD_PREFIX = 'card:';
 // 卡片權限依管理頁分類順序排列（和 PERM_SECTIONS 一致）
 const CARD_ORDER = ['pages', 'presets', 'video', 'linepush', 'bg', 'trend', 'thacct', 'guard', 'staff', 'fbstate', 'rundown', 'usage', 'assets', 'audit', 'logs'];
@@ -24,14 +24,14 @@ export const DASH_PERMS = DASH_ITEMS.map((d) => DASH_PREFIX + d.key);
 export const PERMS = [...BASE_PERMS, ...CARD_PERMS, ...DASH_PERMS];
 const CARD_NAME = Object.fromEntries(CARDS.map((c) => [c.key, c.name]));
 export const PERM_LABELS = {
-  view: '檢視已排程／已發佈', post: '新增發文（含排入 Rundown）', edit: '改排程時間', delete: '刪除貼文',
+  view: '檢視已排程／已發佈', ticker: '排程發布頁首「社群即時」跑馬燈（值班新聞時）', post: '新增發文（含排入 Rundown）', edit: '改排程時間', delete: '刪除貼文',
   vview: '檢視影片發布', vpost: '上傳發布影片（含改時間、刪除）', report: '檢視數據報表', bypass: '關閉時仍可使用排程發布／影片發布', notify: '接收所有人的留言失敗通知（發文者本來就收得到自己的）',
   ...Object.fromEntries(GRANTABLE.map((k) => [CARD_PREFIX + k, CARD_NAME[k]])),
   ...Object.fromEntries(DASH_ITEMS.map((d) => [DASH_PREFIX + d.key, d.name]))
 };
 // 權限組卡片的分區（管理頁依此分組顯示）
 export const PERM_SECTIONS = [
-  { name: '排程發布', keys: ['view', 'post', 'edit', 'delete'] },
+  { name: '排程發布', keys: ['view', 'post', 'edit', 'delete', 'ticker'] },
   { name: '影片發布', keys: ['vview', 'vpost'] },
   { name: '數據報表', keys: ['report'] },
   { name: '共用', keys: ['bypass', 'notify'] },
@@ -45,8 +45,8 @@ export const PERM_SECTIONS = [
 ];
 export const DEFAULT_GROUPS = [
   { name: '管理', perms: PERMS.filter((p) => p !== 'notify') },   // 留言失敗通知預設只給系統管理者（2026-11-22 使用者選），要的權限組自己勾
-  { name: '發文', perms: ['view', 'post', 'edit', 'delete', 'vview', 'vpost', 'report'] },
-  { name: '檢視', perms: ['view', 'vview', 'report'] }
+  { name: '發文', perms: ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report'] },
+  { name: '檢視', perms: ['view', 'ticker', 'vview', 'report'] }
 ];
 // 權限（陣列）裡的管理頁卡片 key
 export const cardsOf = (perms) => (perms || []).filter((p) => p.startsWith(CARD_PREFIX)).map((p) => p.slice(CARD_PREFIX.length));
@@ -106,6 +106,7 @@ async function setupStaff(env) {
   try { await migratePerms(env, seeded); } catch { /* 搬移失敗不擋登入；下次重啟再試 */ }
   try { await migrateDash(env, seeded); } catch { /* 同上 */ }
   try { await migrateTrend(env, seeded); } catch { /* 同上 */ }
+  try { await migrateTicker(env, seeded); } catch { /* 同上 */ }
   ready.add(env.DB);
 }
 
@@ -169,6 +170,24 @@ async function migrateTrend(env, seeded) {
     if (stmts.length) await env.DB.batch(stmts);
   }
   await run(env, 'INSERT OR IGNORE INTO fb_settings (k, v, updated) VALUES (?, ?, ?)', TREND_MIGRATE_KEY, '1', Date.now());
+}
+
+// 排程發布「社群即時」跑馬燈權限補發（2026-12-09，標記 k='perms_v5'，只跑一次）：已有 view 的權限組補 ticker（預設先允許，要關再到權限組取消勾選）
+export const TICKER_MIGRATE_KEY = 'perms_v5';
+async function migrateTicker(env, seeded) {
+  await ensureSettings(env);
+  if (await first(env, 'SELECT k FROM fb_settings WHERE k = ?', TICKER_MIGRATE_KEY)) return;
+  if (!seeded) {
+    const now = Date.now();
+    const stmts = (await all(env, 'SELECT id, perms FROM staff_groups')).flatMap((g) => {
+      const set = new Set(parsePerms(g.perms));
+      if (!set.has('view')) return [];
+      set.add('ticker');
+      return [env.DB.prepare('UPDATE staff_groups SET perms = ?, updated = ? WHERE id = ?').bind(JSON.stringify(PERMS.filter((p) => set.has(p))), now, g.id)];
+    });
+    if (stmts.length) await env.DB.batch(stmts);
+  }
+  await run(env, 'INSERT OR IGNORE INTO fb_settings (k, v, updated) VALUES (?, ?, ?)', TICKER_MIGRATE_KEY, '1', Date.now());
 }
 
 // 密碼相關欄位：雜湊、鹽、密碼版本、設定碼（HMAC）與到期、連錯次數、鎖到何時

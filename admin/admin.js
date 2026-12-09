@@ -1223,7 +1223,7 @@ if (window.top !== window.self) {
   function trAgo(ms) { var d = Math.max(0, Date.now() - ms); return d < 60000 ? '剛剛' : d < 3600000 ? Math.floor(d / 60000) + ' 分鐘前' : Math.floor(d / 3600000) + ' 小時前'; }
   function trShow(d) {
     var c = d.cfg, s = d.state;
-    $('trOn').checked = !!c.on; $('trSurge').value = c.surgeX; $('trRise').value = c.riseX; $('trMinView').value = c.minView; $('trMinEng').value = c.minEng; $('trMinAge').value = c.minAgeMin;
+    $('trOn').checked = !!c.on; $('trSurge').value = c.surgeX; $('trRise').value = c.riseX; $('trMinView').value = c.minView; $('trMinEng').value = c.minEng; $('trMinAge').value = c.minAgeMin; $('trTickerMax').value = c.tickerMax;
     var t = !s.at ? (c.on ? '已開啟，還沒跑過（確認後端的 wrangler.toml 有每 4 分鐘的 cron）。' : '目前沒有開啟。')
       : '上次巡檢：' + trAgo(s.at) + '，讀 ' + (s.pages || 0) + ' 個粉專、' + (s.posts || 0) + ' 篇，用了 ' + (s.calls || 0) + ' 次呼叫' + (s.skipped ? '（略過：' + s.skipped + '）' : '') + (s.error ? '，錯誤：' + s.error : '') + '。';
     t += s.lagN ? ' 瀏覽數入帳延遲：發文後約 ' + s.lagMedian + ' 分鐘（' + s.lagN + ' 篇的中位數）。' : ' 瀏覽數入帳延遲：還沒量到（要有貼文從 0 變成有瀏覽）。';
@@ -1237,7 +1237,7 @@ if (window.top !== window.self) {
     }).catch(function (e) { say($('trMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
   }
   $('trSave').onclick = function () {
-    var body = { on: $('trOn').checked, surgeX: Number($('trSurge').value), riseX: Number($('trRise').value), minView: Number($('trMinView').value), minEng: Number($('trMinEng').value), minAgeMin: Number($('trMinAge').value) };
+    var body = { on: $('trOn').checked, surgeX: Number($('trSurge').value), riseX: Number($('trRise').value), minView: Number($('trMinView').value), minEng: Number($('trMinEng').value), minAgeMin: Number($('trMinAge').value), tickerMax: Number($('trTickerMax').value) };
     fxStart($('trSave'), '儲存中'); say($('trMsg'), '儲存中');
     api('/admin/fb/trend', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
       if (res.ok) { trShow(res.data); say($('trMsg'), '已儲存', 'good'); }

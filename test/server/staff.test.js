@@ -44,7 +44,7 @@ test('管理 API：要管理憑證；預設 3 組權限組；新增驗證、編�
   const { PERMS } = await sm();
   assert.equal((await call(env, '/admin/staff')).status, 401);
   const { body } = await call(env, '/admin/staff', { headers: adm });
-  assert.deepEqual(body.data.groups.map((g) => [g.name, g.perms]), [['管理', PERMS.filter((p) => p !== 'notify')], ['發文', ['view', 'post', 'edit', 'delete', 'vview', 'vpost', 'report']], ['檢視', ['view', 'vview', 'report']]]);
+  assert.deepEqual(body.data.groups.map((g) => [g.name, g.perms]), [['管理', PERMS.filter((p) => p !== 'notify')], ['發文', ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report']], ['檢視', ['view', 'ticker', 'vview', 'report']]]);
   assert.equal(body.data.perms.length, PERMS.length);
   assert.deepEqual(body.data.sections.flatMap((x) => x.keys), PERMS, '分區涵蓋全部權限、順序一致');
   assert.ok(PERMS.includes('card:pages') && !PERMS.includes('card:groups') && !PERMS.includes('card:levels'), '管理頁卡片：只有非敏感卡片可勾');
@@ -118,7 +118,7 @@ test('權限組：檢視組不能發文／改時間／刪除；/fb/me 回權限�
   await post(env, adm, '/admin/staff', { id: 'V1', name: '看', group: groupId(d, '檢視') });
   const h = bearer((await login(env, 'V1')).body.data.token);
   const me = await call(env, '/fb/me', { headers: h });
-  assert.deepEqual(me.body.data, { admin: false, id: 'V1', name: '看', group: '檢視', perms: ['view', 'vview', 'report'], mode: 'company', tokenWarn: null, noPreview: false });
+  assert.deepEqual(me.body.data, { admin: false, id: 'V1', name: '看', group: '檢視', perms: ['view', 'ticker', 'vview', 'report'], mode: 'company', tokenWarn: null, noPreview: false });
   const fd = new FormData(); fd.set('message', 'x');
   const w = await load();
   const rp = await w.fetch(new Request('https://api.test/fb/post', { method: 'POST', headers: { origin: ORIGIN, ...h }, body: fd }), env, { waitUntil() {} });

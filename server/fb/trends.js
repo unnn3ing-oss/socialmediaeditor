@@ -486,7 +486,40 @@ export async function realtimeArticles(env, now = Date.now()) {
     pages: shownPages };
 }
 
+// 排程發布頁首「社群即時」跑馬燈（值班新聞時顯示）：社群每分鐘流量＋社群流量明顯衝起來的文章
+//   衝起來＝社群近 5 分鐘 PV ≥ TICKER_MIN_PV，且是前 5 分鐘的 TICKER_ACCEL 倍以上（前 5 分鐘是 0 也算）
+//   社群 PV＝文章即時 PV × 該文章今天的社群占比（GA4 即時沒有來源維度，屬估算，前端標「約」）
+//   算好的結果整份存 D1 共用 60 秒（cachedMeta），多人開著也只算一次
+export const TICKER_MIN_PV = 30;
+export const TICKER_ACCEL = 1.5;
+async function buildTicker(env, now, max) {
+  const [rt, art] = await Promise.all([cached(env, 'rt', 60, now, () => realtime(env, now)), realtimeArticles(env, now)]);
+  const social = (rt.groups || []).find((g) => g.key === 'social');
+  const pvMin = social && rt.kpi && rt.kpi.pv != null ? Math.round(rt.kpi.pv * social.share) : null;
+  const items = [];
+  if (art.windowsAvailable) {
+    for (const a of art.items) {
+      const share = a.shares && a.shares.social;
+      if (!a.href || !(share > 0) || a.recent == null) continue;
+      const recent = Math.round(a.recent * share), previous = Math.round((a.previous || 0) * share);
+      if (recent < TICKER_MIN_PV || (previous > 0 && recent / previous < TICKER_ACCEL)) continue;
+      items.push({ id: a.id, title: a.title, href: a.href, recent, previous, accel: previous > 0 ? r1(recent / previous) : null });
+    }
+    items.sort((x, y) => y.recent - x.recent);
+  }
+  return { pvMin, items: items.slice(0, max), windowsAvailable: !!art.windowsAvailable };
+}
+export async function socialTicker(env, now = Date.now()) {
+  const cfg = await readTrendCfg(env);
+  const em = await cachedMeta(env, 'ticker', 60, now, () => buildTicker(env, now, cfg.tickerMax));
+  return { ...em.v, items: em.v.items.slice(0, cfg.tickerMax), ...metaOf(em, now) };
+}
+
 export function registerTrends(route) {
+  route('GET', /^\/fb\/trends\/social-ticker$/, async (request, env) => {
+    try { return ok(request, env, await socialTicker(env)); }
+    catch (e) { if (e instanceof Ga4Error) return fail(request, env, e.code, e.code === 'ga4_error' ? 'GA4 回應錯誤：' + e.message : undefined); throw e; }
+  }, 'ticker');
   registerAnalyticsHistory(route, { status: pageStatus });
   route('GET', /^\/fb\/trends\/live-articles$/, async (request, env) => {
     try { return ok(request, env, await realtimeArticles(env)); }

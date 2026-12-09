@@ -33,7 +33,7 @@ async function writeRow(env, k, v) {
 }
 
 // ---- 設定（管理頁「趨勢設定」）----
-const RANGES = { surgeX: [1.2, 20], riseX: [1.05, 10], minView: [0, 100000], minEng: [0, 10000], minAgeMin: [4, 120] };
+const RANGES = { surgeX: [1.2, 20], riseX: [1.05, 10], minView: [0, 100000], minEng: [0, 10000], minAgeMin: [4, 120], tickerMax: [1, 30] };
 export function cleanTrendCfg(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw;

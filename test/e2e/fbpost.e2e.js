@@ -35,6 +35,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
     }
     if (mode === 'needStaff' && p.startsWith('/fb/')) return json({ ok: false, code: 'fb_need_staff', error: '排程發布需要用員工編號登入。' }, 403);
     if (p === '/fb/me' && opts.me) return json(opts.me);
+    if (p === '/fb/trends/social-ticker' && opts.ticker) { api.tickCalls = (api.tickCalls || 0) + 1; const t = typeof opts.ticker === 'function' ? opts.ticker(api.tickCalls) : opts.ticker; return t.__fail ? json({ ok: false, code: 'ga4_error', error: 'x' }, 502) : json(t); }
     if (p === '/fb/video/geo-probe' && opts.geo) { api.geo = [...(api.geo || []), JSON.parse(req.postData() || '{}')]; return json(opts.geo); }
     // 開放範圍：company＝只開放管理員時的公司帳號（403）；companyOpen＝已開放給公司帳號
     if ((mode === 'company' || mode === 'closedReason') && p.startsWith('/fb/')) return json({ ok: false, code: 'fb_forbidden', error: '排程發布目前關閉。', detail: { reason: mode === 'closedReason' ? '臉書權杖更換中' : '' } }, 403);
@@ -2421,4 +2422,64 @@ test('同步發文：從數據報表帶網址與粉專，開新增發文只勾�
     assert.deepEqual(errors, []);
     await page.close();
   }
+});
+
+// 排程發布頁首「社群即時」
+const TICK = (pv, items, extra = {}) => ({ pvMin: pv, items, windowsAvailable: true, fetchedAt: Date.now(), nextRefreshAt: Date.now() + 60000, cached: false, stale: false, ...extra });
+const TI = [
+  { id: '1', title: '台北耶誕季開跑　市府公布交通管制與接駁資訊', href: 'https://news.tvbs.com.tw/politics/1', recent: 60, previous: 40, accel: 1.5 },
+  { id: '2', title: '寒流來襲　氣象署發布低溫特報', href: 'https://news.tvbs.com.tw/life/2', recent: 45, previous: 0, accel: null }
+];
+const ME_T = (perms) => ({ admin: false, id: 'A3', name: '丙', group: '發文', perms, mode: 'company' });
+
+test('社群即時：值班含「新聞」且有 ticker 權限才顯示；顯示「社群PV 約 N /分」與第一篇', async () => {
+  const a = await newPage('companyOpen', undefined, { duty: ['111'], me: ME_T(['view', 'post', 'ticker']), ticker: TICK(1379, TI) });
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await a.page.waitForSelector('#socTick:not([hidden])');
+  await a.page.waitForFunction(() => document.querySelector('#socNum').textContent.includes('1,379'));
+  assert.match(await a.page.textContent('#socKey'), /社群PV\s*約\s*1,379\s*\/分/);
+  assert.match(await a.page.textContent('#socRoll'), /台北耶誕季開跑/);
+  assert.equal(await a.page.evaluate(() => getComputedStyle(document.querySelector('#socRoll .ttl')).whiteSpace), 'nowrap');
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+});
+
+test('社群即時：值班沒有新聞、或沒有 ticker 權限，不顯示也不打 API', async () => {
+  const a = await newPage('companyOpen', undefined, { duty: ['222'], me: ME_T(['view', 'post', 'ticker']), ticker: TICK(1, TI) });
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await a.page.waitForSelector('#fbpostApp:not([hidden])');
+  await a.page.waitForTimeout(400);
+  assert.equal(await a.page.isVisible('#socTick'), false);
+  assert.equal(a.api.tickCalls || 0, 0);
+  await a.page.close();
+  const b = await newPage('companyOpen', undefined, { duty: ['111'], me: ME_T(['view', 'post']), ticker: TICK(1, TI) });
+  await b.page.goto(srv.url + 'tools/fbpost/index.html');
+  await b.page.waitForSelector('#fbpostApp:not([hidden])');
+  await b.page.waitForTimeout(400);
+  assert.equal(await b.page.isVisible('#socTick'), false);
+  assert.equal(b.api.tickCalls || 0, 0);
+  await b.page.close();
+});
+
+test('社群即時：點文章＝開新增發文並帶入網址；更新失敗保留上次畫面', async () => {
+  const a = await newPage('companyOpen', undefined, { duty: ['111'], me: ME_T(['view', 'post', 'ticker']), ticker: (n) => (n === 1 ? TICK(800, TI, { nextRefreshAt: Date.now() + 5000 }) : { __fail: true }) });
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await a.page.waitForFunction(() => document.querySelector('#socNum').textContent.includes('800'));
+  await a.page.click('#socRow');
+  await a.page.waitForFunction(() => document.querySelector('#link') && document.querySelector('#link').value === 'https://news.tvbs.com.tw/politics/1');
+  // 失敗後（>=30 秒才重試，這裡不等），畫面仍是原來的數字與文章
+  assert.match(await a.page.textContent('#socNum'), /800/);
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+});
+
+test('社群即時：窄版（側欄寬度）疊成兩列，標題仍單行', async () => {
+  const a = await newPage('companyOpen', { width: 420, height: 800 }, { duty: ['111'], me: ME_T(['view', 'post', 'ticker']), ticker: TICK(1379, TI) });
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await a.page.waitForSelector('#socTick:not([hidden])');
+  const box = await a.page.evaluate(() => { const r = document.querySelector('#socTick').getBoundingClientRect(), t = document.querySelector('#socRoll .ttl'); return { w: r.width, sw: document.documentElement.scrollWidth, ws: getComputedStyle(t).whiteSpace }; });
+  assert.equal(box.ws, 'nowrap');
+  assert.ok(box.sw <= 421, '不橫向溢出：' + box.sw);
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
 });
