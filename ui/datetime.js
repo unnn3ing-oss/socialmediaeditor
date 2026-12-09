@@ -36,7 +36,7 @@ function ensureStyle() {
   const s = document.createElement('style'); s.id = 'dt-enhance-style';
   s.textContent = `
 .dt-native { position: absolute; inline-size: 0; block-size: 0; opacity: 0; pointer-events: none; border: 0; padding: 0; }
-.dt-cal { flex: none; display: inline-flex; align-items: center; justify-content: center; min-block-size: 32px; padding: 0 8px; color: var(--text, #101828); border: 1px solid var(--line-strong, #d0d5dd); border-radius: var(--radius-control, 8px); background: var(--surface, #fff); cursor: pointer; font: 14px/1 var(--font, inherit); }
+.dt-cal { flex: none; align-self: stretch; min-inline-size: 36px; display: inline-flex; align-items: center; justify-content: center; min-block-size: 32px; padding: 0 8px; color: var(--text, #101828); border: 1px solid var(--line-strong, #d0d5dd); border-radius: var(--radius-control, 8px); background: var(--surface, #fff); cursor: pointer; font: 14px/1 var(--font, inherit); }
 input[data-dt] { font-variant-numeric: tabular-nums; }
 input[data-dt="date"] { text-align: center; inline-size: 8.5em; }
 input[data-dt="time"] { text-align: center; inline-size: 5.5em; }
@@ -78,7 +78,7 @@ export function enhanceDate(input) {
   });
   // 日曆選取：藏起來的原生日期欄，只拿來開選單；選完寫回文字欄
   const pick = document.createElement('input'); pick.type = 'date'; pick.className = 'dt-native'; pick.tabIndex = -1; pick.setAttribute('aria-hidden', 'true');
-  const cal = document.createElement('button'); cal.type = 'button'; cal.className = 'dt-cal'; cal.innerHTML = CAL_ICON;
+  const cal = document.createElement('button'); cal.type = 'button'; cal.className = 'dt-cal'; cal.tabIndex = -1; cal.innerHTML = CAL_ICON;   // Tab 從日期直接到時間；日曆用滑鼠點
   cal.setAttribute('aria-label', (input.getAttribute('aria-label') || '日期').replace(/（.*?）/, '') + '：開日曆選取');
   cal.addEventListener('click', () => {
     pick.value = strict(raw()) || ''; pick.max = maxOf(); pick.min = parseYMD(input.getAttribute('min')) || '';

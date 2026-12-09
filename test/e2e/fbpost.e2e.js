@@ -928,6 +928,7 @@ test('改時間：日期＋時間兩格；預設帶目前排程時間、4 碼自
   // 明天 0930，Enter 送出
   const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(9, 30, 0, 0);
   await page.fill('#schedList li .ed-date', `${t.getFullYear()}-${z(t.getMonth() + 1)}-${z(t.getDate())}`);
+  await page.press('#schedList li .ed-date', 'Tab');   // 日期是文字欄：離開欄位才算改好（跟真人操作一樣先離開日期再打時間）
   await page.fill('#schedList li .ed-time', '0930');
   assert.equal(await page.inputValue('#schedList li .ed-time'), '09:30');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-resched-desktop.png'), clip: { x: 0, y: 0, width: 1280, height: 420 } });
@@ -979,7 +980,7 @@ for (const [width, side] of [[360, false], [390, false], [360, true]]) test(`改
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#schedList li .act-time');
   await page.click('#schedList li .act-time');
-  const b = await page.$$eval('#schedList li .edit > *', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), h: r.height, l: r.left, r: r.right, w: r.width }; }));
+  const b = await page.$$eval('#schedList li .edit :is(.ed-date, .ed-time, .btn)', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), h: r.height, l: r.left, r: r.right, w: r.width }; }));   // 日期、時間、確認鈕（日期旁另有日曆鈕）
   assert.ok(Math.abs((b[0].t + b[0].h / 2) - (b[1].t + b[1].h / 2)) <= 3, '日期與時間同一列');
   assert.ok(b[2].t > b[0].t, '確認鈕在下一列');
   assert.ok(Math.abs(b[0].h - b[1].h) <= 1, '日期與時間同高：' + b[0].h + '／' + b[1].h);
