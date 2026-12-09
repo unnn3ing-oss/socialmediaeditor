@@ -4,6 +4,14 @@
 
 ## 目前進度
 
+- **後端跨請求 Promise 錯誤、busy 誤登出、網站分頁跟隨登入登出已併入 main（開發分支驗證，後端未部署）**。
+  - **錯誤**：紀錄出現 `auth`／`staff_db`，訊息 `This promise was created by a request that has since ended`。原因（推論，未在真實 Workers 重現）：compat date 2026-10-01 起 Promise 只能在建立它的請求內 settle，而 `ensureStaff` 的 `inflight`、`touchSeen` 的 `seenWriting` 把 Promise 存在模組層級給別的請求 await。
+  - **修正**：`server/core/staff.js` 不再共用 Promise（各請求自行執行，SQL 皆可重複；`touchSeen` 改記開始時間、10 秒過期）。同類寫法一併改成只快取結果值或成功旗標：`core/once.js` `cached`（`forget` 加世代號）、`fb/trends.js` `cached`、`core/logs.js`、`fb/notices.js`、`fb/sends.js`；`fb/reports.js` 移除在途查詢合併（併發會多打幾次 Graph API，完成後仍由 KV 共用）。假 D1 的 `batch` 改排隊執行。
+  - **誤登出**：`shell/company.js` 的 `check()` 原本對非網路錯誤一律登出，後端回 `busy`（503）也被登出。改成只有 `unauthorized` 才清憑證，`busy` 併入暫時性錯誤。這是「網站登入、外掛卻登出」最可能的原因。
+  - **登入共享**：實測載入外掛的 Chromium 中，側邊欄 iframe 與網站讀寫同一份 `localStorage`（既有 sidepanel e2e 通過），原先「Chrome 分區隔離」的推論不成立，所以**沒有**在 `chrome.storage` 另存憑證。缺口只是網站分頁不聽 `storage` 事件，現在兩種模式都聽，一邊登出／登入另一邊即時跟著變。
+  - **測試**：npm test 1080／1083（3 項既有失敗：noindex 頁面、管理頁粉專列表、sidepanel opens site）、company e2e 32／32、sidepanel e2e 3／3；新增測試在沒有修正時皆失敗。**未驗證**：真實 Workers 重現與部署後日誌、使用者實際 Chrome 版本。
+  - **部署**：後端需重新部署（正式＋測試）；只動網頁，外掛版號不變（維持 3.73）。部署後若日誌再出現同樣訊息，檢查是否還有漏網的跨請求 Promise。
+
 - **CI：修好 `ytdl-host.yml` 的 Windows 工作已併入 main**。第一步在 checkout 之前就用預設的 `tools/ytdl` 當工作目錄而整個工作被跳過；改成專案根目錄。「PowerShell 必須能解析」與「登錄機碼」兩步加 `if: success() || failure()`，前面 Python 測試有失敗時也照跑。驗證（開發分支 `2fd83a2`）：PowerShell 解析 1 passed、登錄機碼 OK。Windows 的 Python 測試仍有 7 項失敗（5 項既有、2 項 `test_jobs.py::test_default_output_dir_*` 只在 Windows，因為實際讀使用者「文件」資料夾），所以這個工作整體仍顯示失敗，待另外處理。
 - **外掛安裝檔一併安裝 YT 下載助手；排程列表附件空的貼文改讀 `status_type` 已併入 main（開發分支驗證，真機未驗）**。
   - **安裝檔合併**：外掛安裝檔（`shell/installer.js`）多嵌一份 `tools/ytdl/installers` 的助手安裝檔（網頁 `shell/install.js` 從同一 commit 取得並以 blob SHA 驗證），裝完外掛接著安裝助手，引擎（yt-dlp、Deno、ffmpeg、Windows 的 Python）**安裝時連網下載**，使用者不用再跑第二個安裝檔。曾評估預先嵌入引擎，實測 Windows 合計約 283 MB（ffmpeg 206、Deno 42.7、yt-dlp 23.9、Python 內嵌版約 10 為估計）而放棄。
