@@ -52,7 +52,8 @@ async function rdPlan(env, pages, now) {
   const date = tpe(now).day;
   const codes = [...new Set(pages.map((p) => p.rd).filter(Boolean))];
   if (!codes.length) return null;
-  const days = await Promise.all(codes.map((code) => readRdDay(env, date, code).catch(() => ({}))));
+  // 輪詢路徑只用記憶體快取、不讀寫 KV（KV 免費版每天只能寫 1,000 次）
+  const days = await Promise.all(codes.map((code) => readRdDay(env, date, code, false, { kv: false }).catch(() => ({}))));
   const plan = new Map();
   codes.forEach((code, i) => {
     for (const row of days[i].rows || []) {

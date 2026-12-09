@@ -154,7 +154,8 @@ export async function handleFetch(request, env, path) {
 
   const cacheKey = 'fetch:' + raw;
   if (env.CACHE) {
-    const hit = await env.CACHE.get(cacheKey);
+    let hit = null;
+    try { hit = await env.CACHE.get(cacheKey); } catch (e) { /* KV 讀不到（額度用完等）就當沒快取，照常抓網頁 */ }
     if (hit) { try { return ok(request, env, JSON.parse(hit)); } catch (e) { /* 壞掉的快取，重抓 */ } }
   }
 
@@ -169,6 +170,6 @@ export async function handleFetch(request, env, path) {
     try { const iu = new URL(meta.image, u); if (iu.protocol === 'https:' || iu.protocol === 'http:') image = iu.href; } catch (e) { /* 不是網址 */ }
   }
   const data = { url: raw, title: meta.title, image, description: meta.description };
-  if (env.CACHE) await env.CACHE.put(cacheKey, JSON.stringify(data), { expirationTtl: CACHE_TTL });
+  if (env.CACHE) { try { await env.CACHE.put(cacheKey, JSON.stringify(data), { expirationTtl: CACHE_TTL }); } catch (e) { /* 寫不進去只是少一份快取，結果照回 */ } }
   return ok(request, env, data);
 }

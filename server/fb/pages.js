@@ -30,6 +30,13 @@ async function granularPageIds(env, ut) {
 // 取各粉專 { id, name, token }；沒設 token → fb_off；token 壞了 → fb_token
 // 先走 /me/accounts，再查一次 debug_token；精細範圍裡 /me/accounts 沒列到的（例：從企業管理平台指派的粉專，/me/accounts 回空），
 // 改用精細範圍的粉專 ID 逐一查 /{id}?fields=name,access_token 換粉專 token
+// 同一執行個體的短記憶體快取（KV 免費版每天只能讀 10 萬、寫 1,000 次）：只存結果值、不存 Promise（Workers 不允許跨請求 await）。
+//   以 KV 綁定＋快取 key（含組別）分開記，不同組別／權杖不互通；過期就當沒有；clearPageCache 同一執行個體立刻清掉（其他執行個體最多慢 MEM_MS）
+const MEM_MS = 60000;
+const memKv = new WeakMap();   // env.CACHE → Map<key, { at, v }>
+const memGet = (env, key, now = Date.now()) => { const e = env.CACHE && memKv.get(env.CACHE)?.get(key); return e && now - e.at < MEM_MS ? e.v : undefined; };
+const memPut = (env, key, v, now = Date.now()) => { if (!env.CACHE) return; let m = memKv.get(env.CACHE); if (!m) memKv.set(env.CACHE, m = new Map()); m.set(key, { at: now, v }); };
+const memDrop = (env, key) => { if (env.CACHE) memKv.get(env.CACHE)?.delete(key); };
 const cacheKeys = (pid) => (pid === DEFAULT_PROFILE ? [CACHE_KEY, NONE_KEY] : [CACHE_KEY + '@' + pid, NONE_KEY + '@' + pid]);
 
 // 使用中（或 forProfile 指定）那一組的粉專：粉專清單、管理頁狀態用
@@ -38,20 +45,24 @@ export async function activePageTokens(env) {
   const [cKey, nKey] = cacheKeys(pid);
   const st = await storedPageTokens(env);
   if (st) { notePageTokens(env, st.pages, pid); return new Map(st.pages.map((p) => [p.id, p])); }
-  let list = null;
-  try { list = env.CACHE ? await env.CACHE.get(cKey, 'json') : null; } catch { list = null; }
-  if (Array.isArray(list)) { notePageTokens(env, list, pid); return new Map(list.map((p) => [p.id, p])); }
+  let list = memGet(env, cKey) || null;
+  if (!list) { try { list = env.CACHE ? await env.CACHE.get(cKey, 'json') : null; } catch { list = null; } }   // KV 讀不到（額度用完等）就當沒快取，改查臉書
+  if (Array.isArray(list)) { memPut(env, cKey, list); notePageTokens(env, list, pid); return new Map(list.map((p) => [p.id, p])); }
   const { token: ut } = await userToken(env);
   if (!ut) throw new FbSetupError('fb_off');
-  let none = null;
-  try { none = env.CACHE ? await env.CACHE.get(nKey) : null; } catch { none = null; }
+  let none = memGet(env, nKey) || null;
+  if (!none) { try { none = env.CACHE ? await env.CACHE.get(nKey) : null; } catch { none = null; } }
+  if (none) memPut(env, nKey, '1');
   if (none) throw new FbSetupError('fb_no_pages');   // 剛查過是空的：60 秒內不再逐頁查，避免限流
   list = await fetchPages(env, ut);
   if (!list.length) {   // 空的只記 60 秒（補權限後很快生效；「重新讀取粉專」會清掉）
+    memPut(env, nKey, '1');
     if (env.CACHE) { try { await env.CACHE.put(nKey, '1', { expirationTtl: NONE_TTL }); } catch { /* 記不了就算了 */ } }
     throw new FbSetupError('fb_no_pages');
   }
-  if (env.CACHE) await env.CACHE.put(cKey, JSON.stringify(list), { expirationTtl: CACHE_TTL });
+  memPut(env, cKey, list);
+  // KV 寫不進去（每日額度用完等）只是少一份快取，剛從臉書讀到的清單照用，不能讓整個請求失敗
+  if (env.CACHE) { try { await env.CACHE.put(cKey, JSON.stringify(list), { expirationTtl: CACHE_TTL }); } catch { /* 下次再讀臉書 */ } }
   notePageTokens(env, list, pid);
   return new Map(list.map((p) => [p.id, p]));
 }
@@ -61,7 +72,8 @@ export async function cachedPageNames(env) {
   const st = await storedPageTokens(env);
   if (st) return st.pages.map(({ id, name }) => ({ id, name }));
   const [key] = cacheKeys(await profileId(env));
-  const list = env.CACHE && await env.CACHE.get(key, 'json');
+  let list = memGet(env, key);
+  if (!list && env.CACHE) { try { list = await env.CACHE.get(key, 'json'); } catch { list = null; } }   // KV 讀不到就當沒有（只是巡檢明細少列粉專名）
   return Array.isArray(list) ? list.map(({ id, name }) => ({ id, name })) : [];
 }
 
@@ -110,8 +122,11 @@ export async function fetchPages(env, ut) {
 }
 
 export async function clearPageCache(env) {
+  const keys = cacheKeys(await profileId(env));
+  for (const k of keys) memDrop(env, k);
   if (!env.CACHE) return;
-  for (const k of cacheKeys(await profileId(env))) await env.CACHE.delete(k);
+  // 刪不掉（KV 額度用完等）不能讓換權杖／重新整理失敗：快取最多 1 小時自然過期，記憶體已清
+  for (const k of keys) { try { await env.CACHE.delete(k); } catch { /* 等自然過期 */ } }
 }
 
 // 舊資料表沒有 utm_text（純文字貼文用的 UTM）→ 補欄位；每個執行個體只檢查一次
@@ -159,11 +174,11 @@ export const pageRd = async (env, pageId) => (await pageSetting(env, pageId)).rd
 // 只回 https 網址；讀不到的粉專不放（前端退回首字圓點）。pages 需帶 token（listPages withToken）
 const PIC_KEY = 'fb:pagepic', PIC_TTL = 6 * 3600;
 export async function pagePictures(env, pages) {
-  let pics = null;
-  try { pics = env.CACHE ? await env.CACHE.get(PIC_KEY, 'json') : null; } catch { pics = null; }
-  pics = pics && typeof pics === 'object' ? pics : {};
+  let pics = memGet(env, PIC_KEY) || null;
+  if (!pics) { try { pics = env.CACHE ? await env.CACHE.get(PIC_KEY, 'json') : null; } catch { pics = null; } }
+  pics = pics && typeof pics === 'object' ? { ...pics } : {};
   const miss = pages.filter((p) => p.token && !Object.hasOwn(pics, p.id));
-  if (!miss.length) return pics;
+  if (!miss.length) { memPut(env, PIC_KEY, pics); return pics; }
   await Promise.all(miss.map(async (p) => {
     try {
       const d = await graph(env, 'GET', '/' + p.id, { fields: 'picture{url}' }, p.token);
@@ -171,6 +186,7 @@ export async function pagePictures(env, pages) {
       pics[p.id] = /^https:\/\//.test(url) ? url.slice(0, 1000) : '';
     } catch { pics[p.id] = ''; }   // 讀不到也記下來，6 小時內不重試
   }));
+  memPut(env, PIC_KEY, pics);
   if (env.CACHE) { try { await env.CACHE.put(PIC_KEY, JSON.stringify(pics), { expirationTtl: PIC_TTL }); } catch { /* 寫不進去下次再讀 */ } }
   return pics;
 }

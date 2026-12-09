@@ -105,11 +105,15 @@ async function recall(request, env, who, id) {
 
 // 系統自動發的通知（2026-11-26，例：粉專讀不到貼文狀態）：收件人＝系統管理者＋權限組有 notify 的啟用員工
 //   key：去重代號，同一個 key 在 dedupMs 內只發一次（記在 KV；沒有 KV 就每次都發）。回發給幾人；去重略過回 null
+const dedupMems = new WeakMap();   // env.CACHE → Map<key, 到期毫秒>
+const dedupMem = (env) => { let m = dedupMems.get(env.CACHE); if (!m) dedupMems.set(env.CACHE, m = new Map()); return m; };
 export async function systemMsg(env, body, key = '', dedupMs = DAY) {
   if (!env.DB) return null;
   const k = key ? 'sysmsg:' + key : '';
+  // 去重標記同一執行個體先記在記憶體（只存到期時間），省掉重複的 KV 讀；其他執行個體仍靠 KV
+  if (k && env.CACHE && dedupMem(env).get(k) > Date.now()) return null;
   if (k && env.CACHE) { try { if (await env.CACHE.get(k)) return null; } catch { /* 讀不到就照發 */ } }
-  const mark = async () => { if (k && env.CACHE) { try { await env.CACHE.put(k, '1', { expirationTtl: Math.max(60, Math.round(dedupMs / 1000)) }); } catch { /* 記不了就算了 */ } } };
+  const mark = async () => { if (k && env.CACHE) { dedupMem(env).set(k, Date.now() + Math.max(60, Math.round(dedupMs / 1000)) * 1000); try { await env.CACHE.put(k, '1', { expirationTtl: Math.max(60, Math.round(dedupMs / 1000)) }); } catch { /* 記不了就算了 */ } } };
   await ensureMsgs(env);
   const rows = await all(env, 'SELECT s.id, g.perms FROM staff s LEFT JOIN staff_groups g ON g.id = s.grp WHERE s.enabled = 1');
   const sys = sysId(env);
@@ -133,6 +137,7 @@ export async function recallSystem(env, key) {
   await ensureMsgs(env);
   const r = await run(env, "UPDATE staff_msgs SET recall = 1 WHERE from_uid = 'SYSTEM' AND skey = ? AND recall = 0", String(key));
   const n = Number((r.meta && r.meta.changes) || 0);
+  if (env.CACHE) dedupMem(env).delete('sysmsg:' + key);
   if (n && env.CACHE) { try { await env.CACHE.delete('sysmsg:' + key); } catch { /* 刪不了就等去重過期 */ } }
   return n;
 }

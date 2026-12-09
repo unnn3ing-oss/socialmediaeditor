@@ -77,6 +77,7 @@ export async function rundownMove(request, env, body) {
   if (!r.ok) return fail(request, env, r.code === 'rundown_noread' ? 'rundown_nomove' : r.code, r.code === 'rundown_noread' ? NOMOVE : r.error);
   const x = r.data.result && typeof r.data.result === 'object' ? r.data.result : { ok: false, error: 'Apps Script 沒有回搬移結果（補丁版本不對？）' };
   // 寫過就讓左欄 RD 讀取快取失效（新舊兩天）
+  for (const d of new Set([from.date, to.date])) rdMemOf(env).delete(`rd:day:${d}:${b.page}`);   // 同一執行個體的記憶體快取也清
   if (env.CACHE) for (const d of new Set([from.date, to.date])) { try { await env.CACHE.delete(`rd:day:${d}:${b.page}`); } catch { /* 刪不掉等 60 秒自然過期 */ } }
   const result = x.ok
     ? { ok: true, page: b.page, from: String(x.from || ''), cell: String(x.cell || ''), time: String(x.time || to.time), status: String(x.status || ''), addedRow: !!x.addedRow }
@@ -115,16 +116,30 @@ const cleanRows = (rows) => (Array.isArray(rows) ? rows : []).slice(0, 800)
   .map((r) => ({ t: r.t, text: r.text.slice(0, 100) }));
 const NOREAD = 'RD 讀取尚未設定：請貼上 docs/rundown-gs-read.md 的補丁並重新部署';
 
-// 讀某天某區段的 RD 稿子：KV 快取 60 秒（fresh 略過讀取、仍寫入）；回 { rows } 或 { code, error }
-export async function readRdDay(env, date, page, fresh = false) {
+// 讀某天某區段的 RD 稿子：快取 60 秒（fresh 略過讀取、仍寫入）；回 { rows } 或 { code, error }
+//   快取分兩層：同一執行個體的記憶體（只存結果值，不存 Promise）＋ KV（跨執行個體）。
+//   opts.kv=false：只用記憶體、完全不碰 KV。背景輪詢（趨勢頁每 2 分鐘、即時文章每 75 秒）走這條：
+//   KV 免費版每天只能寫 1,000 次，而每次輪詢都會因為 60 秒 TTL 過期而重寫，是最大的寫入來源。
+const RD_MEM_MS = 60000;
+const rdMem = new WeakMap();   // env.CACHE（沒有 KV 時用 env.DB／env）→ Map<key, { at, rows }>
+const rdMemOf = (env) => { const k = env.CACHE || env.DB || env; let m = rdMem.get(k); if (!m) rdMem.set(k, m = new Map()); return m; };
+export async function readRdDay(env, date, page, fresh = false, opts = {}) {
   const key = `rd:day:${date}:${page}`;
-  if (!fresh && env.CACHE) {
-    try { const hit = await env.CACHE.get(key); if (hit) { const c = JSON.parse(hit); if (c && Array.isArray(c.rows)) return { rows: c.rows }; } } catch { /* 快取壞掉就重讀 */ }
+  const useKv = opts.kv !== false && !!env.CACHE;
+  const mem = rdMemOf(env);
+  if (!fresh) {
+    const m = mem.get(key);
+    if (m && Date.now() - m.at < RD_MEM_MS) return { rows: m.rows };
+    if (useKv) {
+      try { const hit = await env.CACHE.get(key); if (hit) { const c = JSON.parse(hit); if (c && Array.isArray(c.rows)) { mem.set(key, { at: Date.now(), rows: c.rows }); return { rows: c.rows }; } } } catch { /* KV 讀不到或快取壞掉就重讀 */ }
+    }
   }
   const r = await forward(env, { action: 'day', date, page });
   if (!r.ok) return r;
   const rows = cleanRows(r.data.rows);
-  if (env.CACHE) { try { await env.CACHE.put(key, JSON.stringify({ rows }), { expirationTtl: 60 }); } catch { /* 寫不進去不影響 */ } }
+  mem.set(key, { at: Date.now(), rows });
+  if (mem.size > 200) for (const [k, e] of mem) if (Date.now() - e.at >= RD_MEM_MS) mem.delete(k);
+  if (useKv) { try { await env.CACHE.put(key, JSON.stringify({ rows }), { expirationTtl: 60 }); } catch { /* 寫不進去不影響 */ } }
   return { rows };
 }
 
