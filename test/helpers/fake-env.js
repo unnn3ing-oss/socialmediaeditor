@@ -82,14 +82,21 @@ function fakeD1() {
     }
   });
   // batch：依序執行，任一失敗整批還原（同 D1 的交易語意）
-  async function batch(list) {
-    db.exec('BEGIN');
-    try {
-      const out = [];
-      for (const s of list) out.push(await s.run());
-      db.exec('COMMIT');
-      return out;
-    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  //   並發的 batch 排隊一個一個跑（單連線不能巢狀交易；真 D1 也是各批獨立、不互相穿插）
+  let batchQueue = Promise.resolve();
+  function batch(list) {
+    const run = async () => {
+      db.exec('BEGIN');
+      try {
+        const out = [];
+        for (const s of list) out.push(await s.run());
+        db.exec('COMMIT');
+        return out;
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+    };
+    const p = batchQueue.then(run);
+    batchQueue = p.catch(() => {});
+    return p;
   }
   return { raw: db, prepare: (sql) => stmt(sql, []), batch };
 }
