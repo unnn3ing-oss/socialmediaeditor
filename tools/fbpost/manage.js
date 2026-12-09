@@ -3,6 +3,7 @@ import { $, errText, commentState, say, confirmBox } from './util.js';
 import { typing, toMs, dateStr, timeStr, step, check, MAX_LEAD_MS } from './time.js';
 import { postKey } from './history.js';
 import * as fx from '../../ui/fx.js';
+import { enhanceDate } from '../../ui/datetime.js';
 import { fbPostUrl } from '../../shell/notices.js';
 
 // 列表（2026-11-18 使用者定版）：縮圖｜內容（一行）＋「相片／文字．粉專．留言」｜按鈕｜時間欄
@@ -440,6 +441,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
         catch (e) { fx.fail(ok, '確認改時間'); say('schedHint', errText(e), true); }
       });
       edit.append(dDate, dTime, ok);
+      enhanceDate(dDate);   // 日期固定 YYYY-MM-DD（要先放進頁面）
       const bEdit = btn('改時間', 'btn-secondary act-time', () => {
         const n = Date.now(); dDate.min = dateStr(n); dDate.max = dateStr(n + MAX_LEAD_MS);
         cur = it.at * 1000; dTime.value = ''; dTime.removeAttribute('aria-invalid'); show(); edit.hidden = !edit.hidden;

@@ -9,7 +9,7 @@
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-default); box-shadow: var(--shadow); }
 .card h2 { font-size: 1.05rem; margin: 18px 0 var(--space-tight); }
 .lbl { display: block; font-weight: 500; margin: var(--space-snug) 0 var(--space-micro); }
-.card textarea, .card input[type=url], .card input[type=file], .card select, .card input[type=datetime-local], .card input[type=date] { width: 100%; max-width: 100%; font: inherit; padding: var(--space-snug) var(--space-snug); min-height: 44px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: #fff; color: var(--text); }
+.card textarea, .card input[type=url], .card input[type=file], .card select { width: 100%; max-width: 100%; font: inherit; padding: var(--space-snug) var(--space-snug); min-height: 44px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: #fff; color: var(--text); }
 .hint { color: var(--muted); font-size: 13px; margin: var(--space-micro) 0; overflow-wrap: anywhere; }
 .hint.bad, .bad { color: var(--bad-text); }
 .pages, .results, .list { list-style: none; margin: 0 0 var(--space-snug); padding: 0; }

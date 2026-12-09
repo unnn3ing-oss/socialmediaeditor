@@ -281,6 +281,26 @@ test('期間驗證、零篇、窄窗不撐寬', async () => {
   await page.close();
 });
 
+test('起迄日：文字欄固定 YYYY-MM-DD，可打 8 碼、不合法標紅、日曆選取寫回、超過今天停在今天', async () => {
+  const { page, errors } = await newPage({ handler: (q, json, st) => json({ items: [], next: null, status: 'ok', issues: [], asOf: st.asOf, scope: 'S' }) });
+  await openReport(page);
+  await page.selectOption('#range', 'custom');
+  assert.equal(await page.getAttribute('#from', 'type'), 'text', '不用原生日期欄（會跟地區顯示成 12/09/2026）');
+  await page.fill('#from', '20260105');
+  assert.equal(await page.inputValue('#from'), '2026-01-05', '8 碼自動補成 YYYY-MM-DD');
+  await page.fill('#to', '2026/2/3'); await page.locator('#to').blur();
+  assert.equal(await page.inputValue('#to'), '2026-02-03');
+  await page.fill('#to', '2026-02-30'); await page.locator('#to').blur();
+  assert.equal(await page.getAttribute('#to', 'aria-invalid'), '');
+  await page.fill('#to', '2999-01-01'); await page.locator('#to').blur();
+  assert.match(await page.inputValue('#to'), /^20\d\d-\d\d-\d\d$/);
+  assert.equal(await page.inputValue('#to'), await page.getAttribute('#to', 'max'), '超過今天停在今天');
+  await page.locator('#toL .dt-native').evaluate((el) => { el.value = '2026-02-04'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  assert.equal(await page.inputValue('#to'), '2026-02-04', '日曆選取寫回');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('權限：沒有 report 顯示「沒有權限」且不載入報表；有 report 可用（舊版只有 view 也不行）', async () => {
   for (const perms of [['view'], ['vview', 'vpost']]) {
     const { page, errors, calls } = await newPage({ me: { admin: false, perms }, off: true });

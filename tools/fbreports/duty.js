@@ -1,5 +1,6 @@
 // 數據報表「值班流量」：讀後端每天固定時段的紀錄（server/fb/duty.js），表格／手機卡片、複製成文字、系統管理者設定寫入的試算表
 import { tb } from '../../sdk/toolbox.js';
+import { enhanceDate } from '../../ui/datetime.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -116,6 +117,7 @@ const goDay = (day) => { if (!day || (D.data && day > D.data.today)) return; D.d
 
 export function initDuty({ admin }) {
   D.admin = !!admin;
+  enhanceDate($('dtDate'));
   $('dtPrev').addEventListener('click', () => goDay(shiftDay(D.day || dayOf(Date.now()), -1)));
   $('dtNext').addEventListener('click', () => goDay(shiftDay(D.day || dayOf(Date.now()), 1)));
   $('dtDate').addEventListener('change', () => goDay($('dtDate').value));

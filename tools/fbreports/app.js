@@ -5,6 +5,7 @@
 //   分頁、類型篩選、排序、下鑽只用已載入結果；工具內切換一律 hidden
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
+import { enhanceDate } from '../../ui/datetime.js';
 import { COMPANY_KEY } from '../../sdk/api.js';
 import {
   TYPES, TYPE_NAME, METRICS, METRIC_NAME, METRIC_NOTE, summarize, byDate, groupBy, typeRows, sortItems, mergeItems,
@@ -165,6 +166,7 @@ $('typeChips').addEventListener('change', (e) => {
   $('typeChips').querySelector(`input[value="${CSS.escape(i.value)}"]`)?.focus();
   S.page = 1; render();
 });
+enhanceDate($('from')); enhanceDate($('to'));   // 起迄日：固定 YYYY-MM-DD
 function syncRange() {
   const custom = $('range').value === 'custom';
   $('fromL').hidden = !custom; $('toL').hidden = !custom;

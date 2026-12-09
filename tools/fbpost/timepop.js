@@ -2,6 +2,7 @@
 // 小視窗：日期、時間（打 4 碼、↑↓ 10 分）、+30 分／+1 小時／明天。
 // open(anchor, state, onChange)：state = { sched, at(ms) }，改動時直接改 state 並呼叫 onChange()
 import { $ } from './util.js';
+import { enhanceDate } from '../../ui/datetime.js';
 import { typing, toMs, dateStr, timeStr, step, plus, tomorrow, check } from './time.js';
 
 // 預設排程時間：現在＋30 分，進位到下一個 10 分
@@ -9,7 +10,7 @@ const defaultAt = () => Math.ceil(plus(Date.now(), 30) / 600000) * 600000;
 
 export function createTimePop() {
   const pop = $('timePop'), menu = $('tpMenu');
-  const date = $('tpDate'), time = $('tpTime'), hint = $('tpHint');
+  const date = enhanceDate($('tpDate')), time = $('tpTime'), hint = $('tpHint');   // 日期固定 YYYY-MM-DD
   const items = [...menu.querySelectorAll('[data-tp]')];
   let cur = null, onChange = () => {}, anchor = null;
 

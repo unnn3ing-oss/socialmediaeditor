@@ -4,6 +4,7 @@
 //   同步發文：寫 sessionStorage['tbx.fbpost.sync']＝{url, pages, at} 再開排程發布（排程發布讀一次就刪）
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
+import { replaceDateTime } from '../../ui/datetime.js';
 import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderContent, initContent } from './analytics-content.js';
@@ -895,6 +896,7 @@ function onBrief(e) {
   card.classList.remove('is-flash'); void card.offsetWidth; card.classList.add('is-flash');
 }
 export function initTrends({ canPost, admin = false }) {
+  replaceDateTime($('analyticsStart')); replaceDateTime($('analyticsEnd'));   // 自訂區間：日期＋時間兩欄，日期固定 YYYY-MM-DD
   T.canPost = !!canPost;
   initDuty({ admin });
   const savedChannel = localStorage.getItem(CHANNEL_KEY);
@@ -919,7 +921,7 @@ export function initTrends({ canPost, admin = false }) {
     event.preventDefault();
     const start = $('analyticsStart').value, end = $('analyticsEnd').value;
     const duration = Date.parse(end + '+08:00') - Date.parse(start + '+08:00');
-    $('analyticsEnd').setCustomValidity(duration > 0 && duration <= 7 * 86400000 ? '' : '結束須晚於開始，且最多 7 天。');
+    $('analyticsEnd').setCustomValidity(!start || !end ? '請填完整的日期（YYYY-MM-DD）與時間（HH:mm）。' : duration > 0 && duration <= 7 * 86400000 ? '' : '結束須晚於開始，且最多 7 天。');
     if (!$('analyticsCustom').reportValidity()) return;
     analytics.custom = { start: start + '+08:00', end: end + '+08:00' };
     updateFilters();

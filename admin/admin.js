@@ -4,6 +4,8 @@
 import { API_BASE, API_ENV } from '../shell/config.js';
 import { companyKey } from '../sdk/api.js';
 import { askConfirm } from '../ui/confirm.js';
+import { enhanceTime } from '../ui/datetime.js';
+enhanceTime(document.getElementById('rdFrom')); enhanceTime(document.getElementById('rdTo'));   // RD 檢查時段：打 4 碼自動補冒號
 import { fbPostUrl } from '../shell/notices.js';
 
 // 不讓別的網站把後台嵌進框架（GitHub Pages 不能設 x-frame-options）
