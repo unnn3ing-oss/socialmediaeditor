@@ -22,6 +22,8 @@
 
 安裝檔只裝下載助手（引擎 yt-dlp、Deno、ffmpeg、Chrome 登錄、自我測試）；外掛由小編工具箱安裝。
 
+外掛安裝檔（`shell/installer.js`）會把這裡產生的安裝檔嵌進去一併執行，並依**結束碼**判斷成不成功：Windows 模板成功時 `exit $LASTEXITCODE`、失敗時 `exit 1`，Mac 的 `.sh` 本來就 `exit "$status"`。改模板時不能破壞這個結束碼，也不要在助手安裝檔的 PowerShell 本體裡寫出 `#PS-START` 這串字（外層用它切檔）。
+
 ## 改了 `host/*.py` 或模板之後
 1. `python3 tools/ytdl/build_installers.py`，把 `tools/ytdl/installers/` 一起 commit（CI 的 build-fresh 會檢查）。
 2. 改了 `host/version.py` 的 `VERSION`：x.y.z，安裝檔用它判斷不降版；已安裝的下載助手會從 main 的 `tools/ytdl/host/` 自動更新。

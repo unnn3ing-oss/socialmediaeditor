@@ -88,8 +88,11 @@ try {
     } else {
         & $py (Join-Path $HostDir 'installer.py') --home $Root --ext-id 'odajlpffjjeiliinefhimmbpdeeggckg' --version $Embedded
     }
+    # The exit code is the result: the extension installer (shell/installer.js) runs this file and reads it.
+    exit $LASTEXITCODE
 } catch {
     Write-Host ''
     Write-Host "安裝失敗：$($_.Exception.Message)" -ForegroundColor Red
     Write-Host '請截圖這個視窗，並聯絡提供工具的同事。'
+    exit 1
 }

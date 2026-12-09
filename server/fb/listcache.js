@@ -114,7 +114,7 @@ const rowOf = (id, p, ok = 1) => {
 async function lookupGroup(env, page, token, ids) {
   try {
     const d = await graph(env, 'GET', '/', { ids: ids.join(','), fields: KIND_FIELD }, token);
-    return ids.map((id) => rowOf(id, d && d[id]));
+    return await fillEmptyByStatus(env, page, token, ids.map((id) => rowOf(id, d && d[id])));
   } catch (e) {
     if (!(e instanceof GraphError)) throw e;
     if (ids.length > 1 && e.code === 1) return (await Promise.all(ids.map((id) => lookupGroup(env, page, token, [id])))).flat();
@@ -125,15 +125,38 @@ async function lookupGroup(env, page, token, ids) {
   }
 }
 
+// 查得到但附件是空的（2026-12-09 使用者回報：排程列表的影片全被標成相片；碼 1 已不再出現，原本只在碼 1 才讀 status_type 的備援根本沒機會跑）：
+// 推論（未證實）：排程中的貼文讀不到 attachments，kindOf 就退回「有縮圖＝相片」。這裡對附件空的貼文逐則再讀 status_type；
+// 仍判不出來的把當時看到的值記進錯誤紀錄（fb_kind_empty，每批最多 3 則），下一步才有證據判斷根因
+const EMPTY_LOG_MAX = 3;
+async function fillEmptyByStatus(env, page, token, rows) {
+  const empty = rows.filter((r) => !r.media && !r.atype);
+  if (!empty.length) return rows;
+  const byId = new Map((await Promise.all(empty.map((r) => byStatusType(env, token, r.id)))).map((r) => [r.id, r]));
+  let logged = 0;
+  const out = [];
+  for (const r of rows) {
+    const s = byId.get(r.id);
+    if (!s) { out.push(r); continue; }
+    if (s.media) { out.push({ id: r.id, media: s.media, atype: '', video_id: '', ok: 0 }); continue; }
+    if (logged < EMPTY_LOG_MAX) {
+      logged++;
+      try { await logEvent(env, 'fbpost', 'fb_kind_empty', page, 'attachments 空、status_type=' + (s.status || '（讀不到）') + ' @ 類型 ' + r.id); } catch { /* 記不了不影響 */ }
+    }
+    out.push(r);
+  }
+  return out;
+}
+
 // 單則 attachments 讀不到：改讀 status_type（Page Feed 參考頁：added_photos、added_video、mobile_status_update…）
 const STATUS_MEDIA = { added_video: 'video', added_photos: 'photo', mobile_status_update: '' };
 async function byStatusType(env, token, id) {
   try {
     const p = await graph(env, 'GET', '/' + id, { fields: 'status_type' }, token);
     const media = Object.prototype.hasOwnProperty.call(STATUS_MEDIA, p && p.status_type) ? STATUS_MEDIA[p.status_type] : '';
-    return { id, media, atype: '', video_id: '', ok: 0 };
+    return { id, media, atype: '', video_id: '', ok: 0, status: p && p.status_type ? String(p.status_type).slice(0, 40) : '' };
   } catch (e) {
     if (!(e instanceof GraphError)) throw e;
-    return { id, media: '', atype: '', video_id: '', ok: 0 };
+    return { id, media: '', atype: '', video_id: '', ok: 0, status: '' };
   }
 }

@@ -405,3 +405,24 @@ test('共享快照：60 秒內共用、刷新（fresh）重讀、過期搶不到
   assert.equal(db.prepare("SELECT COUNT(*) AS c FROM fb_list_cache WHERE page = '111'").get().c, 0);
   assert.deepEqual(await ids(), ['111_' + n]);
 });
+
+test('列表類型：查得到但附件是空的（排程中的影片）→ 逐則讀 status_type 補判；仍判不出來記 fb_kind_empty；有附件的不多打', async (t) => {
+  const at = nowSec() + 3600;
+  const ATT = { '111_4': { media_type: 'photo' } };
+  const { f, call, env } = await setup(t, {
+    'GET /111/scheduled_posts': () => ({ data: [1, 2, 3, 4].map((n) => ({ id: '111_' + n, scheduled_publish_time: at, full_picture: 'https://cdn/x.jpg' })) }),
+    'GET /': (c) => Object.fromEntries(c.query.ids.split(',').map((id) => [id, { id, ...(ATT[id] ? { attachments: { data: [ATT[id]] } } : {}) }])),
+    'GET /111_1': () => ({ id: '111_1', status_type: 'added_video' }),
+    'GET /111_2': () => ({ id: '111_2', status_type: 'added_photos' }),
+    'GET /111_3': () => ({ id: '111_3', status_type: 'something_new' })
+  });
+  const r = await call('/fb/scheduled?page=111');
+  assert.deepEqual(r.body.data.map((x) => x.kind), ['video', 'photo', 'photo', 'photo'], '1 靠 status_type 判影片；3 判不出來照縮圖');
+  const single = f.calls.filter((c) => /^\/111_\d$/.test(c.path)).map((c) => c.path).sort();
+  assert.deepEqual(single, ['/111_1', '/111_2', '/111_3'], '只有附件空的才讀 status_type');
+  assert(f.calls.filter((c) => /^\/111_\d$/.test(c.path)).every((c) => c.query.fields === 'status_type'));
+  const logs = env.DB.raw.prepare("SELECT page, detail FROM logs WHERE code = 'fb_kind_empty'").all();
+  assert.equal(logs.length, 1, '只記判不出來的那一則');
+  assert.equal(logs[0].page, '111');
+  assert.match(logs[0].detail, /status_type=something_new @ 類型 111_3/);
+});

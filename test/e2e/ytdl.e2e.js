@@ -150,12 +150,14 @@ test('YT 下載：沒有下載助手 → 設定步驟；登錄後啟動 → 加�
   await page.close();
 });
 
-test('安裝教學：「也要 YT 下載」預設不勾，外殼 tbxShell.openInstall 可開教學', async () => {
+test('安裝教學：外掛和 YT 下載助手一次裝好，不再有另外勾選或第二個安裝檔，外殼 tbxShell.openInstall 可開教學', async () => {
   const page = await ctx.newPage();
   await page.goto(SITE + 'index.html');
   await page.evaluate(() => window.tbxShell.openInstall());
-  await page.waitForSelector('#deployYtCheck', { state: 'attached', timeout: 10000 });
-  assert.equal(await page.isChecked('#deployYtCheck'), false);
+  await page.waitForSelector('#deployInstallBtn', { state: 'attached', timeout: 10000 });
+  assert.equal(await page.locator('#deployYtCheck').count(), 0);
+  assert.equal(await page.locator('#deployYtMac').count(), 0);
+  assert.match(await page.locator('.ds-lead').first().textContent(), /YT 下載助手/);
   await page.close();
 });
 

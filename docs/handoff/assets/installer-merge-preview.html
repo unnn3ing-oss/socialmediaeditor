@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>安裝程式合併預覽（模擬資料）</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#e9edf3;font-family:"Microsoft JhengHei UI","PingFang TC","Noto Sans CJK TC",sans-serif;color:#1b1f27}
+h1{font-size:18px;margin:0 0 4px}
+.note{font-size:13px;color:#5d6676;margin:0 0 18px;line-height:1.6}
+.grid{display:grid;grid-template-columns:repeat(2,584px);gap:28px 24px}
+.cap{font-size:13px;font-weight:700;margin:0 0 6px}
+.cap small{font-weight:400;color:#5d6676}
+.win{width:584px;background:#fff;border:1px solid #9aa3b2;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.tb{height:30px;background:#f3f5f9;border-bottom:1px solid #d5dae3;font-size:12px;padding:7px 10px;color:#333}
+.cl{position:relative;width:560px;height:430px;margin:11px}
+.hd{position:absolute;left:0;top:0;width:560px;height:84px;border-bottom:1px solid #e3e7ee}
+.logo{position:absolute;left:22px;top:18px;width:48px;height:48px;background:#004aad;color:#fff;font-weight:700;font-size:20px;display:flex;align-items:center;justify-content:center}
+.t1{position:absolute;left:84px;top:20px;font-size:16px;font-weight:700}
+.t2{position:absolute;left:84px;top:46px;font-size:12px;color:#5d6676}
+.pg{position:absolute;left:0;top:85px;width:560px;height:345px}
+.a{position:absolute}
+.body{font-size:14px;line-height:1.55}
+.sm{font-size:12px;color:#5d6676}
+.mono{font-family:Consolas,monospace;font-size:12.5px}
+.path{border:1px solid #c9cfd8;background:#f6f8fb;padding:8px 10px;width:516px;left:22px}
+.btnrow{position:absolute;right:22px;bottom:16px;display:flex;gap:8px}
+.btn{height:32px;padding:0 16px;font-size:13px;display:flex;align-items:center;border:1px solid #c9cfd8;background:#fff;color:#1b1f27}
+.btn.p{background:#004aad;border-color:#004aad;color:#fff}
+.step{position:absolute;left:22px;font-size:14px;display:flex;gap:10px;align-items:flex-start}
+.dot{width:20px;text-align:center;font-size:15px}
+.ok .dot{color:#15803d}.ok{color:#1b1f27}
+.cur .dot,.cur{color:#004aad;font-weight:700}
+.todo{color:#5d6676}.todo .dot{color:#c3cbd8}
+.bar{position:absolute;left:22px;width:516px;height:8px;background:#e6eaf1}
+.bar i{display:block;height:100%;background:#004aad}
+.new{background:#fff7d6;outline:1px dashed #d9a400;outline-offset:2px}
+.card{position:absolute;top:96px;width:250px;height:150px;border:1px solid #d5dae3;padding:10px;font-size:12.5px}
+.card b{display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:6px}
+.card .n{background:#004aad;color:#fff;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.shot{margin-top:8px;height:56px;background:repeating-linear-gradient(45deg,#eef1f6,#eef1f6 8px,#e4e8ef 8px,#e4e8ef 16px)}
+.bang{width:36px;height:36px;background:#c42b1c;color:#fff;font-weight:700;font-size:18px;display:flex;align-items:center;justify-content:center}
+.term{width:584px;background:#1e1e1e;color:#d4d4d4;font:12.5px/1.7 Menlo,Consolas,monospace;padding:14px 16px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.term .g{color:#6ec26e}.term .y{color:#e6c34d}
+.legend{margin-top:22px;font-size:13px;line-height:1.7}
+.legend span.k{background:#fff7d6;outline:1px dashed #d9a400;padding:0 4px}
+</style></head><body>
+<h1>安裝程式合併預覽：外掛＋YT 下載助手一次裝好（方案 A2）</h1>
+<p class="note">模擬資料，非實際執行。黃底虛線處是和現行安裝視窗不同的地方。引擎（yt-dlp）預先嵌入安裝檔；預覽以 Windows x64 為例，版本號、百分比、大小皆為示意。</p>
+<div class="grid">
+
+<div><p class="cap">① 開始頁 <small>（現行：約 5 秒、一件事 → 改為兩件事）</small></p>
+<div class="win"><div class="tb">小編工具箱 安裝程式</div><div class="cl">
+<div class="hd"><div class="logo">網</div><div class="t1">小編工具箱 外掛</div><div class="t2">版本 3.80</div></div>
+<div class="pg">
+<div class="a body new" style="left:22px;top:20px;width:516px">這個安裝程式會一次幫你裝好「小編工具箱」外掛和「YT 下載助手」，大約 30 秒完成，不用再另外跑下載助手的安裝檔。</div>
+<div class="a sm" style="left:22px;top:84px">外掛會放在這裡（不用改）：</div>
+<div class="a path mono" style="top:106px">C:\Users\xxx\Documents\toolbox-ext</div>
+<div class="a sm new" style="left:22px;top:150px;width:516px">下載助手會裝在：%LOCALAPPDATA%\TbxYtdl（含 yt-dlp 引擎，不需要連網）</div>
+<div class="a body sm" style="left:22px;top:184px;width:516px">裝好後還要在 Chrome 點兩下，安裝程式會一步一步教你。</div>
+<div class="btnrow"><div class="btn p">開始安裝</div></div>
+</div></div></div></div>
+
+<div><p class="cap">② 進度頁 <small>（步驟 4 → 5，新增第 3 步）</small></p>
+<div class="win"><div class="tb">小編工具箱 安裝程式</div><div class="cl">
+<div class="hd"><div class="logo">網</div><div class="t1">小編工具箱 外掛</div><div class="t2">版本 3.80</div></div>
+<div class="pg">
+<div class="step ok" style="top:18px"><span class="dot">✓</span>檢查資料夾</div>
+<div class="step ok" style="top:50px"><span class="dot">✓</span>寫入外掛檔案</div>
+<div class="step cur new" style="top:82px"><span class="dot">●</span>安裝 YT 下載助手（解開引擎 24 / 31）</div>
+<div class="step todo" style="top:114px"><span class="dot">○</span>複製資料夾路徑</div>
+<div class="step todo" style="top:146px"><span class="dot">○</span>開啟 Chrome 擴充功能頁</div>
+<div class="bar" style="top:196px"><i style="width:58%"></i></div>
+<div class="a sm" style="left:22px;top:212px">58%・請稍候，不要關掉這個視窗</div>
+</div></div></div></div>
+
+<div><p class="cap">③ 完成頁 <small>（多一行助手狀態；兩步圖解不變）</small></p>
+<div class="win"><div class="tb">小編工具箱 安裝程式</div><div class="cl">
+<div class="hd"><div class="logo">網</div><div class="t1">小編工具箱 外掛</div><div class="t2">版本 3.80</div></div>
+<div class="pg">
+<div class="a body" style="left:22px;top:12px;color:#15803d;font-weight:700">✓ 檔案已經放好了！</div>
+<div class="a body new" style="left:22px;top:38px;width:516px;color:#15803d;font-weight:700">✓ YT 下載助手也裝好了（版本 0.7.14，自我測試通過）</div>
+<div class="a body" style="left:22px;top:64px;width:516px">Chrome 的擴充功能頁已經幫你打開，照下面兩步完成：</div>
+<div class="card" style="left:22px"><b><span class="n">1</span>開啟開發人員模式</b>右上角的開關打開。<div class="shot"></div></div>
+<div class="card" style="left:288px"><b><span class="n">2</span>載入未封裝項目</b>選資料夾時按 Ctrl＋V。<div class="shot"></div></div>
+<div class="a sm" style="left:22px;top:266px">路徑已經複製好了；不小心蓋掉的話按「再複製一次路徑」。</div>
+<div class="btnrow"><div class="btn">再複製一次路徑</div><div class="btn p">開啟 Chrome 擴充功能頁</div></div>
+</div></div></div></div>
+
+<div><p class="cap">④ 助手失敗頁 <small>（外掛已裝好，不讓助手失敗拖垮整個安裝）</small></p>
+<div class="win"><div class="tb">小編工具箱 安裝程式</div><div class="cl">
+<div class="hd"><div class="logo">網</div><div class="t1">小編工具箱 外掛</div><div class="t2">版本 3.80</div></div>
+<div class="pg">
+<div class="a bang" style="left:22px;top:20px">!</div>
+<div class="a new" style="left:72px;top:22px;font-size:16px;font-weight:700">外掛已裝好，但下載助手沒裝成功</div>
+<div class="a body" style="left:72px;top:58px;width:466px">公司的防毒軟體擋下了 yt-dlp 引擎（yt-dlp.exe）。請對 IT 說明要放行這個資料夾：<div class="mono" style="margin-top:6px">%LOCALAPPDATA%\TbxYtdl\bin</div></div>
+<div class="a sm" style="left:72px;top:150px;width:466px">外掛本身可以照常使用，只有「YT 下載」要等助手裝好。放行後按「只重試下載助手」，不用整個重跑。</div>
+<div class="btnrow"><div class="btn">複製錯誤訊息</div><div class="btn new">先略過，用外掛</div><div class="btn p new">只重試下載助手</div></div>
+</div></div></div></div>
+
+</div>
+
+<p class="cap" style="margin-top:28px">⑤ Mac 安裝檔 <small>（終端機輸出；同樣一次裝好）</small></p>
+<div class="term">
+小編工具箱 安裝程式 3.80<br>
+<span class="g">✓</span> 檢查資料夾<br>
+<span class="g">✓</span> 寫入外掛檔案 → ~/Documents/toolbox-ext<br>
+<span class="y">●</span> <b style="background:#fff7d6;color:#1b1f27;padding:0 4px">安裝 YT 下載助手（解開引擎、登錄 Chrome、自我測試）</b><br>
+<span class="g">✓</span> 路徑已複製　<span class="g">✓</span> 已開啟 chrome://extensions
+</div>
+
+<div class="legend">
+<b>預覽未涵蓋／需確認的限制</b><br>
+・預覽為 Windows x64；ARM64、x86 是否要一併嵌入尚未決定（每多一種，安裝檔約再加 40 MB）。<br>
+・嵌入引擎後 Windows 安裝檔約 40 MB（估算），開始頁文案「約 30 秒」是示意，未實測。<br>
+・失敗頁的「略過」會讓外掛先能用，助手之後仍可由側邊欄更新卡的助手列補裝（本預覽未畫）。
+</div>
+</body></html>
