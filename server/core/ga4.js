@@ -90,22 +90,52 @@ export async function accessToken(env, now = Date.now()) {
 }
 
 // kind：'realtime'（runRealtimeReport）｜'report'（runReport）
+// 429（2026-12-09 偶發「GA4 回應錯誤：HTTP 429」）：GA4 Data API 對同一個資源有「同時請求數」與每小時額度上限；
+//   一次重新整理會同時打好幾支報表（trends.js 的 Promise.all），兩個人同時開就可能超過。做法：①同一個執行個體同時最多 GA4_PARALLEL 支，其餘排隊；
+//   ②遇 429／503 等一下重試（最多 2 次，退避 1.2 秒、2.4 秒加隨機）；③錯誤訊息附上 Google 回的原文，才看得出是同時請求還是額度用完。
+//   排隊用計數器＋輪詢，不存 Promise（跨請求 await 會被 Workers 拒絕，見 once.js）。
+export const GA4_PARALLEL = 3;
+const GA4_WAIT_MAX = 15000;
+let busy = 0;
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+async function takeSlot() {
+  const t0 = Date.now();
+  while (busy >= GA4_PARALLEL && Date.now() - t0 < GA4_WAIT_MAX) await nap(60);
+  busy++;
+}
+const errText = (status, text) => {
+  let msg = '';
+  try { const j = JSON.parse(text); msg = String(j && j.error && (j.error.message || j.error.status) || ''); } catch { /* 不是 JSON（例：HTML 的 Too Many Requests） */ }
+  if (!msg) msg = String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return ('HTTP ' + status + (msg ? '：' + msg : '')).slice(0, 220);
+};
 export async function ga4Run(env, kind, body, now = Date.now()) {
   const r = await readRow(env);
   if (!r || !r.refresh || !r.property) throw new Ga4Error('ga4_off');
   const url = DATA_URL + r.property + ':' + (kind === 'realtime' ? 'runRealtimeReport' : 'runReport');
-  for (let i = 0; i < 2; i++) {
-    const t = await accessToken(env, now);
-    let res;
-    try { res = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }); } catch { throw new Ga4Error('ga4_error', '連不上 Google'); }
-    if (res.status === 401 && i === 0) { forgetToken(env); continue; }
-    let d = null; try { d = await res.json(); } catch { d = null; }
-    if (!res.ok) throw new Ga4Error('ga4_error', String((d && d.error && d.error.message) || 'HTTP ' + res.status).slice(0, 200));
-    // 寫前重讀：期間若剛重新連結（新的 refresh）就不要用舊的整列蓋回去
-    if (r.error || !r.lastOk || now - r.lastOk > OK_GAP) { try { const cur = await readRow(env); if (cur && cur.refresh === r.refresh) await writeRow(env, { ...cur, lastOk: now, error: '' }); } catch { /* 記不了就算了 */ } }
-    return d || {};
-  }
-  throw new Ga4Error('ga4_error', '授權被拒');
+  let reauth = false, backoff = 0;
+  await takeSlot();
+  try {
+    for (;;) {
+      const t = await accessToken(env, now);
+      let res;
+      try { res = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }); } catch { throw new Ga4Error('ga4_error', '連不上 Google'); }
+      if (res.status === 401 && !reauth) { reauth = true; forgetToken(env); continue; }
+      if ((res.status === 429 || res.status === 503) && backoff < 2) {
+        backoff++;
+        console.warn('ga4 retry', JSON.stringify({ status: res.status, kind, attempt: backoff, busy }));
+        await nap(1200 * backoff + Math.floor(Math.random() * 400));
+        continue;
+      }
+      const text = await res.text().catch(() => '');
+      let d = null; try { d = JSON.parse(text); } catch { d = null; }
+      if (res.status === 401) throw new Ga4Error('ga4_error', '授權被拒');
+      if (!res.ok) throw new Ga4Error('ga4_error', errText(res.status, text));
+      // 寫前重讀：期間若剛重新連結（新的 refresh）就不要用舊的整列蓋回去
+      if (r.error || !r.lastOk || now - r.lastOk > OK_GAP) { try { const cur = await readRow(env); if (cur && cur.refresh === r.refresh) await writeRow(env, { ...cur, lastOk: now, error: '' }); } catch { /* 記不了就算了 */ } }
+      return d || {};
+    }
+  } finally { busy--; }
 }
 
 // ---- 回呼頁 ----

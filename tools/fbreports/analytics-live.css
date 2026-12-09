@@ -16,15 +16,16 @@
 .as-up { color:var(--bad-text); }
 .as-down { color:var(--ok-text); }
 /* 每張卡同尺寸、各資訊固定位置：標題固定兩行高、還沒發｜RD 已排固定一行（橫跨到立即發文左邊，放不下可橫向捲動） */
-.al-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(130px,.66fr) 200px; grid-template-areas:"story compare heat" "foot foot act"; gap:var(--space-tight) var(--space-default); align-items:start; }
+.al-card { display:grid; grid-template-columns:minmax(0,1fr) auto 200px; grid-template-areas:"story compare heat" "foot foot act"; gap:var(--space-tight) var(--space-default); align-items:start; }
 .al-story { grid-area:story; display:flex; gap:var(--space-snug); min-width:0; }
+.al-story > div { flex:1 1 0; min-width:0; }   /* 否則粉專膠囊列（不換行）會把標題欄撐寬，標題蓋到右邊的比較圖 */
 .al-story img { flex:none; width:80px; aspect-ratio:1; object-fit:cover; border-radius:var(--space-tight); }
 .al-story h3 { margin:var(--space-micro) 0; font-size:var(--fs-md); overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; min-height:2lh; }
 .al-meta { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-tight); color:var(--muted); font-size:var(--fs-xs); }
 .al-category { color:var(--accent-strong); background:var(--accent-soft); border-radius:var(--radius-control); padding-inline:var(--space-tight); }
 .al-compare { grid-area:compare; display:grid; gap:var(--space-micro); align-self:center; }
 .al-compare > .hint { margin:0; font-size:var(--fs-xs); }
-.al-compare-row { display:grid; grid-template-columns:auto 1fr minmax(3ch,auto); align-items:center; gap:var(--space-tight); color:var(--muted); font-size:var(--fs-xs); }
+.al-compare-row { display:grid; grid-template-columns:auto minmax(72px,112px) minmax(3ch,auto); align-items:center; gap:var(--space-tight); color:var(--muted); font-size:var(--fs-xs); }
 .al-track { height:6px; background:var(--fill); border-radius:var(--radius-control); overflow:hidden; }
 .al-track i { display:block; height:100%; background:var(--line-strong); }
 .al-current-bar .al-track i { background:var(--trend-color,var(--accent)); }

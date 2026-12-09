@@ -105,6 +105,49 @@ test('ga4Run 沒連結回 ga4_off；中斷連結清掉 refresh token', async (t)
   await assert.rejects(m.ga4Run(env, 'realtime', {}), (e) => e.code === 'ga4_off');
 });
 
+test('ga4Run：429 等一下重試一次就成功；一直 429 回帶 Google 原文的錯誤；同時最多 3 支', async (t) => {
+  const { env, f, state } = await linked(t);
+  await req(env, '/ga4/callback?code=C1&state=' + encodeURIComponent(state));
+  const { ga4Run, GA4_PARALLEL } = await ga();
+  assert.equal(GA4_PARALLEL, 3);
+  let n = 0;
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const u = String(input instanceof Request ? input.url : input);
+    if (!u.includes(':runRealtimeReport')) return orig(input, init);
+    n++;
+    if (n === 1) return Response.json({ error: { code: 429, message: 'Exhausted concurrent requests quota.', status: 'RESOURCE_EXHAUSTED' } }, { status: 429 });
+    return Response.json({ rows: [{ metricValues: [{ value: '7' }] }] });
+  };
+  t.after(() => { globalThis.fetch = orig; });
+  const d = await ga4Run(env, 'realtime', {});
+  assert.equal(d.rows[0].metricValues[0].value, '7');
+  assert.equal(n, 2, '第一次 429、重試成功');
+  // 一直 429：重試 2 次後丟出，訊息含 Google 回的原文
+  n = -100;
+  globalThis.fetch = async (input, init) => {
+    const u = String(input instanceof Request ? input.url : input);
+    if (!u.includes(':runRealtimeReport')) return orig(input, init);
+    n++;
+    return Response.json({ error: { code: 429, message: 'Exhausted concurrent requests quota.', status: 'RESOURCE_EXHAUSTED' } }, { status: 429 });
+  };
+  await assert.rejects(() => ga4Run(env, 'realtime', {}), (e) => e.code === 'ga4_error' && /HTTP 429：Exhausted concurrent requests quota/.test(e.message));
+  assert.equal(n, -97, '共 3 次（1＋重試 2）');
+  // 同時最多 3 支
+  let live = 0, peak = 0;
+  globalThis.fetch = async (input, init) => {
+    const u = String(input instanceof Request ? input.url : input);
+    if (!u.includes(':runRealtimeReport')) return orig(input, init);
+    live++; peak = Math.max(peak, live);
+    await new Promise((r) => setTimeout(r, 40));
+    live--;
+    return Response.json({ rows: [] });
+  };
+  await Promise.all(Array.from({ length: 8 }, () => ga4Run(env, 'realtime', {})));
+  assert.equal(peak, 3);
+  assert.ok(f);
+});
+
 test('權限卡片：ga4conn 是敏感卡片', async () => {
   const { cardFor } = await import('../../server/core/adminperm.js');
   const { SENSITIVE } = await import('../../server/core/levels.js');

@@ -694,6 +694,13 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   assert.ok(Math.abs(todoBox.y - rdBox.y) < 2 && rdBox.x > todoBox.x + todoBox.width, '還沒發、RD 已排同一行，RD 接在後面');
   assert.ok((await page.locator('#rtTop .al-card').first().locator('.al-pages').boundingBox()).height < 40, '還沒發不換成兩行（放不下就橫向捲動）');
   assert.deepEqual(await page.locator('#rtTop .al-card').first().locator('.al-act > *').allInnerTexts(), ['立即發文（1）', '原文'], '動作鈕在趨勢卡下方');
+  // 標題不蓋到右邊的前後 5 分比較圖；比較圖不用拉很長（約 72～112px 的條就夠看出差異）
+  const card0 = page.locator('#rtTop .al-card').first();
+  const [storyBox, cmpBox, trackBox] = await Promise.all(['.al-story', '.al-compare', '.al-track'].map((x) => card0.locator(x).first().boundingBox()));
+  const stacked = cmpBox.y >= storyBox.y + storyBox.height - 1;   // 窄畫面卡片改上下排
+  assert.ok(stacked || storyBox.x + storyBox.width <= cmpBox.x + 1, '標題欄不超出到比較圖：' + JSON.stringify([storyBox, cmpBox]));
+  assert.ok(trackBox.width >= 72 && trackBox.width <= 112, '比較條長度適中：' + trackBox.width);
+  if (SHOT) await card0.screenshot({ path: path.join(SHOT, 'fbreports-live-card.png') });
   // 粉專導流膠囊：近 5 分平均 42 PV／分 × 今天新聞占比 35%；頭貼只收 https，其他退回首字
   const pill = page.locator('#rtTop .al-card').first().locator('.al-story .al-share-pill');
   assert.match(await pill.innerText(), /新聞\s*35%\s*約 14\.7 PV／分/);
