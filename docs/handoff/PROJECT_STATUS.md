@@ -12,7 +12,7 @@
   - **測試**：npm test 1080／1083（3 項既有失敗：noindex 頁面、管理頁粉專列表、sidepanel opens site）、company e2e 32／32、sidepanel e2e 3／3；新增測試在沒有修正時皆失敗。**未驗證**：真實 Workers 重現與部署後日誌、使用者實際 Chrome 版本。
   - **部署**：後端需重新部署（正式＋測試）；只動網頁，外掛版號不變（維持 3.73）。部署後若日誌再出現同樣訊息，檢查是否還有漏網的跨請求 Promise。
 
-- **CI：修好 `ytdl-host.yml` 的 Windows 工作已併入 main**。第一步在 checkout 之前就用預設的 `tools/ytdl` 當工作目錄而整個工作被跳過；改成專案根目錄。「PowerShell 必須能解析」與「登錄機碼」兩步加 `if: success() || failure()`，前面 Python 測試有失敗時也照跑。驗證（開發分支 `2fd83a2`）：PowerShell 解析 1 passed、登錄機碼 OK。Windows 的 Python 測試仍有 7 項失敗（5 項既有、2 項 `test_jobs.py::test_default_output_dir_*` 只在 Windows，因為實際讀使用者「文件」資料夾），所以這個工作整體仍顯示失敗，待另外處理。
+- **CI：修好 `ytdl-host.yml` 的 Windows 工作已併入 main**。第一步在 checkout 之前就用預設的 `tools/ytdl` 當工作目錄而整個工作被跳過；改成專案根目錄。「PowerShell 必須能解析」與「登錄機碼」兩步加 `if: success() || failure()`，前面 Python 測試有失敗時也照跑。驗證（開發分支 `2fd83a2`）：PowerShell 解析 1 passed、登錄機碼 OK。原本 7 項 Python 測試失敗已修（只改測試）：補上共用的 `tools/ytdl/tests/fixtures/cover-names.json`（JS 測試改讀同一份）、installer 測試改用 `engine_record.read_record`、Windows 預設輸出資料夾測試固定 `config.documents_dir`（Windows 實際讀使用者「文件」資料夾）。`ytdl-host.yml` 5 個工作全綠（開發分支 `22305ef`）。
 - **外掛安裝檔一併安裝 YT 下載助手；排程列表附件空的貼文改讀 `status_type` 已併入 main（開發分支驗證，真機未驗）**。
   - **安裝檔合併**：外掛安裝檔（`shell/installer.js`）多嵌一份 `tools/ytdl/installers` 的助手安裝檔（網頁 `shell/install.js` 從同一 commit 取得並以 blob SHA 驗證），裝完外掛接著安裝助手，引擎（yt-dlp、Deno、ffmpeg、Windows 的 Python）**安裝時連網下載**，使用者不用再跑第二個安裝檔。曾評估預先嵌入引擎，實測 Windows 合計約 283 MB（ffmpeg 206、Deno 42.7、yt-dlp 23.9、Python 內嵌版約 10 為估計）而放棄。
   - **失敗處理**：助手失敗不拖垮外掛；Windows 跳「外掛已裝好，但下載助手沒裝成功」，可「只重試下載助手」「先略過」「複製錯誤訊息」，Mac 以對話框提供同樣選項。Windows 助手安裝檔模板補上結束碼（`exit $LASTEXITCODE`、catch 內 `exit 1`），已重新產生 `tools/ytdl/installers/`。安裝教學頁移除「也要 YT 批量下載」勾選與 Mac 一行指令，獨立助手安裝檔保留作修復。視窗標題移除「TVBS 網路新聞中心」。
