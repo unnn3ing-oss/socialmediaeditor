@@ -253,3 +253,61 @@ test('還沒發：先看今天 RD 有沒有排，再看 24 小時內已發布；
   assert.deepEqual(b.planned, []);
   assert.deepEqual(b.todo, ['222', '333'], 'RD 沒設定就只比對已發布');
 });
+
+// 另一個執行個體＝同一個 D1、但沒有記憶體快取（記憶體快取以 env.DB 物件為 key）
+const otherIsolate = (env) => ({ ...env, DB: new Proxy(env.DB, {}) });
+async function callOn(env, path) {
+  const { signToken } = await import('../../server/core/token.js');
+  const headers = { origin: ORIGIN, authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'company', nowSec() + 600, false, 'SYS1', 1)) };
+  const r = await (await worker()).fetch(new Request('https://api.test' + path, { headers }), env, { waitUntil() {} });
+  return { status: r.status, body: await r.json() };
+}
+
+test('GA4 共用快取：存在 D1 一列、其他執行個體直接讀（不打 GA4、不碰 KV），回 fetchedAt／nextRefreshAt／cached／stale', async (t) => {
+  const { env, call, ga } = await setup(t);
+  await linkGa4(env);
+  const first = (await call('/fb/trends/site?view=realtime')).body.data;
+  assert.equal(first.cached, false);
+  assert.equal(first.stale, false);
+  assert.equal(first.nextRefreshAt - first.fetchedAt, 60000, '新鮮期 60 秒，由後端告訴前端何時再來');
+  const row = await env.DB.prepare("SELECT at FROM ga4_cache WHERE k = 'rt'").first();
+  assert.ok(row, 'D1 有一列快照');
+  const n = ga();
+  const second = (await callOn(otherIsolate(env), '/fb/trends/site?view=realtime')).body.data;
+  assert.equal(ga(), n, '另一個執行個體不用再打 GA4');
+  assert.equal(second.cached, true);
+  assert.equal(second.fetchedAt, first.fetchedAt, '同一份資料');
+  assert.equal(await env.CACHE.get('ga4:rt'), null, '不寫 KV');
+  assert.equal(env.CACHE.puts?.length ?? 0, 0, '沒有任何 KV 寫入');
+});
+
+test('GA4 共用快取：GA4 失敗時回上次資料並標 stale；快照太舊或從沒有過才回錯誤', async (t) => {
+  let fail = false;
+  const { env, ga } = await setup(t, {
+    [DATA + ':runRealtimeReport']: (c) => fail ? Response.json({ error: { message: 'boom' } }, { status: 400 })
+      : { rows: [{ dimensionValues: [{ value: '01' }], metricValues: [{ value: '2299' }, { value: '50' }] }] }
+  });
+  await linkGa4(env);
+  const ok1 = await callOn(otherIsolate(env), '/fb/trends/site?view=realtime');
+  assert.equal(ok1.status, 200);
+  fail = true;
+  await env.DB.prepare("UPDATE ga4_cache SET at = at - 120000").run();   // 快照過期 2 分鐘，但在可容忍範圍
+  const stale = await callOn(otherIsolate(env), '/fb/trends/site?view=realtime');
+  assert.equal(stale.status, 200, 'GA4 失敗不讓畫面變空');
+  assert.equal(stale.body.data.stale, true);
+  assert.equal(stale.body.data.kpi.pv, 2299, '是上次的資料');
+  await env.DB.prepare("UPDATE ga4_cache SET at = at - 3600000").run();   // 超過 15 分鐘
+  const tooOld = await callOn(otherIsolate(env), '/fb/trends/site?view=realtime');
+  assert.notEqual(tooOld.status, 200, '太舊就回錯誤，不假裝正常');
+});
+
+test('GA4 共用快取：D1 讀寫都壞掉時照常回資料（只是每次打 GA4）', async (t) => {
+  const { env, ga } = await setup(t);
+  await linkGa4(env);
+  const broken = { ...env, DB: new Proxy(env.DB, { get: (target, prop) => prop === 'prepare'
+    ? (sql) => /ga4_cache/.test(sql) ? { bind: () => ({ first: async () => { throw new Error('d1 down'); }, run: async () => { throw new Error('d1 down'); } }), run: async () => { throw new Error('d1 down'); } } : target.prepare(sql)
+    : Reflect.get(target, prop) }) };
+  const r = await callOn(broken, '/fb/trends/site?view=realtime');
+  assert.equal(r.status, 200);
+  assert.ok(ga() > 0);
+});

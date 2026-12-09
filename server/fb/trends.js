@@ -9,6 +9,7 @@ import { readSnaps, readTrendCfg, readSweepState } from './sweep.js';
 import { rundownReady, readRdDay } from './rundown.js';
 import { baseOf, label, hotIdsOf, articleId } from './trendcalc.js';
 import { ga4Run, Ga4Error } from '../core/ga4.js';
+import { ensureOnce } from '../core/once.js';
 import { classifyReport, groupSources, fbByPage, articleShares, GROUPS } from '../core/ga4src.js';
 
 const MAX_ITEMS = 60;
@@ -102,17 +103,68 @@ const TPE = 8 * 3600000;
 const tpe = (now) => { const d = new Date(now + TPE); return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), min: d.getUTCMinutes() }; };
 
 const mem = new WeakMap();
-// 只存結果值，不存 Promise（跨請求 await 會被 Workers 拒絕，見 core/once.js）；讀失敗不留快取
-async function cached(env, key, ttl, now, load) {
+// 兩層快取：執行個體記憶體（最快）→ D1 一列快照（所有執行個體與所有使用者共用）→ 才打 GA4。
+//   只存結果值，不存 Promise（跨請求 await 會被 Workers 拒絕，見 core/once.js）。
+//   不用 KV：KV 免費版每天只有約 1,000 次寫入；D1 每天可寫約 10 萬列，這裡每個 key 最多每個 TTL 寫 1 列。
+//   GA4 失敗（429／503 等）時，若快照不超過 STALE_MAX 就回舊資料並標 stale，不讓畫面變空。
+const SHARED_SQL = 'CREATE TABLE IF NOT EXISTS ga4_cache (k TEXT PRIMARY KEY, at INTEGER NOT NULL, v TEXT NOT NULL)';
+const STALE_MAX = 15 * 60000;
+const SHARED_MAX = 900000;       // 一列超過這個大小就不進 D1（D1 單列上限約 2MB），只留記憶體
+const PRUNE_EVERY = 6 * 3600000;
+let prunedAt = 0;
+async function sharedRead(env, key) {
+  if (!env.DB) return null;
+  try {
+    await ensureOnce(env.DB, SHARED_SQL);
+    const r = await env.DB.prepare('SELECT at, v FROM ga4_cache WHERE k = ?').bind(key).first();
+    return r ? { at: Number(r.at), v: JSON.parse(r.v) } : null;
+  } catch { return null; }
+}
+async function sharedWrite(env, key, at, v, now) {
+  if (!env.DB) return;
+  try {
+    const json = JSON.stringify(v);
+    if (json.length > SHARED_MAX) return;
+    await ensureOnce(env.DB, SHARED_SQL);
+    await env.DB.prepare('INSERT INTO ga4_cache (k, at, v) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at, v = excluded.v').bind(key, at, json).run();
+    if (now - prunedAt > PRUNE_EVERY) {   // 帶日期的舊 key（src／base／today）每個執行個體最多每 6 小時清一次兩天前的
+      prunedAt = now;
+      await env.DB.prepare('DELETE FROM ga4_cache WHERE at < ?').bind(now - 2 * 86400000).run();
+    }
+  } catch { /* 寫不進去就只用記憶體，不影響回應 */ }
+}
+// 回 { v, at（資料產生時間）, exp, stale }；快取讀寫失敗都不拋錯
+async function cachedMeta(env, key, ttl, now, load) {
   const k = env.DB || env;
   if (!mem.has(k)) mem.set(k, new Map());
   const m = mem.get(k), c = m.get(key);
-  if (c && c.exp > now) return c.v;
-  for (const [k2, entry] of m) if (entry.exp <= now) m.delete(k2);
-  const v = await load();
-  m.set(key, { exp: now + ttl * 1000, v });
-  return v;
+  if (c && c.exp > now) return c;
+  for (const [k2, entry] of m) if (entry.exp + STALE_MAX <= now) m.delete(k2);
+  const row = await sharedRead(env, key);
+  if (row && row.at <= now + 5000 && now - row.at < ttl * 1000) {
+    const e = { v: row.v, at: row.at, exp: row.at + ttl * 1000, stale: false };
+    m.set(key, e);
+    return e;
+  }
+  try {
+    const v = await load();
+    const e = { v, at: now, exp: now + ttl * 1000, stale: false };
+    m.set(key, e);
+    await sharedWrite(env, key, now, v, now);
+    return e;
+  } catch (err) {
+    const prev = row || (c ? { at: c.at, v: c.v } : null);
+    if (prev && !(err instanceof Ga4Error && err.code === 'ga4_off') && now - prev.at < STALE_MAX) {
+      const e = { v: prev.v, at: prev.at, exp: now + 15000, stale: true };   // 15 秒內不再重試，避免 429 時連打
+      m.set(key, e);
+      return e;
+    }
+    throw err;
+  }
 }
+const cached = async (env, key, ttl, now, load) => (await cachedMeta(env, key, ttl, now, load)).v;
+// 給前端排下一次輪詢與標示「資料略舊」
+const metaOf = (e, now) => ({ fetchedAt: e.at, nextRefreshAt: Math.max(e.exp, now + 5000), cached: e.at !== now, stale: e.stale });
 const soft = (p) => p.then((v) => v, (e) => { if (e instanceof Ga4Error && e.code === 'ga4_off') throw e; return null; });   // 輔助資料讀不到不擋整頁
 
 // 今天每小時 × 來源：分組只算一次、先聚合（卡片、占比、粉專導流都從這份算）
@@ -213,8 +265,9 @@ async function today(env, now) {
 }
 
 export async function trendsSite(env, view, now = Date.now()) {
-  const d = view === 'realtime' ? await cached(env, 'rt', 60, now, () => realtime(env, now)) : await cached(env, 'today:' + tpe(now).day, 120, now, () => today(env, now));
-  if (view !== 'today') return d;
+  const em = view === 'realtime' ? await cachedMeta(env, 'rt', 60, now, () => realtime(env, now)) : await cachedMeta(env, 'today:' + tpe(now).day, 120, now, () => today(env, now));
+  const d = em.v;
+  if (view !== 'today') return { ...d, ...metaOf(em, now) };
   // 已發／未發、粉專導流每次用最新快照與粉專設定算（不進快取）
   const [pages, snaps] = await Promise.all([listPages(env), readSnaps(env)]);
   const posted = postedMap(pages, snaps);
@@ -222,6 +275,7 @@ export async function trendsSite(env, view, now = Date.now()) {
   const { fbSrc, ...rest } = d;
   return {
     ...rest,
+    ...metaOf(em, now),
     fbPages: fbByPage(fbSrc, pages).slice(0, 12),
     top: d.top.map((x) => ({ ...x, ...split(pages, x.id ? (posted.get(x.id) || new Set()) : null, x.id ? plan?.get(x.id) : null) })),
     pages: pages.map((p) => ({ id: p.id, name: p.short }))
@@ -291,11 +345,12 @@ function byTitle(articles) {
 
 export async function trendsChannel(env, view, channel, range, now = Date.now()) {
   const realtimeMode = view === 'realtime';
-  const [source, src, snaps, rt, ranked] = await Promise.all([
+  const [source, src, snaps, rtm, ranked] = await Promise.all([
     articleSources(env, now), sourcesToday(env, now), readSnaps(env),
-    realtimeMode ? cached(env, 'rt', 60, now, () => realtime(env, now)) : null,
+    realtimeMode ? cachedMeta(env, 'rt', 60, now, () => realtime(env, now)) : null,
     realtimeMode ? range === 30 ? topRealtime(env, now) : shortRealtime(env, now) : null
   ]);
+  const rt = rtm ? rtm.v : null;
   const pages = await drillPages(env);
   const articles = articleShares(source.rows, pages);
   const snapshots = snapshotArticles(pages, snaps, now);
@@ -348,7 +403,7 @@ export async function trendsChannel(env, view, channel, range, now = Date.now())
     items = articles.map((article) => valueOf(article, article.title, 0));
   }
   return {
-    view, channel, range, at: now,
+    view, channel, range, at: now, ...(rtm ? metaOf(rtm, now) : {}),
     items: items.filter((x) => x.views === null || x.views > 0)
       .sort((a, b) => (b.views ?? -1) - (a.views ?? -1)).slice(0, 50).map(toItem)
   };

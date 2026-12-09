@@ -417,7 +417,7 @@ function renderRt() {
     : `<span class="st-p p-ok">${selected ? '近 7 日：無來源均值' : '近 7 日：尚無均值'}</span>`;
   renderRtChart(T.rtPlotData);
   renderRtTop();
-  $('trAt').textContent = '上次讀取 ' + hhmm(d.at) + '・每 75 秒重查';
+  $('trAt').textContent = '資料時間 ' + hhmm(d.fetchedAt || d.at) + (d.stale ? '・資料略舊，稍後自動重查' : '・約每分鐘更新');
 }
 function renderToday() {
   const d = T.today;
@@ -461,7 +461,7 @@ function renderToday() {
 <td>${known ? syncBtn(k, url, x.todo, true) : ''}</td></tr>`;
   }).join('');
   $('tdEmpty').hidden = !!(d.top || []).length;
-  $('trAt').textContent = '上次讀取 ' + hhmm(d.at) + '・每 5 分鐘重查';
+  $('trAt').textContent = '資料時間 ' + hhmm(d.fetchedAt || d.at) + (d.stale ? '・資料略舊，稍後自動重查' : '・每 5 分鐘重查');
 }
 
 const drillKey = (view) => [view, drill.channel, view === 'realtime' ? drill.range : ''].join(':');
@@ -803,7 +803,14 @@ function schedule() {
     return;
   }
   if (T.pending[key]) return;
-  const wait = POLL_MS[key] - (Date.now() - T.loadedAt[key]);
+  // 後端告訴我們資料何時過期（nextRefreshAt）：即時照它排（加一點隨機避免大家同秒來），今天不早於它；
+  // 資料略舊（後端打 GA4 失敗）至少等 30 秒，不在失敗時連打
+  const meta = key === 'realtime' ? T.rt : key === 'today' ? T.today : null;
+  const dueIn = meta?.nextRefreshAt ? meta.nextRefreshAt - Date.now() + Math.random() * 3000 : 0;
+  let wait = POLL_MS[key] - (Date.now() - T.loadedAt[key]);
+  if (key === 'realtime' && meta?.nextRefreshAt) wait = Math.min(Math.max(dueIn, 5000), POLL_MS.realtime);
+  else if (dueIn > wait) wait = dueIn;
+  if (meta?.stale || T.siteErrors[key]) wait = Math.max(wait, 30000);
   if (wait <= 0) { load(); return; }
   T.timer = setTimeout(load, wait);
 }

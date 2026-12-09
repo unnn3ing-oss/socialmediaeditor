@@ -531,6 +531,20 @@ test('趨勢：即時排行搜尋與排序保留，更新失敗保留上次資�
   await page.close();
 });
 
+test('趨勢：後端標 stale 時顯示「資料略舊」並保留畫面；正常時顯示約每分鐘更新', async () => {
+  const { page, errors, st } = await newPage({ viewport: { width: 1280, height: 900 }, setup: (st) => { st.site = siteFixture(); } });
+  await openTrend(page);
+  await page.click('#tv-site');
+  assert.match(await page.locator('#trAt').innerText(), /資料時間 \d\d:\d\d・約每分鐘更新/);
+  st.site.realtime.stale = true;
+  await page.evaluate(() => window.tbxTrends.refresh());
+  assert.match(await page.locator('#trAt').innerText(), /資料略舊/);
+  assert.equal(await page.locator('#rtPv').innerText(), '2,299', '畫面照常顯示，不當成錯誤');
+  assert.equal(await page.locator('#trSiteMsg').isHidden(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('趨勢：切到成效報表或分頁到背景就不再自動讀', async () => {
   const { page, st } = await newPage({ init: (p) => p.clock.install() });
   await openTrend(page);
