@@ -105,6 +105,7 @@ jobs:
       - name: Python 測試
         run: python -m pytest -q -rfs --tb=short host/tests tests  # -rf：失敗的測試名稱列在最後幾行
       - name: Windows 安裝檔的 PowerShell 必須能解析（不能被略過）
+        if: success() || failure()   # 前面的 Python 測試有既有失敗時，也要拿到這個結果
         run: |
           code=0
           python -m pytest -q -rs "tests/test_build.py::test_windows_installer_script_parses" > pwsh-parse.log 2>&1 || code=$?
@@ -115,6 +116,7 @@ jobs:
             exit 1
           fi
       - name: 登錄下載助手會寫入真正的登錄機碼，doctor 讀得回來
+        if: success() || failure()
         run: python tests/win_registry_smoke.py
 
   macos:
