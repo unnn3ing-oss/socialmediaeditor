@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+import engine_record
 import installer as setup
 from fake_programs import make_program
 from installer import SetupError
@@ -253,7 +254,7 @@ def test_windows_registration_writes_a_relative_launcher_and_the_registry_entry(
 
 def test_a_broken_record_reads_as_empty(tmp_path):
     (tmp_path / "install.json").write_text("{not json")
-    assert setup.read_record(tmp_path) == {}
+    assert engine_record.read_record(tmp_path) == {}
 
 
 # ---------------------------------------------------------------- the self test (what Chrome would do, minus Chrome)
@@ -333,7 +334,7 @@ def test_an_install_does_everything_in_order_and_tells_the_next_step(tmp_path, c
     code = setup.run_setup(tmp_path / "home", "darwin", EXT_ID, version="1.2.3", parts=parts)
     assert code == 0
     assert calls == ["tools", "register", "selftest", "report"]
-    record = setup.read_record(tmp_path / "home")
+    record = engine_record.read_record(tmp_path / "home")
     assert record["version"] == "1.2.3" and "extensionFolder" not in record
     out = capsys.readouterr().out
     assert "安裝完成" in out and "回到小編工具箱的 YT 批量下載工具，按「啟動」" in out
@@ -362,7 +363,7 @@ def test_a_failed_run_records_nothing_and_the_next_one_works(tmp_path, capsys):
     home = tmp_path / "home"
     calls, parts = fake_parts(tmp_path, report=lambda *a: [setup.doctor.Check("ffmpeg", "error", "ffmpeg 無法執行")])
     assert setup.run_setup(home, "darwin", EXT_ID, parts=parts) == 1
-    assert setup.read_record(home) == {}, "nothing is recorded until the whole run worked"
+    assert engine_record.read_record(home) == {}, "nothing is recorded until the whole run worked"
     calls2, parts2 = fake_parts(tmp_path)
     assert setup.run_setup(home, "darwin", EXT_ID, parts=parts2) == 0
     assert "回到小編工具箱的 YT 批量下載工具，按「啟動」" in capsys.readouterr().out
@@ -526,7 +527,7 @@ def test_keep_repairs_but_leaves_the_host_files_alone_and_keeps_the_installed_ve
     calls, parts = fake_parts(tmp_path)
     assert setup.run_setup(home, "darwin", EXT_ID, version="0.3.0", keep=True, parts=parts) == 0
     assert calls == ["tools", "register", "selftest", "report"], "tools, registration and the self test run; the files are not touched"
-    record = setup.read_record(home)
+    record = engine_record.read_record(home)
     assert record["version"] == "0.9.0", "the installed version, not the older installer's"
     out = capsys.readouterr().out
     assert "不更動" in out and "安裝完成" in out

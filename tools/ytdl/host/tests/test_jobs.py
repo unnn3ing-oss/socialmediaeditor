@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+import config
 from config import ConfigStore
 from jobs import Archive, JobRunner
 from ytdlp import Engine, ResolveError, StreamResult, VideoRef
@@ -197,6 +198,7 @@ def test_config_store(tmp_path):
 
 def test_default_output_dir_is_ytdownload_in_the_extension_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(config, "documents_dir", lambda: tmp_path / "Documents")  # on Windows it is the real known folder, not home/Documents
     assert ConfigStore(tmp_path / "config.json").output_dir == tmp_path / "Documents" / "toolbox-ext" / "ytdownload"
 
 
@@ -211,6 +213,7 @@ def test_default_output_dir_keeps_the_old_subfolder_for_those_who_already_used_i
 
 def test_default_output_dir_ignores_an_empty_old_subfolder(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(config, "documents_dir", lambda: tmp_path / "Documents")  # on Windows it is the real known folder, not home/Documents
     (tmp_path / "Downloads" / "YT下載").mkdir(parents=True)
     assert ConfigStore(tmp_path / "config.json").output_dir == tmp_path / "Documents" / "toolbox-ext" / "ytdownload"
 
