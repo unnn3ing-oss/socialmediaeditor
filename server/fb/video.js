@@ -530,7 +530,7 @@ export async function saveCover(env, uploadId, bytes) {
   if (!env.CACHE) return { error: 'misconfigured' };
   const list = await rows(env, uploadId);
   if (!list.length) return { error: 'not_found' };
-  await env.CACHE.put(coverKey(uploadId), bytes, { expirationTtl: COVER_TTL, metadata: { type } });
+  try { await env.CACHE.put(coverKey(uploadId), bytes, { expirationTtl: COVER_TTL, metadata: { type } }); } catch { return { error: 'cache_unavailable' }; }
   for (const r of list) {
     if (['failed', 'unknown', 'stopped', 'canceled'].includes(r.state)) continue;
     await update(env, r, { cover: 'pending', cover_tries: 0, cover_error: '' });
