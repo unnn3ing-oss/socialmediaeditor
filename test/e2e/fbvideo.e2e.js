@@ -1082,8 +1082,11 @@ test('排程時間：日期與時間兩欄；時間打 4 碼自動補冒號、�
     assert.equal(await date.getAttribute('aria-invalid'), '', '不存在的日子標紅');
     await date.fill('2027-03-05'); await date.blur();
     assert.equal(await date.getAttribute('aria-invalid'), null);
-    await s.locator('.pg-dt .dt-native').evaluate((el) => { el.value = '2027-04-06'; el.dispatchEvent(new Event('change', { bubbles: true })); });
-    assert.equal(await date.inputValue(), '2027-04-06', '日曆選取寫回文字欄');
+    assert.equal(await s.locator('.pg-dt button, .pg-dt input[type=date]').count(), 0, '沒有日曆按鈕');
+    await date.press('ArrowUp');
+    assert.equal(await date.inputValue(), '2027-03-06', '↑ 日期加 1 天');
+    await date.fill('2027-03-01'); await date.press('ArrowDown');
+    assert.equal(await date.inputValue(), '2027-02-28', '↓ 減 1 天，跨月');
     await time.fill('2130');
     assert.equal(await time.inputValue(), '21:30', '4 碼自動補冒號');
     if (SHOT) { await s.screenshot({ path: path.join(SHOT, 'fbvideo-sched-pair.png') }); }

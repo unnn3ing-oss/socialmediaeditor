@@ -1,6 +1,6 @@
 // 日期／時間輸入（全站共用）：
-//   日期固定 YYYY-MM-DD。原生 <input type=date> 會跟瀏覽器地區顯示成 12/09/2026，不能強制格式，所以改成文字欄：
-//     可直接打 8 碼（20261210）、也可打 2026/1/5（離開欄位統一成 2026-01-05），旁邊 📅 鈕開日曆選取。
+//   日期固定 YYYY-MM-DD。原生 <input type=date> 會跟瀏覽器地區顯示成 12/09/2026，不能強制格式，所以改成文字欄（沒有日曆按鈕）：
+//     ↑↓ 每次 1 天（有 max 屬性就不會超過）；也可直接打 8 碼（20261210）、或 2026/1/5（離開欄位統一成 2026-01-05）。
 //   時間是文字欄：打 4 碼自動補冒號（2130 → 21:30）、↑↓ 每次 10 分、離開欄位補零（930 → 09:30）。
 //   enhanceDate／enhanceTime 就地升級現有的 <input>：id、class、事件都不變，.value 只回合法值（'YYYY-MM-DD'／'HH:mm'），其他回 ''，
 //   打錯會標紅（aria-invalid）並讓表單驗證擋下（setCustomValidity）。
@@ -27,16 +27,20 @@ export function parseYMD(v) {
   const t = new Date(y, mo - 1, d);
   return t.getFullYear() === y && t.getMonth() === mo - 1 && t.getDate() === d ? `${m[1]}-${pad(mo)}-${pad(d)}` : null;
 }
+const todayYMD = () => toLocalInput(Date.now()).slice(0, 10);
+// 'YYYY-MM-DD' 加減幾天（本機日曆，跨月跨年）
+export function shiftYMD(v, days) {
+  const d = parseYMD(v);
+  if (!d) return null;
+  const t = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + days);
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+}
 export const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
-// 日曆圖示（線條 SVG；全站規則不用表情符號）
-const CAL_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 function ensureStyle() {
   if (typeof document === 'undefined' || document.getElementById('dt-enhance-style')) return;
   const s = document.createElement('style'); s.id = 'dt-enhance-style';
   s.textContent = `
-.dt-native { position: absolute; inline-size: 0; block-size: 0; opacity: 0; pointer-events: none; border: 0; padding: 0; }
-.dt-cal { flex: none; align-self: stretch; min-inline-size: 36px; display: inline-flex; align-items: center; justify-content: center; min-block-size: 32px; padding: 0 8px; color: var(--text, #101828); border: 1px solid var(--line-strong, #d0d5dd); border-radius: var(--radius-control, 8px); background: var(--surface, #fff); cursor: pointer; font: 14px/1 var(--font, inherit); }
 input[data-dt] { font-variant-numeric: tabular-nums; }
 input[data-dt="date"] { text-align: center; inline-size: 8.5em; }
 input[data-dt="time"] { text-align: center; inline-size: 5.5em; }
@@ -52,12 +56,13 @@ function wrapValue(input, read, onSet) {
   });
 }
 
-// 就地把 <input>（原本 type=date）升級成 YYYY-MM-DD 文字欄＋日曆鈕；要先放進頁面再呼叫（日曆鈕插在欄位後面）
+// 就地把 <input>（原本 type=date）升級成 YYYY-MM-DD 文字欄（↑↓ 每次 1 天、可打數字）
 export function enhanceDate(input) {
   if (!input || input.dataset.dt) return input;
   ensureStyle();
   input.type = 'text'; input.dataset.dt = 'date'; input.inputMode = 'numeric'; input.maxLength = 10; input.autocomplete = 'off';
   if (!input.placeholder) input.placeholder = 'YYYY-MM-DD';
+  if (!input.title) input.title = '↑↓ 調整日期，或直接輸入（例：20261210）';
   if (!input.getAttribute('aria-label') && !input.labels?.length) input.setAttribute('aria-label', '日期（YYYY-MM-DD）');
   const strict = (raw) => (/^\d{4}-\d{2}-\d{2}$/.test(raw) ? parseYMD(raw) || '' : '');
   const raw = () => valueDesc.get.call(input);
@@ -76,21 +81,15 @@ export function enhanceDate(input) {
     input.toggleAttribute('aria-invalid', !d && raw().trim() !== '');
     validate();
   });
-  // 日曆選取：藏起來的原生日期欄，只拿來開選單；選完寫回文字欄
-  const pick = document.createElement('input'); pick.type = 'date'; pick.className = 'dt-native'; pick.tabIndex = -1; pick.setAttribute('aria-hidden', 'true');
-  const cal = document.createElement('button'); cal.type = 'button'; cal.className = 'dt-cal'; cal.tabIndex = -1; cal.innerHTML = CAL_ICON;   // Tab 從日期直接到時間；日曆用滑鼠點
-  cal.setAttribute('aria-label', (input.getAttribute('aria-label') || '日期').replace(/（.*?）/, '') + '：開日曆選取');
-  cal.addEventListener('click', () => {
-    pick.value = strict(raw()) || ''; pick.max = maxOf(); pick.min = parseYMD(input.getAttribute('min')) || '';
-    try { pick.showPicker(); } catch { pick.focus(); pick.click(); }
-  });
-  pick.addEventListener('change', () => {
-    if (!pick.value) return;
-    valueDesc.set.call(input, pick.value); input.removeAttribute('aria-invalid'); validate();
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    let d = shiftYMD(strict(raw()) || todayYMD(), e.key === 'ArrowUp' ? 1 : -1);
+    if (maxOf() && d > maxOf()) d = maxOf();
+    valueDesc.set.call(input, d); input.removeAttribute('aria-invalid'); validate();
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  input.after(cal, pick);
   return input;
 }
 

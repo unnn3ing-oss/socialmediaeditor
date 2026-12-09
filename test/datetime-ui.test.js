@@ -40,3 +40,12 @@ test('parseYMD：統一成 YYYY-MM-DD；不存在的日子回 null', async () =>
   assert.equal(parseYMD('20261210'), '2026-12-10');
   for (const bad of ['2026-02-30', '2026-13-01', '2026-00-10', '12/09/2026', '26-12-10', '', 'abc']) assert.equal(parseYMD(bad), null, bad);
 });
+
+test('shiftYMD：加減天數，跨月跨年；不合法回 null', async () => {
+  const { shiftYMD } = await import('../ui/datetime.js');
+  assert.equal(shiftYMD('2026-12-31', 1), '2027-01-01');
+  assert.equal(shiftYMD('2027-03-01', -1), '2027-02-28');
+  assert.equal(shiftYMD('2028-03-01', -1), '2028-02-29');
+  assert.equal(shiftYMD('2026-12-09', 0), '2026-12-09');
+  assert.equal(shiftYMD('nope', 1), null);
+});

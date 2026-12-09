@@ -441,7 +441,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
         catch (e) { fx.fail(ok, '確認改時間'); say('schedHint', errText(e), true); }
       });
       edit.append(dDate, dTime, ok);
-      enhanceDate(dDate);   // 日期固定 YYYY-MM-DD（要先放進頁面）
+      enhanceDate(dDate);   // 日期固定 YYYY-MM-DD，↑↓ 每次 1 天
       const bEdit = btn('改時間', 'btn-secondary act-time', () => {
         const n = Date.now(); dDate.min = dateStr(n); dDate.max = dateStr(n + MAX_LEAD_MS);
         cur = it.at * 1000; dTime.value = ''; dTime.removeAttribute('aria-invalid'); show(); edit.hidden = !edit.hidden;

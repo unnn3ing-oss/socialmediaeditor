@@ -295,8 +295,13 @@ test('起迄日：文字欄固定 YYYY-MM-DD，可打 8 碼、不合法標紅、
   await page.fill('#to', '2999-01-01'); await page.locator('#to').blur();
   assert.match(await page.inputValue('#to'), /^20\d\d-\d\d-\d\d$/);
   assert.equal(await page.inputValue('#to'), await page.getAttribute('#to', 'max'), '超過今天停在今天');
-  await page.locator('#toL .dt-native').evaluate((el) => { el.value = '2026-02-04'; el.dispatchEvent(new Event('change', { bubbles: true })); });
-  assert.equal(await page.inputValue('#to'), '2026-02-04', '日曆選取寫回');
+  assert.equal(await page.locator('#toL button, #toL input[type=date]').count(), 0, '沒有日曆按鈕');
+  await page.fill('#to', '2026-02-04'); await page.press('#to', 'ArrowUp');
+  assert.equal(await page.inputValue('#to'), '2026-02-05', '↑ 加 1 天');
+  await page.press('#to', 'ArrowDown'); await page.press('#to', 'ArrowDown');
+  assert.equal(await page.inputValue('#to'), '2026-02-03', '↓ 減 1 天');
+  await page.fill('#to', await page.getAttribute('#to', 'max')); await page.press('#to', 'ArrowUp');
+  assert.equal(await page.inputValue('#to'), await page.getAttribute('#to', 'max'), '↑ 不超過今天');
   assert.deepEqual(errors, []);
   await page.close();
 });
