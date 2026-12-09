@@ -1074,6 +1074,16 @@ test('排程時間：日期與時間兩欄；時間打 4 碼自動補冒號、�
     assert.equal(await s.locator('.pg-dt input[type=datetime-local]').count(), 0, '不再用 datetime-local');
     assert.match(await date.inputValue(), /^\d{4}-\d{2}-\d{2}$/, '預設日期');
     assert.match(await time.inputValue(), /^\d{2}:\d{2}$/, '預設時間');
+    await date.fill('20271210');
+    assert.equal(await date.inputValue(), '2027-12-10', '日期打 8 碼自動補成 YYYY-MM-DD');
+    await date.fill('2027/1/5'); await date.blur();
+    assert.equal(await date.inputValue(), '2027-01-05', '離開欄位統一成 YYYY-MM-DD');
+    await date.fill('2027-02-30'); await date.blur();
+    assert.equal(await date.getAttribute('aria-invalid'), '', '不存在的日子標紅');
+    await date.fill('2027-03-05'); await date.blur();
+    assert.equal(await date.getAttribute('aria-invalid'), null);
+    await s.locator('.pg-dt .dt-native').evaluate((el) => { el.value = '2027-04-06'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    assert.equal(await date.inputValue(), '2027-04-06', '日曆選取寫回文字欄');
     await time.fill('2130');
     assert.equal(await time.inputValue(), '21:30', '4 碼自動補冒號');
     if (SHOT) { await s.screenshot({ path: path.join(SHOT, 'fbvideo-sched-pair.png') }); }

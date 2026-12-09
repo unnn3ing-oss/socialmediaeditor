@@ -24,3 +24,19 @@ test('toLocalInput：本機時間 YYYY-MM-DDTHH:mm', async () => {
   const { toLocalInput } = await import('../ui/datetime.js');
   assert.equal(toLocalInput(new Date(2026, 11, 10, 9, 5).getTime()), '2026-12-10T09:05');
 });
+
+test('typingDate：剛好 8 碼補成 YYYY-MM-DD，其他原樣', async () => {
+  const { typingDate } = await import('../ui/datetime.js');
+  assert.equal(typingDate('20261210'), '2026-12-10');
+  assert.equal(typingDate('2026121'), '2026121');
+  assert.equal(typingDate('2026-12-10'), '2026-12-10');
+});
+
+test('parseYMD：統一成 YYYY-MM-DD；不存在的日子回 null', async () => {
+  const { parseYMD } = await import('../ui/datetime.js');
+  assert.equal(parseYMD('2026-12-10'), '2026-12-10');
+  assert.equal(parseYMD('2026/1/5'), '2026-01-05');
+  assert.equal(parseYMD('2026.12.10'), '2026-12-10');
+  assert.equal(parseYMD('20261210'), '2026-12-10');
+  for (const bad of ['2026-02-30', '2026-13-01', '2026-00-10', '12/09/2026', '26-12-10', '', 'abc']) assert.equal(parseYMD(bad), null, bad);
+});
