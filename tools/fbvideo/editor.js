@@ -313,12 +313,12 @@ export function createEditor(v, ctx) {
     }
     for (const cb of r.crossChoices.querySelectorAll('input')) {
       cb.checked = r.cross.includes(cb.value);
-      cb.disabled = !cb.checked && (taiwanOnly.checked || r.cross.length >= MAX_CROSS);
+      cb.disabled = !cb.checked && r.cross.length >= MAX_CROSS;
     }
-    r.crossNote.textContent = taiwanOnly.checked ? '僅限台灣觀看的影片需逐一上傳，請取消多文目標。'
-      : !choices.length ? '沒有其他可多文發佈的粉專。'
+    r.crossNote.textContent = !choices.length ? '沒有其他可多文發佈的粉專。'
         : r.mode.value === 'draft' ? `請在 7 天內正式發佈${name(src)}的影片，系統確認後會發佈至勾選的粉專。`
-          : '來源影片發佈後，會多文發佈至勾選的粉專。';
+          : taiwanOnly.checked ? '來源影片發佈後，會多文發佈至勾選的粉專，並同樣限定台灣觀看。'
+            : '來源影片發佈後，會多文發佈至勾選的粉專。';
   }
 
   function openPicker({ focus = false, page = '' } = {}) {
@@ -611,7 +611,6 @@ export function createEditor(v, ctx) {
         }
         const free = new Set(crossFree(page));
         const cross = r.cross.filter((c) => free.has(c));
-        if (cross.length && taiwanOnly.checked) return { page, error: '僅限台灣觀看的影片請逐一發布到粉專，不能使用多文發佈。' };
         if (cross.length && v.kind === 'reel') return { page, error: 'Reels 不能多文發佈' };
         const destinations = cross.length ? { page, cross } : { page };
         if (r.mode.value === 'draft') { out.push({ ...destinations, at: null, draft: true }); continue; }

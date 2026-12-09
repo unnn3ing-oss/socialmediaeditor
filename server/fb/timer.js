@@ -206,7 +206,7 @@ export class FbCommentTimer {
         }
         return reply({ ok: false, error: '這支影片已有工作' });
       }
-      const r = { v: 2, pageId: String(body.pageId), postId: String(body.postId), at, published: body.published === true, ...(body.published === true && body.immediateExtras === true ? { immediateExtras: true } : {}), retimes: 0, items, ...(typeof body.by === 'string' && body.by ? { by: body.by.slice(0, 20) } : {}), ...(typeof body.title === 'string' && body.title ? { title: [...body.title].slice(0, 41).join('') } : {}), ...(body.kind === 'video' ? { kind: 'video' } : {}), ...(PTYPES.includes(body.ptype) ? { ptype: body.ptype } : {}), ...(typeof body.pageName === 'string' && body.pageName ? { pageName: body.pageName.slice(0, 80) } : {}), ...(cross.length ? { cross } : {}) };
+      const r = { v: 2, pageId: String(body.pageId), postId: String(body.postId), at, published: body.published === true, ...(body.published === true && body.immediateExtras === true ? { immediateExtras: true } : {}), retimes: 0, items, ...(typeof body.by === 'string' && body.by ? { by: body.by.slice(0, 20) } : {}), ...(typeof body.title === 'string' && body.title ? { title: [...body.title].slice(0, 41).join('') } : {}), ...(body.kind === 'video' ? { kind: 'video' } : {}), ...(PTYPES.includes(body.ptype) ? { ptype: body.ptype } : {}), ...(typeof body.pageName === 'string' && body.pageName ? { pageName: body.pageName.slice(0, 80) } : {}), ...(cross.length ? { cross } : {}), ...(body.taiwanOnly === true && cross.length ? { taiwanOnly: true } : {}) };
       if (mode) r.crossSource = { mode, until: (at + CROSS_WATCH_SEC[mode]) * 1000 };
       await s.put('rec', r);
       await this.schedule(r);
@@ -610,7 +610,7 @@ export class FbCommentTimer {
         c.status = 'posting';
         await s.put('rec', rec);
         if (this.cancelRequests) return;
-        const d = await graph(this.env, 'POST', '/' + c.page + '/videos', { crossposted_video_id: rec.postId }, t.token);
+        const d = await graph(this.env, 'POST', '/' + c.page + '/videos', { crossposted_video_id: rec.postId, ...(rec.taiwanOnly ? { targeting: { geo_locations: { countries: ['TW'] } } } : {}) }, t.token);
         Object.assign(c, { status: 'done', videoId: String((d && d.id) || '') });
         delete c.error;
       } catch (e) {

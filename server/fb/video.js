@@ -355,7 +355,6 @@ export async function publish(env, form, who) {
   if (!list.length) return { error: 'not_found' };
   const taiwanOnly = form.taiwanOnly === true;
   const by = new Map(form.pages.map((x) => [x.page, x]));
-  if (taiwanOnly && form.pages.some((x) => x.cross.length)) return { error: 'bad_request', message: '僅限台灣觀看的影片請逐一發布到粉專，不能使用多文發佈。' };
   if (list.some((r) => by.has(r.page) && r.sent && Boolean(r.taiwan_only) !== taiwanOnly)) return { error: 'bad_request', message: '影片已送出，無法在同一次上傳變更觀看地區。' };
   if (form.pages.some((x) => !timeOkFor(list[0].kind, x.at))) return { error: 'fb_bad_time', message: list[0].kind === 'reel' ? 'Reels 排程時間必須在 10 分鐘到 29 天之間。' : '影片排程時間必須在 10 分鐘到 6 個月之間。' };
   if (list[0].kind === 'reel' && form.pages.some((x) => x.cross.length)) return { error: 'bad_request' };   // Reels 不能用 API 多文
@@ -418,6 +417,7 @@ export async function finishReady(env, uploadId, who) {
     if ((comments.length || cross.length) && r.video_id) {
       const task = { pageId: r.page, postId: r.video_id, at: at ?? nowSec(), items: comments, cross, kind: 'video',
         by: String(r.who || '').slice(0, 20), title: summaryOf(r.title), ptype: r.kind === 'video' ? 'video' : 'reels', pageName: t && t.name,
+        ...(r.taiwan_only && cross.length ? { taiwanOnly: true } : {}),
         ...(source ? { crossSource: source } : {}) };
       try {
         await armTimer(env, task).catch((e) => {

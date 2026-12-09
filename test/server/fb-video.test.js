@@ -55,11 +55,6 @@ test('台灣區域限制：一般影片和 Reels 的 finish 都帶 TW；一般�
   for (const { uploadId, kind, taiwanOnly, at } of variants) {
     const form = { uploadId, title: '標題', description: '影片說明', pages: [{ page: '111', at }] };
     assert.equal((await call(env, headers, '/fb/video/start', { uploadId, kind, size: 4, pages: ['111'] })).status, 200);
-    if (taiwanOnly && kind === 'video') {
-      const cross = await call(env, headers, '/fb/video/publish/tw', { ...form, pages: [{ page: '111', at: null, cross: ['222'] }] });
-      assert.equal(cross.status, 400);
-      assert.match(cross.body.error, /多文/);
-    }
     const r = await call(env, headers, taiwanOnly ? '/fb/video/publish/tw' : '/fb/video/publish', form);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(states(r), [['111', 'uploading']]);

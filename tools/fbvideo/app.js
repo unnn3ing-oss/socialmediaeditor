@@ -439,6 +439,7 @@ function renderQueue() {
     li.append(pick, side);
     list.append(li);
   });
+  $('clearBtn').disabled = !S.videos.length;
   $('vqSum').textContent = `影片 ${S.videos.length} 支` + (S.videos.length ? `（勾選 ${S.videos.filter((v) => v.checked).length}）` : '');
   updateFoot();
 }
@@ -457,6 +458,32 @@ function queueState(v) {
   if (visibleUploadJobs(v).some((j) => j.state === 'uploaded')) return '已上傳';
   return v.ed.selected().length ? '' : '未選粉專';   // 含 Instagram（只發 IG 也算選了）
 }
+// 清除列表：有「已傳（已按送出＝已排程／發布）」又有「未傳」時，只問要不要清已傳的，未傳的留著；只有一種就整批清。
+//   上傳中、取消粉專中、移除中的影片不動（同單支「移除」的限制）；一支一支清，避免同時改選取的影片
+const clearable = (v) => !v.removing && !v.dropping && !v.starting && !isUploading(v) && !igBusy(v);
+async function clearList() {
+  if (!S.videos.length) return;
+  const sent = S.videos.filter((v) => v.sent), unsent = S.videos.filter((v) => !v.sent);
+  let target, ok;
+  if (sent.length && unsent.length) {
+    target = sent;
+    ok = await confirmBox('清除已傳的影片？', `列表有 ${sent.length} 支已傳（已排程／發布）、${unsent.length} 支還沒傳。只清除已傳的 ${sent.length} 支，沒傳的會留著。`, '清除已傳');
+  } else if (sent.length) {
+    target = sent;
+    ok = await confirmBox('清除列表？', `會清除 ${sent.length} 支已傳（已排程／發布）的影片，不影響已發出的貼文。`, '清除列表');
+  } else {
+    target = unsent;
+    ok = await confirmBox('清除列表？', `會移除 ${unsent.length} 支還沒傳的影片，未送出的內容不會發布，也不能復原。`, '全部清除');
+  }
+  if (!ok) return;
+  const list = target.filter(clearable);
+  const btn = $('clearBtn'); btn.disabled = true;
+  for (const v of list) if (S.videos.includes(v)) await removeVideo(v);
+  const skipped = target.length - list.length;
+  if (skipped) toast(`有 ${skipped} 支正在上傳或處理中，沒有清除；等完成或先按「停止上傳」後再清。`);
+  btn.disabled = !S.videos.length;
+}
+$('clearBtn').addEventListener('click', clearList);
 async function removeVideo(v) {
   if (v.dropping) { toast('正在取消粉專，請稍後再移除影片。'); return; }
   if (v.starting || isUploading(v) || igBusy(v)) { if (v.li) fx.shake(v.li); toast('影片上傳中，等上傳完成才能移除（或先按「停止上傳」）'); return; }

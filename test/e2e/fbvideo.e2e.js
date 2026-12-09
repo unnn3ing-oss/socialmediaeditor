@@ -401,6 +401,38 @@ test('上傳中：擋移除影片與切類型；關分頁要確認；停止上�
   await page.close();
 });
 
+test('清除列表：空列表停用；已傳與未傳並存只問清已傳；只剩未傳整批清', async () => {
+  const { page, errors, api } = await newPage();
+  await page.waitForSelector('#app:not([hidden])');
+  assert.equal(await page.isDisabled('#clearBtn'), true, '沒有影片時停用');
+  await page.setInputFiles('#fileIn', file('已傳.mp4'));
+  await pickPage(page, '111');
+  await page.waitForSelector('.vq-meta:has-text("已上傳")');
+  await page.click('#sendBtn');
+  await until(() => api.publish.length === 1);
+  await page.setInputFiles('#fileIn', file('未傳.mp4'));
+  await until(async () => (await page.locator('.vq-item').count()) === 2);
+  assert.equal(await page.isDisabled('#clearBtn'), false);
+  // 已傳＋未傳：只問清已傳；取消不動
+  await page.click('#clearBtn');
+  assert.equal(await page.textContent('#cfTitle'), '清除已傳的影片？');
+  assert.match(await page.textContent('#cfBody'), /1 支已傳.*1 支還沒傳/);
+  await page.click('#cfNo');
+  assert.equal(await page.locator('.vq-item').count(), 2);
+  await page.click('#clearBtn');
+  await page.click('#cfYes');
+  await until(async () => (await page.locator('.vq-item').count()) === 1);
+  assert.match(await page.textContent('.vq-name'), /未傳/, '未傳的留著');
+  // 只剩未傳：整批清
+  await page.click('#clearBtn');
+  assert.equal(await page.textContent('#cfTitle'), '清除列表？');
+  await page.click('#cfYes');
+  await until(async () => (await page.locator('.vq-item').count()) === 0);
+  assert.equal(await page.isDisabled('#clearBtn'), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('上傳中可取消誤選的 Facebook 粉專，保留其他粉專的上傳與送出', async () => {
   const { page, api, ups, setHold, errors } = await newPage();
   let release;
@@ -630,7 +662,7 @@ test('發布方式：草稿與多文發佈、RD 寫預留格；Reels 不能多�
   await page.close();
 });
 
-test('粉專膠囊可各自附加多文：新聞草稿、娛樂排程，台灣限制與直接上傳不能重疊', async () => {
+test('粉專膠囊可各自附加多文：新聞草稿、娛樂排程；勾僅限台灣觀看仍可多文，改走 /publish/tw', async () => {
   const pages = [...PAGES, { id: '333', short: '國際' }, { id: '444', short: '少康' }];
   const { page, api, errors } = await newPage('admin', undefined, { pages, taiwanOnly: true });
   try {
@@ -647,10 +679,8 @@ test('粉專膠囊可各自附加多文：新聞草稿、娛樂排程，台灣�
     await ent.locator('.pg-cross input[value="444"]').check();
     await page.waitForSelector('#stText:has-text("上傳完成")');
     await page.locator(ED + ' .fb-taiwan-only').check();
-    await page.click('#sendBtn');
-    await page.getByText(/僅限台灣觀看的影片請逐一發布/).waitFor();
-    assert.equal(api.publish.length, 0);
-    await page.locator(ED + ' .fb-taiwan-only').uncheck();
+    assert.equal(await news.locator('.pg-cross input[value="333"]').isDisabled(), false, '勾台灣後多文選項仍可用');
+    assert.equal(await news.locator('.pg-cross input[value="333"]').isChecked(), true, '勾台灣不清掉已選的多文');
     await page.click('#sendBtn');
     assert.ok(await until(() => api.publish.length === 1));
     assert.deepEqual(api.publish[0].pages[0], { page: '111', at: null, draft: true, cross: ['333'] });

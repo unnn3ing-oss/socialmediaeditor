@@ -568,6 +568,26 @@ test('舊紀錄已結束、沒有鬧鐘也沒有 purgeAt：查 status 時補排 
 const ACC3 = { data: [{ id: '111', name: '新聞', access_token: 'PT111' }, { id: '222', name: '少康', access_token: 'PT222' }, { id: '333', name: '國際', access_token: 'PT333' }] };
 const XREC = (at, extra = {}) => ({ pageId: '111', postId: 'V1', at, kind: 'video', items: [], cross: ['222', '333'], ...extra });
 
+test('多文：僅限台灣觀看的影片，各目標粉專的 crossposted_video_id 請求帶 targeting TW；一般影片不帶', async (t) => {
+  for (const taiwanOnly of [true, false]) {
+    const { f, obj, post } = await mk(t, {
+      'GET /me/accounts': () => ACC3,
+      'GET /V1': () => ({ id: 'V1', published: true }),
+      'POST /V1': () => ({ success: true }),
+      'POST /222/videos': () => ({ id: 'X222' }),
+      'POST /333/videos': () => ({ id: 'X333' })
+    });
+    assert.equal((await post('arm', { ...XREC(nowSec() - 120), ...(taiwanOnly ? { taiwanOnly: true } : {}) })).ok, true);
+    await obj.alarm();
+    const xs = f.calls.filter((c) => c.method === 'POST' && /^\/\d+\/videos$/.test(c.path));
+    assert.equal(xs.length, 2);
+    for (const c of xs) {
+      if (taiwanOnly) assert.deepEqual(JSON.parse(c.body.targeting), { geo_locations: { countries: ['TW'] } });
+      else assert.equal(c.body.targeting, undefined);
+    }
+  }
+});
+
 test('多文：只有多文沒有留言也能 arm；發布後先 allow 再各粉專 crossposted_video_id', async (t) => {
   const { f, obj, post } = await mk(t, {
     'GET /me/accounts': () => ACC3,
