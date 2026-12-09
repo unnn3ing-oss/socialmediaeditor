@@ -311,7 +311,7 @@ try {
         $l.BackColor = C '#004aad'; $l.ForeColor = [Drawing.Color]::White; $l.TextAlign = 'MiddleCenter'
     }
     Lbl $Form '小編工具箱 外掛' 84 20 440 24 $FontTitle '#1b1f27' | Out-Null
-    Lbl $Form "版本 $Version・TVBS 網路新聞中心" 84 46 440 20 $FontSmall '#5d6676' | Out-Null
+    Lbl $Form "版本 $Version" 84 46 440 20 $FontSmall '#5d6676' | Out-Null
     Box $Form 0 84 560 1 '#e3e7ee' | Out-Null
 
     # ① 開始

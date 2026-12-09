@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<link rel="stylesheet" href="file:///home/user/socialmediaeditor/extension/core/sidepanel.css">
+<style>
+/* 預覽新增：版本兩列＋助手未安裝提示＋分段進度（全用 sidepanel.css 既有變數） */
+.ver-row+.ver-row{margin-top:4px}
+.ver-row .arrow{color:var(--accent);font-weight:700}
+.ver-row .off{color:var(--muted)}
+.up-link-row{margin-top:8px;font-size:13px}
+.up-link-row a{color:var(--accent);font-weight:600}
+.steps{list-style:none;margin:4px 0 0;padding:0;font-size:14px}
+.steps li{display:flex;gap:8px;align-items:baseline;padding:4px 0}
+.steps .st{width:18px;text-align:center;font-weight:700}
+.steps .ok{color:#067647}.steps .now{color:var(--accent)}.steps .wait{color:var(--muted)}
+.dialog.static{position:static;display:block;margin:0}
+.lbl{font:600 12px system-ui;color:#5b6472;margin:0 0 6px}
+</style></head><body class="sp" style="padding:12px;background:var(--stage);width:360px">
+<div id="s1"><p class="lbl">① 有裝下載助手，兩個都有新版</p>
+<section class="card"><h2>版本更新</h2>
+<div class="ver-row"><span class="muted">外掛</span><span class="num">v3.73 <span class="arrow">→ v3.74</span></span></div>
+<div class="ver-row"><span class="muted">YT 下載助手</span><span class="num">v0.7.13 <span class="arrow">→ v0.7.14</span></span></div>
+<div class="up-status has-update">有新版：外掛 12 個檔案、下載助手 3 個檔案｜12/09</div>
+<div class="row"><button class="btn btn-secondary">檢查更新</button><button class="btn btn-primary">全部更新</button></div>
+<div class="up-folder">更新位置：已記住<button class="up-link">更換資料夾</button></div>
+</section></div>
+<div id="s2" style="margin-top:16px"><p class="lbl">② 沒裝下載助手（只更新外掛）</p>
+<section class="card"><h2>版本更新</h2>
+<div class="ver-row"><span class="muted">外掛</span><span class="num">v3.73 <span class="arrow">→ v3.74</span></span></div>
+<div class="ver-row"><span class="muted">YT 下載助手</span><span class="off">未安裝</span></div>
+<div class="up-status has-update">有新版：外掛 12 個檔案｜12/09</div>
+<div class="row"><button class="btn btn-secondary">檢查更新</button><button class="btn btn-primary">更新到最新版</button></div>
+<div class="up-link-row">要用「YT 下載」？<a href="#">下載安裝檔</a>（只要裝一次，之後跟著外掛一起更新）</div>
+</section></div>
+<div id="s3" style="margin-top:16px"><p class="lbl">③ 按「全部更新」後的進度（先助手、後外掛）</p>
+<div class="dialog static"><h2>更新中</h2><div class="dlg-body">
+<ul class="steps"><li><span class="st ok">✓</span>YT 下載助手 v0.7.14（已重新啟動）</li><li><span class="st now">●</span>外掛：寫入 7/12</li></ul>
+<p class="muted">請不要關閉側邊欄。</p></div><div class="dlg-prog"><i style="width:72%"></i></div></div></div>
+<div id="s4" style="margin-top:16px"><p class="lbl">④ 下載助手更新失敗：外掛照樣更新、告訴你哪裡沒成功</p>
+<div class="dialog static"><h2>外掛已更新，下載助手沒有更新</h2><div class="dlg-body">
+<ul class="steps"><li><span class="st" style="color:var(--danger)">✕</span>YT 下載助手：沒有連線，請到「YT 下載」按「啟動」後再按一次更新</li><li><span class="st ok">✓</span>外掛 v3.74</li></ul></div>
+<div class="dlg-btns"><button class="btn btn-secondary">稍後</button><button class="btn btn-primary">重新載入外掛</button></div></div></div>
+</body></html>
