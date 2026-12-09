@@ -1,20 +1,16 @@
 // 防重複發文：同一則發文（前端的 sendId）對同一個粉專只會真正送一次
 // D1 fb_sends：pending＝處理中（或 Worker 中斷）、ok＝已成功、failed＝確定失敗（可重送）、unknown＝結果不明（待確認）
-const ready = new WeakMap();   // 依 D1 綁定記錄，每個執行個體只建一次表；同時多個粉專（並行送出）共用同一次建表
+const ready = new WeakSet();   // 已建好表的 D1 綁定（每個執行個體只建一次；並行送出時各自檢查，CREATE IF NOT EXISTS 可重複）
 export const SEND_KEEP_DAYS = 7;
 const STALE_MS = 2 * 60 * 1000;   // pending 超過 2 分鐘視為中斷，使用者確認後可重送
 
-function ensure(env) {
-  let p = ready.get(env.DB);
-  if (!p) {
-    p = env.DB.batch([
-      env.DB.prepare("CREATE TABLE IF NOT EXISTS fb_sends (send_id TEXT NOT NULL, page TEXT NOT NULL, status TEXT NOT NULL, post_id TEXT NOT NULL DEFAULT '', scheduled INTEGER NOT NULL DEFAULT 0, at INTEGER, updated INTEGER NOT NULL, PRIMARY KEY (send_id, page))"),
-      env.DB.prepare('CREATE INDEX IF NOT EXISTS fb_sends_updated ON fb_sends(updated)')
-    ]).then(() => undefined);
-    ready.set(env.DB, p);
-    p.catch(() => { if (ready.get(env.DB) === p) ready.delete(env.DB); });   // 失敗不記，下次再試
-  }
-  return p;
+async function ensure(env) {
+  if (ready.has(env.DB)) return;
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS fb_sends (send_id TEXT NOT NULL, page TEXT NOT NULL, status TEXT NOT NULL, post_id TEXT NOT NULL DEFAULT '', scheduled INTEGER NOT NULL DEFAULT 0, at INTEGER, updated INTEGER NOT NULL, PRIMARY KEY (send_id, page))"),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS fb_sends_updated ON fb_sends(updated)')
+  ]);
+  ready.add(env.DB);   // 成功才記，失敗下次再試；只記旗標不存 Promise（跨請求 await 會被 Workers 拒絕，見 core/once.js）
 }
 
 // 搶到這個粉專的發送權回 { claimed:true }；否則回先前的紀錄 { claimed:false, status, postId, scheduled, at }

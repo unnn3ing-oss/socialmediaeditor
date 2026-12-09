@@ -171,7 +171,6 @@ export function readPaging(c) {
 
 // ---- 讀一批 ----
 const noExpand = new Set();   // 這個執行個體試過欄位展開失敗的粉專（不同執行個體各自一份）
-const inflight = new Map();   // 相同的在途查詢合併
 const permErr = (e) => e instanceof GraphError && (e.code === 10 || (e.code >= 200 && e.code < 300));
 const badParam = (e) => e instanceof GraphError && e.code === 100;
 
@@ -284,12 +283,8 @@ export async function reportPosts(request, env, me) {
   if (!res) {
     const busy = await usageBusy(env, r.page).catch(() => '');
     if (busy) return ok(request, env, { ...base, items: [], next: retry, status: 'paused', issues: ['busy_' + busy] }, NOSTORE);
-    let p = inflight.get(key);
-    if (!p) {
-      p = readBatch(env, r.page, r.token, win, after).finally(() => inflight.delete(key));
-      inflight.set(key, p);
-    }
-    try { res = await p; } catch (e) {
+    // 不合併在途查詢：Promise 不能給別的請求 await（Workers 跨請求限制）；完成後的結果仍由 KV（上面的 hit）共用
+    try { res = await readBatch(env, r.page, r.token, win, after); } catch (e) {
       if (e instanceof Throttled) return ok(request, env, { ...base, items: [], next: retry, status: 'throttled', issues: ['throttled'] }, NOSTORE);
       if (isTokenError(e)) throw new FbSetupError('fb_token', e.message);
       throw e;

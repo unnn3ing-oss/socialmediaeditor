@@ -26,11 +26,12 @@ test('ensureOnce：同一個 D1 綁定同一句只跑一次；失敗不記；不
   assert.equal(c2.count(/t_once/), 1);
 });
 
-test('cached：期限內只讀一次、同時請求共用、過期重讀、forget 立即重讀、失敗不快取', async () => {
+test('cached：期限內只讀一次（只存結果、不跨請求共用 Promise）、過期重讀、forget 立即重讀、失敗不快取', async () => {
   const { cached, forget } = await once();
   const db = {}; let n = 0;
   const load = async () => ++n;
-  assert.deepEqual(await Promise.all([cached(db, 'k', 1000, load, 0), cached(db, 'k', 1000, load, 10)]), [1, 1]);
+  assert.equal(await cached(db, 'k', 1000, load, 0), 1);
+  assert.equal(await cached(db, 'k', 1000, load, 10), 1, '期限內讀快取');
   assert.equal(await cached(db, 'k', 1000, load, 999), 1);
   assert.equal(await cached(db, 'k', 1000, load, 1000), 2, '過期重讀');
   forget(db, 'k');
@@ -40,6 +41,16 @@ test('cached：期限內只讀一次、同時請求共用、過期重讀、forge
   await assert.rejects(cached(db, 'b', 1000, bad, 0));
   fail = false;
   assert.equal(await cached(db, 'b', 1000, bad, 1), 'ok', '失敗不快取');
+});
+
+test('cached：讀取途中被 forget，舊結果不寫回快取', async () => {
+  const { cached, forget } = await once();
+  const db = {}; let v = 'old', release;
+  const gate = new Promise((r) => { release = r; });
+  const slow = cached(db, 'g', 1000, async () => { const x = v; await gate; return x; }, 0);
+  v = 'new'; forget(db, 'g'); release();
+  assert.equal(await slow, 'old', '這次呼叫仍拿到它讀到的值');
+  assert.equal(await cached(db, 'g', 1000, async () => v, 1), 'new', '舊值沒被寫進快取，下一次重讀');
 });
 
 const SECRET = 'abcdef0123456789ABCDEF0123456789';
@@ -85,13 +96,16 @@ test('留言管理巡檢：沒命中的留言不碰紀錄表；存設定立即�
   assert.equal(await g.guardPollEnabled(env), false, '關閉後不巡');
 });
 
-test('ensureStaff／touchSeen：同時進來的請求共用同一次建表與同一次最後使用時間寫入', async () => {
+test('ensureStaff／touchSeen：建好後不再檢查；並發只寫一次最後使用時間（不跨請求共用 Promise）', async () => {
   const { ensureStaff, touchSeen } = await import('../../server/core/staff.js');
   const env = mkEnv(); const c = countSql(env);
+  // 不共用進行中的 Promise（Workers 跨請求 await 會被拒絕）：並發時各自跑也可以，但結果要一致、不報錯
   await Promise.all(Array.from({ length: 10 }, () => ensureStaff(env)));
-  assert.equal(c.count(/CREATE TABLE IF NOT EXISTS staff \(/), 1, '並發只建一次表');
+  const after = c.count(/CREATE TABLE IF NOT EXISTS staff \(/);
+  assert.ok(after >= 1 && after <= 10, '並發各自建表（IF NOT EXISTS，可重複）：' + after);
+  assert.equal(env.DB.raw.prepare('SELECT COUNT(*) AS n FROM staff_groups').get().n, 3, '預設權限組只放一份');
   await ensureStaff(env);
-  assert.equal(c.count(/CREATE TABLE IF NOT EXISTS staff \(/), 1, '建好後不再跑');
+  assert.equal(c.count(/CREATE TABLE IF NOT EXISTS staff \(/), after, '建好後不再跑');
   env.DB.raw.prepare("INSERT INTO staff (id, name, grp, created, updated) VALUES ('S9', '甲', 1, 0, 0)").run();
   c.reset();
   await Promise.all(Array.from({ length: 10 }, () => touchSeen(env, { id: 'S9', lastSeen: 0 })));

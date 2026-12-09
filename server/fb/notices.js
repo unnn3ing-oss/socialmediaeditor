@@ -17,17 +17,15 @@ const DAY = 86400000;
 const COLS = ["ALTER TABLE fb_notices ADD COLUMN by TEXT NOT NULL DEFAULT ''", "ALTER TABLE fb_notices ADD COLUMN title TEXT NOT NULL DEFAULT ''",
   "ALTER TABLE fb_notices ADD COLUMN state TEXT NOT NULL DEFAULT 'open'", "ALTER TABLE fb_notices ADD COLUMN how TEXT NOT NULL DEFAULT ''",
   "ALTER TABLE fb_notices ADD COLUMN hby TEXT NOT NULL DEFAULT ''", "ALTER TABLE fb_notices ADD COLUMN hname TEXT NOT NULL DEFAULT ''", "ALTER TABLE fb_notices ADD COLUMN hat INTEGER NOT NULL DEFAULT 0"];
-const byCol = new WeakMap();
+const byColDone = new WeakSet();   // 只記「補欄位成功」的旗標，不存 Promise（跨請求 await 會被 Workers 拒絕，見 core/once.js）
 async function ensure(env) {
   await ensureOnce(env.DB, SQL);
   // by 欄（2026-11-22 第三輪）：舊表自動補；欄位已存在算成功，其他錯誤下次再試
-  let p = byCol.get(env.DB);
-  if (!p) {
-    // by 欄（發文者）、title 欄（貼文摘要，2026-11-23）
-    p = Promise.all(COLS.map((sql) => env.DB.prepare(sql).run().catch((e) => { if (!/duplicate column/i.test(String(e && e.message))) byCol.delete(env.DB); }))).then(() => true);
-    byCol.set(env.DB, p);
-  }
-  await p;
+  if (byColDone.has(env.DB)) return;
+  // by 欄（發文者）、title 欄（貼文摘要，2026-11-23）
+  let failed = false;
+  await Promise.all(COLS.map((sql) => env.DB.prepare(sql).run().catch((e) => { if (!/duplicate column/i.test(String(e && e.message))) failed = true; })));
+  if (!failed) byColDone.add(env.DB);
 }
 
 // a＝{ seq, error, failed }：寫成 open（狀態有變一律回到未處理）

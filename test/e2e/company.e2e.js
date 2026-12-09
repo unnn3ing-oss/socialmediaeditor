@@ -59,6 +59,7 @@ async function open(vp = { width: 1280, height: 820 }) {
     }
     if (p === '/auth/status') {
       const id = who();
+      if (api.statusCode === 503) return fail('busy', '伺服器暫時忙碌', 503);
       if (api.statusCode === 401 || !id) return fail('unauthorized', 'x', 401);
       return r.fulfill({ headers: CORS, json: { ok: true, data: { company: true, exp, staff: { id, name: staff[id].name, group: staff[id].group, level: staff[id].level }, manage: staff[id].level === 'sys' } } });
     }
@@ -131,6 +132,23 @@ test('側邊欄外殼已開啟時，網站登入、切換帳號及登出會立�
     await panel.waitForFunction(() => !window.tbxShell.company().unlocked);
     await panel.locator('.panel-lock').waitFor();
     assert.equal(await panel.locator('#company-dialog').evaluate((dialog) => dialog.open), false);
+  } finally { await page.context().close(); }
+});
+
+test('兩個網站分頁（或網站與側邊欄）共用登入：一邊登出、登入，另一邊網站分頁即時跟著變', async () => {
+  const { page } = await open();
+  try {
+    await unlock(page);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await other.waitForFunction(() => typeof window.tbxShell?.__checkCompany === 'function' && window.tbxShell.company().unlocked);
+    // 一邊登出（側邊欄或別的分頁清掉憑證）：另一邊立刻鎖上，不彈登入框、不等 10 分鐘的定時檢查
+    await page.evaluate(() => localStorage.removeItem('tbx.company'));
+    await other.waitForFunction(() => !window.tbxShell.company().unlocked);
+    assert.equal(await other.locator('#company-dialog').evaluate((d) => d.open), false);
+    // 一邊登入：另一邊確認後解鎖
+    await page.evaluate(() => localStorage.setItem('tbx.company', JSON.stringify({ token: 'stf-A123', exp: Math.floor(Date.now() / 1000) + 86400, staff: { id: 'A123' } })));
+    await other.waitForFunction(() => window.tbxShell.company().unlocked);
   } finally { await page.context().close(); }
 });
 
@@ -294,6 +312,23 @@ test('expiry pops login and keeps pane', async () => {
   assert.equal(await page.frameLocator('.pane[data-tool=secret] iframe').locator('#t').inputValue(), '機密內容');
   assert.equal(await page.getAttribute('.pane[data-tool=secret] iframe', 'data-created'), created);
   assert.equal(await page.locator('#toolbar button[data-tool=secret]').count(), 1);
+});
+
+test('後端暫時忙碌（busy 503）：保留憑證、不彈登入視窗，恢復後仍是登入狀態', async () => {
+  const { page, api } = await open();
+  await unlock(page);
+  await page.waitForFunction(() => window.tbxShell.company().unlocked && localStorage.getItem('tbx.company'));
+  const tokenOf = () => page.evaluate(() => JSON.parse(localStorage.getItem('tbx.company') || 'null')?.token || null);
+  const before = await tokenOf();
+  assert.ok(before, '登入後有憑證');
+  api.statusCode = 503;
+  await page.evaluate(() => window.tbxShell.__checkCompany());
+  assert.equal(await page.locator('#company-dialog[open]').count(), 0, '不彈登入視窗');
+  assert.equal(await tokenOf(), before, '憑證沒被清掉');
+  assert.equal(await page.evaluate(() => window.tbxShell.company().unlocked), true, '仍是已登入');
+  api.statusCode = 200;
+  await page.evaluate(() => window.tbxShell.__checkCompany());
+  assert.equal(await page.evaluate(() => window.tbxShell.company().unlocked), true);
 });
 
 test('cancel keeps locked', async () => {

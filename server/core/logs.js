@@ -3,22 +3,21 @@ import { all, run } from './db.js';
 import { withPageNames } from './pagenames.js';
 
 // page 欄位（2026-11-22，留言失敗記粉專 ID）、detail 欄位（2026-11-23，臉書英文原文）：舊表自動補欄位；同一執行個體只試一次，並發 ALTER 失敗吞掉
-const pageCol = new WeakMap();   // D1 綁定 → Promise
+const pageCol = new WeakSet();   // 已補欄位成功的 D1 綁定
 // 2026-11-23 第二批：留言失敗的貼文資訊（post 貼文 ID、title 摘要、ptype 類型、pub_at 發布時間（秒）、page_name 粉專完整名稱）
 //   與處理狀態（st：open／read／retry／closed，st_by／st_name／st_at 誰、何時），與留言失敗通知（fb/notices.js）同一套
 const COLS = ['page TEXT', 'detail TEXT', 'post TEXT', 'title TEXT', 'ptype TEXT', 'pub_at INTEGER', 'page_name TEXT', 'st TEXT', 'st_by TEXT', 'st_name TEXT', 'st_at INTEGER']
   .map((c) => 'ALTER TABLE logs ADD COLUMN ' + c);
 export const PTYPES = ['template', 'textimg', 'text', 'photo', 'video', 'reels'];
 export const LOG_STATES = ['open', 'read', 'retry', 'closed'];
-export function ensurePageCol(env) {
-  let p = pageCol.get(env.DB);
-  if (!p) {
-    // 欄位已存在＝成功；其他錯誤（暫時性）不記住，下次再試
-    p = Promise.all(COLS.map((sql) => env.DB.prepare(sql).run()
-      .catch((e) => { if (!/duplicate column/i.test(String(e && e.message))) pageCol.delete(env.DB); }))).then(() => true);
-    pageCol.set(env.DB, p);
-  }
-  return p;
+export async function ensurePageCol(env) {
+  if (pageCol.has(env.DB)) return true;
+  // 欄位已存在＝成功；其他錯誤（暫時性）不記住，下次再試。只記成功旗標、不存 Promise（跨請求 await 會被 Workers 拒絕，見 core/once.js）
+  let failed = false;
+  await Promise.all(COLS.map((sql) => env.DB.prepare(sql).run()
+    .catch((e) => { if (!/duplicate column/i.test(String(e && e.message))) failed = true; })));
+  if (!failed) pageCol.add(env.DB);
+  return true;
 }
 // 後端自己記的事件（例：留言失敗），不經過 /logs
 // detail：臉書英文原文（管理頁游標移到錯誤碼看），≤200 字；info：{ post, title, ptype, pubAt, pageName, st }（留言失敗才有）

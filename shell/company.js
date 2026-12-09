@@ -11,7 +11,9 @@ import { busy, idle, fail, shake } from '../ui/fx.js';
 const CHECK_INTERVAL = 10 * 60 * 1000;
 const ID_KEY = 'tbx.staffId';   // 記住上次登入的員工編號（這台瀏覽器）
 const PW_MIN = 8;
-const isNetworkFailure = (e) => !e || !e.code || /^http_5/.test(e.code) || e.code === 'bad_response' || e.code === 'misconfigured';
+const isNetworkFailure = (e) => !e || !e.code || /^http_5/.test(e.code) || e.code === 'bad_response' || e.code === 'misconfigured' || e.code === 'busy';
+// 只有後端明確說憑證無效才登出；後端忙碌（busy）、斷線、5xx 等暫時性錯誤一律保留憑證，避免誤登出
+const isAuthRejected = (e) => Boolean(e) && e.code === 'unauthorized';
 
 const mk = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -552,7 +554,7 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
       if (!account && dlg.open) dlg.close();
     } catch (e) {
       if (readCompany(storage, checkedAt)?.token !== cred.token) return;
-      if (isNetworkFailure(e)) {
+      if (!isAuthRejected(e)) {
         if (!shell.company().unlocked) shell.setStatus('company', { state: 'warn', text: '無法確認登入狀態' });
         return;
       }
@@ -562,7 +564,8 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
 
   window.addEventListener('tbx:company-login', (e) => openLogin(!(e.detail && e.detail.fresh)));
   window.addEventListener('tbx:company-logout', () => { if (shell.company().unlocked) openPop(); });
-  if (!account) window.addEventListener('storage', (e) => {
+  // 別的網站分頁或外掛側邊欄（同一份 localStorage）登入、續期、登出：網站分頁與側邊欄都即時跟著變，不等定時檢查
+  window.addEventListener('storage', (e) => {
     if (e.storageArea !== storage || (e.key !== COMPANY_KEY && e.key !== null)) return;
     const current = readCompany(storage);
     if (!current) {
