@@ -33,3 +33,26 @@
 
 ## 下一步
 部署 Worker 與網站；使用者在側邊欄更新下載助手到 0.7.13 後重試公司影片下載。
+
+## 追加（2026-12-08 晚，使用者回報錯誤紀錄原文）
+- `fb_code_1`「Please reduce the amount of data … @ /fb/scheduled」：新版 Worker 已在跑，帶 attachments 連 10 則都失敗 → `readList` 最後改不帶 attachments 讀 25／10 則（類型退回看縮圖，影片可能標成相片），同一路徑 1 小時內直接不帶（執行個體記憶體）。
+- `reel_offset_412`（擠看看，128MB，`exhausted`，requestOffset 104MB、acceptedOffset 96MB、rewinds 12、offsetSource error_message）：上傳一直有前進，是每支 12 次續傳上限用完 → 上限改為 max(12, 分段數＋4)；同位置最多 2 次的限制不變。臉書為何約一半分段退回前一段仍未查明。
+- 測試：fb-manage、fb-video、fb-video-stream 62 項通過；npm test 1068／1071（3 項既有失敗）。狀態：開發分支，待使用者決定併入 main。
+
+## 追加 2（2026-12-08 晚，使用者選「B＋續傳上限」）
+- Reels 分段改依檔案大小：`reelChunk(size)`＝檔案 1/8，以 1MB 為單位，下限 8MB、上限 32MB（`MAX_CHUNK`；`/fb/video/chunk` 本來就收到 32MB）。128MB 檔由 16 段變 8 段（每段 17MB）。推論：退回發生在分段交界，交界少、退回機會少；原因仍未查明，若部署後仍有 412，下一步是每段送完先查 `bytes_transfered` 確認收下（方案 C）。
+- 續傳上限改為 max(12, 分段數×2＋4)（每個交界最多退 2 次，最壞情況也夠用）。
+- 已核對官方文件（Reels Publishing API、Resumable Upload）：沒有規定分段大小；續傳以 `status.uploading_phase.bytes_transfered` 為 offset（現行做法）。
+- 測試：fb-video、fb-video-stream、fb-manage 63 項通過；fbvideo e2e 34 項通過；npm test 1069／1072（3 項既有失敗）。
+- 列表類型判讀（碼 1）：見追加 3。
+
+## 追加 3（2026-12-09，使用者選「方案 B：D1 共享快取，60 秒」）
+- 背景：使用者回報 12/07 一次 50 則（帶 attachments）正常、12/08 起碼 1。Git 紀錄：已排程讀取欄位與 Graph v27.0 自 12/05 未變 → 推論是某則新排程貼文讓 attachments 太重（未證實）；使用者懷疑草稿分頁（`6943a9a` 曾讓進入時三支同時讀），新版只讀目前分頁可用來排除。
+- `server/fb/listcache.js`（新）：
+  - `cachedList`：`fb_list_cache(page, tab, cursor)` 存臉書原始回應（輕量欄位），60 秒內共用；過期用 `lock_until` 搶鎖（15 秒），搶不到先給舊的；臉書失敗時非刷新先給舊的、刷新照實報錯；留言狀態與 Reels 補判每次重算。
+  - `dropLists`：`/fb/post` 成功、改時間／取消／刪除、影片 finish 成功後清該粉專快照。
+  - `fillKinds`：`fb_post_kind` 有附件永久用（ok=1），沒附件或 status_type 結果暫時（ok=0，10 分鐘後重查）；`?ids=` 每 5 則，碼 1 拆單則，單則碼 1 → 讀 `status_type`（added_video→影片、added_photos→相片）＋記 `fb_code_1`（detail 含「@ 類型 <貼文 ID>」）；其他錯誤整批暫不判（看縮圖）。
+- `server/fb/manage.js`：`readList` 只剩 25→10 重試，移除 noKind；列表都走 `readTab`。路由收 `fresh=1`。
+- 前端 `tools/fbpost/manage.js`：只有按「刷新」帶 `fresh=1`；進入、背景、10 分鐘自動刷新用共享快照。
+- 測試：fb-manage 23（新增類型補查、碼 1 拆單則＋status_type、共享快照 60 秒／刷新／鎖／失敗給舊的／刪除清快照）；npm test 1071／1074（3 項既有失敗）。
+- 未驗：正式粉專 `?ids=` 能否查排程中貼文、排程貼文的 `status_type`；D1 寫入量（每次重讀 1 筆快照＋新貼文類型）。

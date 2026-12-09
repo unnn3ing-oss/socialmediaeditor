@@ -162,7 +162,8 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
       if (!auto) { loading.set(page, 'first'); L.render(); }
       let e;
       try {
-        const [d, i] = await Promise.all([fetchBatch(page, null), recIndex()]);
+        // 按「刷新」才帶 fresh：後端略過 60 秒共享快照直接讀臉書；進入、自動刷新用共享快照
+        const [d, i] = await Promise.all([fetchBatch(page, null, force && !auto), recIndex()]);
         if (gen.get(page) !== g) return;
         idx = i;
         e = { items: dedupe(d.items), next: d.next || null, batches: 1, at: Date.now(), pageNo: 0, shown: SIDE_STEP };
@@ -370,7 +371,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     return b;
   }
   const norm = (d) => (Array.isArray(d) ? { items: d, next: null } : { items: (d && d.items) || [], next: (d && d.next) || null });
-  const q = (page, after) => 'page=' + encodeURIComponent(page) + (after ? '&after=' + encodeURIComponent(after) : '');
+  const q = (page, after, fresh) => 'page=' + encodeURIComponent(page) + (after ? '&after=' + encodeURIComponent(after) : '') + (fresh ? '&fresh=1' : '');
   const total = (L) => (L.entry() ? L.entry().items.length : 0);
 
   // ===== 已排程 =====
@@ -378,8 +379,8 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     ids: { page: 'schedPage', list: 'schedList', hint: 'schedHint', pager: 'schedPager', prev: 'schedPrev', no: 'schedNo', next: 'schedNext', more: 'schedMore', end: 'schedEnd' },
     empty: '沒有排程貼文', recIndex, kindSel: 'schedKind',
     // 只顯示晚於現在的排程；已過時間的不列（沒有時間的照列，免得漏看）
-    fetchBatch: async (page, after) => {
-      const d = norm(await tb.api.call('/fb/scheduled?v=2&' + q(page, after)));
+    fetchBatch: async (page, after, fresh) => {
+      const d = norm(await tb.api.call('/fb/scheduled?v=2&' + q(page, after, fresh)));
       return { items: d.items.filter((it) => !(Number(it.at) > 0) || it.at * 1000 > Date.now()), next: d.next };
     },
     sort: (items) => [...items].sort((a, b) => byAt(a.at, b.at, $('schedSort').value)),
@@ -468,7 +469,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   const pub = makeList({
     ids: { page: 'pubPage', list: 'pubList', hint: 'pubHint', pager: 'pubPager', prev: 'pubPrev', no: 'pubNo', next: 'pubNext', more: 'pubMore', end: 'pubEnd' },
     empty: '沒有已發佈貼文', recIndex, kindSel: 'pubKind',
-    fetchBatch: async (page, after) => norm(await tb.api.call('/fb/published?' + q(page, after))),
+    fetchBatch: async (page, after, fresh) => norm(await tb.api.call('/fb/published?' + q(page, after, fresh))),
     sort: (items) => items,
     build(it, { page, pageName, idx, L }) {
       const li = rowBase(it, new Date(it.time).getTime(), pageName, it.url ? openablePreview(it) : null);
@@ -499,7 +500,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   const draft = makeList({
     ids: { page: 'draftPage', list: 'draftList', hint: 'draftHint', pager: 'draftPager', prev: 'draftPrev', no: 'draftNo', next: 'draftNext', more: 'draftMore', end: 'draftEnd' },
     empty: '沒有草稿（未發布的貼文）', recIndex, kindSel: null,
-    fetchBatch: async (page, after) => norm(await tb.api.call('/fb/drafts?' + q(page, after))),
+    fetchBatch: async (page, after, fresh) => norm(await tb.api.call('/fb/drafts?' + q(page, after, fresh))),
     sort: (items) => items,
     build(it, { pageName }) { return rowBase(it, new Date(it.time).getTime(), pageName); }
   });

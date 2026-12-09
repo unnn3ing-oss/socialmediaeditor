@@ -4,6 +4,7 @@ import { pageTokens } from './pages.js';
 import { timeOk } from './post.js';
 import { retimeTimer, cancelTimer, timerStatus } from './timer.js';
 import { setNotice } from './notices.js';
+import { cachedList, fillKinds } from './listcache.js';
 
 const toSec = (v) => (typeof v === 'number' ? v : Number.isFinite(Date.parse(v)) ? Math.floor(Date.parse(v) / 1000) : null);
 
@@ -34,22 +35,23 @@ async function commentState(env, id, sync = null, out = null) {
 
 const nextOf = (d) => (d.paging && d.paging.next && d.paging.cursors ? d.paging.cursors.after || null : null);
 
-// 類型（2026-12-01）：影片也有縮圖，只看 full_picture 會把影片標成相片 → 多讀 attachments 的 media_type。
-// 臉書不接受這個欄位（錯誤碼 100）就用原本的欄位再讀一次，類型退回看縮圖。
-const KIND_FIELD = 'attachments{media_type,type,target{id}}';
-// 每批 25 則（2026-12-08 使用者指定：新聞粉專一次 50 則出現臉書碼 1，推論是 attachments 資料量太大）；
-//   仍遇碼 1 再改 10 則重讀（翻頁游標照常），還失敗就照原錯誤回。前端一次讀一批、其餘背景慢慢讀
+// 類型（2026-12-01）：影片也有縮圖，只看 full_picture 會把影片標成相片 → 看 attachments 的 media_type。
+// 2026-12-09 改：列表本身不帶 attachments（新聞粉專 /scheduled_posts 帶了連 10 則都碼 1），類型改由 listcache.js 的 fillKinds 補
+//   （D1 永久記住，新貼文每 5 則用 ?ids= 補查）；列表快照 60 秒共用（cachedList）
+// 每批 25 則（2026-12-08 使用者指定）；仍遇碼 1 再改 10 則重讀（翻頁游標照常），還失敗就照原錯誤回
 export const LIST_LIMITS = [25, 10];
 async function readList(env, path, fields, after, token) {
   for (let i = 0; ; i++) {
-    const q = { limit: LIST_LIMITS[i], after: after || undefined };
-    try {
-      try { return await graph(env, 'GET', path, { ...q, fields: fields + ',' + KIND_FIELD }, token); }
-      catch (e) { if (!e || e.code !== 100) throw e; return await graph(env, 'GET', path, { ...q, fields }, token); }
-    } catch (e) {
-      if (!e || e.code !== 1 || i === LIST_LIMITS.length - 1) throw e;
-    }
+    try { return await graph(env, 'GET', path, { limit: LIST_LIMITS[i], after: after || undefined, fields }, token); }
+    catch (e) { if (!e || e.code !== 1 || i === LIST_LIMITS.length - 1) throw e; }
   }
+}
+// 讀一批：先看共享快照，再補類型（tab＝scheduled／published／drafts）
+async function readTab(env, page, tab, path, fields, after, token, fresh) {
+  const d = await cachedList(env, page, tab, after, fresh, () => readList(env, path, fields, after, token));
+  const data = (d && Array.isArray(d.data) ? d.data : []).map((p) => ({ ...p }));
+  await fillKinds(env, page, token, data);
+  return { ...d, data };
 }
 // Reels（2026-12-05，推論：文件沒寫 Reels 的 attachments 樣子）：type 含 reel，或 permalink 含 /reel/ → reel；
 // 其他影片再用本工具上傳紀錄（fb_video_jobs.kind）補判（refineReels）
@@ -82,8 +84,8 @@ export async function refineReels(env, items) {
 const vidOf = (p, kind) => { const v = kind === 'video' || kind === 'reel' ? videoIdOf(p) : null; return v ? { videoId: v } : {}; };
 
 // after：翻頁游標；回 { items, next }（路由依 v=2 決定要不要包起來，舊前端收陣列）
-export async function listScheduled(env, page, token, after) {
-  const d = await readList(env, '/' + page + '/scheduled_posts', 'id,message,scheduled_publish_time,full_picture,created_time', after, token);
+export async function listScheduled(env, page, token, after, fresh = false) {
+  const d = await readTab(env, page, 'scheduled', '/' + page + '/scheduled_posts', 'id,message,scheduled_publish_time,full_picture,created_time', after, token, fresh);
   const out = [];
   for (const p of d.data || []) {
     const at = toSec(p.scheduled_publish_time);
@@ -95,8 +97,8 @@ export async function listScheduled(env, page, token, after) {
   return { items: await refineReels(env, out), next: nextOf(d) };
 }
 
-export async function listPublished(env, page, token, after) {
-  const d = await readList(env, '/' + page + '/published_posts', 'id,message,created_time,full_picture,permalink_url', after, token);
+export async function listPublished(env, page, token, after, fresh = false) {
+  const d = await readTab(env, page, 'published', '/' + page + '/published_posts', 'id,message,created_time,full_picture,permalink_url', after, token, fresh);
   const items = [];
   for (const p of d.data || []) {
     const kind = kindOf(p);
@@ -107,8 +109,8 @@ export async function listPublished(env, page, token, after) {
 
 // 草稿＝粉專的未發布貼文（2026-12-08 使用者確認）：/feed 會回已發布與未發布，用 is_published 分（Graph API Page Feed 參考頁摘要；
 //   完整頁面讀不到，Meta Business Suite 存的草稿是否算在內未確認，要用真的粉專驗證）；有排程時間的屬於已排程，不列
-export async function listDrafts(env, page, token, after) {
-  const d = await readList(env, '/' + page + '/feed', 'id,message,created_time,full_picture,is_published,scheduled_publish_time', after, token);
+export async function listDrafts(env, page, token, after, fresh = false) {
+  const d = await readTab(env, page, 'drafts', '/' + page + '/feed', 'id,message,created_time,full_picture,is_published,scheduled_publish_time', after, token, fresh);
   const items = [];
   for (const p of d.data || []) {
     if (p.is_published !== false || p.scheduled_publish_time) continue;
