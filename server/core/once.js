@@ -16,20 +16,26 @@ export async function ensureOnce(db, sql) {
 }
 export const ensureSettings = (env) => ensureOnce(env.DB, SETTINGS_SQL);
 
-const caches = new WeakMap(); // db → Map<key, { at, p }>
-export function cached(db, key, ms, load, now = Date.now()) {
+// 只存「讀到的結果」，不存 Promise：Workers 的 handle_cross_request_promise_resolution（compat date 2026-10-01 起）下，
+//   別的請求 await 另一個請求建立的 Promise 會得到 "This promise was created by a request that has since ended"。
+//   代價：快取還沒填好時同時進來的請求各讀一次（讀完才共用結果）
+const caches = new WeakMap(); // db → Map<key, { at, v }>
+const gens = new WeakMap();   // db → Map<key, 世代>；forget 會加 1，讀取途中被 forget 的舊結果不寫回
+export async function cached(db, key, ms, load, now = Date.now()) {
   if (!db) return load();
-  let m = caches.get(db);
+  let m = caches.get(db), g = gens.get(db);
   if (!m) { m = new Map(); caches.set(db, m); }
+  if (!g) { g = new Map(); gens.set(db, g); }
   const hit = m.get(key);
-  if (hit && now - hit.at < ms) return hit.p;
-  const p = Promise.resolve().then(load);
-  const ent = { at: now, p };
-  m.set(key, ent);
-  p.catch(() => { if (m.get(key) === ent) m.delete(key); });
-  return p;
+  if (hit && now - hit.at < ms) return hit.v;
+  const gen = g.get(key) || 0;
+  const v = await load();   // 讀失敗直接丟出，不快取
+  if ((g.get(key) || 0) === gen) m.set(key, { at: now, v });
+  return v;
 }
 export function forget(db, key) {
-  const m = db && caches.get(db);
+  if (!db) return;
+  const m = caches.get(db), g = gens.get(db);
   if (m) m.delete(key);
+  if (g) g.set(key, (g.get(key) || 0) + 1);
 }

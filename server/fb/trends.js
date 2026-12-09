@@ -101,16 +101,16 @@ const TPE = 8 * 3600000;
 const tpe = (now) => { const d = new Date(now + TPE); return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), min: d.getUTCMinutes() }; };
 
 const mem = new WeakMap();
-function cached(env, key, ttl, now, load) {
+// 只存結果值，不存 Promise（跨請求 await 會被 Workers 拒絕，見 core/once.js）；讀失敗不留快取
+async function cached(env, key, ttl, now, load) {
   const k = env.DB || env;
   if (!mem.has(k)) mem.set(k, new Map());
   const m = mem.get(k), c = m.get(key);
-  if (c && c.exp > now) return c.p;
-  for (const [k, entry] of m) if (entry.exp <= now) m.delete(k);
-  const p = load();
-  m.set(key, { exp: now + ttl * 1000, p });
-  p.catch(() => { if (m.get(key) && m.get(key).p === p) m.delete(key); });   // 失敗不留快取
-  return p;
+  if (c && c.exp > now) return c.v;
+  for (const [k2, entry] of m) if (entry.exp <= now) m.delete(k2);
+  const v = await load();
+  m.set(key, { exp: now + ttl * 1000, v });
+  return v;
 }
 const soft = (p) => p.then((v) => v, (e) => { if (e instanceof Ga4Error && e.code === 'ga4_off') throw e; return null; });   // 輔助資料讀不到不擋整頁
 
