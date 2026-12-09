@@ -188,12 +188,16 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   if (!validUploadId(u) || !Number.isInteger(start) || start < 0) return fail(request, env, 'bad_request');
   // keep=1：這支影片有勾 Instagram → 每段順便存一份到 R2（pubvideo.js），IG 之後用 file_url 自己抓，瀏覽器不用再傳一次（不走串流，串流讀完就沒了）
   const keep = q.get('keep') === '1';
+  // 診斷（2026-12-09 查 Worker exceeded CPU time limit）：CPU 超限時 Worker 被直接中止、不會有結尾紀錄，所以收到請求就先記一行（段位置、大小、走哪條路），
+  //   Cloudflare 紀錄裡「有開頭、沒結尾」的那一筆就是超限的那段。只記上傳代號前 8 碼，不含權杖
+  const diag = { u: u.slice(0, 8), start, len: Number(request.headers.get('content-length')) || 0, keep };
+  console.log('fb video chunk in', JSON.stringify(diag));
   // 實驗功能「影片串流上傳」：有開、上傳的人適用、Content-Length 合理才串流；不能串流（回 null）照現行做法
   const len = Number(request.headers.get('content-length'));
   if (!keep && request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid)) {
     const t0 = Date.now();
     const r = await receiveChunkStream(env, request, u, start, len);
-    if (r) return vout(request, env, r.error ? r : { ...r, ms: { fwd: Date.now() - t0, stream: true } });
+    if (r) { console.log('fb video chunk out', JSON.stringify({ ...diag, path: 'stream', ms: Date.now() - t0 })); return vout(request, env, r.error ? r : { ...r, ms: { fwd: Date.now() - t0, stream: true } }); }
   }
   // 計時（前端顯示「傳到伺服器／轉給臉書」）：read＝讀完這段本文、fwd＝轉給臉書與更新狀態
   const t0 = Date.now();
@@ -203,6 +207,7 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   const t1 = Date.now();
   const r = await receiveChunk(env, u, start, buf);
   if (keep && !r.error) await keepChunk(env, u, start, buf).catch(() => false);   // 只存有影片工作的段；存失敗不影響臉書，IG 會改回瀏覽器分段
+  console.log('fb video chunk out', JSON.stringify({ ...diag, path: 'buffer', read: t1 - t0, fwd: Date.now() - t1 }));
   return vout(request, env, r.error ? r : { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } });
 }, 'vpost');
 route('POST', /^\/fb\/video\/cover$/, async (request, env) => {
