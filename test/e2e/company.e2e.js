@@ -59,6 +59,7 @@ async function open(vp = { width: 1280, height: 820 }) {
     }
     if (p === '/auth/status') {
       const id = who();
+      if (api.statusCode === 503) return fail('busy', '伺服器暫時忙碌', 503);
       if (api.statusCode === 401 || !id) return fail('unauthorized', 'x', 401);
       return r.fulfill({ headers: CORS, json: { ok: true, data: { company: true, exp, staff: { id, name: staff[id].name, group: staff[id].group, level: staff[id].level }, manage: staff[id].level === 'sys' } } });
     }
@@ -294,6 +295,23 @@ test('expiry pops login and keeps pane', async () => {
   assert.equal(await page.frameLocator('.pane[data-tool=secret] iframe').locator('#t').inputValue(), '機密內容');
   assert.equal(await page.getAttribute('.pane[data-tool=secret] iframe', 'data-created'), created);
   assert.equal(await page.locator('#toolbar button[data-tool=secret]').count(), 1);
+});
+
+test('後端暫時忙碌（busy 503）：保留憑證、不彈登入視窗，恢復後仍是登入狀態', async () => {
+  const { page, api } = await open();
+  await unlock(page);
+  await page.waitForFunction(() => window.tbxShell.company().unlocked && localStorage.getItem('tbx.company'));
+  const tokenOf = () => page.evaluate(() => JSON.parse(localStorage.getItem('tbx.company') || 'null')?.token || null);
+  const before = await tokenOf();
+  assert.ok(before, '登入後有憑證');
+  api.statusCode = 503;
+  await page.evaluate(() => window.tbxShell.__checkCompany());
+  assert.equal(await page.locator('#company-dialog[open]').count(), 0, '不彈登入視窗');
+  assert.equal(await tokenOf(), before, '憑證沒被清掉');
+  assert.equal(await page.evaluate(() => window.tbxShell.company().unlocked), true, '仍是已登入');
+  api.statusCode = 200;
+  await page.evaluate(() => window.tbxShell.__checkCompany());
+  assert.equal(await page.evaluate(() => window.tbxShell.company().unlocked), true);
 });
 
 test('cancel keeps locked', async () => {
