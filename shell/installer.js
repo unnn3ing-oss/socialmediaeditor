@@ -112,9 +112,13 @@ function Install-Host($report) {
         $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmdLine)
         $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -WindowStyle Hidden -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
         $null = $p.Handle   # 先拿著 handle，結束後才讀得到 ExitCode
+        $shown = 0
         while (-not $p.HasExited) {
             Start-Sleep -Milliseconds 300
             $marks = [regex]::Matches((Read-Shared $outF), '(?m)^==> (.+?)\s*$')
+            # 文字模式（沒有視窗）也要看得到進度：新出現的步驟印一行
+            for ($k = $shown; $k -lt $marks.Count; $k++) { Write-Host ('    ' + $marks[$k].Groups[1].Value) }
+            $shown = $marks.Count
             if ($marks.Count -gt 0) {
                 $last = $marks[$marks.Count - 1].Groups[1].Value
                 if ($last.Length -gt 22) { $last = $last.Substring(0, 22) + '…' }
