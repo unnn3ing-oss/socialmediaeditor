@@ -34,9 +34,16 @@
 - `fbpost.e2e.js`：第 2、3 則留言（標題現為「第二則」）、警語留言（`#warnBtn` 刻意隱藏）、側邊欄「＋ 新增發文」高 34≠38、幫直出（多圖）沿用原圖預設 false、「照片」框加多張（只有「套版」）、多圖發多個粉專（「圖片」不可點）、側邊欄與電腦版不分步（圖片按鈕高度差 48）
 - 建議：逐項確認現行行為是設計而非 bug，再改測試。
 
-## 4. 新發現：排程發布列表影片／相片全被標成相片（2026-12-09 使用者部署後回報，尚未處理）
-- 碼 1 已不再出現（與草稿無關、`fb_code_1` 無紀錄），但「已排程」裡影片也被標成相片。
-- 推論（未證實）：排程中的貼文讀不到 `status_type`，類型判斷落到預設的相片。要先查 Graph API 官方文件與現行判斷程式，再提最小修正。
+## 4. 排程發布列表影片／相片全被標成相片 — 已加備援與診斷，待部署後看證據
+- 症狀（使用者部署後回報）：碼 1 已不再出現，但「已排程」裡影片也被標成相片。
+- 已確認的事實：`server/fb/listcache.js` 原本只在補查遇**碼 1** 時才改讀 `status_type`；碼 1 不再出現後，這個備援根本不會跑。附件若查得到但是空的，`kindOf` 就退回「有縮圖＝相片」。
+- 官方文件（2026-12-09，Graph API v27.0 Page `scheduled_posts`、PagePost 參考頁）：`/scheduled_posts` 回 PagePost 清單；`attachments` 是 **edge**，頁面沒寫排程貼文與附件的關係；`status_type` 讀取時只寫「Description of the type of a status update」，**沒有列出 enum 值**；沒有任何欄位或 edge 明載可區分排程影片與相片。結論：文件判不出來，只能實測。
+- 推論（**未證實**）：排程中的貼文讀不到 `attachments`。
+- 已做（commit 在開發分支）：`fillEmptyByStatus`——`?ids=` 查得到但附件空的貼文，逐則再讀 `fields=status_type`（`added_video`→影片、`added_photos`→相片）；仍判不出來的把當時看到的值記進錯誤紀錄 `fb_kind_empty`（每批最多 3 則，格式「attachments 空、status_type=… @ 類型 <貼文 ID>」）。status_type 補判的結果只算暫時（10 分鐘後再查），因為它是否可靠還沒證實。
+- 部署後怎麼判讀：
+  - 影片變對了 → 推論成立。
+  - 仍全是相片、且管理頁有 `fb_kind_empty` → 看 detail 的 status_type 值（`（讀不到）` 代表排程貼文讀不到該欄位；其他值要補進 `STATUS_MEDIA`）。
+  - 仍全是相片、**沒有** `fb_kind_empty` → 附件有回來但 `media_type` 被判成相片（假說 2），要貼一則影片的 attachments 原始內容再查。
 - Reels 412：使用者尚未測。
 
 ## 驗證基準（2026-12-09）
