@@ -94,6 +94,8 @@ jobs:
         working-directory: tools/ytdl
     steps:
       - name: 不讓 git 轉換換行（由 .gitattributes 決定）
+        # checkout 之前 tools/ytdl 還不存在，預設的 working-directory 會讓這一步連 bash 都啟動不了
+        working-directory: .
         run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
