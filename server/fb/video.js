@@ -5,6 +5,7 @@
 //   「影片傳完」＋「使用者按送出」兩個都成立才 finish（誰後到誰觸發；用 D1 搶 finishing 狀態，不會 finish 兩次）。
 //   發布方式：立即／排程／草稿（橫式 unpublished_content_type=DRAFT、Reels video_state=DRAFT；不排留言）／
 //   橫式可加多文：確認原影片發布後，由計時器允許多文並發到各目標粉專；目標不排留言。
+import { dropLists } from './listcache.js';
 import { zhError } from './errzh.js';
 import { graph, graphVideo, GraphError } from './graph.js';
 import { pageTokens } from './pages.js';
@@ -408,6 +409,7 @@ export async function finishReady(env, uploadId, who) {
       continue;
     }
     await update(env, r, { state: draft ? 'draft' : at !== null ? 'scheduled' : 'processing', error: '' });
+    await dropLists(env, r.page);   // 排程發布列表的共享快照（listcache.js）：清掉，大家下次讀到最新
     await applyCover(env, r, t.token);
     let comments = [];
     try { comments = draft ? [] : JSON.parse(r.comments || '[]'); } catch { comments = []; }

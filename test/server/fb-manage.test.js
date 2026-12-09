@@ -44,24 +44,56 @@ test('已排程列表：欄位對應、縮圖、留言狀態', async (t) => {
   assert.equal(q.access_token, 'PT111');
 });
 
-test('列表類型：attachments 的 media_type 判斷影片／相片，影片有縮圖也不算相片；臉書不收欄位（100）退回原欄位', async (t) => {
+test('列表類型：列表不帶 attachments，改用 ?ids= 每 5 則補查並記在 D1；影片有縮圖也不算相片；查不到看縮圖', async (t) => {
   const at = nowSec() + 3600;
-  const { f, call } = await setup(t, {
-    'GET /111/scheduled_posts': () => ({ data: [
-      { id: 'v', scheduled_publish_time: at, full_picture: 'https://cdn/v.jpg', attachments: { data: [{ media_type: 'video', type: 'video_inline' }] } },
-      { id: 'a', scheduled_publish_time: at, full_picture: 'https://cdn/a.jpg', attachments: { data: [{ media_type: 'album' }] } },
-      { id: 'p', scheduled_publish_time: at, full_picture: 'https://cdn/p.jpg' },
-      { id: 't', scheduled_publish_time: at }
-    ] }),
-    'GET /111/published_posts': (c) => (/attachments/.test(c.query.fields) ? new Response(JSON.stringify({ error: { code: 100, message: 'bad field' } }), { status: 400 }) : { data: [{ id: 'x', full_picture: 'https://cdn/x.jpg' }] })
+  const ATT = { '111_1': { media_type: 'video', type: 'video_inline', target: { id: '901' } }, '111_2': { media_type: 'album' }, '111_6': { media_type: 'photo' } };
+  const { f, call, env } = await setup(t, {
+    'GET /111/scheduled_posts': () => ({ data: [1, 2, 3, 4, 5, 6].map((n) => ({ id: '111_' + n, scheduled_publish_time: at, ...(n === 4 ? {} : { full_picture: 'https://cdn/' + n + '.jpg' }) })) }),
+    'GET /': (c) => Object.fromEntries(c.query.ids.split(',').map((id) => [id, { id, ...(ATT[id] ? { attachments: { data: [ATT[id]] } } : {}) }]))
   });
   const r = await call('/fb/scheduled?page=111');
-  assert.deepEqual(r.body.data.map((x) => x.kind), ['video', 'photo', 'photo', 'text']);
-  assert.match(f.calls.find((c) => c.path === '/111/scheduled_posts').query.fields, /attachments\{media_type/);
+  assert.deepEqual(r.body.data.map((x) => x.kind), ['video', 'photo', 'photo', 'text', 'photo', 'photo']);
+  assert.equal(r.body.data[0].videoId, '901');
+  assert.doesNotMatch(f.calls.find((c) => c.path === '/111/scheduled_posts').query.fields, /attachments/, '列表本身不帶 attachments');
+  const look = () => f.calls.filter((c) => c.path === '/');
+  assert.deepEqual(look().map((c) => c.query.ids), ['111_1,111_2,111_3,111_4,111_5', '111_6']);
+  assert.match(look()[0].query.fields, /attachments\{media_type,type,target\{id\}\}/);
+  // 有附件的永久記住；沒附件的（3、4、5）10 分鐘內也不重查
+  const rows = env.DB.raw.prepare('SELECT id, ok FROM fb_post_kind ORDER BY id').all().map((x) => [x.id, x.ok]);
+  assert.deepEqual(rows, [['111_1', 1], ['111_2', 1], ['111_3', 0], ['111_4', 0], ['111_5', 0], ['111_6', 1]]);
+  const r2 = await call('/fb/scheduled?page=111&fresh=1');
+  assert.deepEqual(r2.body.data.map((x) => x.kind), ['video', 'photo', 'photo', 'text', 'photo', 'photo']);
+  assert.equal(look().length, 2, '類型已記住：不再查臉書');
+});
+
+test('列表類型：補查遇碼 1 拆成單則；單則仍碼 1 改讀 status_type，並把貼文 ID 記到錯誤紀錄', async (t) => {
+  const { gErr } = require('../helpers/fake-fb.js');
+  const at = nowSec() + 3600;
+  const { f, call, env } = await setup(t, {
+    'GET /111/scheduled_posts': () => ({ data: [1, 2, 3].map((n) => ({ id: '111_' + n, scheduled_publish_time: at, full_picture: 'https://cdn/x.jpg' })) }),
+    'GET /': (c) => (c.query.ids.includes('111_2') ? gErr(1, 500, "Please reduce the amount of data you're asking for, then retry your request")
+      : Object.fromEntries(c.query.ids.split(',').map((id) => [id, { id, attachments: { data: [{ media_type: 'photo' }] } }]))),
+    'GET /111_2': () => ({ id: '111_2', status_type: 'added_video' })
+  });
+  const r = await call('/fb/scheduled?page=111');
+  assert.deepEqual(r.body.data.map((x) => x.kind), ['photo', 'video', 'photo']);
+  assert.deepEqual(f.calls.filter((c) => c.path === '/').map((c) => c.query.ids), ['111_1,111_2,111_3', '111_1', '111_2', '111_3']);
+  assert.equal(f.calls.find((c) => c.path === '/111_2').query.fields, 'status_type');
+  const log = env.DB.raw.prepare("SELECT page, detail FROM logs WHERE code = 'fb_code_1'").get();
+  assert.equal(log.page, '111');
+  assert.match(log.detail, /reduce the amount of data.*@ 類型 111_2/);
+  assert.equal(env.DB.raw.prepare("SELECT ok FROM fb_post_kind WHERE id = '111_2'").get().ok, 0, 'status_type 只算暫時，10 分鐘後再查');
+});
+
+test('已發佈列表：permalink 含 /reel/ 照舊判 Reels；補查失敗（非碼 1）整批先看縮圖', async (t) => {
+  const { gErr } = require('../helpers/fake-fb.js');
+  const { call } = await setup(t, {
+    'GET /111/published_posts': () => ({ data: [{ id: '111_1', full_picture: 'https://cdn/x.jpg' }, { id: '111_2', permalink_url: 'https://www.facebook.com/reel/77', full_picture: 'https://cdn/r.jpg' }] }),
+    'GET /': () => gErr(100, 400, 'bad field')
+  });
   const p = await call('/fb/published?page=111');
   assert.equal(p.status, 200);
-  assert.equal(p.body.data.items ? p.body.data.items[0].kind : p.body.data[0].kind, 'photo', '退回原欄位：有縮圖＝相片');
-  assert.equal(f.calls.filter((c) => c.path === '/111/published_posts').length, 2);
+  assert.deepEqual(p.body.data.items.map((x) => x.kind), ['photo', 'reel']);
 });
 
 test('已排程列表：v=2 回 {items,next}、帶 after、limit 25；舊前端不帶 v 仍回陣列', async (t) => {
@@ -321,7 +353,6 @@ test('草稿：讀 /feed，只列 is_published=false 且沒有排程時間的貼
 test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗才回錯誤並記英文原文', async (t) => {
   const { gErr } = require('../helpers/fake-fb.js');
   let okAt = 10;
-  (await import('../../server/fb/manage.js'))._resetNoKind();
   const { f, call, env } = await setup(t, {
     'GET /111/scheduled_posts': (c) => (Number(c.query.limit) > okAt ? gErr(1, 500, 'Please reduce the amount of data you\'re asking for, then retry your request') : { data: [{ id: '111_1', message: 'm', scheduled_publish_time: 1900000000 }] })
   });
@@ -330,29 +361,47 @@ test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗
   assert.equal(r.body.data.items.length, 1);
   assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit)), ['25', '10']);
   okAt = 0;
-  const bad = await call('/fb/scheduled?page=111&v=2');
-  assert.equal(bad.body.code, 'fb_error');
-  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10', '25', '10'], '帶類型與不帶類型各試 25、10 則');
-  (await import('../../server/fb/manage.js'))._resetNoKind();
-  {
-    const row = env.DB.raw.prepare("SELECT detail FROM logs WHERE code = 'fb_code_1'").get();
-    assert.match(row.detail, /reduce the amount of data.*@ \/fb\/scheduled/);
-  }
+  const bad = await call('/fb/scheduled?page=111&v=2&fresh=1');
+  assert.equal(bad.body.code, 'fb_error', '按刷新：照實回錯誤，不拿舊快照');
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10']);
+  const row = env.DB.raw.prepare("SELECT detail FROM logs WHERE code = 'fb_code_1'").get();
+  assert.match(row.detail, /reduce the amount of data.*@ \/fb\/scheduled/);
 });
 
-test('已排程列表：帶類型連 10 則都碼 1 → 不帶 attachments 再讀（類型看縮圖），之後 1 小時直接不帶', async (t) => {
+test('共享快照：60 秒內共用、刷新（fresh）重讀、過期搶不到鎖先給舊的、臉書失敗先給舊的、刪除後清掉', async (t) => {
   const { gErr } = require('../helpers/fake-fb.js');
-  (await import('../../server/fb/manage.js'))._resetNoKind();
-  const { f, call } = await setup(t, {
-    'GET /111/scheduled_posts': (c) => (/attachments/.test(c.query.fields) ? gErr(1, 500, "Please reduce the amount of data you're asking for, then retry your request")
-      : { data: [{ id: '111_1', message: 'm', scheduled_publish_time: 1900000000, full_picture: 'https://x/p.jpg' }] })
+  let fail = false, n = 0;
+  const { f, call, env } = await setup(t, {
+    'GET /111/scheduled_posts': () => (fail ? gErr(2, 500, 'temp') : { data: [{ id: '111_' + (++n), message: 'm', scheduled_publish_time: 1900000000 }] }),
+    'GET /': (c) => Object.fromEntries(c.query.ids.split(',').map((id) => [id, { id }])),
+    'DELETE /111_9': () => ({ success: true })
   });
-  const r = await call('/fb/scheduled?page=111&v=2');
-  assert.equal(r.status, 200);
-  assert.equal(r.body.data.items[0].kind, 'photo');
-  const calls = () => f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit) + (/attachments/.test(c.query.fields) ? '+k' : ''));
-  assert.deepEqual(calls(), ['25+k', '10+k', '25']);
-  await call('/fb/scheduled?page=111&v=2');
-  assert.deepEqual(calls().slice(3), ['25'], '記住：直接不帶 attachments');
-  (await import('../../server/fb/manage.js'))._resetNoKind();
+  const list = () => f.calls.filter((c) => c.path === '/111/scheduled_posts').length;
+  const ids = async (qs = '') => (await call('/fb/scheduled?page=111&v=2' + qs)).body.data.items.map((x) => x.id);
+  assert.deepEqual(await ids(), ['111_1']);
+  assert.deepEqual(await ids(), ['111_1'], '60 秒內：別人讀到同一份');
+  assert.equal(list(), 1);
+  assert.deepEqual(await ids('&fresh=1'), ['111_2'], '按刷新：重讀臉書');
+  assert.equal(list(), 2);
+  const db = env.DB.raw;
+  // 過期但別人正在重讀（鎖還在）→ 先給舊的，不打臉書
+  db.prepare("UPDATE fb_list_cache SET at = ?, lock_until = ? WHERE page = '111'").run(Date.now() - 61000, Date.now() + 10000);
+  assert.deepEqual(await ids(), ['111_2']);
+  assert.equal(list(), 2);
+  // 過期、沒人在讀 → 這個人重讀
+  db.prepare("UPDATE fb_list_cache SET lock_until = 0").run();
+  assert.deepEqual(await ids(), ['111_3']);
+  assert.equal(list(), 3);
+  // 過期且臉書暫時失敗 → 先給舊的；刷新則照實報錯
+  db.prepare("UPDATE fb_list_cache SET at = ?").run(Date.now() - 61000);
+  fail = true;
+  assert.deepEqual(await ids(), ['111_3']);
+  assert.equal((await call('/fb/scheduled?page=111&v=2&fresh=1')).body.code, 'fb_error');
+  fail = false;
+  // 本工具刪除 → 清掉這個粉專的快照，下次一定重讀
+  db.prepare("UPDATE fb_list_cache SET at = ?, lock_until = 0").run(Date.now());
+  const del = await call('/fb/posts/111_9/delete', { method: 'POST', body: JSON.stringify({ page: '111' }) });
+  assert.equal(del.status, 200);
+  assert.equal(db.prepare("SELECT COUNT(*) AS c FROM fb_list_cache WHERE page = '111'").get().c, 0);
+  assert.deepEqual(await ids(), ['111_' + n]);
 });

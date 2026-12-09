@@ -18,6 +18,7 @@ import { ensureStaff } from '../core/staff.js';
 import { listBackgrounds, findBackground } from './bgpresets.js';
 import { adminState as bgAdminState, parseImport as bgParseImport, importDiff as bgImportDiff, importApply as bgImportApply, updateOne as bgUpdate, setRandom as bgSetRandom, deleteOne as bgDelete, fetchBatch as bgFetchBatch, readImage as bgReadImage, ID_RE as BG_ID_RE, MAX_NAME as BG_MAX_NAME } from './bgstore.js';
 import { pageToken, listScheduled, listPublished, listDrafts, reschedule, removePost, timeOk } from './manage.js';
+import { dropLists } from './listcache.js';
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
 import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, saveCover, MAX_COVER } from './video.js';
@@ -95,6 +96,7 @@ route('POST', /^\/fb\/post$/, async (request, env, ctx, m, me) => {
   if (!form) return fail(request, env, 'bad_request');
   if (form.bg && !(await findBackground(env, form.bg))) return fail(request, env, 'bad_request');
   const results = await createPosts(env, form, me.who);
+  for (const page of new Set(results.filter((r) => r.ok).map((r) => r.page))) await dropLists(env, page);
   for (const r of results) {
     if (r.ok && !r.dup) await audit(env, me.who, r.scheduled ? 'schedule' : 'publish', r.page, r.postId || '', [r.scheduled && r.at ? 'at=' + r.at : '', form.kind ? 'kind=' + form.kind : ''].filter(Boolean).join(' '));
   }
@@ -107,7 +109,7 @@ route('GET', /^\/fb\/scheduled$/, async (request, env) => {
   const after = q.get('after') || '';
   const token = await pageToken(env, page);
   if (!token || after.length > 4000 || !/^[A-Za-z0-9_\-=%]*$/.test(after)) return fail(request, env, 'bad_request');
-  const r = await listScheduled(env, page, token, after);
+  const r = await listScheduled(env, page, token, after, q.get('fresh') === '1');
   return ok(request, env, q.get('v') === '2' ? r : r.items);   // 沒帶 v=2＝舊前端，照舊回陣列
 }, 'view');
 route('GET', /^\/fb\/published$/, async (request, env) => {
@@ -117,7 +119,7 @@ route('GET', /^\/fb\/published$/, async (request, env) => {
   const token = await pageToken(env, page);
   // 臉書翻頁游標長度不固定（可能超過 500 字）：放寬到 4000，只收游標會用到的字元
   if (!token || after.length > 4000 || !/^[A-Za-z0-9_\-=%]*$/.test(after)) return fail(request, env, 'bad_request');
-  return ok(request, env, await listPublished(env, page, token, after));
+  return ok(request, env, await listPublished(env, page, token, after, q.get('fresh') === '1'));
 }, 'view');
 route('GET', /^\/fb\/drafts$/, async (request, env) => {
   const q = new URL(request.url).searchParams;
@@ -125,7 +127,7 @@ route('GET', /^\/fb\/drafts$/, async (request, env) => {
   const after = q.get('after') || '';
   const token = await pageToken(env, page);
   if (!token || after.length > 4000 || !/^[A-Za-z0-9_\-=%]*$/.test(after)) return fail(request, env, 'bad_request');
-  return ok(request, env, await listDrafts(env, page, token, after));
+  return ok(request, env, await listDrafts(env, page, token, after, q.get('fresh') === '1'));
 }, 'view');
 route('POST', /^\/fb\/posts\/(\d{1,30}(?:_\d{1,30})?)\/(reschedule|cancel|delete)$/, async (request, env, ctx, m, me) => {
   const body = await readJsonBody(request, 4096);
@@ -142,6 +144,7 @@ route('POST', /^\/fb\/posts\/(\d{1,30}(?:_\d{1,30})?)\/(reschedule|cancel|delete
     await removePost(env, m[1], token);
     await audit(env, me.who, 'delete', body.page, m[1]);
   }
+  await dropLists(env, body.page);
   return ok(request, env, { ok: true });
 }, 'view');
 
