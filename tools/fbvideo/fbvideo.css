@@ -149,7 +149,8 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.ed .pg-mode, .ed .pg-dt {
+.pg-dt { display: inline-flex; flex-wrap: wrap; gap: var(--space-micro); }
+.ed .pg-mode, .ed .pg-dt input {
   max-inline-size: 100%;
   inline-size: auto;
   min-block-size: 36px;
@@ -160,6 +161,8 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
   color: var(--text);
   font: 500 var(--fs-base) var(--font);
 }
+.ed .pg-dt .dt-time { inline-size: 5.5em; text-align: center; }
+.ed .pg-dt .dt-time[aria-invalid] { border-color: var(--danger); }
 .pg-cross-panel { border-block-start: 1px solid var(--line); margin-block-start: var(--space-tight); padding-block-start: var(--space-tight); }
 .pg-cross-label { color: var(--muted); font-size: var(--fs-sm); font-weight: 550; }
 .pg-cross label {
@@ -268,7 +271,7 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
   .vq-name { -webkit-line-clamp: 1; font-size: 13px; }
   .vq-side { flex-direction: row; justify-content: space-between; padding: 0 4px; }
   .seg button { height: 44px; }
-  .pg, .pg-cross label, .ed .pg-mode, .ed .pg-dt { min-block-size: 44px; }
+  .pg, .pg-cross label, .ed .pg-mode, .ed .pg-dt input { min-block-size: 44px; }
 }
 .tag-add-btn, .apply-all, .cm-add { white-space: nowrap; flex: none; }
 

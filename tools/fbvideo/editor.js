@@ -1,6 +1,7 @@
 // 每支影片一個內容區（從 <template> 複製；切換影片只隱藏，內容保留）
 // 由上而下：上傳狀態、類型、影片標題、影片內文、標籤（按鈕＋自訂）、授權、發布粉專（各自立即／排程）、留言、RD SLUG
 import * as fx from '../../ui/fx.js';
+import { createDateTime } from '../../ui/datetime.js';
 import { createWarnPicker } from '../../ui/warnings.js';
 import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, relayout, stripLead, stripEmptyLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
 import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators, igJobs } from './ig.js';
@@ -202,10 +203,10 @@ export function createEditor(v, ctx) {
       const initialMode = defaultMode(p);
       mode.value = initialMode;
       when.append(mode);
-      const schedule = document.createElement('label');
+      const schedule = document.createElement('div'); schedule.setAttribute('role', 'group'); schedule.setAttribute('aria-label', p.short + '排程時間');
       schedule.className = 'pg-choice'; schedule.textContent = '排程時間'; schedule.hidden = true;
-      const dt = document.createElement('input'); dt.type = 'datetime-local'; dt.className = 'pg-dt'; dt.setAttribute('aria-label', p.short + '排程時間');
-      schedule.append(dt);
+      const dt = createDateTime({ label: p.short + '排程', className: 'pg-dt' });   // 日期、時間兩欄；dt.value 仍是 'YYYY-MM-DDTHH:mm'
+      schedule.append(dt.el);
       controls.append(when, schedule);
       panel.append(heading, controls);
 

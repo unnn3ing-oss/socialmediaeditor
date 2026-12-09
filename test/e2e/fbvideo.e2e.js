@@ -1063,6 +1063,36 @@ test('Instagram：分段遇到伺服器忙碌自動重試；失敗後「重新�
   await page.close();
 });
 
+test('排程時間：日期與時間兩欄；時間打 4 碼自動補冒號、↑↓ 10 分、不合法標紅且不能送出', async () => {
+  const { page, errors } = await newPage();
+  try {
+    await page.setInputFiles('#fileIn', file('橫式.mp4', 'wide'));
+    await pickPage(page, '111');
+    const s = await openPageSettings(page, '111');
+    await s.locator('.pg-mode').selectOption('sched');
+    const date = s.locator('.pg-dt .dt-date'), time = s.locator('.pg-dt .dt-time');
+    assert.equal(await s.locator('.pg-dt input[type=datetime-local]').count(), 0, '不再用 datetime-local');
+    assert.match(await date.inputValue(), /^\d{4}-\d{2}-\d{2}$/, '預設日期');
+    assert.match(await time.inputValue(), /^\d{2}:\d{2}$/, '預設時間');
+    await time.fill('2130');
+    assert.equal(await time.inputValue(), '21:30', '4 碼自動補冒號');
+    if (SHOT) { await s.screenshot({ path: path.join(SHOT, 'fbvideo-sched-pair.png') }); }
+    await time.press('ArrowUp');
+    assert.equal(await time.inputValue(), '21:40');
+    await time.press('ArrowDown'); await time.press('ArrowDown');
+    assert.equal(await time.inputValue(), '21:20');
+    await time.fill('930'); await time.blur();
+    assert.equal(await time.inputValue(), '09:30', '離開欄位補零');
+    await time.fill('2575'); await time.blur();
+    assert.equal(await time.getAttribute('aria-invalid'), '');
+    await page.waitForSelector('#stText:has-text("上傳完成")');
+    await page.fill(ED + ' .msg', '內文\n【標題】');
+    await page.click('#sendBtn');
+    assert.match(await page.textContent('#toast'), /請選排程時間/);
+  } finally { await page.close(); }
+  assert.deepEqual(errors, []);
+});
+
 test('Instagram：全套用只帶立即／排程（草稿跳過）；排程超過 23 小時擋', async () => {
   const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
   await page.waitForSelector('#app:not([hidden])');
@@ -1080,7 +1110,8 @@ test('Instagram：全套用只帶立即／排程（草稿跳過）；排程超�
   // 排程超過 23 小時
   await ig.locator('.pg-mode').selectOption('sched');
   const far = new Date(Date.now() + 30 * 3600 * 1000); const pad = (n) => String(n).padStart(2, '0');
-  await ig.locator('.pg-dt').fill(`${far.getFullYear()}-${pad(far.getMonth() + 1)}-${pad(far.getDate())}T${pad(far.getHours())}:${pad(far.getMinutes())}`);
+  await ig.locator('.pg-dt .dt-date').fill(`${far.getFullYear()}-${pad(far.getMonth() + 1)}-${pad(far.getDate())}`);
+  await ig.locator('.pg-dt .dt-time').fill(`${pad(far.getHours())}${pad(far.getMinutes())}`);   // 打 4 碼
   await page.fill(ED + ' .msg', '內文\n【標題】');
   await page.click('#sendBtn');
   await until(async () => (await page.textContent('#toast')).includes('23 小時'));
