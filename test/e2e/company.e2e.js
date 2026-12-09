@@ -135,6 +135,23 @@ test('側邊欄外殼已開啟時，網站登入、切換帳號及登出會立�
   } finally { await page.context().close(); }
 });
 
+test('兩個網站分頁（或網站與側邊欄）共用登入：一邊登出、登入，另一邊網站分頁即時跟著變', async () => {
+  const { page } = await open();
+  try {
+    await unlock(page);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await other.waitForFunction(() => typeof window.tbxShell?.__checkCompany === 'function' && window.tbxShell.company().unlocked);
+    // 一邊登出（側邊欄或別的分頁清掉憑證）：另一邊立刻鎖上，不彈登入框、不等 10 分鐘的定時檢查
+    await page.evaluate(() => localStorage.removeItem('tbx.company'));
+    await other.waitForFunction(() => !window.tbxShell.company().unlocked);
+    assert.equal(await other.locator('#company-dialog').evaluate((d) => d.open), false);
+    // 一邊登入：另一邊確認後解鎖
+    await page.evaluate(() => localStorage.setItem('tbx.company', JSON.stringify({ token: 'stf-A123', exp: Math.floor(Date.now() / 1000) + 86400, staff: { id: 'A123' } })));
+    await other.waitForFunction(() => window.tbxShell.company().unlocked);
+  } finally { await page.context().close(); }
+});
+
 test('登入：員工編號 → 下一步 → 密碼；右上角「公司模式 名字」；記住員工編號，下次直接到密碼', async () => {
   const { page, api } = await open();
   await page.click('#company-btn');

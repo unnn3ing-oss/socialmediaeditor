@@ -564,7 +564,8 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
 
   window.addEventListener('tbx:company-login', (e) => openLogin(!(e.detail && e.detail.fresh)));
   window.addEventListener('tbx:company-logout', () => { if (shell.company().unlocked) openPop(); });
-  if (!account) window.addEventListener('storage', (e) => {
+  // 別的網站分頁或外掛側邊欄（同一份 localStorage）登入、續期、登出：網站分頁與側邊欄都即時跟著變，不等定時檢查
+  window.addEventListener('storage', (e) => {
     if (e.storageArea !== storage || (e.key !== COMPANY_KEY && e.key !== null)) return;
     const current = readCompany(storage);
     if (!current) {
