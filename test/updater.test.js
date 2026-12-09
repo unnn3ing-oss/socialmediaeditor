@@ -250,3 +250,117 @@ test('sidepanel 更新：等 Chrome 給資料夾權限時顯示等待彈窗；�
     assert.match(await page.textContent('#upStatus'), /已取消/);
   } finally { await browser.close(); }
 });
+
+// ---- 側邊欄「全部更新」：外掛 + YT 下載助手 ----
+async function helperPage(browser, helper) {
+  const page = await browser.newPage();
+  await page.addInitScript((h) => {
+    window.__ops = []; window.__reloaded = 0;
+    window.chrome = {
+      runtime: {
+        id: 'self', getManifest: () => ({ version: '3.73', name: '小編工具箱' }), getURL: (p) => 'local://' + p, reload() { window.__reloaded++; },
+        sendMessage(msg, cb) {
+          window.__ops.push(msg.op);
+          let r = h[msg.op];
+          if (r && r.seq) { r = r.seq[Math.min((window.__seq = window.__seq || {})[msg.op] = ((window.__seq[msg.op] ?? -1) + 1), r.seq.length - 1)]; }
+          Promise.resolve(r).then((x) => cb && cb(x));
+        },
+      },
+      tabs: { create: () => {} },
+      action: { setBadgeText: () => Promise.resolve(), setBadgeBackgroundColor: () => Promise.resolve() },
+      storage: { local: { get: async () => ({}), set: async () => {} } },
+    };
+    window.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+    try { localStorage.setItem('tbx-sp-offered', 'abc'); } catch (e) { /* file:// */ }
+  }, helper);
+  await page.goto('file://' + path.join(ROOT, 'extension/core/sidepanel.html'));
+  await page.waitForFunction(() => document.getElementById('updateCard').getAttribute('aria-busy') === 'false');
+  return page;
+}
+const STUB_EXT_UPDATE = () => {
+  Updater.checkLatest = async () => ({ hasUpdate: true, sha: 'abc', date: '2026-11-19T00:00:00Z', message: 'm', version: '3.80', localVersion: '3.73', changed: [{ path: 'a.js', sha: 'x' }], notes: [] });
+  Updater.hasSavedFolder = async () => true;
+  Updater.getFolder = async () => ({ name: 'dir' });
+  Updater.apply = async (dir, info, onProgress) => { onProgress('下載 1/1'); };
+};
+
+test('sidepanel 更新卡：下載助手未安裝顯示「未安裝」與前往連結；只有外掛有更新時按鈕是「更新到最新版」', async () => {
+  const browser = await launch();
+  try {
+    const page = await helperPage(browser, { 'ytdl.get_status': { ok: true, data: { state: 'not_installed' } } });
+    await page.click('#tabInfo');
+    await page.evaluate(STUB_EXT_UPDATE);
+    await page.click('#upCheckBtn');
+    await page.waitForSelector('#upApplyBtn:not([hidden])');
+    assert.equal(await page.textContent('#ytVer2'), '未安裝');
+    assert.match(await page.textContent('#ytHint'), /只要裝一次/);
+    assert.equal(await page.textContent('#upApplyBtn'), '更新到最新版');
+    await page.click('#ytHint .up-link');
+    assert.equal(await page.getAttribute('#tabYtdl', 'aria-selected'), 'true');
+  } finally { await browser.close(); }
+});
+
+test('sidepanel 更新卡：兩邊都有更新 → 「全部更新」，下載助手先、外掛後，最後重新載入外掛', async () => {
+  const browser = await launch();
+  try {
+    const page = await helperPage(browser, {
+      'ytdl.get_status': { ok: true, data: { state: 'running' } },
+      'ytdl.update_info': { ok: true, data: { hostVersion: '0.7.13', latestSha: 'h1', hostCount: 3, hostChecked: true, hasUpdate: true } },
+      'ytdl.update_apply': { ok: true, data: { count: 3 } },
+    });
+    await page.click('#tabInfo');
+    await page.evaluate(`(${STUB_EXT_UPDATE})()`);
+    await page.evaluate(() => { window.__order = []; const a = Updater.apply; Updater.apply = async (...x) => { window.__order.push('ext'); return a(...x); }; });
+    await page.click('#upCheckBtn');
+    await page.waitForSelector('#upApplyBtn:not([hidden])');
+    assert.match(await page.textContent('#ytVer2'), /v0\.7\.13.*有更新（3 個檔案）/);
+    assert.match(await page.textContent('#extVer2'), /v3\.73 → v3\.80/);
+    assert.equal(await page.textContent('#upApplyBtn'), '全部更新');
+    await page.click('#upApplyBtn');
+    await page.waitForFunction(() => window.__reloaded === 1, null, { timeout: 5000 });
+    const ops = await page.evaluate(() => window.__ops);
+    assert.ok(ops.indexOf('ytdl.update_apply') > -1);
+    assert.deepEqual(await page.evaluate(() => window.__order), ['ext']);
+  } finally { await browser.close(); }
+});
+
+test('sidepanel 更新卡：下載助手更新失敗不擋外掛，最後彈窗說明哪一邊失敗；選「重新載入外掛」才重載', async () => {
+  const browser = await launch();
+  try {
+    const page = await helperPage(browser, {
+      'ytdl.get_status': { ok: true, data: { state: 'running' } },
+      'ytdl.update_info': { ok: true, data: { hostVersion: '0.7.13', latestSha: 'h1', hostCount: 1, hostChecked: true, hasUpdate: true } },
+      'ytdl.update_apply': { ok: false, error: '下載助手磁碟寫入失敗' },
+    });
+    await page.click('#tabInfo');
+    await page.evaluate(`(${STUB_EXT_UPDATE})()`);
+    await page.click('#upCheckBtn');
+    await page.waitForSelector('#upApplyBtn:not([hidden])');
+    await page.click('#upApplyBtn');
+    await page.waitForFunction(() => document.getElementById('upDlgTitle').textContent === '外掛已更新，下載助手沒有更新');
+    assert.match(await page.textContent('#upDlgBody'), /下載助手磁碟寫入失敗/);
+    assert.equal(await page.evaluate(() => window.__reloaded), 0);
+    await page.click('#upDlgBtns button:has-text("重新載入外掛")');
+    assert.equal(await page.evaluate(() => window.__reloaded), 1);
+  } finally { await browser.close(); }
+});
+
+test('sidepanel 更新卡：只有下載助手有更新 → 「更新下載助手」，不重新載入外掛', async () => {
+  const browser = await launch();
+  try {
+    const page = await helperPage(browser, {
+      'ytdl.get_status': { ok: true, data: { state: 'running' } },
+      'ytdl.update_info': { seq: [1, 1, 0].map((u) => ({ ok: true, data: { hostVersion: '0.7.13', latestSha: 'h1', hostCount: 2, hostChecked: true, hasUpdate: !!u } })) },
+      'ytdl.update_apply': { ok: true, data: { count: 2 } },
+    });
+    await page.click('#tabInfo');
+    await page.evaluate(() => { Updater.checkLatest = async () => ({ hasUpdate: false, sha: 'abc', date: '2026-11-19T00:00:00Z', message: 'm', version: '3.73', localVersion: '3.73', changed: [], notes: [] }); });
+    await page.click('#upCheckBtn');
+    await page.waitForSelector('#upApplyBtn:not([hidden])');
+    assert.equal(await page.textContent('#upApplyBtn'), '更新下載助手');
+    await page.click('#upApplyBtn');
+    await page.waitForFunction(() => document.getElementById('upApplyBtn').hidden === true);
+    assert.equal(await page.evaluate(() => window.__reloaded), 0);
+    assert.equal(await page.textContent('#upStatus').then((t) => /已是最新版本|助手已更新/.test(t)), true);
+  } finally { await browser.close(); }
+});

@@ -10,6 +10,9 @@ h1{margin:0;font-size:18px;font-weight:700}h2{margin:0 0 8px;font-size:15px;font
 .card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .ver-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.ver-row+.ver-row{margin-top:4px}
+.ver-row .has-update{color:var(--accent);font-weight:700}.ver-row .bad{color:var(--danger)}
+.up-link-row{margin-top:6px;font-size:13px;color:var(--muted)}.up-link-row[hidden]{display:none}
 
 /* 按鈕：主按鈕膠囊、高 44；次要按鈕白底。所有按鈕都有框 */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 20px;border:1px solid var(--line-strong);

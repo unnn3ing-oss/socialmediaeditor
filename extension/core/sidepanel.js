@@ -138,7 +138,8 @@ document.getElementById('extVer2').textContent = VER;
   async function refreshFolderHint() {
     const saved = await Updater.hasSavedFolder();
     folderEl.hidden = !saved;
-    applyBtn.textContent = saved ? '更新到最新版' : '選擇資料夾並更新';
+    const m = applyBtn.dataset.mode;
+    applyBtn.textContent = m === 'all' ? '全部更新' : m === 'yt' ? '更新下載助手' : saved ? '更新到最新版' : '選擇資料夾並更新';
   }
 
   // 選資料夾的說明：用安裝檔裝的在「文件」裡；不確定就看擴充功能詳細資料頁的「來源」
@@ -168,6 +169,62 @@ document.getElementById('extVer2').textContent = VER;
     }
   }
 
+  // ---- YT 下載助手：透過背景的 ytdl 動作查狀態與更新（側邊欄不直接碰下載助手）----
+  // yt.state：na（查不到）｜notinstalled｜forbidden｜offline｜ok
+  let yt = { state: 'na', version: '', hasUpdate: false, count: 0, sha: '' };
+  const ytVerEl = document.getElementById('ytVer2'), ytHintEl = document.getElementById('ytHint');
+  const sendOp = (op, payload) => new Promise((resolve) => {
+    try { chrome.runtime.sendMessage({ op, payload: payload || {} }, (r) => { void (chrome.runtime.lastError); resolve(r || null); }); }
+    catch (e) { resolve(null); }
+  });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function queryHelper() {
+    const next = { state: 'na', version: '', hasUpdate: false, count: 0, sha: '' };
+    try {
+      let st = await sendOp('ytdl.get_status');
+      let state = st && st.ok && st.data && st.data.state;
+      if (state === 'stopped') {   // 沒連線就先試著連一下（最多等 5 秒）
+        await sendOp('ytdl.start');
+        for (let i = 0; i < 10 && state === 'stopped'; i++) { await sleep(500); st = await sendOp('ytdl.get_status'); state = st && st.ok && st.data && st.data.state; }
+      }
+      if (state === 'not_installed') next.state = 'notinstalled';
+      else if (state === 'forbidden') next.state = 'forbidden';
+      else if (state === 'running') {
+        const r = await sendOp('ytdl.update_info');
+        if (r && r.ok && r.data) {
+          Object.assign(next, { state: 'ok', version: r.data.hostVersion || '', hasUpdate: !!r.data.hasUpdate && r.data.hostChecked !== false, count: r.data.hostCount || 0, sha: r.data.latestSha || '' });
+        } else next.state = 'offline';
+      } else if (state) next.state = 'offline';
+    } catch (e) { /* 查不到就當作無法查詢，不影響外掛更新 */ }
+    yt = next;
+  }
+  function openYtTab() { const t = document.getElementById('tabYtdl'); if (t) t.click(); }
+  function renderRows() {
+    const extUp = !!(latest && latest.hasUpdate);
+    const extEl = document.getElementById('extVer2');
+    extEl.textContent = extUp && latest.version && latest.version !== latest.localVersion ? `${ver(latest.localVersion)} → ${ver(latest.version)}` : VER;
+    extEl.classList.toggle('has-update', extUp);
+    ytVerEl.className = 'num';
+    ytHintEl.hidden = true; ytHintEl.replaceChildren();
+    const hint = (text, withLink) => {
+      ytHintEl.append(text);
+      if (withLink) { const b = document.createElement('button'); b.type = 'button'; b.className = 'up-link'; b.textContent = '前往「YT 下載」安裝'; b.addEventListener('click', openYtTab); ytHintEl.append(' ', b); }
+      ytHintEl.hidden = false;
+    };
+    if (yt.state === 'ok') {
+      ytVerEl.textContent = (yt.version ? ver(yt.version) : '已連線') + (yt.hasUpdate ? `　有更新（${yt.count} 個檔案）` : '');
+      if (yt.hasUpdate) ytVerEl.classList.add('has-update');
+    } else if (yt.state === 'notinstalled') { ytVerEl.textContent = '未安裝'; hint('只要裝一次，之後會跟著外掛一起更新。', true); }
+    else if (yt.state === 'forbidden') { ytVerEl.textContent = '不允許連線'; ytVerEl.classList.add('bad'); hint('下載助手沒有授權這個外掛，請到「YT 下載」分頁看說明。', true); }
+    else if (yt.state === 'offline') { ytVerEl.textContent = '未連線'; hint('下載助手沒有在執行，開啟後再按「檢查更新」。'); }
+    else ytVerEl.textContent = '無法查詢';
+    // 按鈕：任何一邊有更新就顯示；兩邊都有叫「全部更新」
+    const ytUp = yt.state === 'ok' && yt.hasUpdate;
+    applyBtn.hidden = !(extUp || ytUp);
+    applyBtn.dataset.mode = extUp && ytUp ? 'all' : extUp ? 'ext' : 'yt';
+    return { extUp, ytUp };
+  }
+
   function setChecking(on) {
     card.setAttribute('aria-busy', String(on));
     skEl.hidden = !on;
@@ -177,29 +234,31 @@ document.getElementById('extVer2').textContent = VER;
 
   async function check() {
     setChecking(true);
+    ytVerEl.textContent = '檢查中…'; ytVerEl.className = 'num';
+    const helperP = queryHelper();
     try {
       latest = await Updater.checkLatest();
       if (latest.hasUpdate) {
         show(`${updateHeadline(latest)}：${(latest.notes[0] && latest.notes[0].summary) || latest.message}｜${fmtDate(latest.date)}`, true);
-        applyBtn.hidden = false;
         document.getElementById('infoDot').hidden = false;
-        await refreshFolderHint();
         chrome.action.setBadgeText({ text: '新' }).catch(() => {});
         chrome.action.setBadgeBackgroundColor({ color: '#d92d20' }).catch(() => {});
-        offerUpdate();
       } else {
         show(latest.localNewer ? `本機版本 ${ver(latest.localVersion)} 比 GitHub 上的 ${ver(latest.version)} 新，不需要更新`
           : `已是最新版本${latest.version ? ' ' + ver(latest.version) : ''}（${fmtDate(latest.date)}）`);
-        applyBtn.hidden = true;
         document.getElementById('infoDot').hidden = true;
         chrome.action.setBadgeText({ text: '' }).catch(() => {});
       }
     } catch (err) {
+      latest = null;
       show(Updater.zhError(err, '檢查更新失敗'));
-      applyBtn.hidden = true;
-    } finally {
-      setChecking(false);
     }
+    await helperP;
+    const { extUp, ytUp } = renderRows();
+    if (ytUp) document.getElementById('infoDot').hidden = false;
+    if (extUp || ytUp) await refreshFolderHint();
+    setChecking(false);
+    if (extUp) offerUpdate();
   }
 
   // 打開側邊欄查到新版：同一版只主動彈一次（按「稍後」就不再彈，卡片上的按鈕隨時能更新）
@@ -222,36 +281,73 @@ document.getElementById('extVer2').textContent = VER;
   }
 
   async function apply() {
-    if (!latest || !latest.hasUpdate || busy) return;
+    const extUp = !!(latest && latest.hasUpdate), ytUp = yt.state === 'ok' && yt.hasUpdate;
+    if ((!extUp && !ytUp) || busy) return;
     applyBtn.disabled = checkBtn.disabled = true;
+    let ytErr = '', ytDone = false;
     try {
-      // 記住的資料夾直接用（權限過期時 Chrome 會在這次點擊問一次）；沒有或打不開才請人選
-      let dir = await Updater.getFolder({
-        onPrompt: () => modal({ title: '等待 Chrome 允許存取資料夾…', body: ['如果 Chrome 跳出「要讓這個擴充功能編輯檔案嗎」，請按允許。', '10 秒內沒有回應，會改成請你重新選擇資料夾。'] }),
-      });
-      if (!dir) dir = await chooseFolder(await Updater.hasSavedFolder());
-      if (!dir) { closeModal(); show('已取消，沒有更新任何檔案'); applyBtn.disabled = checkBtn.disabled = false; return; }
+      // 先把資料夾處理好（Chrome 的權限詢問要在這次點擊裡問；之後下載助手更新可能要好幾十秒）
+      let dir = null;
+      if (extUp) {
+        dir = await Updater.getFolder({
+          onPrompt: () => modal({ title: '等待 Chrome 允許存取資料夾…', body: ['如果 Chrome 跳出「要讓這個擴充功能編輯檔案嗎」，請按允許。', '10 秒內沒有回應，會改成請你重新選擇資料夾。'] }),
+        });
+        if (!dir) dir = await chooseFolder(await Updater.hasSavedFolder());
+        if (!dir) { closeModal(); show('已取消，沒有更新任何檔案'); applyBtn.disabled = checkBtn.disabled = false; return; }
+      }
       busy = true;
-      modal({ title: '更新中', body: ['準備下載…', '請不要關閉側邊欄。'], progress: 0 });
-      await Updater.apply(dir, latest, (msg) => {
-        if (!busy) return;
-        dlgBody.firstChild.textContent = msg; setProgress(progressOf(msg) ?? Number(dlgBar.style.width.replace('%', '')) / 100);
-      }, async (risks) => {
-        busy = false;
-        const a = await modal({ title: '這次更新會增加權限', body: ['新版的 manifest.json 有以下變動：', list(risks), para('只有信任這份更新時才要繼續。', 'bad')],
-          buttons: [{ label: '取消更新', value: 'cancel' }, { label: '繼續更新', value: 'go', primary: true }] });
-        if (a !== 'go') return false;
-        busy = true;
-        modal({ title: '更新中', body: ['寫入檔案…', '請不要關閉側邊欄。'], progress: 0.5 });
-        return true;
-      });
-      modal({ title: '更新完成', body: [`已更新到 ${ver(latest.version) || '最新版'}，馬上重新載入外掛。`], progress: 1 });
-      show('更新完成，重新載入擴充功能…');
-      setTimeout(() => chrome.runtime.reload(), 900);
+      // 1) 下載助手先更新（失敗不擋外掛，最後一起告知）
+      if (ytUp) {
+        modal({ title: extUp ? '更新中（1/2）：YT 下載助手' : '更新 YT 下載助手', body: ['下載並替換檔案中，完成後助手會自動重新啟動…', '請不要關閉側邊欄。'] });
+        const r = await sendOp('ytdl.update_apply', { sha: yt.sha });
+        if (r && r.ok) { ytDone = true; yt.hasUpdate = false; } else ytErr = (r && r.error) || '下載助手沒有回應';
+      }
+      // 2) 外掛
+      if (extUp) {
+        modal({ title: ytUp ? '更新中（2/2）：外掛' : '更新中', body: ['準備下載…', '請不要關閉側邊欄。'], progress: 0 });
+        await Updater.apply(dir, latest, (msg) => {
+          if (!busy) return;
+          dlgBody.firstChild.textContent = msg; setProgress(progressOf(msg) ?? Number(dlgBar.style.width.replace('%', '')) / 100);
+        }, async (risks) => {
+          busy = false;
+          const a = await modal({ title: '這次更新會增加權限', body: ['新版的 manifest.json 有以下變動：', list(risks), para('只有信任這份更新時才要繼續。', 'bad')],
+            buttons: [{ label: '取消更新', value: 'cancel' }, { label: '繼續更新', value: 'go', primary: true }] });
+          if (a !== 'go') return false;
+          busy = true;
+          modal({ title: '更新中', body: ['寫入檔案…', '請不要關閉側邊欄。'], progress: 0.5 });
+          return true;
+        });
+        if (ytErr) {
+          busy = false;
+          const a = await modal({ title: '外掛已更新，下載助手沒有更新', body: [`外掛已更新到 ${ver(latest.version) || '最新版'}，但 YT 下載助手更新失敗：`, para(ytErr, 'bad'), '外掛重新載入後，可以再按一次「更新下載助手」重試。'],
+            buttons: [{ label: '稍後再重新載入', value: 'later' }, { label: '重新載入外掛', value: 'reload', primary: true }] });
+          show('外掛已更新；下載助手更新失敗');
+          if (a === 'reload') chrome.runtime.reload(); else closeModal();
+          return;
+        }
+        modal({ title: '更新完成', body: [`${ytDone ? '外掛與下載助手都已更新到最新版' : `已更新到 ${ver(latest.version) || '最新版'}`}，馬上重新載入外掛。`], progress: 1 });
+        show('更新完成，重新載入擴充功能…');
+        setTimeout(() => chrome.runtime.reload(), 900);
+        return;
+      }
+      // 只有下載助手要更新：不用重新載入外掛
+      busy = false;
+      if (ytErr) {
+        const a = await modal({ title: '下載助手沒有更新成功', body: [para(ytErr, 'bad')], buttons: [{ label: '關閉', value: 'close' }, { label: '重試', value: 'retry', primary: true }] });
+        show('下載助手更新失敗');
+        applyBtn.disabled = checkBtn.disabled = false;
+        if (a === 'retry') apply(); else closeModal();
+        return;
+      }
+      closeModal();
+      show('YT 下載助手已更新');
+      applyBtn.disabled = checkBtn.disabled = false;
+      await check();
     } catch (err) {
       busy = false;
       const cancelled = err && err.name === 'AbortError';
-      const msg = cancelled ? '已取消，沒有更新任何檔案' : err && err.name === 'SecurityError' ? '沒有取得資料夾的存取權限' : `更新失敗：${Updater.zhError(err, '發生未知錯誤')}`;
+      const msg0 = cancelled ? '已取消，沒有更新任何檔案' : err && err.name === 'SecurityError' ? '沒有取得資料夾的存取權限' : `更新失敗：${Updater.zhError(err, '發生未知錯誤')}`;
+      const msg = ytDone ? `下載助手已更新，但外掛${msg0}` : msg0;
       show(msg);
       applyBtn.disabled = checkBtn.disabled = false;
       if (cancelled) { closeModal(); return; }

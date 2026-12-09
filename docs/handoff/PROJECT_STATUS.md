@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **外掛 3.80：側邊欄更新卡加入 YT 下載助手、「全部更新」已併入 main**。`extension/core/sidepanel.{html,js,css}` 顯示外掛／下載助手兩列版本；按鈕依狀況為「全部更新」「更新到最新版」「更新下載助手」。順序：先處理資料夾權限 → 助手更新 → 外掛更新 → `chrome.runtime.reload()`；助手失敗不擋外掛，最後彈窗說明；助手未安裝／未連線／不允許各有提示。助手新版號後端沒提供，只顯示「有更新（N 個檔案）」。測試：`test/updater.test.js` 新增 4 項，sidepanel e2e 3／3，npm test 1084／1087（3 項既有失敗）。未做實機驗證。
 - **後端跨請求 Promise 錯誤、busy 誤登出、網站分頁跟隨登入登出已併入 main（開發分支驗證，後端未部署）**。
   - **錯誤**：紀錄出現 `auth`／`staff_db`，訊息 `This promise was created by a request that has since ended`。原因（推論，未在真實 Workers 重現）：compat date 2026-10-01 起 Promise 只能在建立它的請求內 settle，而 `ensureStaff` 的 `inflight`、`touchSeen` 的 `seenWriting` 把 Promise 存在模組層級給別的請求 await。
   - **修正**：`server/core/staff.js` 不再共用 Promise（各請求自行執行，SQL 皆可重複；`touchSeen` 改記開始時間、10 秒過期）。同類寫法一併改成只快取結果值或成功旗標：`core/once.js` `cached`（`forget` 加世代號）、`fb/trends.js` `cached`、`core/logs.js`、`fb/notices.js`、`fb/sends.js`；`fb/reports.js` 移除在途查詢合併（併發會多打幾次 Graph API，完成後仍由 KV 共用）。假 D1 的 `batch` 改排隊執行。
