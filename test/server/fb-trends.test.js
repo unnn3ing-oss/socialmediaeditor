@@ -335,3 +335,18 @@ test('GA4 共用快取：D1 讀寫都壞掉時照常回資料（只是每次打 
   assert.equal(r.status, 200);
   assert.ok(ga() > 0);
 });
+
+test('排程暖快取：每 4 分鐘的 cron 只在 UTC 分鐘數整除 20 的那次查 GA4 寫進 D1，其餘不碰', async (t) => {
+  const { env, ga } = await setup(t);
+  await linkGa4(env);
+  const w = await worker();
+  const { SWEEP_CRON } = await import('../../server/fb/sweep.js');
+  const at = (min) => Math.floor(Date.now() / 3600000) * 3600000 + min * 60000;
+  const run = async (min) => { let p; await w.scheduled({ cron: SWEEP_CRON, scheduledTime: at(min) }, env, { waitUntil: (x) => { p = x; } }); await p; };
+  const keys = async () => (await env.DB.prepare('SELECT k FROM ga4_cache').all().catch(() => ({ results: [] }))).results.map((r) => r.k);
+  await run(24);
+  assert.ok(!(await keys()).includes('ticker'), '24 分：不暖');
+  await run(20);
+  const ks = await keys();
+  assert.ok(ks.includes('rt') && ks.includes('ticker'), '20 分：暖，快取寫進 D1：' + ks.join(','));
+});

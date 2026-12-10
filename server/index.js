@@ -21,6 +21,7 @@ import { handlePubVideo, cleanupVideo } from './core/pubvideo.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
 import { dutyTick } from './fb/duty.js';
+import { warmGa4 } from './fb/trends.js';
 import { ensureSettings } from './core/once.js';
 import { adminGa4, handleGa4Callback } from './core/ga4.js';
 import { handleLinepush, adminLinepush } from './core/linepushset.js';
@@ -55,6 +56,9 @@ const modules = [
   (req, env, ctx, path) => handleFb(req, env, ctx, path),
   (req, env, ctx, path) => handleAdmin(req, env, path)
 ];
+
+// 這次 cron 是不是該暖 GA4 快取：UTC 分鐘數能被 20 整除（每 4 分鐘一次的 cron 會剛好碰到 0、20、40 分）
+export const warmDue = (event) => Math.floor((Number(event && event.scheduledTime) || Date.now()) / 60000) % 20 === 0;
 
 export default {
   async fetch(request, env, ctx) {
@@ -98,7 +102,9 @@ export default {
       // 值班流量：時段到了就記（與背景巡檢開關無關）；兩件事各自失敗各自記
       ctx.waitUntil(Promise.all([
         sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
-        dutyTick(env, Date.now()).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {}))
+        dutyTick(env, Date.now()).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
+        // 每 20 分鐘暖一次 GA4 快取（這個 cron 每 4 分鐘一次，取分鐘數能被 20 整除的那次）
+        warmDue(event) ? warmGa4(env, Date.now()).catch(() => {}) : null
       ]));
       return;
     }

@@ -522,6 +522,13 @@ export async function socialTicker(env, now = Date.now()) {
   return { pvMin, items: itm.v.items.slice(0, cfg.tickerMax), windowsAvailable: itm.v.windowsAvailable, ...metaOf(rtm, now), stale: rtm.stale || itm.stale };
 }
 
+// 排程暖快取（每 20 分鐘由 cron 呼叫一次）：把總站即時／今天與跑馬燈的資料先查好寫進 D1，
+// 隔了很久第一個開頁面的人就不用等 GA4。各自失敗不影響其他（GA4 沒設定或 429 都吞掉，不記錯誤）。
+export async function warmGa4(env, now = Date.now()) {
+  const r = await Promise.allSettled([trendsSite(env, 'realtime', now), trendsSite(env, 'today', now), socialTicker(env, now)]);
+  return r.filter((x) => x.status === 'fulfilled').length;
+}
+
 export function registerTrends(route) {
   route('GET', /^\/fb\/trends\/social-ticker$/, async (request, env) => {
     try { return ok(request, env, await socialTicker(env)); }
