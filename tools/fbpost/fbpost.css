@@ -1023,3 +1023,7 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
 .is-side .soc-t { height: 36px; flex: none; border-left: 0; border-top: 1px solid var(--line); }
 @media (max-width: 720px) { .soc { order: 9; flex: 1 1 100%; max-width: none; height: auto; flex-direction: column; } .soc-k { height: 32px; justify-content: space-between; } .soc-t { height: 36px; flex: none; border-left: 0; border-top: 1px solid var(--line); } }
 @media (prefers-reduced-motion: reduce) { .soc-roll, .soc-num .n { transition: none; } .soc-k.sweep::after { animation: none; } }
+/* 電腦版寬螢幕：「社群即時」整條對齊頁首正中央（左右各留標題／值班與膠囊的位置，放不下就退回一般排列） */
+@media (min-width: 1100px) {
+  html:not(.is-side) .fp-head > .soc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, calc(100% - 640px)); flex: none; max-width: none; }
+}

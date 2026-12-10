@@ -2486,3 +2486,15 @@ test('社群即時：窄版（側欄寬度）疊成兩列，標題仍單行', as
   assert.deepEqual(a.errors, []);
   await a.page.close();
 });
+
+for (const W of [1536, 1280, 1100]) test(`社群即時：寬螢幕（${W}px）整條置中於頁首，且不蓋到左右的按鈕`, async () => {
+  const a = await newPage('companyOpen', { width: W, height: 800 }, { duty: ['111'], me: ME_T(['view', 'post', 'ticker']), ticker: TICK(2000, TI) });
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await a.page.waitForSelector('#socTick:not([hidden])');
+  const g = await a.page.evaluate(() => { const h = document.querySelector('.fp-head').getBoundingClientRect(), s = document.querySelector('#socTick').getBoundingClientRect(), d = document.querySelector('#dutyBtn').getBoundingClientRect(), c = document.querySelector('.fp-head .conn-pill'); return { hc: (h.left + h.right) / 2, sc: (s.left + s.right) / 2, sl: s.left, sr: s.right, dr: d.right, cl: c ? c.getBoundingClientRect().left : 1e9 }; });
+  assert.ok(Math.abs(g.hc - g.sc) <= 1.5, '置中：' + JSON.stringify(g));
+  assert.ok(g.sl >= g.dr, '不蓋值班鈕：' + JSON.stringify(g));
+  assert.ok(g.sr <= g.cl, '不蓋右邊膠囊：' + JSON.stringify(g));
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+});
