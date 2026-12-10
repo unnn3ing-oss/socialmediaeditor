@@ -107,7 +107,7 @@ test('rundown/day：參數驗證（日期、page、fresh 型別、舊憑證 401�
   assert.equal((await call('/rundown/day', await h('company', false), D())).status, 401);
 });
 
-test('rundown/day：KV 快取 60 秒命中不再打 Apps Script；fresh 略過讀取但會更新', async (t) => {
+test('rundown/day：記憶體快取 60 秒命中不再打 Apps Script；fresh 略過讀取但會更新；完全不寫 KV', async (t) => {
   let n = 0;
   const { f, env, h, call } = await setup(t, () => ({ ok: true, rows: [{ t: '08:00', text: 'v' + ++n }] }));
   const H = await h('company', true);
@@ -117,7 +117,8 @@ test('rundown/day：KV 快取 60 秒命中不再打 Apps Script；fresh 略過�
   assert.equal((await call('/rundown/day', H, D({ page: 'ent' }))).body.data.rows[0].text, 'v2');   // 不同粉專各自快取
   assert.equal((await call('/rundown/day', H, D({ fresh: true }))).body.data.rows[0].text, 'v3');
   assert.equal((await call('/rundown/day', H, D())).body.data.rows[0].text, 'v3');
-  assert.ok(await env.CACHE.get('rd:day:2026-12-04:news'));
+  assert.equal(await env.CACHE.get('rd:day:2026-12-04:news'), null, '不寫 KV（KV 免費版每天只能寫 1,000 次）');
+  assert.equal(env.CACHE.puts?.length ?? 0, 0);
 });
 
 test('rundown/day：沒綁 KV 也能用；未設定 → rundown_off', async (t) => {

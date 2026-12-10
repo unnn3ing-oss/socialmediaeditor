@@ -148,7 +148,8 @@ export async function rundownDay(request, env, body, ctx) {
   const b = body || {};
   if (!PAGES.includes(b.page) || typeof b.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || (b.fresh !== undefined && typeof b.fresh !== 'boolean')) return fail(request, env, 'bad_request');
   if (!rundownReady(env)) return fail(request, env, 'rundown_off');
-  const r = await readRdDay(env, b.date, b.page, !!b.fresh);
+  // 前端「RD 狀態」每 5 分鐘讀一次、「今日 RD」貼網址就讀：只用記憶體快取、不寫 KV（KV 免費版每天只能寫 1,000 次，60 秒 TTL 每次都會重寫）
+  const r = await readRdDay(env, b.date, b.page, !!b.fresh, { kv: false });
   if (!r.rows) return fail(request, env, r.code, r.code === 'rundown_noread' ? NOREAD : r.error);
   return ok(request, env, { rows: r.rows, range: await readRange(env) }, { 'cache-control': 'no-store' });
 }
