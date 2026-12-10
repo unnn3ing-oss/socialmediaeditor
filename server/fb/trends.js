@@ -492,11 +492,8 @@ export async function realtimeArticles(env, now = Date.now()) {
 //   算好的結果整份存 D1 共用 60 秒（cachedMeta），多人開著也只算一次
 export const TICKER_MIN_PV = 30;
 export const TICKER_ACCEL = 1.5;
-async function buildTicker(env, now, max) {
-  const [rt, art] = await Promise.all([cached(env, 'rt', 60, now, () => realtime(env, now)), realtimeArticles(env, now)]);
-  // 「社群」只算社群分類（FB／Threads／IG／其他社群），不含 LINE（2026-12 使用者決定：含 LINE 數值偏離過高）
-  const social = (rt.groups || []).find((g) => g.key === 'social');
-  const pvMin = social && rt.kpi && rt.kpi.pv != null ? Math.round(rt.kpi.pv * social.share) : null;
+async function buildTickerItems(env, now) {
+  const art = await realtimeArticles(env, now);
   const items = [];
   if (art.windowsAvailable) {
     for (const a of art.items) {
@@ -508,12 +505,21 @@ async function buildTicker(env, now, max) {
     }
     items.sort((x, y) => y.recent - x.recent);
   }
-  return { pvMin, items: items.slice(0, max), windowsAvailable: !!art.windowsAvailable };
+  return { items, windowsAvailable: !!art.windowsAvailable };
 }
+// 社群PV（每分鐘）＝跟即時頁「社群」卡片同一份 'rt' 快取、同一個算式（上一分鐘全站 PV × 今天社群占比），
+// 且更新時間（nextRefreshAt／fetchedAt）也用 'rt' 的，兩邊同一分鐘換數字；文章清單另外快取 60 秒。
 export async function socialTicker(env, now = Date.now()) {
   const cfg = await readTrendCfg(env);
-  const em = await cachedMeta(env, 'ticker', 60, now, () => buildTicker(env, now, cfg.tickerMax));
-  return { ...em.v, items: em.v.items.slice(0, cfg.tickerMax), ...metaOf(em, now) };
+  const [rtm, itm] = await Promise.all([
+    cachedMeta(env, 'rt', 60, now, () => realtime(env, now)),
+    cachedMeta(env, 'ticker', 60, now, () => buildTickerItems(env, now))
+  ]);
+  const rt = rtm.v;
+  const social = (rt.groups || []).find((g) => g.key === 'social');
+  // 社群只算社群分類（FB／Threads／IG／其他社群），不含 LINE（2026-12 使用者決定：含 LINE 數值偏離過高）
+  const pvMin = social && rt.kpi && rt.kpi.pv != null ? Math.round(rt.kpi.pv * social.share) : null;
+  return { pvMin, items: itm.v.items.slice(0, cfg.tickerMax), windowsAvailable: itm.v.windowsAvailable, ...metaOf(rtm, now), stale: rtm.stale || itm.stale };
 }
 
 export function registerTrends(route) {

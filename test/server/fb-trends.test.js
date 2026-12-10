@@ -249,6 +249,8 @@ test('社群即時跑馬燈：社群每分鐘 PV、近 5 分鐘 ≥30 且 ≥ �
   const card = (await call('/fb/trends/site?view=realtime')).body.data;
   const g = card.groups.find((x) => x.key === 'social');
   assert.equal(d.pvMin, Math.round(g.share * card.kpi.pv), '跑馬燈的社群PV＝即時頁「社群」卡片的數字（同一份快取、同一個算式）');
+  assert.equal(d.fetchedAt, card.fetchedAt, '資料時間也同一份，兩邊同一分鐘換數字');
+  assert.equal(d.nextRefreshAt, card.nextRefreshAt);
   const n = ga();
   await call('/fb/trends/social-ticker');
   assert.equal(ga(), n, '60 秒內不再打 GA4');
