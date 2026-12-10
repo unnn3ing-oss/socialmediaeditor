@@ -1015,7 +1015,7 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
 .soc-row.hot .rk { background: var(--bad-bg); color: var(--bad-text); }
 .soc-row .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .soc-row.is-empty .ttl { color: var(--muted); }
-.soc-row .pv { flex: none; font-size: 12px; color: var(--muted); }
+.soc-row .spv { flex: none; font-size: 12px; color: var(--muted); }
 .soc-row .acc { flex: none; font-size: 12px; font-weight: 700; color: var(--bad-text); background: var(--bad-bg); border-radius: 999px; padding: 0 8px; }
 /* 外掛側邊欄、窄螢幕：換到頁首下一列，上面一行流量、下面一行跑馬燈 */
 .is-side .soc, .soc.narrow { order: 9; flex: 1 1 100%; max-width: none; height: auto; flex-direction: column; }

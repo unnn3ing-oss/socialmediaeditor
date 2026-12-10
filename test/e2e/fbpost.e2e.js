@@ -2440,6 +2440,9 @@ test('社群即時：值班含「新聞」且有 ticker 權限才顯示；顯示
   assert.match(await a.page.textContent('#socKey'), /社群PV\s*約\s*1,379\s*\/分/);
   assert.match(await a.page.textContent('#socRoll'), /台北耶誕季開跑/);
   assert.equal(await a.page.evaluate(() => getComputedStyle(document.querySelector('#socRoll .ttl')).whiteSpace), 'nowrap');
+  // 「約 N /5分」要完整落在這一列裡（曾被縮圖用的 .pv 樣式撐成 64px 高而被切掉）
+  const g = await a.page.evaluate(() => { const r = document.querySelector('#socRoll .soc-row').getBoundingClientRect(), v = document.querySelector('#socRoll .spv').getBoundingClientRect(); return { rt: r.top, rb: r.bottom, vt: v.top, vb: v.bottom }; });
+  assert.ok(g.vt >= g.rt - 0.5 && g.vb <= g.rb + 0.5, 'PV 超出列：' + JSON.stringify(g));
   assert.deepEqual(a.errors, []);
   await a.page.close();
 });

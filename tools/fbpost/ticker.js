@@ -52,7 +52,7 @@ export function createTicker({ tb, onPick, canPick = () => true }) {
       row.disabled = true; row.removeAttribute('title'); row.setAttribute('aria-label', msg);
     } else {
       const html = (it, i) => mk(it.accel == null || it.accel >= 1.5 ? ' hot' : '',
-        `<span class="rk">${i + 1}</span><span class="ttl">${esc(it.title)}</span><span class="pv">約 ${fmt(it.recent)} /5分</span>`
+        `<span class="rk">${i + 1}</span><span class="ttl">${esc(it.title)}</span><span class="spv">約 ${fmt(it.recent)} /5分</span>`
         + `<span class="acc">${it.accel == null ? '新' : '▲ ' + it.accel.toFixed(1) + 'x'}</span>`);
       const all = items.map(html); if (items.length > 1) all.push(html(items[0], 0));   // 尾端接回第一列，無縫循環
       roll.innerHTML = all.join('');
