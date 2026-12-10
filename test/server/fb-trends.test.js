@@ -246,6 +246,9 @@ test('社群即時跑馬燈：社群每分鐘 PV、近 5 分鐘 ≥30 且 ≥ �
   assert.deepEqual(d.items[0], { id: '4046330', title: '台北耶誕季開跑', href: 'https://news.tvbs.com.tw/politics/4046330', recent: 60, previous: 40, accel: 1.5 }, '120×0.5、80×0.5（LINE 不算）');
   assert.equal(d.nextRefreshAt - d.fetchedAt, 60000);
   assert.equal(d.stale, false);
+  const card = (await call('/fb/trends/site?view=realtime')).body.data;
+  const g = card.groups.find((x) => x.key === 'social');
+  assert.equal(d.pvMin, Math.round(g.share * card.kpi.pv), '跑馬燈的社群PV＝即時頁「社群」卡片的數字（同一份快取、同一個算式）');
   const n = ga();
   await call('/fb/trends/social-ticker');
   assert.equal(ga(), n, '60 秒內不再打 GA4');
