@@ -35,12 +35,21 @@ test('快報：常態內、沒有升降溫時不給建議；沒有即時資料�
   assert.equal(cuesHtml(null), '');
 });
 
-test('快報 HTML 轉義標題、只接受 https 原文連結', async () => {
+test('快報 HTML 轉義標題；沒有 https 文章網址的項目（含 javascript:）不進建議', async () => {
   const { briefData, cuesHtml } = await load();
-  const items = [{ ...A(1, 1000, 300, 100), title: '<img src=x>', href: 'javascript:alert(1)' }];
-  const h = cuesHtml(briefData(rt(2299, 2704), items), { canPost: true });
+  const h = cuesHtml(briefData(rt(2299, 2704), [{ ...A(1, 1000, 300, 100), title: '<img src=x>' }]), { canPost: true });
   assert.ok(!h.includes('<img src=x>')); assert.ok(h.includes('&lt;img'));
-  assert.ok(!h.includes('javascript:'));
+  const bad = briefData(rt(2299, 2704), [{ ...A(1, 1000, 300, 100), href: 'javascript:alert(1)' }]);
+  assert.ok(!bad.cues.some((c) => c.kind === 'article'), 'javascript: 不是文章');
+  assert.ok(!cuesHtml(bad, { canPost: true }).includes('javascript:'));
+});
+
+test('快報：首頁、列表頁（GA4 的 home、article 這類沒有文章網址的頁面）不列進升降溫建議', async () => {
+  const { briefData } = await load();
+  const items = [A(1, 5000, 400, 200), { id: '', title: 'article', href: '', views: 4000, recent: 470, previous: 750 }, { id: '', title: 'home', href: '', views: 3000, recent: 250, previous: 400 }];
+  const b = briefData(rt(2299, 2704), items);
+  assert.deepEqual(b.cues.filter((c) => c.kind === 'article').map((c) => c.title), ['T1']);
+  assert.ok(!b.cues.some((c) => ['article', 'home'].includes(c.title)));
 });
 
 test('立即發文：只在有發文權限且有 https 原文時出現', async () => {

@@ -30,7 +30,8 @@ export function briefData(rt, items) {
   const groups = (rt.groups || []).filter((g) => g.share > 0).sort((a, b) => b.share - a.share);
   const lead = groups[0] ? { name: groups[0].name, share: groups[0].share, sub: (groups[0].subs || []).slice().sort((a, b) => b.share - a.share)[0] || null } : null;
   const ranked = (items || []).slice().sort((a, b) => (b.views || 0) - (a.views || 0)).map((x, i) => ({ ...x, rank: i + 1 }));
-  const comparable = ranked.filter((x) => x.recent != null && x.previous >= MIN_PREV);
+  // 只比對真正的文章：GA4 的 home、article 這類沒有文章網址的頁面（首頁、列表頁等）不列進升降溫建議
+  const comparable = ranked.filter((x) => safeUrl(x.href) && x.recent != null && x.previous >= MIN_PREV);
   const withChange = comparable.map((x) => ({ ...x, change: (x.recent - x.previous) / x.previous }));
   const rising = withChange.filter((x) => x.change >= RISE).sort((a, b) => (b.recent - b.previous) - (a.recent - a.previous));
   const falling = withChange.filter((x) => x.change <= FALL && x.rank <= 5).sort((a, b) => a.rank - b.rank);
