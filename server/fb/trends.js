@@ -494,13 +494,13 @@ export const TICKER_MIN_PV = 30;
 export const TICKER_ACCEL = 1.5;
 async function buildTicker(env, now, max) {
   const [rt, art] = await Promise.all([cached(env, 'rt', 60, now, () => realtime(env, now)), realtimeArticles(env, now)]);
-  // 「社群」＝社群分類＋LINE（LINE 仍獨立列在 LINE 分類，但也算社群；兩者來源互斥，直接相加不會重複）
-  const socialShare = (rt.groups || []).filter((g) => g.key === 'social' || g.key === 'line').reduce((x, g) => x + g.share, 0);
-  const pvMin = (rt.groups || []).some((g) => g.key === 'social') && rt.kpi && rt.kpi.pv != null ? Math.round(rt.kpi.pv * socialShare) : null;
+  // 「社群」只算社群分類（FB／Threads／IG／其他社群），不含 LINE（2026-12 使用者決定：含 LINE 數值偏離過高）
+  const social = (rt.groups || []).find((g) => g.key === 'social');
+  const pvMin = social && rt.kpi && rt.kpi.pv != null ? Math.round(rt.kpi.pv * social.share) : null;
   const items = [];
   if (art.windowsAvailable) {
     for (const a of art.items) {
-      const share = a.shares ? (a.shares.social || 0) + (a.shares.line || 0) : 0;
+      const share = a.shares && a.shares.social;
       if (!a.href || !(share > 0) || a.recent == null) continue;
       const recent = Math.round(a.recent * share), previous = Math.round((a.previous || 0) * share);
       if (recent < TICKER_MIN_PV || (previous > 0 && recent / previous < TICKER_ACCEL)) continue;

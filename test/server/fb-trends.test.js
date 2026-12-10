@@ -240,10 +240,10 @@ test('社群即時跑馬燈：社群每分鐘 PV、近 5 分鐘 ≥30 且 ≥ �
   const res = await call('/fb/trends/social-ticker');
   assert.equal(res.status, 200);
   const d = res.body.data;
-  assert.equal(d.pvMin, 1609, '社群每分鐘＝上一分鐘 PV 2299 ×（社群 0.6＋LINE 0.1，LINE 也算社群；估算）');
+  assert.equal(d.pvMin, 1379, '社群每分鐘＝上一分鐘 PV 2299 × 社群占比 0.6（不含 LINE；估算）');
   assert.equal(d.windowsAvailable, true);
   assert.equal(d.items.length, 1);
-  assert.deepEqual(d.items[0], { id: '4046330', title: '台北耶誕季開跑', href: 'https://news.tvbs.com.tw/politics/4046330', recent: 84, previous: 56, accel: 1.5 }, '120×(0.5 社群＋0.2 LINE)、80×0.7');
+  assert.deepEqual(d.items[0], { id: '4046330', title: '台北耶誕季開跑', href: 'https://news.tvbs.com.tw/politics/4046330', recent: 60, previous: 40, accel: 1.5 }, '120×0.5、80×0.5（LINE 不算）');
   assert.equal(d.nextRefreshAt - d.fetchedAt, 60000);
   assert.equal(d.stale, false);
   const n = ga();
