@@ -2498,3 +2498,28 @@ for (const W of [1536, 1280, 1100]) test(`社群即時：寬螢幕（${W}px）�
   assert.deepEqual(a.errors, []);
   await a.page.close();
 });
+
+test('社群即時：連續翻列後每一列都剛好對齊視窗（不上下錯位、不被切掉），各寬度皆然', async () => {
+  const many = Array.from({ length: 8 }, (_, i) => ({ id: String(i), title: '第 ' + i + ' 篇的長標題'.repeat(3), href: 'https://news.tvbs.com.tw/x/' + i, recent: 50 + i, previous: 0, accel: null }));
+  for (const W of [1536, 1100, 420]) {
+    const a = await newPage('companyOpen', { width: W, height: 800 }, { duty: ['111'], me: ME_T(['view', 'post', 'ticker']), ticker: TICK(900, many) });
+    await a.page.addInitScript(() => { const st = window.setInterval; window.setInterval = (f, ms, ...r) => st(f, ms === 5000 ? 900 : ms, ...r); });   // 5 秒換一列加速成 0.9 秒（大於 0.5 秒動畫）
+    await a.page.goto(srv.url + 'tools/fbpost/index.html');
+    await a.page.waitForSelector('#socTick:not([hidden])');
+    for (let step = 0; step < 7; step++) {
+      await a.page.evaluate(() => new Promise((res) => document.querySelector('#socRoll').addEventListener('transitionend', () => res(), { once: true })));   // 等這一步動畫結束
+      const g = await a.page.evaluate(() => {
+        const box = document.querySelector('#socRow').getBoundingClientRect(), bt = box.top + 0, rows = [...document.querySelectorAll('#socRoll .soc-row')];
+        const vis = rows.map((r) => r.getBoundingClientRect()).filter((r) => r.bottom > box.top + 1 && r.top < box.bottom - 1);
+        return { bt: box.top, bb: box.bottom, vis: vis.map((r) => [Math.round(r.top * 10) / 10, Math.round(r.bottom * 10) / 10]) };
+      });
+      assert.equal(g.vis.length, 1, `W${W} 步驟${step} 同時露出多列（錯位）：${JSON.stringify(g)}`);
+      assert.ok(Math.abs(g.vis[0][0] - g.bt) < 1.5 && Math.abs(g.vis[0][1] - g.bb) < 1.5, `W${W} 步驟${step} 沒對齊：${JSON.stringify(g)}`);
+      // 每一列的排名、標題、PV、倍數都要垂直置中（中心與視窗中心差 < 2px）
+      const cs = await a.page.evaluate(() => { const box = document.querySelector('#socRow').getBoundingClientRect(), mid = (box.top + box.bottom) / 2; const r = [...document.querySelectorAll('#socRoll .soc-row')].find((x) => { const b = x.getBoundingClientRect(); return b.bottom > box.top + 1 && b.top < box.bottom - 1; }); return [...r.children].map((c) => { const b = c.getBoundingClientRect(); return Math.round(Math.abs((b.top + b.bottom) / 2 - mid) * 10) / 10; }); });
+      assert.ok(cs.every((d) => d < 2), `W${W} 步驟${step} 沒垂直置中：${JSON.stringify(cs)}`);
+    }
+    assert.deepEqual(a.errors, []);
+    await a.page.close();
+  }
+});

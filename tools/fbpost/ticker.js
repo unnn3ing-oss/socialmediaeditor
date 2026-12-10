@@ -74,9 +74,8 @@ export function createTicker({ tb, onPick, canPick = () => true }) {
     if (items.length < 2 || reduced()) return;   // 只有一篇不翻；減少動態的人不自動翻（仍可 Tab 進去按）
     rowTimer = setInterval(() => {
       if (hold || document.hidden || !shown()) return;
-      const h = row.getBoundingClientRect().height || 36;
       idx++;
-      roll.style.transform = `translateY(-${idx * h}px)`;
+      roll.style.transform = `translateY(calc(-100cqh * ${idx}))`;   // 一列＝視窗高（cqh 跟著 .soc-t 的實際高度，不量像素，不會越翻越歪）
       current();
       if (idx === items.length) setTimeout(() => {   // 翻到尾端的第一列複本後，瞬間跳回真正的第一列
         roll.style.transition = 'none'; roll.style.transform = 'translateY(0)'; idx = 0;
