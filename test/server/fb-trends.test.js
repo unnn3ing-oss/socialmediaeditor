@@ -336,17 +336,23 @@ test('GA4 共用快取：D1 讀寫都壞掉時照常回資料（只是每次打 
   assert.ok(ga() > 0);
 });
 
-test('排程暖快取：每 4 分鐘的 cron 只在 UTC 分鐘數整除 20 的那次查 GA4 寫進 D1，其餘不碰', async (t) => {
-  const { env, ga } = await setup(t);
+test('排程暖快取：每 4 分鐘的 cron 只在台灣 07:30–01:00、UTC 分鐘數整除 20 的那次查 GA4 寫進 D1，其餘不碰', async (t) => {
+  const { warmDue } = await import('../../server/index.js');
+  const tw = (h, m) => ({ scheduledTime: Date.UTC(2026, 11, 9, h - 8, m) });   // 台灣時間 h:m
+  for (const [h, m, due] of [[7, 20, false], [7, 40, true], [8, 0, true], [12, 24, false], [12, 40, true], [23, 40, true], [0, 0, true], [0, 40, true], [1, 0, false], [1, 20, false], [3, 0, false], [7, 0, false]]) {
+    assert.equal(warmDue(tw(h, m)), due, `台灣 ${h}:${String(m).padStart(2, '0')}`);
+  }
+  const { env } = await setup(t);
   await linkGa4(env);
   const w = await worker();
   const { SWEEP_CRON } = await import('../../server/fb/sweep.js');
-  const at = (min) => Math.floor(Date.now() / 3600000) * 3600000 + min * 60000;
-  const run = async (min) => { let p; await w.scheduled({ cron: SWEEP_CRON, scheduledTime: at(min) }, env, { waitUntil: (x) => { p = x; } }); await p; };
+  const run = async (e) => { let p; await w.scheduled({ cron: SWEEP_CRON, ...e }, env, { waitUntil: (x) => { p = x; } }); await p; };
   const keys = async () => (await env.DB.prepare('SELECT k FROM ga4_cache').all().catch(() => ({ results: [] }))).results.map((r) => r.k);
-  await run(24);
-  assert.ok(!(await keys()).includes('ticker'), '24 分：不暖');
-  await run(20);
+  await run(tw(12, 24));
+  assert.ok(!(await keys()).includes('ticker'), '12:24 不暖');
+  await run(tw(3, 0));
+  assert.ok(!(await keys()).includes('ticker'), '03:00（時段外）不暖');
+  await run(tw(12, 40));
   const ks = await keys();
-  assert.ok(ks.includes('rt') && ks.includes('ticker'), '20 分：暖，快取寫進 D1：' + ks.join(','));
+  assert.ok(ks.includes('rt') && ks.includes('ticker'), '12:40 暖，快取寫進 D1：' + ks.join(','));
 });

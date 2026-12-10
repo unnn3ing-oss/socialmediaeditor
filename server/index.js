@@ -57,8 +57,15 @@ const modules = [
   (req, env, ctx, path) => handleAdmin(req, env, path)
 ];
 
-// 這次 cron 是不是該暖 GA4 快取：UTC 分鐘數能被 20 整除（每 4 分鐘一次的 cron 會剛好碰到 0、20、40 分）
-export const warmDue = (event) => Math.floor((Number(event && event.scheduledTime) || Date.now()) / 60000) % 20 === 0;
+// 這次 cron 是不是該暖 GA4 快取：只在台灣時間 07:30–01:00（跨午夜，01:00 不含）、且 UTC 分鐘數整除 20
+//（每 4 分鐘一次的 cron 會剛好碰到 0、20、40 分）
+export const WARM_FROM = 7 * 60 + 30, WARM_TO = 60;   // 台灣時間分鐘數：07:30、01:00
+export const warmDue = (event) => {
+  const ms = Number(event && event.scheduledTime) || Date.now();
+  if (Math.floor(ms / 60000) % 20 !== 0) return false;
+  const tw = Math.floor((ms + 8 * 3600000) / 60000) % 1440;
+  return tw >= WARM_FROM || tw < WARM_TO;
+};
 
 export default {
   async fetch(request, env, ctx) {
