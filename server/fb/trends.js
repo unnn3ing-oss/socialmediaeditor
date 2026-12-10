@@ -133,18 +133,46 @@ async function sharedWrite(env, key, at, v, now) {
     }
   } catch { /* 寫不進去就只用記憶體，不影響回應 */ }
 }
+// 單飛鎖（D1 一列 'lock:<key>'）：快取過期時只讓一個請求（任何執行個體）去打 GA4，其他人等它寫好再讀（最多 LOCK_WAIT 毫秒）。
+//   鎖 LOCK_MS 後自動失效，不需要釋放；D1 讀寫失敗就當拿到鎖（退回各打各的）。
+const LOCK_MS = 20000, LOCK_WAIT = 3200, LOCK_STEP = 400;
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+async function takeLock(env, key, now) {
+  if (!env.DB) return true;
+  try {
+    await ensureOnce(env.DB, SHARED_SQL);
+    const r = await env.DB.prepare('INSERT INTO ga4_cache (k, at, v) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at WHERE ga4_cache.at < ?').bind('lock:' + key, now, '1', now - LOCK_MS).run();
+    return !(r && r.meta && r.meta.changes === 0);
+  } catch { return true; }
+}
 // 回 { v, at（資料產生時間）, exp, stale }；快取讀寫失敗都不拋錯
+//   env.GA4_EARLY_MS（背景輪詢才設）：把快取視為「提早這麼久過期」，讓每分鐘的輪詢剛好接上 60 秒 TTL，不會因差幾毫秒而跳過一輪
 async function cachedMeta(env, key, ttl, now, load) {
   const k = env.DB || env;
+  const early = Number(env.GA4_EARLY_MS) || 0;
   if (!mem.has(k)) mem.set(k, new Map());
   const m = mem.get(k), c = m.get(key);
-  if (c && c.exp > now) return c;
+  if (c && c.exp - early > now) return c;
   for (const [k2, entry] of m) if (entry.exp + STALE_MAX <= now) m.delete(k2);
   const row = await sharedRead(env, key);
-  if (row && row.at <= now + 5000 && now - row.at < ttl * 1000) {
+  const fresh = (r) => r && r.at <= now + 5000 && now - r.at < ttl * 1000 - early;
+  if (fresh(row)) {
     const e = { v: row.v, at: row.at, exp: row.at + ttl * 1000, stale: false };
     m.set(key, e);
     return e;
+  }
+  if (!(await takeLock(env, key, now))) {
+    for (let waited = LOCK_STEP; waited <= LOCK_WAIT; waited += LOCK_STEP) {
+      await nap(LOCK_STEP);
+      const r2 = await sharedRead(env, key);
+      if (r2 && (!row || r2.at > row.at) && r2.at <= now + waited + 5000) {
+        const e = { v: r2.v, at: r2.at, exp: r2.at + ttl * 1000, stale: false };
+        m.set(key, e);
+        return e;
+      }
+    }
+    // 等不到：有舊資料就先給舊的（標略舊），沒有才自己查
+    if (row && now - row.at < STALE_MAX) return { v: row.v, at: row.at, exp: now + 15000, stale: true };
   }
   try {
     const v = await load();
@@ -529,13 +557,38 @@ export async function warmGa4(env, now = Date.now()) {
   return r.filter((x) => x.status === 'fulfilled').length;
 }
 
+// 有人看才輪詢（2026-12-11）：趨勢頁、排程發布頁的社群 PV 跑馬燈每次向後端要資料，就把「最後有人看的時間」記進 D1；
+//   cron 每分鐘看一眼，DEMAND_MS 內有人看就把 rt／今天／跑馬燈刷新（所有人共用同一份快取），沒人看就不碰 GA4。
+//   使用者按重新整理仍走 cachedMeta：快取還新就直接用，過期才即時查。
+export const DEMAND_MS = 10 * 60000;
+const DEMAND_KEY = 'demand', DEMAND_GAP = 60000, EARLY_MS = 20000;
+const demandAt = new WeakMap();
+async function markDemand(env, now = Date.now()) {
+  const k = env.DB || env;
+  if ((demandAt.get(k) || 0) > now - DEMAND_GAP) return;   // 每個執行個體最多每分鐘寫一次
+  demandAt.set(k, now);
+  await sharedWrite(env, DEMAND_KEY, now, 1, now);
+}
+export async function pollActive(env, now = Date.now()) {
+  const row = await sharedRead(env, DEMAND_KEY);
+  return !!row && now - row.at < DEMAND_MS;
+}
+// 回 true＝這次有輪詢；false＝沒人看，沒碰 GA4
+export async function pollGa4(env, now = Date.now()) {
+  if (!(await pollActive(env, now))) return false;
+  await warmGa4(Object.assign(Object.create(env), { GA4_EARLY_MS: EARLY_MS }), now);
+  return true;
+}
+
 export function registerTrends(route) {
   route('GET', /^\/fb\/trends\/social-ticker$/, async (request, env) => {
+    await markDemand(env).catch(() => {});
     try { return ok(request, env, await socialTicker(env)); }
     catch (e) { if (e instanceof Ga4Error) return fail(request, env, e.code, e.code === 'ga4_error' ? 'GA4 回應錯誤：' + e.message : undefined); throw e; }
   }, 'ticker');
   registerAnalyticsHistory(route, { status: pageStatus });
   route('GET', /^\/fb\/trends\/live-articles$/, async (request, env) => {
+    await markDemand(env).catch(() => {});
     try { return ok(request, env, await realtimeArticles(env)); }
     catch (e) { if (e instanceof Ga4Error) return fail(request, env, e.code); throw e; }
   }, 'report');
@@ -548,6 +601,7 @@ export function registerTrends(route) {
     if (view !== 'realtime' && view !== 'today') return fail(request, env, 'bad_request');
     if (channel !== null && !GROUPS.some((g) => g.key === channel)) return fail(request, env, 'bad_request');
     if (range !== null && (!channel || view !== 'realtime' || !['1', '5', '30'].includes(range))) return fail(request, env, 'bad_request');
+    await markDemand(env).catch(() => {});
     try {
       const data = channel ? await trendsChannel(env, view, channel, Number(range || 1)) : await trendsSite(env, view);
       return ok(request, env, data);

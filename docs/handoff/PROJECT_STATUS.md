@@ -4,6 +4,13 @@
 
 ## 目前進度
 
+- **GA4 後端「有人看才輪詢」＋單飛鎖（開發分支 `claude/modest-pasteur-oxiyku`，未併入 main、未部署）**。
+  - **起因**：`warmGa4` 每 20 分鐘暖一次，但即時快取 TTL 只有 60 秒，暖好的資料一分鐘就過期，等於沒有輪詢；快取過期時多個執行個體會各打一次 GA4。
+  - **做法**：`server/fb/trends.js` 趨勢頁與社群 PV 跑馬燈（`social-ticker`、`live-articles`、`site`）每次被讀就記 D1 `ga4_cache` 的 `demand`（每執行個體最多每分鐘寫一次）；`server/index.js` 新增 `POLL_CRON = '* * * * *'`，10 分鐘內有人看就刷新 `rt`／今天／跑馬燈（提早 20 秒過期，接上 60 秒 TTL），沒人看不碰 GA4、維持原本每 20 分鐘暖快取；背景巡檢與值班流量改為每 4 分鐘（`sweepDue`）才跑，節奏同舊 cron。`cachedMeta` 加 D1 單飛鎖（`lock:<key>`，20 秒失效，最多等 3.2 秒）。使用者按重新整理仍是「快取新就直接用、過期才即時查」。
+  - **cron 數量**：`wrangler.toml` 的 `*/4` 直接改成 `* * * * *`，帳號 cron 總數不變（正式＋測試共 4 條，免費版上限 5 條，依官方文件）。**公司電腦的 `wrangler.toml` 要同步改，否則輪詢不會啟動**（舊 cron 仍照舊運作，不會壞）。
+  - **GA4 額度**：官方 Realtime 標準版每 property 每小時 40,000 tokens、同時 10 請求；每分鐘約 6～8 次請求，每次通常 ≤10 tokens，估算遠低於上限，但實際扣點數未量測（可在請求加 `returnPropertyQuota` 量）。
+  - **測試**：fb-trends 15（新增 2：有人看才輪詢與停止、單飛鎖），`npm test` 1112／1116，4 項失敗中 3 項為既有（noindex 頁面檢查、管理頁粉專列表、sidepanel 開網站），1 項本次新增已修。
+  - **未做**：Cloudflare Pages 搬家（階段二，待決定網域與 Meta／Google 後台網址）、前端文案未改（「約每分鐘更新」已符合）。
 - **總站流量快取改「記憶體＋D1 共用快照」、不再寫 KV 已併入 main（後端與網站需部署，外掛不升版）**。
   - **起因**：Cloudflare KV 12/09 寫入約 500～650 次（免費版每日約 1,000，上限數字未查官方），推論主因是輪詢每次 miss 又重寫；同事趨勢頁的回應（`ga4-site-pulse`）有 `fetchedAt`／`nextRefreshAt`（+60 秒）／`cached`／`stale`，連續請求第二次 `cached:true` 且 `fetchedAt` 是別人刷新的，推論有跨請求共用快取，**但存放位置未確認**。
   - **做法**：`server/fb/trends.js` `cachedMeta`：記憶體 → D1 `ga4_cache(k PK, at, v)` 一 key 一列 → 才打 GA4。回應加 `fetchedAt`、`nextRefreshAt`、`cached`、`stale`。GA4 失敗（429 等）且快照 ≤15 分鐘回舊資料並標 stale（15 秒內不再重試），否則回錯誤；`ga4_off` 照舊拋出。D1 讀寫失敗不影響回應；單列 >900KB 不進 D1；每執行個體每 6 小時清 2 天前舊 key。不存跨請求 Promise、不用 KV。

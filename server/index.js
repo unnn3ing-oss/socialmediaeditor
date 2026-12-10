@@ -21,7 +21,7 @@ import { handlePubVideo, cleanupVideo } from './core/pubvideo.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
 import { dutyTick } from './fb/duty.js';
-import { warmGa4 } from './fb/trends.js';
+import { warmGa4, pollGa4 } from './fb/trends.js';
 import { ensureSettings } from './core/once.js';
 import { adminGa4, handleGa4Callback } from './core/ga4.js';
 import { handleLinepush, adminLinepush } from './core/linepushset.js';
@@ -67,6 +67,12 @@ export const warmDue = (event) => {
   return tw >= WARM_FROM || tw < WARM_TO;
 };
 
+// 每分鐘 cron（2026-12-11 起取代每 4 分鐘那條，帳號 cron 總數不變）：
+//   ① 有人看趨勢頁／社群 PV 跑馬燈時，刷新 GA4 共用快取（沒人看不碰 GA4）；沒人看時維持原本每 20 分鐘暖一次
+//   ② 每 4 分鐘（UTC 分鐘數整除 4）才跑背景巡檢與值班流量，節奏同舊 cron
+export const POLL_CRON = '* * * * *';
+export const sweepDue = (event) => Math.floor((Number(event && event.scheduledTime) || Date.now()) / 60000) % 4 === 0;
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -104,6 +110,15 @@ export default {
 
   async scheduled(event, env, ctx) {
     const cron = event && event.cron;
+    if (cron === POLL_CRON) {
+      const now = Number(event.scheduledTime) || Date.now();
+      ctx.waitUntil(Promise.all([
+        pollGa4(env, now).then((polled) => (polled || !warmDue(event) ? null : warmGa4(env, now))).catch(() => {}),
+        sweepDue(event) ? sweep(env, now).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
+        sweepDue(event) ? dutyTick(env, now).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null
+      ]));
+      return;
+    }
     // 每 4 分鐘：背景巡檢（趨勢採樣＋留言巡檢）
     if (cron === SWEEP_CRON) {
       // 值班流量：時段到了就記（與背景巡檢開關無關）；兩件事各自失敗各自記

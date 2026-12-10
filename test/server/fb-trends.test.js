@@ -356,3 +356,50 @@ test('排程暖快取：每 4 分鐘的 cron 只在台灣 07:30–01:00、UTC �
   const ks = await keys();
   assert.ok(ks.includes('rt') && ks.includes('ticker'), '12:40 暖，快取寫進 D1：' + ks.join(','));
 });
+
+test('有人看才輪詢：每分鐘 cron 沒人看不碰 GA4；有人看（趨勢頁／跑馬燈）後 10 分鐘內每分鐘刷新共用快取，超過就停', async (t) => {
+  const { env, call, ga } = await setup(t);
+  await linkGa4(env);
+  const { POLL_CRON, sweepDue } = await import('../../server/index.js');
+  assert.equal(POLL_CRON, '* * * * *');
+  assert.equal(sweepDue({ scheduledTime: Date.UTC(2026, 11, 9, 4, 8) }), true);
+  assert.equal(sweepDue({ scheduledTime: Date.UTC(2026, 11, 9, 4, 9) }), false);
+  const w = await worker();
+  const tick = async (ms) => { let p; await w.scheduled({ cron: POLL_CRON, scheduledTime: ms }, env, { waitUntil: (x) => { p = x; } }); await p; };
+  const noon = Date.UTC(2026, 11, 9, 4, 1);   // 台灣 12:01（sweepDue 為 false，只測輪詢）
+  await tick(noon);
+  assert.equal(ga(), 0, '沒人看：不打 GA4');
+  assert.equal((await call('/fb/trends/social-ticker')).status, 200);
+  const first = ga();
+  assert.ok(first > 0);
+  const row = async (k) => env.DB.prepare('SELECT at FROM ga4_cache WHERE k = ?').bind(k).first();
+  assert.ok(await row('demand'), '有人看：記下時間');
+  // 有人看後第一次輪詢：把還沒快取的「今天」補上；之後馬上再輪詢，快取還新，不重打（提早量 20 秒內）
+  await tick(Date.now() + 500);
+  const warmed = ga();
+  assert.ok(warmed >= first);
+  await tick(Date.now() + 1000);
+  assert.equal(ga(), warmed, '快取還新：不重複查');
+  // 55 秒後：落在提早量內 → 刷新
+  const before = (await row('rt')).at;
+  await tick(Date.now() + 55000);
+  assert.ok(ga() > warmed, '快取快到期：輪詢刷新');
+  assert.ok((await row('rt')).at > before);
+  // 最後有人看超過 10 分鐘 → 停止
+  const g2 = ga();
+  await tick(Date.now() + 11 * 60000);
+  assert.equal(ga(), g2, '超過 10 分鐘沒人看：不輪詢');
+});
+
+test('GA4 單飛鎖：快取過期時同時多個請求只打一次 GA4，其餘等結果', async (t) => {
+  const { env, call, ga } = await setup(t);
+  await linkGa4(env);
+  const rs = await Promise.all([call('/fb/trends/site?view=realtime'), call('/fb/trends/site?view=realtime'), call('/fb/trends/site?view=realtime')]);
+  assert.ok(rs.every((r) => r.status === 200));
+  const once = ga();
+  assert.ok(rs.every((r) => r.body.data.fetchedAt === rs[0].body.data.fetchedAt), '三份是同一份快照');
+  const solo = await setup(t);
+  await linkGa4(solo.env);
+  await solo.call('/fb/trends/site?view=realtime');
+  assert.equal(once, solo.ga(), '同時三個請求的 GA4 次數＝單一請求');
+});
