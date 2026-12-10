@@ -73,6 +73,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
       api.serial = api.serial || 0;
       return json({ results: b.rows.map(() => ({ ok: true, serial: '工具箱-' + String(++api.serial).padStart(4, '0'), cell: '2026.12!A2' })) });
     }
+    if (p === '/rundown/day' && opts.rdDay) { const b = JSON.parse(req.postData() || '{}'); api.rdDays = [...(api.rdDays || []), b]; const d = opts.rdDay(b); return d && d.__err ? json({ ok: false, code: d.__err, error: 'x' }, 400) : json(d); }
     if (p === '/rundown/move') {
       const b = JSON.parse(req.postData() || '{}');
       api.rdMoves = [...(api.rdMoves || []), b];
@@ -2522,4 +2523,58 @@ test('社群即時：連續翻列後每一列都剛好對齊視窗（不上下�
     assert.deepEqual(a.errors, []);
     await a.page.close();
   }
+});
+
+// 新增發文標題列「今日 RD」：貼網址後比對新聞粉／少康／娛樂
+const RDROWS = { news: [{ t: '00:01', text: '4046330/圖文/taipei-xmas' }, { t: '23:58', text: '4046330/圖文/taipei-xmas' }, { t: '10:00', text: '4000001/圖文/other' }], shaokang: [], ent: [{ t: '00:02', text: '4046330/文字/taipei-xmas' }] };
+const rdOpts = (extra = {}) => ({ duty: ['111'], noWide: false, rdDay: (b) => ({ rows: RDROWS[b.page] || [], range: { from: '08:00', to: '23:59' } }), ...extra });
+
+test('今日 RD：貼上網址只讀新聞粉／少康／娛樂三個區段，列出已發（✓）與預排時間', async () => {
+  const a = await newPage('admin', undefined, rdOpts());
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await a.page.waitForSelector('#fbpostApp:not([hidden])');
+  await a.page.fill('#link', 'https://news.tvbs.com.tw/politics/4046330');
+  await a.page.waitForSelector('#rdCheck.is-posted');
+  const t = await a.page.textContent('#rdCheck');
+  assert.match(t, /新聞粉\s*✓ 00:01\s*23:58 預排/);
+  assert.match(t, /少康\s*—/);
+  assert.match(t, /娛樂\s*✓ 00:02/);
+  assert.equal(await overflow(a.page), 0, '不橫向溢出');
+  assert.deepEqual([...new Set(a.api.rdDays.map((x) => x.page))].sort(), ['ent', 'news', 'shaokang']);
+  assert.ok(a.api.rdDays.every((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.date)));
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+});
+
+test('今日 RD：三個區段都沒有這篇＝提示；網址不是新聞編號＝說明；清空網址＝隱藏', async () => {
+  const a = await newPage('admin', undefined, rdOpts());
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await a.page.waitForSelector('#fbpostApp:not([hidden])');
+  await a.page.fill('#link', 'https://news.tvbs.com.tw/politics/4099999');
+  await a.page.waitForSelector('#rdCheck.is-none');
+  assert.match(await a.page.textContent('#rdCheck'), /都還沒有這篇/);
+  await a.page.fill('#link', 'https://example.com/abc');
+  await a.page.waitForFunction(() => /無法比對/.test(document.querySelector('#rdCheck').textContent));
+  await a.page.fill('#link', '');
+  await a.page.waitForFunction(() => document.querySelector('#rdCheck').hidden);
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+});
+
+test('今日 RD：RD 沒設定或讀不到＝整條不顯示、不跳錯誤；單一區段讀不到只標讀不到', async () => {
+  const off = await newPage('admin', undefined, rdOpts({ rdDay: () => ({ __err: 'rundown_off' }) }));
+  await off.page.goto(srv.url + 'tools/fbpost/index.html');
+  await off.page.waitForSelector('#fbpostApp:not([hidden])');
+  await off.page.fill('#link', 'https://news.tvbs.com.tw/politics/4046330');
+  await off.page.waitForTimeout(1200);
+  assert.equal(await off.page.evaluate(() => document.querySelector('#rdCheck').hidden), true);
+  assert.deepEqual(off.errors, []);
+  await off.page.close();
+  const one = await newPage('admin', undefined, rdOpts({ rdDay: (b) => (b.page === 'ent' ? { __err: 'rundown_noread' } : { rows: RDROWS[b.page] || [], range: { from: '08:00', to: '23:59' } }) }));
+  await one.page.goto(srv.url + 'tools/fbpost/index.html');
+  await one.page.waitForSelector('#fbpostApp:not([hidden])');
+  await one.page.fill('#link', 'https://news.tvbs.com.tw/politics/4046330');
+  await one.page.waitForSelector('#rdCheck.is-posted');
+  assert.match(await one.page.textContent('#rdCheck'), /娛樂\s*讀不到/);
+  await one.page.close();
 });

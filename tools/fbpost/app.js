@@ -15,6 +15,7 @@ import { createDuty } from './duty.js';
 import { createHistory } from './history.js';
 import { createLive } from './live.js';
 import { createTicker } from './ticker.js';
+import { createRdCheck } from './rdcheck.js';
 const SYNC_KEY = 'tbx.fbpost.sync';   // 同步發文交接（tools/fbreports/trends.js 寫入）
 const SYNC_TTL = 10 * 60 * 1000;
 import { createQueue } from './queue.js';
@@ -122,6 +123,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   const history = createHistory();
   const duty = createDuty({ pages: () => currentPages, canAsk: () => canPost, onChange: () => { if (targets) targets.applyDefaults(); manage.dutyChanged(); syncTicker(); } });
   // 頁首「社群即時」：值班粉專含「新聞」才顯示；點一篇文章帶到新增發文（pickArticle）
+  createRdCheck({ tb, canRead: () => canPost });   // 新增發文標題列「今日 RD」
   ticker = createTicker({ tb, onPick: (it) => pickArticle(it), canPick: () => canPost });
   if (tickAllow !== null) ticker.allow(tickAllow);
   const syncTicker = () => ticker.setDuty(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).short));

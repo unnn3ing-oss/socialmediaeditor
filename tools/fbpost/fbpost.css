@@ -1027,3 +1027,19 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
 @media (min-width: 1100px) {
   html:not(.is-side) .fp-head > .soc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, calc(100% - 640px)); flex: none; max-width: none; }
 }
+
+/* 新增發文標題列「今日 RD」：貼網址後比對新聞粉／少康／娛樂（rdcheck.js）；放不下會換到頁籤下一行 */
+.rdc[hidden] { display: none; }
+.rdc { display: inline-flex; align-items: center; gap: var(--space-snug); min-height: 32px; max-width: 100%; padding: 0 var(--space-snug); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; }
+.rdc-k { flex: none; font-weight: 700; color: var(--accent-strong); }
+.rdc-g { display: inline-flex; align-items: center; gap: 6px; padding-left: var(--space-snug); border-left: 1px solid var(--line); }
+.rdc-g em { font-style: normal; color: var(--muted); }
+.rdc-g i { font-style: normal; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 999px; background: var(--fill); }
+.rdc-g i.done { background: var(--ok-bg); color: var(--ok-text); font-weight: 600; }
+.rdc-g i.plan { background: var(--warn-bg); color: var(--warn-text); }
+.rdc-g i.bad { background: var(--bad-bg); color: var(--bad-text); }
+.rdc-g.none i { background: none; color: var(--muted); padding: 0; }
+.rdc-t { color: var(--muted); }
+.rdc.is-loading .rdc-t { animation: rdc-pulse 1s ease-in-out infinite; }
+@keyframes rdc-pulse { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .rdc.is-loading .rdc-t { animation: none; } }
