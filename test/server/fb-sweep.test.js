@@ -115,7 +115,8 @@ test('scheduled：*/4 跑巡檢；其他 cron 跑每日清理，但一天最多�
   const w = await worker(); const s = await sw();
   const env = fbEnv();
   await s.saveTrendCfg(env, { on: true });
-  const run = async (cron) => { let p; await w.scheduled({ cron }, env, { waitUntil: (x) => { p = x; } }); await p; };
+  const day = Date.UTC(2026, 11, 9, 4, 4);   // 台灣 12:04（白天每 4 分鐘都巡檢；夜間降頻見 cron-gates.test.js）
+  const run = async (cron) => { let p; await w.scheduled({ cron, scheduledTime: day }, env, { waitUntil: (x) => { p = x; } }); await p; };
   await run('*/4 * * * *');
   assert.ok((await s.readSweepState(env)).at > 0, '巡檢有跑');
   const gone = () => env.DB.raw.prepare("SELECT COUNT(*) AS n FROM logs WHERE tool = 'gone'").get().n;

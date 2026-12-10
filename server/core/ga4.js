@@ -109,6 +109,10 @@ const errText = (status, text) => {
   if (!msg) msg = String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
   return ('HTTP ' + status + (msg ? '：' + msg : '')).slice(0, 220);
 };
+// Google 回 429 的內文是 RESOURCE_EXHAUSTED；訊息提到 hourly／daily／per hour／per day／tokens per（額度桶）就是額度用完，
+// 只提到 concurrent／too many concurrent 才是同時請求太多（官方 quotas 頁：Core 並發 10；Realtime 每屬性每小時 40,000 token、每專案每屬性每小時 14,000、每日 200,000）
+export const quotaExhausted = (text) => { const t = String(text || '').toLowerCase(); return /exhausted/.test(t) && /(hourly|daily|per hour|per day|per project|tokens? per|quota)/.test(t) && !/concurrent/.test(t); };
+const retryAfterMs = (res) => { const n = Number(res.headers && res.headers.get && res.headers.get('retry-after')); return Number.isFinite(n) && n > 0 ? Math.min(n * 1000, 5000) : null; };
 export async function ga4Run(env, kind, body, now = Date.now()) {
   const r = await readRow(env);
   if (!r || !r.refresh || !r.property) throw new Ga4Error('ga4_off');
@@ -119,12 +123,16 @@ export async function ga4Run(env, kind, body, now = Date.now()) {
     for (;;) {
       const t = await accessToken(env, now);
       let res;
-      try { res = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify(body || {}) }); } catch { throw new Ga4Error('ga4_error', '連不上 Google'); }
+      try { res = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + t, 'content-type': 'application/json' }, body: JSON.stringify({ ...(body || {}), returnPropertyQuota: true }) }); } catch { throw new Ga4Error('ga4_error', '連不上 Google'); }
       if (res.status === 401 && !reauth) { reauth = true; forgetToken(env); continue; }
       if ((res.status === 429 || res.status === 503) && backoff < 2) {
+        // 429 有兩種：同時請求太多（等一下就好，重試有用）／這一小時或今天的額度用完（重試沒用，只會多等，直接回錯誤走「資料略舊」）
+        const raw = await res.text().catch(() => '');
+        if (res.status === 429 && quotaExhausted(raw)) throw new Ga4Error('ga4_error', errText(res.status, raw));
         backoff++;
-        console.warn('ga4 retry', JSON.stringify({ status: res.status, kind, attempt: backoff, busy }));
-        await nap(1200 * backoff + Math.floor(Math.random() * 400));
+        const wait = retryAfterMs(res) ?? 1000 * 2 ** (backoff - 1);   // 指數退避：1 秒、2 秒；Google／代理有給 Retry-After 就照它（最多 5 秒）
+        console.warn('ga4 retry', JSON.stringify({ status: res.status, kind, attempt: backoff, busy, wait }));
+        await nap(wait + Math.floor(Math.random() * 400));
         continue;
       }
       const text = await res.text().catch(() => '');
@@ -133,6 +141,14 @@ export async function ga4Run(env, kind, body, now = Date.now()) {
       if (!res.ok) throw new Ga4Error('ga4_error', errText(res.status, text));
       // 寫前重讀：期間若剛重新連結（新的 refresh）就不要用舊的整列蓋回去
       if (r.error || !r.lastOk || now - r.lastOk > OK_GAP) { try { const cur = await readRow(env); if (cur && cur.refresh === r.refresh) await writeRow(env, { ...cur, lastOk: now, error: '' }); } catch { /* 記不了就算了 */ } }
+      const q = d && d.propertyQuota;
+      if (q) {   // 額度剩不到 20% 才記一行（Workers 日誌看得到，用來判斷 429 是哪個桶）；不放進回傳資料，免得快取變大
+        for (const k of ['tokensPerHour', 'tokensPerDay', 'tokensPerProjectPerHour']) {
+          const b = q[k]; const used = Number(b && b.consumed) || 0, left = Number(b && b.remaining);
+          if (Number.isFinite(left) && used + left > 0 && left / (used + left) < 0.2) console.warn('ga4 quota low', JSON.stringify({ bucket: k, consumed: used, remaining: left, kind }));
+        }
+        delete d.propertyQuota;
+      }
       return d || {};
     }
   } finally { busy--; }

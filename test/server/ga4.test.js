@@ -154,3 +154,34 @@ test('權限卡片：ga4conn 是敏感卡片', async () => {
   for (const p of ['/admin/ga4/conn', '/admin/ga4/app', '/admin/ga4/auth', '/admin/ga4/disconnect']) assert.equal(cardFor(p), 'ga4conn', p);
   assert.ok(SENSITIVE.includes('ga4conn'));
 });
+
+test('ga4Run：額度用完（每小時／每天）的 429 不重試、直接回 Google 原文；回應附額度只記低水位、不進回傳資料；請求帶 returnPropertyQuota', async (t) => {
+  const { env, state } = await linked(t);
+  await req(env, '/ga4/callback?code=C1&state=' + encodeURIComponent(state));
+  const { ga4Run, quotaExhausted } = await ga();
+  assert.equal(quotaExhausted('Exhausted property tokens per hour quota'), true);
+  assert.equal(quotaExhausted('Exhausted concurrent requests quota.'), false, '並發太多等一下就好');
+  assert.equal(quotaExhausted('<html>Too Many Requests</html>'), false);
+  let n = 0, last = null;
+  const orig = globalThis.fetch;
+  const warns = []; const w0 = console.warn; console.warn = (...a) => warns.push(a.join(' '));
+  t.after(() => { globalThis.fetch = orig; console.warn = w0; });
+  globalThis.fetch = async (input, init) => {
+    const u = String(input instanceof Request ? input.url : input);
+    if (!u.includes(':runRealtimeReport')) return orig(input, init);
+    n++; last = JSON.parse(init.body);
+    return Response.json({ error: { code: 429, message: 'Exhausted property tokens per hour quota.', status: 'RESOURCE_EXHAUSTED' } }, { status: 429 });
+  };
+  await assert.rejects(() => ga4Run(env, 'realtime', {}), (e) => e.code === 'ga4_error' && /tokens per hour/.test(e.message));
+  assert.equal(n, 1, '額度用完不重試');
+  assert.equal(last.returnPropertyQuota, true);
+  globalThis.fetch = async (input, init) => {
+    const u = String(input instanceof Request ? input.url : input);
+    if (!u.includes(':runRealtimeReport')) return orig(input, init);
+    return Response.json({ rows: [], propertyQuota: { tokensPerHour: { consumed: 35000, remaining: 5000 }, tokensPerDay: { consumed: 100, remaining: 199900 } } });
+  };
+  const d = await ga4Run(env, 'realtime', {});
+  assert.equal(d.propertyQuota, undefined, '額度資訊不進回傳（快取不變大）');
+  assert.ok(warns.some((x) => /ga4 quota low/.test(x) && /tokensPerHour/.test(x)), '剩不到 20% 才記');
+  assert.ok(!warns.some((x) => /tokensPerDay/.test(x)));
+});

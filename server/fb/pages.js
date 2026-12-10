@@ -11,7 +11,8 @@ const CACHE_TTL = 3600;
 const NONE_KEY = 'fb:accounts:none';
 const NONE_TTL = 60;
 export const RD_CODES = ['', 'news', 'ent', 'shaokang', 'intl'];
-export const NEEDED_PERMS = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement', 'pages_manage_engagement', 'pages_read_user_content'];
+// 缺少哪些權限只在管理頁「臉書連線」（管理員）顯示，一般使用者看不到。publish_video＝發影片、pages_read_user_engagement＝發文權限清單（Meta Pages Posts 文件，2026-12 核對）
+export const NEEDED_PERMS = ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement', 'pages_read_user_engagement', 'pages_manage_engagement', 'pages_read_user_content', 'publish_video'];
 
 export class FbSetupError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }

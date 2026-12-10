@@ -3,6 +3,9 @@ import { ok, fail, corsHeaders } from './http.js';
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const CACHE_TTL = 3600;
+const MEM_MAX = 300;
+const memByEnv = new WeakMap();
+const memOf = (env) => { const k = env.CACHE || env.DB || env; let m = memByEnv.get(k); if (!m) memByEnv.set(k, m = new Map()); return m; };
 const DEFAULT_HOSTS = 'tvbs.com.tw';
 
 const hostList = (env) => String(env.FETCH_HOSTS || DEFAULT_HOSTS).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -152,12 +155,9 @@ export async function handleFetch(request, env, path) {
   const start = parseAllowed(raw, env);
   if (!start) return fail(request, env, 'bad_request', '只能讀取白名單內的 https 網址。');
 
-  const cacheKey = 'fetch:' + raw;
-  if (env.CACHE) {
-    let hit = null;
-    try { hit = await env.CACHE.get(cacheKey); } catch (e) { /* KV 讀不到（額度用完等）就當沒快取，照常抓網頁 */ }
-    if (hit) { try { return ok(request, env, JSON.parse(hit)); } catch (e) { /* 壞掉的快取，重抓 */ } }
-  }
+  // 只用記憶體快取（同一個執行個體 1 小時內同網址不重抓）。不寫 KV：KV 免費版每天只能寫 1,000 次，貼網址抓標題每個新網址都寫一次會很快累積
+  const mem = memOf(env), hit = mem.get(raw);
+  if (hit && Date.now() - hit.at < CACHE_TTL * 1000) return ok(request, env, hit.data);
 
   const r = await follow(start, env, 'text/html,application/xhtml+xml');
   if (r.error) return fail(request, env, 'bad_request', r.error === '讀取失敗。' ? '讀取網頁失敗。' : r.error);
@@ -170,6 +170,7 @@ export async function handleFetch(request, env, path) {
     try { const iu = new URL(meta.image, u); if (iu.protocol === 'https:' || iu.protocol === 'http:') image = iu.href; } catch (e) { /* 不是網址 */ }
   }
   const data = { url: raw, title: meta.title, image, description: meta.description };
-  if (env.CACHE) { try { await env.CACHE.put(cacheKey, JSON.stringify(data), { expirationTtl: CACHE_TTL }); } catch (e) { /* 寫不進去只是少一份快取，結果照回 */ } }
+  mem.set(raw, { at: Date.now(), data });
+  if (mem.size > MEM_MAX) for (const [k, e] of mem) { if (mem.size <= MEM_MAX) break; if (Date.now() - e.at >= CACHE_TTL * 1000 || k === mem.keys().next().value) mem.delete(k); }
   return ok(request, env, data);
 }

@@ -57,6 +57,16 @@ const modules = [
   (req, env, ctx, path) => handleAdmin(req, env, path)
 ];
 
+// 背景巡檢（趨勢採樣＋留言巡檢）：台灣 01:00–07:30 沒什麼人上班，降成每 12 分鐘一次（每 4 分鐘的 cron 取 UTC 分鐘數整除 12 的那次），
+// 其餘時間照常每 4 分鐘；值班流量（dutyTick）不受影響。省臉書呼叫量，降低被限流的機率
+export const QUIET_FROM = 60, QUIET_TO = 7 * 60 + 30;   // 台灣時間分鐘數：01:00、07:30
+export const sweepDue = (event) => {
+  const ms = Number(event && event.scheduledTime) || Date.now();
+  const tw = Math.floor((ms + 8 * 3600000) / 60000) % 1440;
+  const quiet = tw >= QUIET_FROM && tw < QUIET_TO;
+  return !quiet || Math.floor(ms / 60000) % 12 === 0;
+};
+
 // 這次 cron 是不是該暖 GA4 快取：只在台灣時間 07:30–01:00（跨午夜，01:00 不含）、且 UTC 分鐘數整除 20
 //（每 4 分鐘一次的 cron 會剛好碰到 0、20、40 分）
 export const WARM_FROM = 7 * 60 + 30, WARM_TO = 60;   // 台灣時間分鐘數：07:30、01:00
@@ -108,7 +118,7 @@ export default {
     if (cron === SWEEP_CRON) {
       // 值班流量：時段到了就記（與背景巡檢開關無關）；兩件事各自失敗各自記
       ctx.waitUntil(Promise.all([
-        sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
+        sweepDue(event) ? sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
         dutyTick(env, Date.now()).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
         // 每 20 分鐘暖一次 GA4 快取（這個 cron 每 4 分鐘一次，取分鐘數能被 20 整除的那次）
         warmDue(event) ? warmGa4(env, Date.now()).catch(() => {}) : null

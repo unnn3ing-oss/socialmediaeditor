@@ -2,6 +2,7 @@
 import { isPageToken, markBroken } from './tokenstore.js';
 import { noteUsage, noteThrottle } from './usage.js';
 import { zhError } from './errzh.js';
+import { systemMsg } from '../core/msgs.js';
 export const GRAPH = 'https://graph.facebook.com/v27.0';
 export const GRAPH_VIDEO = 'https://graph-video.facebook.com/v27.0';   // 影片分段上傳（start／transfer／finish）
 
@@ -14,8 +15,9 @@ export class GraphError extends Error {
   }
 }
 
-// 限流：4 應用程式、17 使用者、32 粉專、613 呼叫太頻繁、80001 粉專流量
-export const isRateLimit = (e) => !!e && [4, 17, 32, 613, 80001].includes(e.code);
+// 限流：4 應用程式、17 使用者、32 粉專、341 應用程式達上限、613 呼叫太頻繁、80000～80014 商業用途（BUC）限流
+//   （80001 粉專、80002 Instagram、80003 Ads、80004～80014 其他產品；Meta Platform Rate Limits／Error Handling 文件）
+export const isRateLimit = (e) => { const c = Number(e && e.code); return Number.isFinite(c) && ([4, 17, 32, 341, 613].includes(c) || (c >= 80000 && c <= 80014)); };
 // token 失效：190 無效／過期、102 工作階段
 export const isTokenError = (e) => !!e && [190, 102].includes(e.code);
 
@@ -59,6 +61,8 @@ export async function graphFetch(env, url, init, token, { forceUsage = false } =
     const raw = String(err.message || '');
     const msg = raw || code > 0 ? zhError(code, err.error_subcode, raw) : '臉書回應錯誤（HTTP ' + res.status + '）';
     if (isRateLimit({ code })) { try { await noteThrottle(env, code, msg); } catch { /* 記不了就算了 */ } }   // 管理頁「速率限制」顯示最近一次
+    // 通知系統管理者與有「接收通知」權限的人（訊息中心）：同一種限流碼 1 小時只發一次；只通知，不改任何冷卻或暫停規則
+    if (isRateLimit({ code })) { try { await systemMsg(env, '臉書限制呼叫（' + msg + '，錯誤碼 ' + code + '）。這段時間發文與讀取可能失敗，背景巡檢與報表會暫停，通常 1 小時內自動恢復。可到管理頁「速率限制」查看用量。', 'fb-throttle:' + code, 60 * 60 * 1000); } catch { /* 通知失敗不影響原本的錯誤回報 */ } }
     throw new GraphError(code, msg, res.status, err.error_subcode, uncertain, raw);
   }
   return data;

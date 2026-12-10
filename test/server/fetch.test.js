@@ -61,13 +61,13 @@ test('FETCH_HOSTS 可自訂（逗號分隔）', async () => {
   assert.equal((await get(env, 'https://news.tvbs.com.tw/x')).res.status, 400);
 });
 
-test('第二次請求不打上游（KV 命中，快取 3600 秒）', async () => {
+test('第二次請求不打上游（記憶體快取，不寫 KV）', async () => {
   const env = mkEnv();
   const a = await get(env, 'https://news.tvbs.com.tw/x');
   const b = await get(env, 'https://news.tvbs.com.tw/x');
   assert.equal(calls.length, 1);
   assert.deepEqual(a.body, b.body);
-  assert.equal(env.CACHE.store.get('fetch:https://news.tvbs.com.tw/x').ttl, 3600);
+  assert.equal(env.CACHE.store.size, 0, '不寫 KV（KV 免費版每天只能寫 1,000 次）');
 });
 
 test('轉址到白名單外 → bad_request；白名單內可跟隨', async () => {

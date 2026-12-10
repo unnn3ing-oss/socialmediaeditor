@@ -659,7 +659,7 @@ if (window.top !== window.self) {
   };
   // ---- 速率限制（/admin/fb/usage）：只讀存好的用量；立即查詢才會呼叫臉書 ----
   function usAgo(ms) { var m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? '剛剛' : m < 60 ? m + ' 分鐘前' : m < 1440 ? Math.round(m / 60) + ' 小時前' : Math.round(m / 1440) + ' 天前'; }
-  var US_LABEL = { CODE4: 'App 呼叫太多', CODE17: '使用者呼叫太多', CODE32: '粉專呼叫太多（使用者權杖）', CODE613: '呼叫太頻繁', CODE80001: '粉專呼叫太多（粉專權杖）' };
+  var US_LABEL = { CODE4: 'App 呼叫太多', CODE17: '使用者呼叫太多', CODE32: '粉專呼叫太多（使用者權杖）', CODE341: 'App 達呼叫上限', CODE613: '呼叫太頻繁', CODE80001: '粉專呼叫太多（粉專權杖）', CODE80002: 'Instagram 呼叫太多' };
   function usItem(title, sub, u) {
     var li = document.createElement('li');
     var h = document.createElement('div'); h.className = 'us-head';

@@ -447,12 +447,12 @@ registerJob('ig', {
     if (sc === 'EXPIRED') return { fail: MSG.EXPIRED };
     if (sc === 'PUBLISHED') return { done: true, result: { mediaId: st.mediaId || '', permalink: st.permalink || '' } };   // 結果不明後查到已發布：不重發
     const now = nowSec();
-    if (sc !== 'FINISHED') return { wait: 30 };                       // IN_PROGRESS 或其他：等處理完
+    if (sc !== 'FINISHED') return { wait: 60 };                       // IN_PROGRESS 或其他：等處理完（官方建議容器狀態每分鐘查一次、最多 5 分鐘）
     if (p.at && now < p.at) return { wait: Math.min(p.at - now, 3 * 3600) };   // 還沒到排程時間（每 3 小時最多醒來確認一次有沒有過期）
     let id;
     try { const d = await graph(env, 'POST', '/' + p.igId + '/media_publish', { creation_id: p.container }, t.token); id = d && d.id; }
     catch (e) {
-      if (e instanceof GraphError && e.code === 9007) return { wait: 30 };   // 容器還沒處理好
+      if (e instanceof GraphError && e.code === 9007) return { wait: 60 };   // 容器還沒處理好
       if (e instanceof GraphError && e.uncertain) return { wait: 20, error: errText(e) };   // 結果不明：下一輪先查 container 狀態，已發布就不重發
       return guard(e);
     }
