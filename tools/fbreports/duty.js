@@ -1,6 +1,7 @@
 // 數據報表「值班流量」：讀後端每天固定時段的紀錄（server/fb/duty.js），表格／手機卡片、複製成文字、系統管理者設定寫入的試算表
 import { tb } from '../../sdk/toolbox.js';
 import { enhanceDate } from '../../ui/datetime.js';
+import { rollNumbers } from '../../ui/rollnum.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,12 +63,13 @@ function render() {
   $('trAt').textContent = today ? '每天 08:00 起自動記錄' + (data.next ? '・下一筆 ' + data.next : '') : '';
   const prevOk = last ? [...rows.slice(0, rows.indexOf(last))].reverse().find((x) => x.state === 'ok' && x.row.fbViews != null) : null;
   const r = last?.row;
-  const sc = (k, h, head, v, s) => `<div class="st-sc c-${k}"><span class="h">${esc(h)}<span>${esc(head)}</span></span><span class="v">${v}</span><span class="s">${s}</span></div>`;
+  const sc = (k, h, head, v, s) => `<div class="st-sc c-${k}"><span class="h">${esc(h)}<span>${esc(head)}</span></span><span class="v" data-roll="v-${k}">${v}</span><span class="s">${s}</span></div>`;
   $('dtCards').innerHTML = sc('all', 'FB 工作階段瀏覽', '今天累計', num(r?.fbViews), last?.inc != null ? `<span class="as-up">▲ 比 ${esc(prevOk?.slot || '')} +${num(last.inc)}</span>` : '<span class="u">來源/媒介包含 facebook</span>')
     + sc('social', '近 30 分活躍使用者', '所有使用者', num(r?.active), 'GA4 即時')
     + sc('search', 'FB 招攬活躍使用者', '近 30 分', num(r?.fbActive), data.fbFirstUser === false ? 'GA4 API 不支援，暫不記錄' : '最初招攬來源符合 FB 清單')
     + sc('line', 'FB 招攬占比', '', share(r), 'FB 招攬 ÷ 所有活躍使用者')
     + sc('direct', '下一筆', '', today && data.next ? esc(data.next) : '—', `每天 ${data.slots.length} 筆`);
+  rollNumbers($('dtCards'), 'dtCards:' + ($('dtDate').value || ''));   // 換日期時不捲（鍵含日期）
   const cell = (x) => {
     if (x.state === 'todo') return '<span class="u">待記錄</span>';
     if (x.state === 'miss') return '<span class="u">沒記到（當時後端未執行或 GA4 未連結）</span>';

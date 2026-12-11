@@ -6,6 +6,7 @@ import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
 import { replaceDateTime } from '../../ui/datetime.js';
 import { setRowsAnimated } from './flip.js';
+import { rollNumbers } from '../../ui/rollnum.js';
 import { attachRangeCalendar } from '../../ui/rangecal.js';
 import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
@@ -144,7 +145,7 @@ function fbStatus(d) {
   const items = d.items.filter((it) => !T.page || it.page === T.page);
   const n = (lab) => items.filter((it) => it.label === lab).length;
   const todoPosts = items.filter((it) => it.todo.length);
-  const sc = (k, name, head, v, sub, on, attr) => `<button type="button" class="st-sc c-${k}" ${attr} aria-pressed="${on}"><span class="h">${esc(name)}<span>${esc(head)}</span></span><span class="v">${v}</span><span class="s">${sub}</span></button>`;
+  const sc = (k, name, head, v, sub, on, attr) => `<button type="button" class="st-sc c-${k}" ${attr} aria-pressed="${on}"><span class="h">${esc(name)}<span>${esc(head)}</span></span><span class="v" data-roll="v-${k}">${v}</span><span class="s">${sub}</span></button>`;
   return sc('all', '全部', items.length + ' 篇', num(items.length), '近 24 小時巡檢到的貼文', !T.lab, 'data-lab=""')
     + sc('surge', '飆升', '', num(n('surge')), '速度遠高於基準', T.lab === 'surge', 'data-lab="surge"')
     + sc('rise', '上升', '', num(n('rise')), '速度高於基準', T.lab === 'rise', 'data-lab="rise"')
@@ -169,6 +170,7 @@ function renderFb() {
   const row = $('trLab');
   const focus = row.contains(document.activeElement) ? [...row.children].indexOf(document.activeElement) : -1;
   row.innerHTML = fbStatus(d);
+  rollNumbers(row);
   if (focus >= 0) row.children[focus]?.focus({ preventScroll: true });
   const side = cuesHtml(fbCues(d), { canPost: T.canPost, hint: d.at ? hhmm(d.at) + ' 巡檢' : '',
     rule: '飆升、上升、熱門依各粉專自己的近期基準；還沒發＝今天 RD 沒排、近 24 小時也沒發。', empty: '目前沒有還沒發的飆升、上升貼文。' });
@@ -178,6 +180,7 @@ function renderFb() {
   $('trEmpty').hidden = !!list.length;
   $('trEmpty').textContent = d.items.length ? '沒有符合條件的貼文。' : '還沒有資料（背景採樣打開後約 4 分鐘出現）。';
   $('trCards').innerHTML = list.map((it, i) => fbCard(it, i, d.pages)).join('');
+  rollNumbers($('trCards'));
 }
 
 // ---- 總站流量 ----
@@ -207,7 +210,7 @@ function sparkSvg(pts, c) {
 }
 // 五張來源卡片：all＝{ head, value, spark, sub }；groups＝後端 groups（null＝讀不到來源）
 function srcCards(all, groups, valOf, sparkOf) {
-  const card = (k, name, head, v, sp, sub) => `<button type="button" class="st-sc c-${k}" data-channel="${k}" aria-pressed="${(drill.channel || 'all') === k}"><span class="h">${esc(name)}<span>${esc(head)}</span></span><span class="v">${v}</span>${sp}<span class="s">${sub}</span></button>`;
+  const card = (k, name, head, v, sp, sub) => `<button type="button" class="st-sc c-${k}" data-channel="${k}" aria-pressed="${(drill.channel || 'all') === k}"><span class="h">${esc(name)}<span>${esc(head)}</span></span><span class="v" data-roll="v-${k}">${v}</span>${sp}<span class="s">${sub}</span></button>`;
   let h = card('all', '全部', all.head, all.value, sparkSvg(all.spark, GCOL.all), esc(all.sub));
   for (const k of ['social', 'search', 'line', 'direct']) {
     const g = (groups || []).find((x) => x.key === k);
@@ -222,6 +225,7 @@ function renderSourceCards(id, html) {
   const row = $(id);
   const active = row.contains(document.activeElement) ? document.activeElement.dataset.channel : '';
   row.innerHTML = html;
+  rollNumbers(row);
   if (active) row.querySelector(`[data-channel="${active}"]`)?.focus({ preventScroll: true });
 }
 // 長條圖提示（滑鼠移上；手機不顯示，靠 title）
@@ -357,7 +361,7 @@ function renderRtTop() {
   if (analytics.live) {
     const rows = liveRanking(analytics.live.items, { source, sort: $('rtSort').value, pages: analytics.live.pages || [], canPost: T.canPost,
       query: $('rtSearch').value.trim().normalize('NFKC').toLowerCase() });
-    if (rows !== T.rtRows) { setRowsAnimated($('rtTop'), rows); T.rtRows = rows; }
+    if (rows !== T.rtRows) { setRowsAnimated($('rtTop'), rows); T.rtRows = rows; rollNumbers($('rtTop')); }
     $('rtTopEmpty').hidden = !!rows;
     $('rtTopEmpty').textContent = '這個條件沒有可辨識的即時文章。';
     const label = CHANNELS[source] || $('analyticsSource').selectedOptions[0]?.text || '';
@@ -379,10 +383,11 @@ function renderRtTop() {
   const order = $('rtSort').value === 'asc' ? 1 : -1;
   const list = all.filter((x) => x.title.normalize('NFKC').toLowerCase().includes(query))
     .sort((a, b) => order * (a.views - b.views));
-  const rows = list.map((x) => `<li><div class="r-line"><span class="r-text">${esc(x.title)}</span><span class="r-val">${num(x.views)}</span></div></li>`).join('');
+  const rows = list.map((x) => `<li><div class="r-line"><span class="r-text">${esc(x.title)}</span><span class="r-val" data-roll="t:${esc(x.title)}">${num(x.views)}</span></div></li>`).join('');
   if (T.rtRows !== rows) {
     $('rtTop').innerHTML = rows;
     T.rtRows = rows;
+    rollNumbers($('rtTop'));
   }
   const empty = $('rtTopEmpty');
   empty.hidden = !!list.length;
@@ -408,7 +413,9 @@ function renderRt() {
   const estimate = (n) => n == null || share == null ? null : Math.round(n * share);
   T.rtPlotData = selected ? { ...d, base: null, series: s.map((x) => ({ ...x, views: estimate(x.views), users: null, base: null })) } : d;
   $('rtPv').textContent = selected && estimate(k.pv) != null ? '約 ' + num(estimate(k.pv)) : num(estimate(k.pv));
-  $('rtOn').textContent = selected ? (CHANNELS[selection] || $('analyticsSource').selectedOptions[0].text) + ' · 依今日來源占比估算' : '近 5 分鐘活躍 ' + num(k.active5) + ' 人';
+  rollNumbers($('rtPv'));
+  $('rtOn').innerHTML = selected ? esc((CHANNELS[selection] || $('analyticsSource').selectedOptions[0].text) + ' · 依今日來源占比估算') : `近 5 分鐘活躍 <span data-roll="active5">${num(k.active5)}</span> 人`;
+  rollNumbers($('rtOn'));
   $('rtGaps').hidden = !hasGaps;
   // 圖表標題右側：所選渠道的即時使用者（近 5 分鐘活躍×今日來源占比）與這小時（整點起）累計 PV；選渠道時為估算
   const hr = k.hour || {};
@@ -417,8 +424,9 @@ function renderRt() {
   const users = estimate(k.active5), hourPv = estimate(hr.views);
   const span = hr.from ? `${hhmm(hr.from)}${hr.full ? '' : ' 起'}–現在` : '';
   $('rtNow').innerHTML = users == null && hourPv == null ? '' :
-    `<span>${esc(name)}即時使用者 <b>${users == null ? '—' : approx + num(users)}</b> 人</span>` +
-    `<span title="${hr.full ? '整點到現在' : 'GA4 即時報表回傳的分鐘不到整點，從最早那分鐘算'}">${esc(span)} 累計 <b>${hourPv == null ? '—' : approx + num(hourPv)}</b> PV</span>`;
+    `<span>${esc(name)}即時使用者 <b data-roll="users">${users == null ? '—' : approx + num(users)}</b> 人</span>` +
+    `<span title="${hr.full ? '整點到現在' : 'GA4 即時報表回傳的分鐘不到整點，從最早那分鐘算'}">${esc(span)} 累計 <b data-roll="hour">${hourPv == null ? '—' : approx + num(hourPv)}</b> PV</span>`;
+  rollNumbers($('rtNow'));
   // 懸浮卡：和近 7 日此時均值比（圖上的虛線與深淺是和近 30 分平均比）
   const week = selected ? null : baseline(k.pv, base);
   const wp = week ? Math.round(week.d * 100) : 0;   // 正紅負綠（台股習慣），依顯示的百分比正負
@@ -439,6 +447,7 @@ function renderToday() {
   renderSourceCards('tdSrc', srcCards({ head: '今天 PV', value: wan(d.total), spark: totSpark, sub: vs },
     d.groups, (g) => wan(g.views), (g) => (g.hours || []).slice(0, cur + 1)));
   $('tdTotal').textContent = wan(d.total);
+  rollNumbers($('tdTotal'));
   const ch = h[cur];
   $('tdHour').textContent = ch ? '這小時 ' + wan(ch.views) + '（進行中）' : '';
   $('tdState').innerHTML = stateHtml(d.total, d.baseToNow, `7 日同時段均值 ${wan(d.baseToNow)} PV（00:00–${now}）`);
@@ -599,6 +608,7 @@ function renderDrill(view) {
   list.innerHTML = items.slice(0, entry.limit).map((item) => articleCard(item, view, drill.range, channel)).join('') +
     (items.length > entry.limit ? '<button type="button" class="btn btn-secondary st-load-more">載入更多</button>' : '') +
     (items.length ? '' : '<p class="hint">目前沒有這個渠道的文章流量。</p>');
+  rollNumbers(list, 'list:' + key);
   for (const details of list.querySelectorAll('details')) {
     if (open.has(details.dataset.detail)) details.open = true;
     if (active && details.dataset.detail === active) details.querySelector('summary').focus({ preventScroll: true });

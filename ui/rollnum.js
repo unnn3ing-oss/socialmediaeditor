@@ -28,7 +28,7 @@ function ensureStyle() {
   if (typeof document === 'undefined' || document.getElementById('rn-style')) return;
   const s = document.createElement('style'); s.id = 'rn-style';
   s.textContent = `
-.rn { display: inline-block; overflow: hidden; vertical-align: bottom; line-height: 1.25; }
+.rn { display: inline-block; overflow: clip; line-height: inherit; }   /* clip 不會改變基線，周圍文字不位移 */
 .rn-i { position: relative; display: inline-block; }
 .rn-i::before { content: attr(data-old); position: absolute; inset-inline-start: 0; }
 .rn-i.rn-up { animation: rn-up var(--rn-ms, .55s) cubic-bezier(.2, .8, .2, 1) both; }
@@ -42,8 +42,8 @@ function ensureStyle() {
 }
 
 // 單一元素：用 data-roll 鍵比對上次的文字，有變就捲
-export function rollElement(el) {
-  const key = el.dataset.roll, next = el.textContent;
+export function rollElement(el, scope = '') {
+  const key = scope + '|' + el.dataset.roll, next = el.textContent;
   const prev = last.get(key);
   last.set(key, next);
   if (prev == null || prev === next || reduced()) return false;
@@ -62,12 +62,12 @@ export function rollElement(el) {
 }
 
 // 容器內（含自己）所有 [data-roll]；重畫完呼叫。回傳有動畫的數量
-export function rollNumbers(root) {
+export function rollNumbers(root, scope = root?.id || '') {
   if (!root || typeof root.querySelectorAll !== 'function') return 0;
   const list = [...root.querySelectorAll('[data-roll]')];
   if (root.dataset?.roll) list.unshift(root);
   let n = 0;
-  for (const el of list) if (rollElement(el)) n++;
+  for (const el of list) if (rollElement(el, scope)) n++;
   return n;
 }
 

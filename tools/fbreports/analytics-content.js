@@ -1,6 +1,7 @@
 // 內容成效分析（GA4 歷史區間）：套用即時數據監控的版面——左側建議先看、來源卡、文章卡（2026-12-08）
 //   成長／下滑比對後端 comparison（今天＝昨天同時段，其他＝前一段等長區間），比到上一個完整小時（comparison.until）
 //   純計算（contentBrief、sortItems）與畫面分開，計算可單獨測試
+import { rollNumbers } from '../../ui/rollnum.js';
 import { esc, num, url, cardHtml, heatLevel, heatNames, todoHtml, postBtn, linkBtn } from './analytics-live.js';
 import { cuesHtml } from './analytics-brief.js';
 
@@ -81,7 +82,7 @@ function card(item, index, data, peers, canPost) {
 function sourceCards(data, source) {
   const on = PARENT[source] || source;
   const all = data.kpi || {};
-  const c = (k, name, head, v, sub) => `<button type="button" class="st-sc c-${k}" data-as-source="${k}" aria-pressed="${on === k}"><span class="h">${esc(name)}<span>${esc(head)}</span></span><span class="v">${v}</span><span class="s">${sub}</span></button>`;
+  const c = (k, name, head, v, sub) => `<button type="button" class="st-sc c-${k}" data-as-source="${k}" aria-pressed="${on === k}"><span class="h">${esc(name)}<span>${esc(head)}</span></span><span class="v" data-roll="v-${k}">${v}</span><span class="s">${sub}</span></button>`;
   const vs = all.growth == null ? `<span class="u">比較資料不足</span>` : `<span class="as-${all.growth >= 0 ? 'up' : 'down'}">${all.growth >= 0 ? '▲' : '▼'} 比${esc(compareText(data).replace(/（.*）/, ''))} ${sign(all.growth)}</span>`;
   let h = c('all', '全部', '100%', wan(all.views), on === 'all' ? vs : '<span class="u">全站</span>');
   for (const k of Object.keys(CHANNELS)) {
@@ -110,6 +111,7 @@ export function renderContent(data, { source = 'all', canPost = false } = {}) {
   const row = $('ctSrc');
   const active = row.contains(document.activeElement) ? document.activeElement.dataset.asSource : '';
   row.innerHTML = sourceCards(data, source);
+  rollNumbers(row);
   if (active) row.querySelector(`[data-as-source="${active}"]`)?.focus({ preventScroll: true });
   const label = source === 'all' ? '' : ($('analyticsSource').selectedOptions[0]?.text || '') + '・';
   $('ctRankH').textContent = '文章排行｜' + label + rangeName(data);
@@ -127,7 +129,7 @@ function renderList() {
   const peers = items.map((x) => x.views);
   const list = sortItems(items.filter((x) => [x.title, x.category, x.id].some((v) => String(v ?? '').normalize('NFKC').toLowerCase().includes(q))), $('ctSort').value);
   const html = list.slice(0, 30).map((x, i) => card(x, i, data, peers, S.canPost)).join('');
-  if (html !== S.html) { $('ctTop').innerHTML = html; S.html = html; }
+  if (html !== S.html) { $('ctTop').innerHTML = html; S.html = html; rollNumbers($('ctTop')); }
   $('ctTopEmpty').hidden = !!list.length;
   $('ctTopEmpty').textContent = items.length ? '沒有符合條件的文章。' : (data.coverage?.rankingUnavailable ? '文章排行暫時讀不到。' : '這段期間沒有可顯示的文章排行。');
 }

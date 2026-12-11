@@ -52,7 +52,7 @@ export function todoHtml(todo, planned, pages) {
 export function cardHtml(o) {
   const max = Math.max(1, ...o.rows.map((r) => r[1] || 0));
   const rows = o.rows.map(([label, value, current]) =>
-    `<div class="al-compare-row${current ? ' al-current-bar' : ''}"><span>${esc(label)}</span><span class="al-track" aria-hidden="true"><i style="width:${(value || 0) / max * 100}%"></i></span><b>${num(value)}</b></div>`).join('');
+    `<div class="al-compare-row${current ? ' al-current-bar' : ''}"><span>${esc(label)}</span><span class="al-track" aria-hidden="true"><i style="width:${(value || 0) / max * 100}%"></i></span><b data-roll="${esc(o.id ?? o.rank)}:c:${esc(label)}">${num(value)}</b></div>`).join('');
   return `<li class="box al-card al-${o.dir}" data-id="${esc(o.id ?? '')}">
     <div class="al-story">
       ${o.pic ? `<img src="${esc(o.pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
@@ -61,7 +61,7 @@ export function cardHtml(o) {
     </div>
     <div class="al-compare"><span class="hint">${esc(o.unit)}</span>${rows}</div>
     <div class="al-heat" data-level="${o.level || 0}">
-      <strong>${esc(o.big)} <small>${esc(o.bigUnit)}</small></strong>${trendArrow(o.dir, o.level)}
+      <strong><span data-roll="${esc(o.id ?? o.rank)}:big">${esc(o.big)}</span> <small>${esc(o.bigUnit)}</small></strong>${trendArrow(o.dir, o.level)}
       <b class="al-trend">${esc(o.trend)} <small>${esc(o.trendUnit)}</small></b>
       <b class="al-heat-name">${esc(o.heatName)}</b>
       ${o.level ? `<div class="al-scale" aria-hidden="true">${heatNames.map((_, i) => `<i${i < o.level ? ' class="on"' : ''}></i>`).join('')}</div>` : ''}
