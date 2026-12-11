@@ -234,3 +234,22 @@ test('手機：工具列在畫布正下方；開啟／存專案收在「更多�
   assert.equal(await frame.isVisible('#dzSaveBtn'), false);
   await page.close();
 });
+
+test('仙人掌明體分片：常用字只載核心片（不載 10MB 整檔）；輸入罕用字才補載對應分片', async () => {
+  const { page, frame, errors } = await open();
+  const woff = [];
+  page.on('request', (r) => { const m = /\/(cactus-classical-serif[^/?]*\.woff2)/.exec(r.url()); if (m) woff.push(m[1]); });
+  await add(frame, 'text');
+  await frame.selectOption('#dzFont', 'cactus');
+  await frame.fill('#dzTextContent', '臺灣新聞小編，今天 ABC123！');
+  await frame.waitForFunction(() => QPTDesign.fonts.state('cactus') === 'loaded');
+  await page.waitForTimeout(300);
+  assert.deepEqual(woff, ['cactus-classical-serif.s00.woff2']);
+  await frame.fill('#dzTextContent', '臺灣新聞小編，今天 ABC123！龘');
+  await frame.waitForFunction(() => QPTDesign.fonts.state('cactus') === 'loaded');
+  await frame.waitForFunction(() => [...document.fonts].filter((f) => f.family.includes('Cactus') && f.status === 'loaded').length === 2);
+  assert.equal(woff.length, 2);
+  assert.ok(!woff.includes('cactus-classical-serif.woff2'), '分片模式不該載整檔');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
