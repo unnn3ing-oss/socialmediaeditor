@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **Instagram 登入連線第 1 階段＋值班 Threads 單獨選（已併入 main）**。(1) 管理頁進階設定新卡片「Instagram 登入連線」：給沒有臉書粉專的 IG 專業帳號（例：財經 IG `tvbs_wealth`）連結——Instagram App ID／密鑰（加密存）、OAuth 回呼 `/ig-login/callback`、權杖 60 天每日續期、移除；`server/fb/iglogin.js`，沿用權限卡片 `thconn`。**只有連結，還不能發影片**：第 2、3 階段（後端改 `graph.instagram.com`＋`video_url`、只發 IG 時瀏覽器傳影片到後端暫存、fbvideo 顯示「〇〇 IG」）見 `docs/handoff/2026-12-11-ig-login.md`。使用者要先在 Meta 後台註冊回呼網址、抄 Instagram App ID 與密鑰，部署後端後在管理頁連結。未對真實 Meta 連過。(2) 排程發布值班視窗 Threads 可單獨選（不選臉書粉專也能確定），fbpost e2e 102／102。(3) 重新產生 `shell/catalog.json`：先前漏掉，fbpost 入口快取雜湊沒變會讓瀏覽器用舊值班視窗。測試：iglogin 6 項；合併 main（Cloudflare 新站）後 `npm test` 1161 項過 1158（3 項既有）、admin e2e 55 項過 54（趨勢設定既有）。不需升外掛版號；後端需重新部署才有 IG 登入連線。
 - **Cloudflare 新站已部署上線；dist 長快取（#2）、`sdk/api.js` 錯誤分類（#8）、Windows 建置修正已併入 main（網站與 SDK 有改，後端與外掛不動、外掛不升版）**。
   - **新站**：`https://toolbox-site.19jpz-3.workers.dev`，使用者於 2026-12-11 從本機 `npx wrangler deploy -c wrangler.cloudflare.toml` 部署；已驗證首頁安全標頭、`/api/site/vis`、`/server/wrangler.toml` 與 `/wrangler.cloudflare.toml` 回 404、管理後台登入、FB 權杖（新）、GA4 授權與 PV 跑馬、公司素材。巡檢維持關閉。舊站（GitHub Pages＋`toolbox-api`）照舊。
   - **Windows 修正**：`build.js` 以 `pathToFileURL` 載入 `shell/contract.js`（原本 `C:\` 路徑丟 `ERR_UNSUPPORTED_ESM_URL_SCHEME`）。Windows 開 `core.autocrlf=true` 時 `node build.js --check` 會回「已過期」（換行改變雜湊），部署時 `[build]` 會重產，不用提交那 5 個產生檔。

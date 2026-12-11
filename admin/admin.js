@@ -532,7 +532,7 @@ if (window.top !== window.self) {
     if (can('bg')) jobs.push(bgLoad());
     if (can('webhook')) jobs.push(whLoad());
     if (can('thacct')) jobs.push(thLoad());
-    if (can('thconn')) jobs.push(tcLoad());
+    if (can('thconn')) jobs.push(tcLoad(), ilLoad());
     if (can('ga4conn')) jobs.push(gaLoad());
     if (can('guard')) jobs.push(gdLoad());
     if (can('usage')) jobs.push(usLoad());
@@ -818,6 +818,52 @@ if (window.top !== window.self) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); return say($('tcMsg'), res.error || '無法產生授權網址。', 'err'); }
       window.open(res.data.url, '_blank', 'noopener');
       say($('tcMsg'), '已開啟 Threads 授權頁，完成後回到這裡按「重新讀取帳號」。');
+    });
+  };
+  // ---- Instagram 登入連線（/admin/iglogin/conn｜app｜auth｜accounts/:id）----
+  function ilShow(d) {
+    $('ilUrl').textContent = d.callback; $('ilAppId').textContent = d.appId ? d.appId + (d.hasSecret ? '（密鑰已存）' : '') : '還沒設定';
+    if (d.appId && !$('ilId').value) $('ilId').value = d.appId;
+    $('ilAuth').disabled = !d.hasSecret;
+    var ul = $('ilList'); ul.textContent = '';
+    if (!(d.accounts || []).length) { var em = document.createElement('li'); em.className = 'pg-card'; em.textContent = '還沒有連結任何 Instagram 帳號。'; ul.appendChild(em); }
+    (d.accounts || []).forEach(function (a) {
+      var li = document.createElement('li'); li.className = 'pg-card';
+      var t = document.createElement('span'); t.textContent = '@' + (a.username || a.id) + '　' + (a.broken ? '權杖失效，請重新連結' : '權杖到期 ' + fmtTime(a.expires)); li.appendChild(t);
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = '移除'; b.setAttribute('aria-label', '移除 @' + a.username);
+      b.onclick = function () {
+        askConfirm({ title: '移除 @' + (a.username || a.id) + '？', message: '移除後就不能發到這個 Instagram 帳號，排程中的影片會失敗。', okText: '移除', danger: true }).then(function (yes) {
+          if (!yes) return;
+          api('/admin/iglogin/accounts/' + a.id, { method: 'DELETE' }).then(function (res) { if (res.ok) { say($('ilMsg'), '已移除。', 'good'); ilLoad(); } else say($('ilMsg'), res.error || '移除失敗。', 'err'); });
+        });
+      };
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  function ilLoad() {
+    return api('/admin/iglogin/conn').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      ilShow(res.data);
+    }).catch(function (e) { say($('ilMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('ilUrlCopy').onclick = function () {
+    if (!navigator.clipboard) return say($('ilMsg'), '這個瀏覽器不能自動複製，請手動選取。', 'err');
+    navigator.clipboard.writeText($('ilUrl').textContent).then(function () { say($('ilMsg'), '已複製回呼網址。', 'good'); }, function () { say($('ilMsg'), '複製失敗，請手動選取。', 'err'); });
+  };
+  $('ilSave').onclick = function () {
+    fxStart($('ilSave'), '儲存中');
+    api('/admin/iglogin/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appId: $('ilId').value.trim(), secret: $('ilSecret').value.trim() }) }).then(function (res) {
+      if (res.ok) { $('ilSecret').value = ''; say($('ilMsg'), '已儲存 App 設定。', 'good'); return ilLoad(); }
+      if (res.code === 'unauthorized') return expired();
+      say($('ilMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('ilMsg'), '連不上後端，請稍後再試。', 'err'); }).then(function () { fxEnd($('ilSave'), $('ilMsg'), '已儲存'); });
+  };
+  $('ilReload').onclick = function () { say($('ilMsg'), ''); ilLoad(); };
+  $('ilAuth').onclick = function () {
+    api('/admin/iglogin/auth').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); return say($('ilMsg'), res.error || '無法產生授權網址。', 'err'); }
+      window.open(res.data.url, '_blank', 'noopener');
+      say($('ilMsg'), '已開啟 Instagram 授權頁，完成後回到這裡按「重新讀取帳號」。');
     });
   };
   // ---- GA4 連線（/admin/ga4/*）----
@@ -2174,7 +2220,7 @@ if (window.top !== window.self) {
     conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],
     rec: [['audit', '操作紀錄', 'auCard', 1], ['logs', '錯誤紀錄', 'lgCard', 1]],
     adv: [['access', '臉書工具開關', 'acCard', 1], ['toolvis', '未登入隱藏工具', 'tvCard', 1], ['selfreg', '自行註冊', 'srCard', 1], ['dash', '儀表板顯示項目', 'dcCard', 1],
-      ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['ga4', 'GA4 連線', 'gaCard', 2], ['webhook', 'Webhook', 'whCard', 2],
+      ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['iglogin', 'Instagram 登入連線', 'ilCard', 2], ['ga4', 'GA4 連線', 'gaCard', 2], ['webhook', 'Webhook', 'whCard', 2],
       ['groups', '權限組', 'sgCard', 3], ['labs', '實驗功能', 'labCard', 4]]
   };
   var curSub = {};   // 每個分類目前的功能

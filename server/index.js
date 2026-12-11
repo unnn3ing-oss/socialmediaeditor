@@ -19,6 +19,7 @@ import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
 import { handlePubVideo, cleanupVideo } from './core/pubvideo.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
+import { adminIgLogin, iglCron, handleIgLoginCallback } from './fb/iglogin.js';
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
 import { dutyTick } from './fb/duty.js';
 import { warmGa4, pollGa4 } from './fb/trends.js';
@@ -37,7 +38,7 @@ async function dailyOnce(env, now) {
   } catch { return true; }   // 記不了就照跑（清理本身可重複執行）
 }
 
-adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads, adminGa4, adminLinepush);
+adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads, adminIgLogin, adminGa4, adminLinepush);
 
 const TOOL_PREFIX = /^\/t\/([a-z][a-z0-9-]{1,30})(\/.*)?$/;
 
@@ -52,6 +53,7 @@ const modules = [
   (req, env, ctx, path) => handleFetch(req, env, path),
   (req, env, ctx, path) => handleFbHook(req, env, path, ctx),
   (req, env, ctx, path) => handleThreadsCallback(req, env, path),
+  (req, env, ctx, path) => handleIgLoginCallback(req, env, path),
   (req, env, ctx, path) => handleGa4Callback(req, env, path),
   (req, env, ctx, path) => handleFb(req, env, ctx, path),
   (req, env, ctx, path) => handleAdmin(req, env, path)
@@ -70,7 +72,7 @@ export const warmDue = (event) => {
 // 每天 03:17（UTC 19:17）清理日誌與排程發布操作紀錄（90 天）、防重複發文紀錄（7 天）、留言守門紀錄（30 天）等；一天最多跑一次
 async function runDaily(env, ctx) {
   if (!(await dailyOnce(env, Date.now()))) return;
-  ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), cleanupVideo(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
+  ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), cleanupVideo(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {}), iglCron(env, Date.now()).catch(() => {})]));
 }
 // 單一 Worker 版只留一條每分鐘的 cron（帳號 cron 數量有上限），每日清理改在這條裡於 UTC 19:17 那一分鐘觸發
 export const DAILY_AT = 19 * 60 + 17;
