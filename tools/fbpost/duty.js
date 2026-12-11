@@ -38,7 +38,7 @@ export function writeDuty(storage, ms, pages) {
   try { storage.setItem(DUTY_KEY, JSON.stringify({ shift: shiftOf(ms).key, pages })); } catch { /* 無痕或停用：只在這次開著時有效 */ }
 }
 
-// pages()：目前粉專清單；threads()：Threads 帳號 [{ id:'th:…', short }]（可選，不算進「至少 1 個」）；
+// pages()：目前粉專清單；threads()：Threads 帳號 [{ id:'th:…', short }]（可和粉專一起選，也可以只選 Threads）；
 // onChange(ids)：選好或改了；canAsk()：現在能不能跳出（例如沒有發文權限就不問）
 export function createDuty({ pages, threads = () => [], onChange, canAsk = () => true, storage = globalThis.localStorage, now = () => Date.now() }) {
   const dlg = $('dutyDlg');
@@ -52,8 +52,8 @@ export function createDuty({ pages, threads = () => [], onChange, canAsk = () =>
     const ids = valid(), short = new Map(all().map((p) => [p.id, p.short]));
     $('dutyBtn').textContent = ids.length ? `值班：${ids.map((id) => short.get(id)).join('、')}` : '值班粉專';
   }
-  // 至少要選 1 個粉專；Threads 只是附加選項
-  function updateOk() { $('dutyOk').disabled = ![...$('dutyList').querySelectorAll('input:checked')].some((c) => !isTh(c.value)); }
+  // 至少選 1 個（粉專或 Threads 都行，值班分工可能只管 Threads）
+  function updateOk() { $('dutyOk').disabled = !$('dutyList').querySelector('input:checked'); }
 
   // must＝班段第一次（不能取消）
   function open(must) {
@@ -78,7 +78,7 @@ export function createDuty({ pages, threads = () => [], onChange, canAsk = () =>
   $('dutyCancel').addEventListener('click', () => dlg.close());
   $('dutyOk').addEventListener('click', () => {
     const ids = [...$('dutyList').querySelectorAll('input:checked')].map((c) => c.value);
-    if (!ids.some((id) => !isTh(id))) return;
+    if (!ids.length) return;
     writeDuty(storage, now(), ids);
     mem = { shift: shiftOf(now()).key, pages: ids };
     dlg.close(); paintBtn(); onChange(ids);

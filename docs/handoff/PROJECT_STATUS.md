@@ -12,7 +12,7 @@
   - **部署前要注意**：帳號 cron 上限（免費版 5 條，現有 4 條＋新增 1 條）；資料全新，FB 權杖要重新「驗證並儲存」；預覽網址的 Cloudflare Access 要在後台設定；刪測試後端要分別刪 Worker、D1、KV、R2。
   - **未做／未驗證**：外掛支援新網域（`host_permissions`、`content_scripts.matches`、寫死的 `/socialmediaeditor/` 路徑）需另升版；真實 Cloudflare 上 `run_worker_first` 陣列寫法與 `_headers` 路徑比對、外掛側邊欄嵌入、Meta／Google 後台網址更新皆未驗證。
 - **排程發布值班可選 Threads＋RD 讀備註時間碼＋fbpost e2e 舊失敗清零（已併入 main）**。
-  - **值班可選 Threads**：值班視窗除粉專外也列出已連結的 Threads 帳號（「〇〇 Threads」），選了就在新增發文自動勾選並排前面；仍須至少選 1 個臉書粉專。`duty.ids()` 只回臉書粉專（RD、列表、社群即時用），`duty.allIds()` 含 Threads（新增發文預設勾選用）。頁面載入先讀 Threads 帳號再檢查值班。`tools/fbpost/duty.js`、`app.js`。
+  - **值班可選 Threads**：值班視窗除粉專外也列出已連結的 Threads 帳號（「〇〇 Threads」），選了就在新增發文自動勾選並排前面；2026-12-11 追加：Threads 可單獨選（只選 Threads、不選臉書粉專也能確定；此時列表預設粉專退回第一個、RD 預設「新聞」、社群即時不顯示），新增 e2e 1 項，fbpost e2e 102／102。`duty.ids()` 只回臉書粉專（RD、列表、社群即時用），`duty.allIds()` 含 Threads（新增發文預設勾選用）。頁面載入先讀 Threads 帳號再檢查值班。`tools/fbpost/duty.js`、`app.js`。
   - **RD 讀備註時間碼**：`docs/rundown-gs/rdread.js` 的 `rdrNoteTime` 除 4 碼 HHMM，也收 `HH:MM`（含全形冒號、單位數小時），備註夾其他文字取第一個合法時間；沒冒號一定要 4 碼。**使用者已把整份 rundown.gs 重貼並部署新版本**（2026-12-11）。
   - **e2e 舊失敗清零**：fbpost e2e 101／101。8 項是測試跟不上版面（寬版、側邊欄把「圖片」按鈕移走、文案「第二則」、網址與預覽間多了圖片／套版切換列），改成關寬版（`noWide`）或改斷言；1 項改樣式：`.is-side .tabs-row .new-btn` 與分頁外框等高（原 34px 比分頁外框 38px 矮），`fbpost.css?v=wide5`。
   - **未驗證**：Threads 勾選沒有專屬 e2e、沒看過有 Threads 帳號時的值班視窗畫面；rundown 備註時間碼未在真實試算表上跑過。純網站＋Apps Script，不需部署後端、外掛不升版號。
