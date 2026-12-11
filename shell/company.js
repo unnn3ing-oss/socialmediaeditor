@@ -3,7 +3,7 @@
 // 登入後右上角「● 公司模式 名字」，點了開帳號彈窗（姓名、權限組、員工編號、分機、解鎖有效、通知、管理頁、變更密碼、登出）。
 // 憑證過期時自動跳登入彈窗，已開著的公司窗格保留內容。
 import { createApi, COMPANY_KEY, readCompany } from '../sdk/api.js';
-import { API_ENV } from './config.js';
+import { API_ENV, HAS_DEV_API } from './config.js';
 import { switchApiEnv } from './apienv.js';
 import { createNotices, paintAlert } from './notices.js';
 import { busy, idle, fail, shake } from '../ui/fx.js';
@@ -408,7 +408,7 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
     if (c.exp) dd.exp.append(fmtExp(c.exp), ' ', mk('small', null, `（${leftText(c.exp)}）`));
     manageBtn.hidden = !manage;
     cpBtn.hidden = !s.id;
-    toDev.hidden = !(API_ENV === 'prod' && level === 'sys');
+    toDev.hidden = !(HAS_DEV_API && API_ENV === 'prod' && level === 'sys');
   }
   // 分機每次開彈窗讀一次（直播需求單可能改過）；讀不到顯示「—」
   async function loadContact() {

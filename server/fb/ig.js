@@ -11,7 +11,7 @@
 //   start（建 container）→ chunk（瀏覽器分段，後端轉給 rupload，offset 相符才轉）→ 傳完自動排工作（jobs.js，kind 'ig'）
 //   工作：輪詢 status_code → 到點 media_publish → 讀 permalink。IG 沒有原生排程，所以排程最多 23 小時（container 24 小時過期）。
 // 不做：草稿、多文發佈、放待排 2359、留言、封面、RD。
-import { ok, fail, readBody } from '../core/http.js';
+import { ok, fail, readBody, selfBase } from '../core/http.js';
 import { audit } from '../core/staff.js';
 import { graph, GraphError, isRateLimit, isTokenError } from './graph.js';
 import { listPages, pageTokens, FbSetupError } from './pages.js';
@@ -539,7 +539,7 @@ export function registerIg(route) {
   route('POST', /^\/fb\/ig\/start$/, guarded(async (request, env, ctx, m, me) => {
     const form = parseStart(await body(request, 20000));
     if (form.error) return fail(request, env, form.error, form.message);
-    return out(request, env, await startIg(env, form, me.who, new URL(request.url).origin, me.admin));
+    return out(request, env, await startIg(env, form, me.who, selfBase(request), me.admin));
   }), 'vpost');
   route('POST', /^\/fb\/ig\/chunk$/, guarded(async (request, env, ctx, m, me) => {
     const q = new URL(request.url).searchParams;

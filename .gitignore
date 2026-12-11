@@ -5,3 +5,10 @@ node_modules/
 .claude/worktrees/
 __pycache__/
 *.pyc
+
+# Cloudflare Workers／Wrangler 本機密鑰與建置輸出（絕不可提交）
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+dist/

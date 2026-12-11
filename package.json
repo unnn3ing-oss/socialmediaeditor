@@ -6,6 +6,8 @@
     "test": "node --test test/*.test.js test/server/*.test.js test/ytdl/*.test.mjs",
     "e2e": "node --test test/e2e/*.e2e.js",
     "build": "node build.js",
-    "check": "node build.js --check"
+    "check": "node build.js --check",
+    "build:dist": "node build-dist.js",
+    "check:dist": "node build-dist.js --check"
   }
 }

@@ -35,7 +35,7 @@
     const code = e && e.code;
     if (code === 'bad_request' && e.message) return e.message;   // 例如「只能讀取白名單內的 https 網址。」
     if (code === 'too_large') return '網頁太大，讀不了';
-    if (e instanceof TypeError) return '連線失敗，請稍後再試';
+    if (e instanceof TypeError || (e && (e.kind === 'network' || e.kind === 'timeout'))) return e.kind === 'timeout' ? '讀取逾時，請稍後再試' : '連線失敗，請稍後再試';
     return '讀不到文章' + (code ? '（' + code + '）' : '');
   }
 
@@ -86,7 +86,7 @@
     try {
       let article;
       try {
-        const d = await PA.tb.api.call('/fetch/article?url=' + encodeURIComponent(url));
+        const d = await PA.tb.api.call('/fetch/article?url=' + encodeURIComponent(url), { timeout: 30000 });   // 唯讀 GET：逾時 30 秒，連不上／5xx 自動重試 1 次
         article = PA.parseArticle((d && d.html) || '', (d && d.url) || url);
       } catch (e) { say('帶入失敗：' + reason(e), true); return; }  // 失敗不動已有內容
       if (!article.title && !article.images.length) { say('帶入失敗：文章裡找不到標題或圖片', true); return; }

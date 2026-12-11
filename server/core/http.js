@@ -42,6 +42,20 @@ export const MESSAGES = {
 export const STATUS = { bad_password: 200, unauthorized: 401, forbidden: 403, not_found: 404, too_large: 413, bad_request: 400, misconfigured: 500,
   fb_off: 503, fb_token: 502, fb_forbidden: 403, bad_staff: 200, locked: 429, need_setup: 200, setup_expired: 200, fb_need_staff: 403, fb_no_perm: 403, fb_no_pages: 503, fb_error: 502, fb_bad_time: 400, rundown_off: 503, rundown_failed: 502, rundown_noread: 502, rundown_nomove: 502, postlog_off: 503, postlog_failed: 502, report_scope: 409, warning_conflict: 409, fb_retry: 503, reg_closed: 403, reg_taken: 200, reg_limit: 429, reg_full: 503, fb_self_pending: 403, busy: 503, ga4_off: 503, ga4_relink: 503, ga4_error: 502 };
 
+// API 前綴（2026-12-11，Cloudflare 單一 Worker 版）：網站與 API 同網域時，API 掛在 /api/*，靜態網站走 ASSETS。
+//   index.js 收到 /api/xxx 時把前綴拿掉再交給各模組（模組看到的 path 仍是 /xxx），並用 setApiPrefix 記在這個請求上；
+//   模組要組「Worker 自己的網址」（回呼、公開圖片、Webhook）一律用 selfBase(request)，才會帶到 /api。
+//   舊的部署（GitHub 網站＋獨立 toolbox-api）不帶前綴，行為完全不變。用 WeakMap 記，不改 Request，也不信任請求標頭。
+export const API_PREFIX = '/api';
+const prefixes = new WeakMap();
+export function setApiPrefix(request, prefix) { if (prefix) prefixes.set(request, prefix); }
+export const selfBase = (request) => new URL(request.url).origin + (prefixes.get(request) || '');
+// 請求網址的路徑是不是 /api 或 /api/...；回傳拿掉前綴後的路徑（沒有前綴回 null）
+export function stripApiPrefix(pathname) {
+  if (pathname !== API_PREFIX && !pathname.startsWith(API_PREFIX + '/')) return null;
+  return pathname.slice(API_PREFIX.length) || '/';
+}
+
 export function originAllowed(request, env) {
   const origin = request.headers.get('origin');
   if (!origin) return null;
