@@ -170,8 +170,8 @@ test('長快取：頁面載入的 JS／CSS 都來自 /_v/<雜湊>/ 且帶 immuta
   await page.locator('#showcase .card').first().click();
   await page.waitForSelector('#work iframe', { state: 'attached' });
   await page.waitForTimeout(1500);
-  // 少數檔案是程式用「相對文件」的字串動態載入（pattern 的 app／stickers／quickfill／layout、design-ui、shell/install.css），仍走原路徑、每次驗證，行為與改動前相同
-  const DYNAMIC_ORIGINAL = /^\/(tools\/pattern\/(app|stickers|quickfill|layout)\.js|tools\/design\/design-ui\.js|shell\/install\.css)$/;
+  // 少數檔案是程式用「相對文件」的字串動態載入（pattern 的 app／stickers／quickfill／layout、shell/install.css），仍走原路徑、每次驗證，行為與改動前相同
+  const DYNAMIC_ORIGINAL = /^\/(tools\/pattern\/(app|stickers|quickfill|layout)\.js|shell\/install\.css)$/;
   const assets = seen.filter((x) => ['script', 'stylesheet'].includes(x.type) && !DYNAMIC_ORIGINAL.test(x.p));
   assert.ok(assets.length > 5, '有載入腳本與樣式');
   for (const x of assets) {
@@ -180,6 +180,24 @@ test('長快取：頁面載入的 JS／CSS 都來自 /_v/<雜湊>/ 且帶 immuta
   }
   for (const x of seen.filter((y) => y.type === 'document' || /catalog\.json$/.test(y.p))) assert.ok(!/immutable|max-age=31536000/.test(x.cc), '不該長快取：' + x.p);
   assert.deepEqual(bad, []);
+  await page.close();
+});
+
+test('長快取：design 以 new URL(…, import.meta.url) 動態載入的 design-ui.js 走 /_v/ 副本且帶 immutable、沒有 404', async () => {
+  const seen = [];
+  const page = await browser.newPage();
+  page.on('response', (r) => {
+    const u = new URL(r.url());
+    if (u.origin === new URL(base).origin && !u.pathname.startsWith('/api/')) seen.push({ p: u.pathname, status: r.status(), cc: r.headers()['cache-control'] || '' });
+  });
+  await page.goto(base + 'tools/design/index.html', { waitUntil: 'load' });
+  await page.waitForFunction(() => document.documentElement.dataset.designReady === '1', null, { timeout: 15000 });
+  const ui = seen.filter((x) => /design-ui\.js$/.test(x.p));
+  assert.equal(ui.length, 1, 'design-ui.js 只載入一次');
+  assert.match(ui[0].p, /^\/_v\/[0-9a-f]{12}\/tools\/design\/design-ui\.js$/);
+  assert.equal(ui[0].status, 200);
+  assert.equal(ui[0].cc, 'public, max-age=31536000, immutable');
+  assert.ok(!seen.some((x) => x.p === '/tools/design/design-ui.js'), '不該再走原路徑');
   await page.close();
 });
 

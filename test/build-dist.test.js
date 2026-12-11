@@ -217,6 +217,14 @@ test('副本自足：副本內 JS／CSS 的相對 import、url()、new URL(…, 
   assert.deepEqual(missing, []);
 });
 
+test('design/tool.js 以 new URL(\'design-ui.js\', import.meta.url) 載入 design-ui.js（走副本），不再用相對文件的字串路徑', () => {
+  const t = fs.readFileSync(path.join(ROOT, 'tools/design/tool.js'), 'utf8');
+  assert.match(t, /new URL\(\s*'design-ui\.js'\s*,\s*import\.meta\.url\s*\)/);
+  assert.ok(!/\.src\s*=\s*'design-ui\.js'/.test(t), '不可退回字串相對路徑');
+  assert.ok(mirrorSet.has('tools/design/design-ui.js'), 'design-ui.js 在副本裡');
+  assert.match(fs.readFileSync(path.join(ROOT, 'tools/design/index.html'), 'utf8'), /<script type="module" src="tool\.js"><\/script>/, 'tool.js 以 module 載入');
+});
+
 test('建置輸出：副本與來源逐位元相同（deploy.js 除外）、HTML 引用全進副本且都存在、手寫 ?v= 消失、行內腳本與 CSP 雜湊一致', () => {
   const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tbx-mirror-'));
   try {

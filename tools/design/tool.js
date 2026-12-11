@@ -37,7 +37,7 @@ Q.host = {
 
 await new Promise((resolve, reject) => {
   const s = document.createElement('script');
-  s.src = 'design-ui.js';
+  s.src = new URL('design-ui.js', import.meta.url).href;   // 相對 tool.js 的網址：dist 下自然落在 /_v/<雜湊>/ 副本（immutable）
   s.onload = resolve;
   s.onerror = () => { tb.log.error('design-ui-load-failed'); reject(new Error('design-ui')); };
   document.body.appendChild(s);
