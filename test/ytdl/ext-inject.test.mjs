@@ -58,10 +58,10 @@ function browser(tabCount) {
   return { pages, deps, queries, install: (id) => vm.runInContext(BRIDGE, pages.get(id).world.sandbox) };
 }
 
-test("injectBridge asks for the tabs of the web version only", async () => {
+test("injectBridge asks for the tabs of the two web versions only", async () => {
   const b = browser(2);
   await injectBridge(b.deps);
-  assert.deepEqual(b.queries, [{ url: "https://unnn3ing-oss.github.io/socialmediaeditor/*" }]);
+  assert.deepEqual(b.queries, [{ url: ["https://unnn3ing-oss.github.io/socialmediaeditor/*", "https://toolbox-site.19jpz-3.workers.dev/*"] }]);
 });
 
 test("a page without a bridge gets one; a page whose bridge works is left alone", async () => {

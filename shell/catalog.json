@@ -20,7 +20,7 @@
       "requires": [],
       "icon": "tools/linepush/icon.svg",
       "thumb": "tools/linepush/thumb.svg",
-      "entry": "tools/linepush/index.html?v=89d6b6c9d5"
+      "entry": "tools/linepush/index.html?v=4e763d6370"
     },
     {
       "id": "collage",
@@ -134,7 +134,7 @@
       ],
       "icon": "tools/ytdl/icon.svg",
       "thumb": "tools/ytdl/thumb.svg",
-      "entry": "tools/ytdl/index.html?v=0283060016"
+      "entry": "tools/ytdl/index.html?v=422ae35a46"
     }
   ]
 }

@@ -4,8 +4,9 @@ import { _composeDraft } from './super8-compose.js';
 
 const ORIGIN = 'https://console.no8.io';
 const ACCESS = { origins: [ORIGIN + '/*'] };
-const SOURCE_ORIGIN = 'https://unnn3ing-oss.github.io';
-const SOURCE_PATH = '/socialmediaeditor/tools/linepush/';
+// 兩個網站並存：GitHub Pages（子路徑）與 Cloudflare（根路徑）。
+const SOURCE_PATHS = { 'https://unnn3ing-oss.github.io': '/socialmediaeditor/tools/linepush/', 'https://toolbox-site.19jpz-3.workers.dev': '/tools/linepush/' };
+const fromLinepush = (address) => { const base = Object.hasOwn(SOURCE_PATHS, address?.origin) ? SOURCE_PATHS[address.origin] : null; return base !== null && [base, base + 'index.html'].includes(address.pathname); };
 const MAX_BYTES = 2 * 1024 * 1024;
 const activeTabs = new Set();
 
@@ -36,7 +37,7 @@ export function _validatePayload(input) {
 
 export async function super8_save_draft(input, sender) {
   const address = URL.canParse(sender?.url) ? new URL(sender.url) : null;
-  if (address?.origin !== SOURCE_ORIGIN || ![SOURCE_PATH, SOURCE_PATH + 'index.html'].includes(address.pathname)
+  if (!fromLinepush(address)
       || !Number.isInteger(sender?.tab?.id)) return fail('forbidden', '請從小編工具箱的 LINE 推播使用。');
   const payload = _validatePayload(input);
   if (!payload) return fail('bad_request', '推播圖片或每格網址不符合 Super8 規格。');
@@ -94,7 +95,7 @@ export function _templatePayload(input) {
 let creatingTemplateDraft = false;
 export async function super8_create_draft(input, sender) {
   const address = URL.canParse(sender?.url) ? new URL(sender.url) : null;
-  if (address?.origin !== SOURCE_ORIGIN || ![SOURCE_PATH, SOURCE_PATH + 'index.html'].includes(address.pathname)
+  if (!fromLinepush(address)
       || !Number.isInteger(sender?.tab?.id)) return fail('forbidden', '請從小編工具箱的 LINE 推播使用。');
   const payload = _templatePayload(input);
   if (!payload) return fail('bad_request', '請確認群發列表網址、名稱及兩頁的完整圖卡和網址。');

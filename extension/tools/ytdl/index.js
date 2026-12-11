@@ -1,7 +1,7 @@
 // YT 批量下載：外掛背景模組（由工具箱核心載入，匯出的函式就是 op，網頁用 `ytdl.<名稱>` 呼叫）。
 // 負責 Native Messaging 連線與下載清單，網頁關著下載也照跑；網頁只是清單的畫面。
 // 協定見 tools/ytdl/PROTOCOL.md。模組最上層不碰 chrome.*，需要的都在 init() 裡。
-import { HOST_NAME, WEB_ORIGIN, WEB_PATH } from "./lib/constants.js";
+import { HOST_NAME, webBaseOf } from "./lib/constants.js";
 import { classifyConnectError } from "./lib/platform.js";
 import { applyUpdate, collectUpdateInfo } from "./lib/update-pipeline.js";
 import { createCheckRunner, recordCheck, recordFailure } from "./lib/update-state.js";
@@ -292,8 +292,9 @@ export const settings_set = queueOp((c, { settings }) => { c.setSettings(setting
 function companyDocument(sender) {
   if (!Number.isInteger(sender?.tab?.id) || !sender.documentId || !URL.canParse(sender.url)) return null;
   const address = new URL(sender.url);
-  const toolPath = WEB_PATH + "tools/fbvideo/";
-  return address.origin === WEB_ORIGIN && [toolPath, toolPath + "index.html"].includes(address.pathname)
+  const base = webBaseOf(address);
+  const toolPath = base === null ? null : base + "tools/fbvideo/";
+  return toolPath !== null && [toolPath, toolPath + "index.html"].includes(address.pathname)
     ? { tabId: sender.tab.id, documentId: sender.documentId } : null;
 }
 const companyOp = (op) => async (payload = {}, sender) => withController(async (controller) => {
