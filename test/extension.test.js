@@ -225,3 +225,11 @@ test('v2 側邊欄：可讀網站（嵌入發文頁共用公司憑證）；panel
   const cl = JSON.parse(fs.readFileSync(path.join(ROOT, 'extension/changelog.json'), 'utf8'));
   assert.ok(cl[base.version], 'changelog 有這一版');
 });
+
+test('側邊欄預設嵌入 Cloudflare 新站，tbx-site=github 可退回；「開啟網頁版」開新站（3.92）', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'extension/core/sidepanel.js'), 'utf8');
+  assert.match(src, /cloudflare: 'https:\/\/toolbox-site\.19jpz-3\.workers\.dev\/'/);
+  assert.match(src, /getItem\('tbx-site'\) === 'github' \? 'github' : 'cloudflare'/, '預設 cloudflare，只有明確設 github 才退回');
+  assert.match(src, /catch \(e\) \{ return 'cloudflare'; \}/, '讀不到 localStorage 也用新站');
+  assert.match(src, /chrome\.tabs\.create\(\{ url: SITES\.cloudflare \}\)/);
+});

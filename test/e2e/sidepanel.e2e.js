@@ -27,6 +27,7 @@ async function launchExt() {
 
 test.before(async () => {
   ctx = await launchExt();
+  await ctx.addInitScript(() => { try { localStorage.setItem('tbx-site', 'github'); } catch (e) { /* 這個測試用本機檔案替身服務 GitHub 站的網址 */ } });
   await ctx.route('https://fonts.googleapis.com/**', (r) => r.abort());
   await ctx.route('https://fonts.gstatic.com/**', (r) => r.abort());
   await ctx.route('https://api.github.com/**', (r) => r.abort());

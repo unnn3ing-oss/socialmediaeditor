@@ -28,6 +28,7 @@ test.before(async () => {
   };
   try { ctx = await chromium.launchPersistentContext(userData, opts); }
   catch { ctx = await chromium.launchPersistentContext(userData, { ...opts, executablePath: '/opt/pw-browsers/chromium' }); }
+  await ctx.addInitScript(() => { try { localStorage.setItem('tbx-site', 'github'); } catch (e) { /* 這個測試用本機檔案替身服務 GitHub 站的網址 */ } });
   await ctx.route('https://fonts.googleapis.com/**', (r) => r.abort());
   await ctx.route('https://fonts.gstatic.com/**', (r) => r.abort());
   await ctx.route(SITE + '**', (r) => {

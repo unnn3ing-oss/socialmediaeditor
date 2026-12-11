@@ -2,15 +2,15 @@
 // 發文分頁嵌入網站的 panel.html?tool=fbpost（後端 toolbox-api）；狀態分頁的公司模式與一鍵檢測由嵌入頁用 postMessage 回報。
 // 更新邏輯在 updater.js。
 // 兩個網站並存：GitHub Pages（子路徑 /socialmediaeditor/）與 Cloudflare（根路徑 /，API 在 /api）。
-// 預設仍嵌入 GitHub 站；在側板的 localStorage 設 tbx-site=cloudflare 即改嵌入 Cloudflare 站。
+// 預設嵌入 Cloudflare 新站（3.92 起）；在側板的 localStorage 設 tbx-site=github 可退回嵌入 GitHub 站（切換期的備援）。
 const SITES = { github: 'https://unnn3ing-oss.github.io/socialmediaeditor/', cloudflare: 'https://toolbox-site.19jpz-3.workers.dev/' };
-const siteKey = (() => { try { return localStorage.getItem('tbx-site') === 'cloudflare' ? 'cloudflare' : 'github'; } catch (e) { return 'github'; } })();
+const siteKey = (() => { try { return localStorage.getItem('tbx-site') === 'github' ? 'github' : 'cloudflare'; } catch (e) { return 'cloudflare'; } })();
 const SITE = SITES[siteKey];
 const SITE_ORIGIN = new URL(SITE).origin;
 const PANEL = SITE + 'panel.html?tool=fbpost';
 const YTDL_PANEL = SITE + 'panel.html?tool=ytdl&embed=side';
 
-// 「開啟網頁版」一律開 Cloudflare 新站（側板嵌入的站仍由上面的 tbx-site 開關決定）
+// 「開啟網頁版」開 Cloudflare 新站
 document.getElementById('openSite').addEventListener('click', () => { chrome.tabs.create({ url: SITES.cloudflare }); });
 const VER = `v${self.Updater.verOf(chrome.runtime.getManifest())}`;
 document.getElementById('extVer').textContent = VER;
