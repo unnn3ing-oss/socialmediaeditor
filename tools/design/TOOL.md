@@ -7,5 +7,6 @@
   - 貼圖 `sticker.<smile|shock|cry|angry|kiss|laugh|meh>`：沒密碼用通用貼紙，有密碼用 T 寶。
   - 字型 `font.title`：有密碼才有 WHZ-Heavy（後端 `font-whz-heavy`）；沒密碼預設 Noto Sans TC 900，選單不出現 WHZ-Heavy。
   - 仙人掌明體（`fonts/`，OFL 授權）與思源宋體（Google Fonts）為公開字型。
+  - 仙人掌明體分片：整檔 10.2MB 太大，改載 `fonts/cactus-classical-serif.sNN.woff2`（第 00 片＝常用字約 1MB，先載；其餘依碼位分片，輸入出現片外字時才由 `ensureText` 補載）。分片表在 `design-font-slices.js`，由 `scripts/split-cactus-font.py` 從整檔產生（改字型時重跑）；原整檔 `cactus-classical-serif.woff2` 保留作備援（分片表缺席時退回整檔）。
 - **需要**：無外掛。
 - **注意**：`design-core.js`、`design-fonts.js` 可在 Node 載入（單元測試 `test/design-core.test.js`）。
