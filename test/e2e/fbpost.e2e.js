@@ -642,7 +642,7 @@ test('已排程列表的留言狀態顯示中文', async () => {
 });
 
 test('第 2、3 則留言：新增、選活動留言帶入可改、距上一則、最多 3 則、刪除重新編號、送出', async () => {
-  const { page, api } = await newPage('admin');
+  const { page, api } = await newPage('admin', undefined, { noWide: true });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.fill('#msg', 'm');
@@ -680,7 +680,7 @@ test('第 2、3 則留言：新增、選活動留言帶入可改、距上一則�
 });
 
 test('警語留言：選單多選（打勾）、再點拿掉、Esc 關閉；警語框可改；送出帶 warn；清空後消失', async () => {
-  const { page, api } = await newPage('admin');
+  const { page, api } = await newPage('admin', undefined, { noWide: true });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.fill('#msg', 'm');
@@ -1256,7 +1256,7 @@ test('外掛側邊欄（is-side，360px）：按鈕縮小、RD 開關與 SLUG �
   const sw = await page.$eval('.rd-switch .track', (e) => e.getBoundingClientRect());
   const slug = await page.$eval('#rdSlug', (e) => e.getBoundingClientRect());
   assert.ok(Math.abs((sw.top + sw.height / 2) - (slug.top + slug.height / 2)) < 4 && slug.left > sw.right, 'RD 開關在左、SLUG 在右同一列');
-  assert.equal(await page.$eval('.link-box', (e) => e.nextElementSibling.classList.contains('compose')), true, '網址在預覽上面');
+  assert.equal(await page.$eval('.link-box', (e) => { const c = document.querySelector('.compose'); return e.parentElement === c.parentElement && !!(e.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); }), true, '網址在預覽上面（中間可有圖片／套版切換列）');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'link');
   assert.equal(await overflow(page), 0);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'side-360.png') });
@@ -1860,7 +1860,7 @@ test('列表每列「開啟貼文 ↗」：已發佈用 permalink、已排程用
 
 test('幫直出（多圖）：照片套版＋「照片」框、帶入照片與文字，預設沿用原圖且粉專全不勾', async () => {
   const png = fakeAsset().toString('base64');
-  const { page, errors, api } = await newPage('admin', undefined, { duty: ['111'], source: { message: '\n小編文\n【大新聞 標題】\n#tag', link: 'https://news.tvbs.com.tw/politics/3000000', images: [{ type: 'image/png', data: png }, { type: 'image/png', data: png }], imageFailed: false } });
+  const { page, errors, api } = await newPage('admin', undefined, { duty: ['111'], noWide: true, source: { message: '\n小編文\n【大新聞 標題】\n#tag', link: 'https://news.tvbs.com.tw/politics/3000000', images: [{ type: 'image/png', data: png }, { type: 'image/png', data: png }], imageFailed: false } });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.click('[data-tab=pub]');
   await page.waitForSelector('#pubList li .act-direct');
@@ -1904,7 +1904,7 @@ test('幫直出（純文字、沒有連結）：純文字模式、文字放標�
 });
 
 test('「照片」框：加多張、縮圖調順序／移除、不套框不加貼圖；切回套版只送第 1 張（其他保留）；刪除在側邊欄是垃圾桶', async () => {
-  const { page, errors, api } = await newPage('admin');
+  const { page, errors, api } = await newPage('admin', undefined, { noWide: true });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#schedList li .btn-del');
   assert.equal(await page.$eval('#schedList li .btn-del', (b) => getComputedStyle(b).fontSize !== '0px'), true, '電腦版顯示文字');
@@ -1962,7 +1962,7 @@ test('外掛側邊欄窄版：已排程列的按鈕（含垃圾桶）同一列�
 });
 
 test('多圖發多個粉專：一個粉專送一次請求（避免單次請求對外呼叫過多），結果合在一起', async () => {
-  const { page, errors, api } = await newPage('admin');
+  const { page, errors, api } = await newPage('admin', undefined, { noWide: true });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.click('#frameRow [data-frame=photo]');
@@ -2034,7 +2034,7 @@ test('手機兩步驟：① 底部只有取消發文／下一步 → ② 摘要�
 
 test('外掛側邊欄與電腦版不分步：底列照舊；頂端「● 已連線」游標移上／點一下才顯示粉專數與身分；沒有重新整理粉專；圖片按鈕與新聞娛樂同高', async () => {
   for (const [vp, side] of [[{ width: 1280, height: 900 }, false], [{ width: 360, height: 760 }, true]]) {
-    const { page, errors } = await newPage('admin', vp, { me: { admin: true } });
+    const { page, errors } = await newPage('admin', vp, { me: { admin: true }, noWide: true });
     if (side) await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('is-side')));
     await page.goto(srv.url + 'tools/fbpost/index.html');
     await page.waitForSelector('#fbpostApp:not([hidden])');
@@ -2049,8 +2049,11 @@ test('外掛側邊欄與電腦版不分步：底列照舊；頂端「● 已連�
     assert.match(await page.textContent('#connTip'), /管理員/);
     await openPost(page);
     assert.equal(await page.isVisible('#mNext'), false); assert.equal(await page.isVisible('#sendBtn'), true);
-    const h = await page.$eval('#frameRow', (r) => [r.querySelector('.seg').getBoundingClientRect().height, r.querySelector('.raw-btn').getBoundingClientRect().height]);
-    assert.equal(h[0], h[1], '圖片按鈕同高 ' + h);
+    if (side) assert.equal(await page.isHidden('#frameRow .raw-btn'), true, '側邊欄的圖片按鈕改放預覽標題列');
+    else {
+      const h = await page.$eval('#frameRow', (r) => [r.querySelector('.seg').getBoundingClientRect().height, r.querySelector('.raw-btn').getBoundingClientRect().height]);
+      assert.equal(h[0], h[1], '圖片按鈕同高 ' + h);
+    }
     assert.deepEqual(errors, []);
     await page.close();
   }

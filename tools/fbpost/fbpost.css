@@ -669,7 +669,7 @@ body.no-scroll { overflow: hidden; }
 .is-side .tabs-row { gap: var(--space-tight); margin-bottom: var(--space-tight); }
 .is-side .tabs-row .seg.tabs { padding: var(--space-micro); gap: var(--space-micro); border-radius: 14px; }
 .is-side .tabs-row .seg.tabs button { height: 30px; min-height: 30px; padding: 0 var(--space-snug); border-radius: 10px; }
-.is-side .tabs-row .new-btn { height: 34px; min-height: 34px; margin-left: auto; padding: 0 var(--space-snug); font-size: 13px; }
+.is-side .tabs-row .new-btn { align-self: stretch; height: auto; min-height: 34px; margin-left: auto; padding: 0 var(--space-snug); font-size: 13px; }
 .is-side .tabs-row .ctl { display: flex; flex-wrap: nowrap; gap: var(--space-tight); min-width: 0; padding-top: var(--space-tight); border-top: 1px solid var(--line); }
 .is-side .tabs-row .ctl[hidden] { display: none; }
 .is-side .ctl .inline { min-width: 0; flex: 1 1 0; gap: 0; font-size: 0; }
