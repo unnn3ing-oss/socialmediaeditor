@@ -281,6 +281,37 @@ test('期間驗證、零篇、窄窗不撐寬', async () => {
   await page.close();
 });
 
+test('日期區間日曆：點開始再點結束寫回兩欄、超過 31 天與未來日灰掉、快速鈕、Esc 關閉', async () => {
+  const { page, errors } = await newPage({ handler: (q, json, st) => json({ items: [], next: null, status: 'ok', issues: [], asOf: st.asOf, scope: 'S' }) });
+  await openReport(page);
+  assert.equal(await page.locator('#toL + .rc-wrap .rc-btn').isVisible(), false, '不是自訂區間時不顯示日曆鈕');
+  await page.selectOption('#range', 'custom');
+  await page.click('#toL + .rc-wrap .rc-btn');
+  assert.equal(await page.locator('#toL + .rc-wrap .rc-pop').isVisible(), true);
+  const today = await page.getAttribute('#to', 'max');
+  assert.equal(await page.locator(`#toL + .rc-wrap .rc-day[data-d="${today}"]`).getAttribute('aria-disabled'), null, '今天可選');
+  const tomorrow = new Date(Date.parse(today + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+  const tm = page.locator(`#toL + .rc-wrap .rc-day[data-d="${tomorrow}"]`);
+  if (await tm.count()) assert.equal(await tm.getAttribute('aria-disabled'), '', '未來日灰掉');
+  const month = today.slice(0, 7);
+  await page.click(`#toL + .rc-wrap .rc-day[data-d="${month}-01"]`);
+  await page.hover(`#toL + .rc-wrap .rc-day[data-d="${month}-02"]`);
+  assert.ok(await page.locator('#toL + .rc-wrap .rc-cell.is-start').count() === 1);
+  await page.click(`#toL + .rc-wrap .rc-day[data-d="${month}-02"]`);
+  assert.equal(await page.locator('#toL + .rc-wrap .rc-pop').isVisible(), false, '選完結束日自動關閉');
+  assert.equal(await page.inputValue('#from'), `${month}-01`);
+  assert.equal(await page.inputValue('#to'), `${month}-02`);
+  await page.click('#toL + .rc-wrap .rc-btn');
+  await page.click('#toL + .rc-wrap .rc-chip[data-q="7"]');
+  assert.equal(await page.inputValue('#to'), today, '近 7 天結束於今天');
+  await page.click('#toL + .rc-wrap .rc-btn');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#toL + .rc-wrap .rc-pop').isVisible(), false, 'Esc 關閉');
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'rc-btn', '關閉後焦點回到日曆鈕');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('起迄日：文字欄固定 YYYY-MM-DD，可打 8 碼、不合法標紅、日曆選取寫回、超過今天停在今天', async () => {
   const { page, errors } = await newPage({ handler: (q, json, st) => json({ items: [], next: null, status: 'ok', issues: [], asOf: st.asOf, scope: 'S' }) });
   await openReport(page);

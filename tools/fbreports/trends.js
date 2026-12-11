@@ -6,6 +6,7 @@ import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
 import { replaceDateTime } from '../../ui/datetime.js';
 import { setRowsAnimated } from './flip.js';
+import { attachRangeCalendar } from '../../ui/rangecal.js';
 import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderContent, initContent } from './analytics-content.js';
@@ -904,7 +905,8 @@ function onBrief(e) {
   card.classList.remove('is-flash'); void card.offsetWidth; card.classList.add('is-flash');
 }
 export function initTrends({ canPost, admin = false }) {
-  replaceDateTime($('analyticsStart')); replaceDateTime($('analyticsEnd'));   // 自訂區間：日期＋時間兩欄，日期固定 YYYY-MM-DD
+  const aStart = replaceDateTime($('analyticsStart')), aEnd = replaceDateTime($('analyticsEnd'));   // 自訂區間：日期＋時間兩欄，日期固定 YYYY-MM-DD
+  attachRangeCalendar({ startInput: aStart.date, endInput: aEnd.date, after: aEnd.el, maxDays: 7, label: '用日曆選查詢日期區間' });   // 日曆選起訖日（時間仍打在右邊）
   T.canPost = !!canPost;
   initDuty({ admin });
   const savedChannel = localStorage.getItem(CHANNEL_KEY);

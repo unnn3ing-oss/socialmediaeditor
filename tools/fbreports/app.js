@@ -6,6 +6,7 @@
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
 import { enhanceDate } from '../../ui/datetime.js';
+import { attachRangeCalendar } from '../../ui/rangecal.js';
 import { COMPANY_KEY } from '../../sdk/api.js';
 import {
   TYPES, TYPE_NAME, METRICS, METRIC_NAME, METRIC_NOTE, summarize, byDate, groupBy, typeRows, sortItems, mergeItems,
@@ -167,9 +168,10 @@ $('typeChips').addEventListener('change', (e) => {
   S.page = 1; render();
 });
 enhanceDate($('from')); enhanceDate($('to'));   // 起迄日：固定 YYYY-MM-DD
+const rangeCal = attachRangeCalendar({ startInput: $('from'), endInput: $('to'), after: $('toL'), max: todayStr, maxDays: MAX_DAYS });   // 日曆選區間（仍可直接打日期）
 function syncRange() {
   const custom = $('range').value === 'custom';
-  $('fromL').hidden = !custom; $('toL').hidden = !custom;
+  $('fromL').hidden = !custom; $('toL').hidden = !custom; rangeCal.el.hidden = !custom;
   const t = todayStr();
   $('from').max = t; $('to').max = t;
   if (custom && !$('from').value) { const r = presetRange(7, t); $('from').value = r.from; $('to').value = r.to; }
