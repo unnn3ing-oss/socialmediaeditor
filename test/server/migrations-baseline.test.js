@@ -81,7 +81,7 @@ const tables = (db) => db.prepare("SELECT name FROM sqlite_master WHERE type='ta
 const indexes = (db) => db.prepare("SELECT name, tbl_name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'").all().map((r) => `${r.name}@${r.tbl_name}`);
 
 test('動態補欄位的檔案都已登記（新增 ADD COLUMN 必須讓本測試認得）', () => {
-  const known = new Set(['core/logs.js', 'core/staff.js', 'core/msgs.js', 'fb/video.js', 'fb/ig.js', 'fb/bgstore.js', 'fb/notices.js', 'fb/pages.js', 'fb/threads.js']);
+  const known = new Set(['core/logs.js', 'core/staff.js', 'core/msgs.js', 'fb/video.js', 'fb/ig.js', 'fb/bgstore.js', 'fb/notices.js', 'fb/pages.js', 'fb/threads.js', 'fb/iglogin.js']);
   const withAlter = files.filter((f) => /ADD COLUMN/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(root, f).replaceAll('\\', '/'));
   for (const f of withAlter) assert.ok(known.has(f), `${f} 有 ADD COLUMN，請更新 baseline 與本測試`);
   assert.ok(stmts.length >= 25 && alters.length >= 30, `擷取數量異常：CREATE ${stmts.length}、ALTER ${alters.length}`);

@@ -633,14 +633,18 @@
 
       <section class="card" id="ilCard" data-card="thconn">
         <h2>Instagram 登入連線</h2>
-        <p>讓<strong>沒有臉書粉專</strong>的 Instagram 專業帳號也能發 Reels（影片發布）。這是另一套授權（Instagram API with Instagram Login），和臉書粉專權杖無關。先到 Meta 後台「Instagram ＞ 使用 Instagram 登入的 API 設定 ＞ 商家登入設定」，把下方回呼網址加進「OAuth 重新導向 URI」，再把<strong>那裡的 Instagram App ID 與密鑰</strong>（不是主 App 的）填到下方，按「連結 Instagram」登入要發文的帳號（該帳號要先加為 Instagram 測試人員）。權杖 60 天，後端每天自動續期。</p>
+        <p>讓<strong>沒有臉書粉專</strong>的 Instagram 專業帳號也能發 Reels（影片發布）。和臉書粉專權杖無關，有兩種做法，依 Meta 後台「Instagram」頁左側有哪個選項決定：</p>
+        <p class="fb-hint"><strong>統一登入（較新的 App，只有「API setup with Unified login」）</strong>：到「API setup with Unified login」，把下方回呼網址設為該設定的「重新導向網址」；把設定的<strong>配置編號（config_id）</strong>填到下方「設定編號」。App ID 與密鑰<strong>留空</strong>＝沿用「臉書連線」存的主 App；也可自行填主 App 的 ID 與密鑰。登入視窗要勾選分享的 Instagram 帳號，一次授權可帶回多個帳號。權杖到期方式看 Meta 設定頁預覽，後端不自動續期，到期要重新連結。<br><strong>Instagram 登入（較舊的 App，有「API setup with Instagram login」）</strong>：設定編號留空，把回呼網址加進「商家登入設定」的 OAuth 重新導向 URI，再填<strong>那裡的 Instagram App ID 與密鑰</strong>（不是主 App 的）；權杖 60 天，後端每天自動續期。</p>
+        <p>連結的帳號要先加為 Instagram 測試人員並接受邀請。</p>
         <dl class="wh-list">
           <dt>回呼網址</dt><dd><code id="ilUrl">尚未讀取</code><button id="ilUrlCopy" type="button">複製</button></dd>
           <dt>App ID</dt><dd id="ilAppId">尚未讀取</dd>
         </dl>
-        <label for="ilId">Instagram App ID</label>
+        <label for="ilCfg">設定編號（config_id，統一登入才填）</label>
+        <input id="ilCfg" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="25" placeholder="例如 1165391892744429；舊的 Instagram 登入留空">
+        <label for="ilId">App ID（統一登入＝主 App，可留空沿用臉書連線；Instagram 登入＝Instagram App ID）</label>
         <input id="ilId" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="25">
-        <label for="ilSecret">Instagram App 密鑰</label>
+        <label for="ilSecret">App 密鑰</label>
         <input id="ilSecret" type="password" autocomplete="off" spellcheck="false" maxlength="64" placeholder="已存過就不會顯示，要換才輸入">
         <div class="row"><button id="ilSave" type="button">儲存 App 設定</button><button id="ilAuth" class="primary" type="button">連結 Instagram</button><button id="ilReload" type="button">重新讀取帳號</button></div>
         <h3>已連結的帳號</h3>

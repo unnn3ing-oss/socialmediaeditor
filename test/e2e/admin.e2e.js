@@ -1656,7 +1656,8 @@ test('Instagram 登入連線卡片：回呼網址、App 設定、連結 Instagra
   await page.fill('#ilId', '12345678'); await page.fill('#ilSecret', 'abcdef0123456789abcdef');
   await page.click('#ilSave');
   await page.waitForFunction(() => !document.getElementById('ilAuth').disabled);
-  assert.deepEqual(IL.posts[0], { k: 'app', b: { appId: '12345678', secret: 'abcdef0123456789abcdef' } });
+  assert.deepEqual(IL.posts[0], { k: 'app', b: { configId: '', appId: '12345678', secret: 'abcdef0123456789abcdef' } });
+  assert.ok(await page.isVisible('#ilCfg'), '有統一登入的設定編號欄');
   assert.equal(await page.inputValue('#ilSecret'), '', '密鑰送出後清空');
   let opened = '';
   await page.context().route('https://www.instagram.com/**', (r) => { opened = r.request().url(); r.fulfill({ status: 200, body: 'ok' }); });

@@ -63,3 +63,31 @@
 - 沒有對真實臉書驗證任何發文／補留言行為。
 - #13 的「重開頁面使用者選繼續」流程只讀 `queue.js`，沒有跑 UI 實測。
 - 無法查 Durable Object 內部的計時器數量；上面的 34 是排程貼文數，不是計時器數。
+
+## 五、公司接上用：Threads／Instagram 連線設定對照（2026-12-12）
+
+> 秘密（App 密鑰、權杖）只貼到新站管理頁欄位，不貼到對話、不進 repo。App ID、config_id 不是秘密，但本檔也不寫實際數字。
+
+### 重要發現：IG 只剩「統一登入」
+使用者的 Meta App 在 Instagram 頁只有「API setup with Unified login」與「含有 Facebook 登入的 API 設定」，並顯示「含有 Instagram 登入的 API 設定不適用於較新的應用程式」。原本 `server/fb/iglogin.js` 走的是 Instagram Login（`instagram.com/oauth/authorize`＋Instagram App ID／商家登入設定），這個 App 沒有那一組，所以**已補上統一登入模式**（Meta 文件 `instagram-platform/instagram-api-with-unified-login/get-started`，2026-12-12 核對）：登入網址 `facebook.com/dialog/oauth` 帶 `config_id`；code 以 Meta App ID／密鑰在 `graph.facebook.com/v27.0/oauth/access_token` 換 Business Integration System User 權杖；`/me/assigned_instagram_accounts` 取客戶分享的 IG 帳號（一支權杖共用，帳號標 `via=unified`）。**未對真實 Meta 驗證**。統一登入權杖不用 `ig_refresh_token` 續期，到期方式看 Meta 設定頁預覽，每日續期已略過這類帳號。
+另修一個 `/api` 前綴漏洞：Instagram 回呼網址原本是 `…/ig-login/callback`，在新站（API 在 `/api` 底下）會落到靜態網站而 404，已改為 `…/api/ig-login/callback`（`callbackUrl` 改用 `selfBase`）。**Meta 後台「重新導向網址」要改註冊成帶 `/api` 的新網址。**
+
+### Threads（Meta「存取 Threads API → 設定」）
+| Meta 欄位 | 要填／確認 | 新站管理頁（進階設定 → Threads 連線） |
+|---|---|---|
+| 重新導向回呼網址 | 保留舊後端、測試後端，新增 `https://toolbox-site.19jpz-3.workers.dev/api/threads/callback` | 卡片顯示的「回呼網址」要與此逐字一致 |
+| 解除安裝回呼網址 | `…/api/threads/uninstall`（單一欄位，換成新站後舊站收不到） | 卡片顯示 |
+| 刪除回呼網址 | `…/api/threads/delete`（同上） | 卡片顯示 |
+| Threads 應用程式編號／密鑰 | 抄 Meta 頁上的值 | 填 App ID 與密鑰 → 儲存 |
+| 測試人員／用戶權杖產生器 | 每個要連結的 Threads 帳號都要是測試人員且已接受邀請 | 按「連結 Threads」，**每個帳號各登入一次**（登入視窗要換成該帳號），完成後按「重新讀取帳號」 |
+
+### Instagram（Meta「API setup with Unified login」）
+| Meta 步驟 | 要做 | 新站管理頁（進階設定 → Instagram 登入連線） |
+|---|---|---|
+| 1. 設定應用程式（configuration） | 選已有的設定（Instagram 登入相容）；「重新導向網址」註冊 `https://toolbox-site.19jpz-3.workers.dev/api/ig-login/callback` 並儲存；到設定預覽確認「存取權杖類型與到期」 | 「設定編號」填該設定的配置編號（config_id）；App ID／密鑰留空＝沿用「臉書連線」存的主 App，儲存 |
+| 2. 產生存取權杖 | 要連結的 IG 都已在列表（已接受 Instagram 測試人員邀請）；**這裡產生的測試權杖不要貼進任何地方** | 按「連結 Instagram」→ 登入視窗選企業組合與要分享的 IG 帳號 → 完成後按「重新讀取帳號」，列表應出現「（統一登入）」 |
+| 3. 設定 Webhooks | 目前留空即可；本專案影片發布第 1 階段不用 IG Webhook | — |
+| Step 8 App Review | 開發模式、帳號為 App 的測試人員時不需要；要連結非測試人員才需要 Advanced Access | — |
+
+### 值班試算表換手（成對、同一時間）
+舊站管理頁把值班試算表設成「不寫試算表」（空字串）後，立刻在新站設定同一份試算表網址；否則每 4 分鐘兩邊各寫一列。換手前新站不要設定。

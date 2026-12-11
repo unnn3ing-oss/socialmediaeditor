@@ -783,7 +783,7 @@ if (window.top !== window.self) {
     var ul = $('tcList'); ul.textContent = '';
     (d.accounts || []).forEach(function (a) {
       var li = document.createElement('li'); li.className = 'pg-card';
-      var t = document.createElement('span'); t.textContent = '@' + (a.username || a.id) + '　' + (a.broken ? '權杖失效，請重新連結' : '權杖到期 ' + fmtTime(a.expires)); li.appendChild(t);
+      var t = document.createElement('span'); t.textContent = '@' + (a.username || a.id) + '　' + (a.broken ? '權杖失效，請重新連結' : a.expires ? '權杖到期 ' + fmtTime(a.expires) : '權杖沒有到期時間')+(a.via === 'unified' ? '（統一登入）' : ''); li.appendChild(t);
       var b = document.createElement('button'); b.type = 'button'; b.textContent = '移除'; b.setAttribute('aria-label', '移除 @' + a.username);
       b.onclick = function () {
         askConfirm({ title: '移除 @' + (a.username || a.id) + '？', message: '移除後就不能發到這個 Threads 帳號，排程中的貼文會失敗。', okText: '移除', danger: true }).then(function (yes) {
@@ -822,8 +822,10 @@ if (window.top !== window.self) {
   };
   // ---- Instagram 登入連線（/admin/iglogin/conn｜app｜auth｜accounts/:id）----
   function ilShow(d) {
-    $('ilUrl').textContent = d.callback; $('ilAppId').textContent = d.appId ? d.appId + (d.hasSecret ? '（密鑰已存）' : '') : '還沒設定';
-    if (d.appId && !$('ilId').value) $('ilId').value = d.appId;
+    $('ilUrl').textContent = d.callback;
+    $('ilAppId').textContent = d.appId ? d.appId + (d.hasSecret ? (d.useFb ? '（沿用臉書連線的密鑰）' : '（密鑰已存）') : '') + (d.configId ? '　統一登入 config_id ' + d.configId : '') : '還沒設定';
+    if (d.configId && !$('ilCfg').value) $('ilCfg').value = d.configId;
+    if (d.appId && !d.useFb && !$('ilId').value) $('ilId').value = d.appId;
     $('ilAuth').disabled = !d.hasSecret;
     var ul = $('ilList'); ul.textContent = '';
     if (!(d.accounts || []).length) { var em = document.createElement('li'); em.className = 'pg-card'; em.textContent = '還沒有連結任何 Instagram 帳號。'; ul.appendChild(em); }
@@ -852,7 +854,7 @@ if (window.top !== window.self) {
   };
   $('ilSave').onclick = function () {
     fxStart($('ilSave'), '儲存中');
-    api('/admin/iglogin/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appId: $('ilId').value.trim(), secret: $('ilSecret').value.trim() }) }).then(function (res) {
+    api('/admin/iglogin/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ configId: $('ilCfg').value.trim(), appId: $('ilId').value.trim(), secret: $('ilSecret').value.trim() }) }).then(function (res) {
       if (res.ok) { $('ilSecret').value = ''; say($('ilMsg'), '已儲存 App 設定。', 'good'); return ilLoad(); }
       if (res.code === 'unauthorized') return expired();
       say($('ilMsg'), res.error || '儲存失敗。', 'err');
@@ -863,7 +865,7 @@ if (window.top !== window.self) {
     api('/admin/iglogin/auth').then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); return say($('ilMsg'), res.error || '無法產生授權網址。', 'err'); }
       window.open(res.data.url, '_blank', 'noopener');
-      say($('ilMsg'), '已開啟 Instagram 授權頁，完成後回到這裡按「重新讀取帳號」。');
+      say($('ilMsg'), '已開啟授權頁，完成後回到這裡按「重新讀取帳號」。');
     });
   };
   // ---- GA4 連線（/admin/ga4/*）----
