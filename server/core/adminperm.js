@@ -19,6 +19,7 @@ export const ROUTES = [
   [/^\/admin\/fb\/(status|pagelist|token|app|refresh)$/, 'fbconn'],
   [/^\/admin\/fb\/webhook$/, 'webhook'],
   [/^\/admin\/threads\/(conn|app|auth|accounts\/\d{1,30})$/, 'thconn'],
+  [/^\/admin\/iglogin\/(conn|app|auth|accounts\/\d{1,30})$/, 'thconn'],
   [/^\/admin\/threads\/settings$/, 'thacct'],
   [/^\/admin\/ga4\/(conn|app|auth|disconnect)$/, 'ga4conn'],
   [/^\/admin\/fb\/conn$/, 'fbstate'],

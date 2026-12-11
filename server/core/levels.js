@@ -7,7 +7,7 @@ export const CARDS = [
   { key: 'profiles', name: '權杖組別', sensitive: true },
   { key: 'fbconn', name: '臉書連線（含 App 密鑰、重新讀取粉專）', sensitive: true },
   { key: 'webhook', name: 'Webhook', sensitive: true },
-  { key: 'thconn', name: 'Threads 連線（App 密鑰、連結帳號）', sensitive: true },
+  { key: 'thconn', name: 'Threads／Instagram 登入連線（App 密鑰、連結帳號）', sensitive: true },
   { key: 'ga4conn', name: 'GA4 連線', sensitive: true },
   { key: 'guard', name: '留言管理' },
   { key: 'fbstate', name: '臉書粉專連線狀態' },

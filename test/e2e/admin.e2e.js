@@ -66,6 +66,7 @@ const HO = { on: false, who: 'all', staff: [], method: 'a', posts: [] };
 const TV = { on: false, hide: ['fbpost', 'fbvideo', 'fbreports'], posts: [] };
 const SR = { on: true, tools: ['pattern', 'linepush', 'watermark', 'design'], posts: [] };
 const SR_OPTIONS = [{ id: 'pattern', name: '圖片套版' }, { id: 'linepush', name: 'LINE 推播' }, { id: 'watermark', name: '浮水印' }, { id: 'design', name: '設計' }];
+const IL = { appId: '', posts: [], accounts: [{ id: '17841424759427268', username: 'tvbs_wealth', short: 'tvbs_wealth', show: true, order: 0, expires: Date.now() + 50 * 86400000, broken: false }] };
 const TH = { appId: '', posts: [], accounts: [{ id: '999', username: 'tbxnews', short: 'tbxnews', utm: '', show: true, order: 0, expires: Date.now() + 50 * 86400000, broken: false }, { id: '888', username: 'tbxent', short: 'tbxent', utm: '', show: true, order: 1, expires: Date.now() + 50 * 86400000, broken: false }] };
 const DATA = {
   'GET /admin/dash': (b, u) => { DASH.fresh.push(u.searchParams.get('fresh')); return { at: Date.UTC(2026, 10, 23, 6, 32), items: DASH_ITEMS }; },
@@ -144,6 +145,10 @@ const DATA = {
   'GET /admin/threads/conn': () => ({ appId: TH.appId, hasSecret: !!TH.appId, callback: 'https://api.example/threads/callback', scope: 'threads_basic', accounts: TH.accounts }),
   'POST /admin/threads/app': (b) => { TH.posts.push({ k: 'app', b }); TH.appId = b.appId; return { appId: b.appId, hasSecret: true }; },
   'GET /admin/threads/auth': () => { TH.posts.push({ k: 'auth' }); return { url: 'https://threads.com/oauth/authorize?client_id=1' }; },
+  'GET /admin/iglogin/conn': () => ({ appId: IL.appId, hasSecret: !!IL.appId, callback: 'https://api.example/ig-login/callback', scope: 'instagram_business_basic,instagram_business_content_publish', accounts: IL.accounts }),
+  'POST /admin/iglogin/app': (b) => { IL.posts.push({ k: 'app', b }); IL.appId = b.appId; return { appId: b.appId, hasSecret: true }; },
+  'GET /admin/iglogin/auth': () => { IL.posts.push({ k: 'auth' }); return { url: 'https://www.instagram.com/oauth/authorize?client_id=1' }; },
+  'DELETE /admin/iglogin/accounts/17841424759427268': () => { IL.posts.push({ k: 'del' }); IL.accounts = []; return { accounts: [] }; },
   'GET /admin/threads/settings': () => ({ accounts: TH.accounts }),
   'POST /admin/threads/settings': (b) => { TH.posts.push({ k: 'settings', b }); TH.accounts = TH.accounts.map((a) => ({ ...a, ...b.accounts.find((x) => x.id === a.id) })); return { accounts: TH.accounts }; },
   'GET /admin/rundown': { configured: true },
@@ -1637,6 +1642,33 @@ test('錯誤紀錄：每筆「複製」按鈕複製完整錯誤文字（時間�
     for (const re of [/^時間：/, /工具：排程發布/, /粉專：新聞（TVBS 新聞）／ID 220050085932/, /貼文：評鑑竟全合格？（套版・發布 /, /連結：https:\/\/www\.facebook\.com\/220050085932\/posts\/1368607782354030/, /錯誤：留言失敗（臉書碼 100）\n留言：找不到這個物件（臉書碼 100-33）/, /臉書原文：Unsupported post request\./]) assert.match(t, re);
     await page.context().close();
   } finally { DATA['GET /admin/logs'] = keep; }
+});
+
+test('Instagram 登入連線卡片：回呼網址、App 設定、連結 Instagram、帳號列表與移除', async () => {
+  IL.appId = ''; IL.posts = [];
+  const { page } = await open({ width: 1280, height: 900 }, '#adv');
+  await login(page);
+  await show(page, 'ilCard');
+  await page.waitForFunction(() => /ig-login\/callback/.test(document.getElementById('ilUrl').textContent));
+  assert.equal(await page.textContent('#ilUrl'), 'https://api.example/ig-login/callback');
+  assert.equal(await page.isDisabled('#ilAuth'), true, '還沒存 App 設定不能連結');
+  assert.match(await page.textContent('#ilList'), /@tvbs_wealth/);
+  await page.fill('#ilId', '12345678'); await page.fill('#ilSecret', 'abcdef0123456789abcdef');
+  await page.click('#ilSave');
+  await page.waitForFunction(() => !document.getElementById('ilAuth').disabled);
+  assert.deepEqual(IL.posts[0], { k: 'app', b: { appId: '12345678', secret: 'abcdef0123456789abcdef' } });
+  assert.equal(await page.inputValue('#ilSecret'), '', '密鑰送出後清空');
+  let opened = '';
+  await page.context().route('https://www.instagram.com/**', (r) => { opened = r.request().url(); r.fulfill({ status: 200, body: 'ok' }); });
+  await page.click('#ilAuth');
+  await new Promise((r) => setTimeout(r, 500));
+  assert.match(opened, /^https:\/\/www\.instagram\.com\/oauth\/authorize/);
+  if (SHOT) await page.locator('#ilCard').screenshot({ path: path.join(SHOT, 'iglogin-admin-conn.png') });
+  await page.click('#ilList button');
+  await page.click('#tbxCfYes');
+  await page.waitForFunction(() => /還沒有連結任何/.test(document.getElementById('ilList').textContent));
+  assert.ok(IL.posts.some((x) => x.k === 'del'));
+  await page.close();
 });
 
 test('Threads 兩張卡片：連線（回呼網址、App 設定、連結 Threads、帳號列表）與帳號設定（簡稱、UTM、顯示、順序）', async () => {
