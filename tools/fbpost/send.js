@@ -11,8 +11,12 @@ import { check, timeStr } from './time.js';
 
 const newSendId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
 
+// 結果不明（可能已發出）：連不上、逾時、5xx、回應格式不對；判斷集中在 sdk/api.js（舊版 tb 沒有就用原判斷）
+const legacyUnsure = (e) => !e || !e.code || e.code === 'bad_response' || /^http_5/.test(e.code);
+
 export function createSender({ tb, composer, targets, rd, comments, history, queue, onRestored }) {
   // 防重複發文：同一則（同一個文章網址、還沒清空）沿用同一組 sendId，後端會跳過已成功的粉專
+  const isUnsure = (e) => (typeof tb.api.isUnknownState === 'function' ? tb.api.isUnknownState(e) : legacyUnsure(e));
   let sendId = newSendId(), sentLink = null;
   const unknown = new Set();   // 上次結果不明（可能已發出）的粉專
   function updateButton() {
@@ -190,7 +194,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
         try { results.push(...((await tb.api.call('/fb/post', { method: 'POST', body: mkForm([t]) })).results || [])); }
         catch (e) {
           // 連不上／後端當掉（沒有錯誤碼、回應格式不對、5xx）＝可能已發出，當待確認；後端明確拒絕（驗證、權限等）＝確定沒發
-          const uns = !e || !e.code || e.code === 'bad_response' || /^http_5/.test(e.code);
+          const uns = isUnsure(e);
           results.push({ page: t.page, ok: false, unknown: uns, error: (uns ? '沒有收到結果，可能已經發出：' : '') + errText(e) });
         }
       }
@@ -266,7 +270,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     let d;
     try { d = await tb.api.call('/fb/threads/post', { method: 'POST', body: fd }); }
     catch (e) {
-      const uns = !e || !e.code || e.code === 'bad_response' || /^http_5/.test(e.code);
+      const uns = isUnsure(e);
       return { res: res({ ok: false, unknown: uns, error: (uns ? '沒有收到結果，可能已經發出：' : '') + errText(e) }) };
     }
     if (!d || !d.ok) return { res: res({ ok: false, unknown: !!(d && d.unknown), error: (d && d.error) || '未知原因' }) };

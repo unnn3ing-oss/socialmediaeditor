@@ -27,6 +27,7 @@
 | `tb.ext.call(op, payload, { timeout })` | 呼叫外掛；3 秒沒回應就 reject，`code === 'no_extension'`；外掛回報失敗時 reject 帶 `code`、`error` | `await tb.ext.call('ping')` |
 | `tb.ext.on(tool, cb)` | 訂閱外掛推播：工具背景模組（`ext.dir` 的 `init(ctx)`）用 `ctx.push(data)` 推來的資料交給 `cb(data)`；回傳取消訂閱函式；外掛重新載入後自動再訂閱 | `const off = tb.ext.on('ytdl', (s) => draw(s))` |
 | `tb.api.call(path, { method, body, raw })` | 呼叫後端，自動帶公司憑證；`ok: false` 時 reject 帶 `code`；`body` 是 `FormData` 時以 multipart 原樣送出（回應照樣解析 JSON） | `await tb.api.call('/logs', { method: 'POST', body })` |
+| `tb.api.call` 的錯誤分類／逾時／重試 | reject 的錯誤多帶 `kind`：`network`／`timeout`／`auth`／`rate_limit`／`http_4xx`／`http_5xx`／`unknown_state`（原有 `code`、`message`、`detail` 不變，新增 `status`、`attempts`）。**寫入類（非 GET）遇到連不上／逾時／5xx 一律是 `unknown_state`（可能已執行，原分類在 `e.cause`），不可自動重送**；`tb.api.isUnknownState(e)` 統一判斷「結果不明」。選項：`timeout`（毫秒，預設不逾時）、`retry`（次數）。GET 預設重試 1 次（只重試 network／timeout／5xx／429）；寫入類預設不重試，`retry` 要搭配 `idempotent: true`（後端有 sendId 之類去重）才生效。失敗與重試會以結構化物件 `console.warn('[tbx.api]', {…})`（不含 token 與 query），也可用 `globalThis.__tbxApiTelemetry = (event) => …` 接收 | `await tb.api.call('/fetch/article?url=…', { timeout: 20000 })` |
 | `tb.assets.get(key)` | 取素材：公司模式先抓後端版，失敗退回通用版；回傳 `{ url }`、`{ upload: true }` 或 `null` | `const logo = await tb.assets.get('logo')` |
 | `tb.assets.getPublic(key)` | 一律取通用版（不打後端），回傳同 `get` | 管理員要同時列出通用版時用 |
 | `tb.assets.admin()` | 是否為網站管理密碼登入（`adm:1`）；是的話工具可把公司版與通用版都列出來（目前用在貼圖） | `if (tb.assets.admin()) …` |

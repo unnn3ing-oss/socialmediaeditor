@@ -190,3 +190,133 @@ test('api.call：FormData 原樣送出（不轉 JSON、不設 content-type），
   assert.equal(calls[0].body, fd);
   assert.equal(calls[0].headers['content-type'], undefined);
 });
+
+// ===== api.call 統一錯誤分類／逾時／重試／遙測（任務 #8）=====
+const mkApi = async (fetchFn, extra = {}) => {
+  const { createApi } = await import('../sdk/api.js');
+  const events = [];
+  const api = createApi({ fetchFn, storage: fakeStorage(), base: 'https://x', sleep: async () => {}, log: false, telemetry: (e) => events.push(e), ...extra });
+  return { api, events };
+};
+
+test('classifyError：分類表', async () => {
+  const { classifyError } = await import('../sdk/api.js');
+  assert.equal(classifyError({ network: true }), 'network');
+  assert.equal(classifyError({ timeout: true }), 'timeout');
+  assert.equal(classifyError({ status: 401 }), 'auth');
+  assert.equal(classifyError({ status: 403 }), 'auth');
+  assert.equal(classifyError({ status: 200, code: 'unauthorized' }), 'auth');
+  assert.equal(classifyError({ status: 429 }), 'rate_limit');
+  assert.equal(classifyError({ status: 400 }), 'http_4xx');
+  assert.equal(classifyError({ status: 200 }), 'http_4xx');
+  assert.equal(classifyError({ status: 503 }), 'http_5xx');
+  assert.equal(classifyError({}), 'unknown');
+});
+
+test('api.call：HTTP 錯誤帶 kind、status，code 維持原樣', async () => {
+  for (const [status, code, kind] of [[401, 'unauthorized', 'auth'], [429, 'rate_limited', 'rate_limit'], [400, 'bad_request', 'http_4xx'], [500, undefined, 'http_5xx']]) {
+    const { api } = await mkApi(async () => jsonRes({ ok: false, code, error: 'x' }, status), { retry: 0 });
+    await assert.rejects(api.call('/z'), (e) => e.kind === kind && e.status === status && e.code === (code || `http_${status}`));
+  }
+});
+
+test('api.call：GET 連不上預設重試 1 次；仍保留原 TypeError 與無 code（舊判斷相容）', async () => {
+  let n = 0;
+  const { api, events } = await mkApi(async () => { n++; throw new TypeError('Failed to fetch'); });
+  await assert.rejects(api.call('/a'), (e) => e instanceof TypeError && e.kind === 'network' && !e.code && e.attempts === 2);
+  assert.equal(n, 2);
+  assert.deepEqual(events.map((e) => e.type), ['api_retry', 'api_error']);
+  assert.equal(events[0].path, '/a');
+});
+
+test('api.call：GET 5xx 重試後成功；4xx 與 auth 不重試', async () => {
+  let n = 0;
+  const { api } = await mkApi(async () => (++n === 1 ? jsonRes({ ok: false }, 503) : jsonRes({ ok: true, data: 'ok' })));
+  assert.equal(await api.call('/a'), 'ok');
+  assert.equal(n, 2);
+  for (const status of [400, 401, 404]) {
+    n = 0;
+    const r = await mkApi(async () => { n++; return jsonRes({ ok: false }, status); });
+    await assert.rejects(r.api.call('/a'));
+    assert.equal(n, 1);
+  }
+});
+
+test('api.call：GET retry:0 可關閉；retry:2 可加次數', async () => {
+  let n = 0;
+  const f = async () => { n++; throw new TypeError('x'); };
+  await assert.rejects((await mkApi(f)).api.call('/a', { retry: 0 }));
+  assert.equal(n, 1);
+  n = 0;
+  await assert.rejects((await mkApi(f)).api.call('/a', { retry: 2 }));
+  assert.equal(n, 3);
+});
+
+test('api.call：寫入類預設不重試，連不上／5xx／讀不出回應都是 unknown_state', async () => {
+  for (const [f, cause] of [
+    [async () => { throw new TypeError('Failed to fetch'); }, 'network'],
+    [async () => jsonRes({ ok: false }, 502), 'http_5xx'],
+    [async () => ({ ok: false, status: 502, json: async () => { throw new Error('html'); } }), 'http_5xx'],
+  ]) {
+    let n = 0;
+    const { api } = await mkApi(async (...a) => { n++; return f(...a); });
+    await assert.rejects(api.call('/fb/post', { method: 'POST', body: { a: 1 } }), (e) => e.kind === 'unknown_state' && e.cause === cause);
+    assert.equal(n, 1, '寫入不可自動重送');
+  }
+});
+
+test('api.call：寫入帶 retry 但沒有 idempotent 時忽略；idempotent:true 才重試', async () => {
+  let n = 0;
+  const f = async () => { n++; throw new TypeError('x'); };
+  const { api } = await mkApi(f);
+  await assert.rejects(api.call('/w', { method: 'POST', body: {}, retry: 3 }));
+  assert.equal(n, 1);
+  n = 0;
+  await assert.rejects(api.call('/w', { method: 'POST', body: {}, retry: 2, idempotent: true }));
+  assert.equal(n, 3);
+});
+
+test('api.call：寫入類後端明確拒絕（4xx）不是 unknown_state', async () => {
+  const { api } = await mkApi(async () => jsonRes({ ok: false, code: 'bad_request', error: 'no' }, 400));
+  await assert.rejects(api.call('/w', { method: 'POST', body: {} }), (e) => e.kind === 'http_4xx' && e.code === 'bad_request');
+});
+
+test('api.call：逾時（opt-in）→ timeout；寫入類為 unknown_state；沒設就不逾時', async () => {
+  const hang = (_u, init) => new Promise((_, rej) => init.signal?.addEventListener('abort', () => rej(new Error('aborted'))));
+  const g = await mkApi(hang, { retry: 0 });
+  await assert.rejects(g.api.call('/slow', { timeout: 20 }), (e) => e.kind === 'timeout' && e.code === 'timeout');
+  const w = await mkApi(hang);
+  await assert.rejects(w.api.call('/slow', { method: 'POST', body: {}, timeout: 20 }), (e) => e.kind === 'unknown_state' && e.cause === 'timeout' && e.code === 'timeout');
+  // 不理會 abort 的 fetch 也要逾時
+  const d = await mkApi(() => new Promise(() => {}), { retry: 0, timeoutMs: 20 });
+  await assert.rejects(d.api.call('/slow'), (e) => e.kind === 'timeout');
+  const ok = await mkApi(async () => jsonRes({ ok: true, data: 1 }));
+  assert.equal(await ok.api.call('/fast', { timeout: 1000 }), 1);
+});
+
+test('isUnknownState：與 fbpost 舊判斷一致並涵蓋 timeout', async () => {
+  const { isUnknownState } = await import('../sdk/api.js');
+  assert.equal(isUnknownState(new TypeError('x')), true);
+  assert.equal(isUnknownState(null), true);
+  assert.equal(isUnknownState({ code: 'bad_response' }), true);
+  assert.equal(isUnknownState({ code: 'http_502' }), true);
+  assert.equal(isUnknownState({ code: 'timeout', kind: 'unknown_state' }), true);
+  assert.equal(isUnknownState({ code: 'bad_request', kind: 'http_4xx' }), false);
+  assert.equal(isUnknownState({ code: 'unauthorized', kind: 'auth' }), false);
+});
+
+test('遙測：預設 console.warn 結構化、不含 token 與 query；hook 出錯不影響結果', async () => {
+  const { createApi } = await import('../sdk/api.js');
+  const logs = [];
+  const api = createApi({
+    fetchFn: async () => jsonRes({ ok: false, code: 'bad_request' }, 400), base: 'https://x', sleep: async () => {},
+    storage: fakeStorage({ 'tbx.company': JSON.stringify({ token: 'SECRET', exp: 9_999_999_999 }) }),
+    logger: { warn: (...a) => logs.push(a) }, telemetry: () => { throw new Error('hook'); },
+  });
+  await assert.rejects(api.call('/fetch/article?url=https://secret.example'), (e) => e.code === 'bad_request');
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0][0], '[tbx.api]');
+  assert.equal(logs[0][1].path, '/fetch/article');
+  assert.equal(JSON.stringify(logs).includes('SECRET'), false);
+  assert.equal(JSON.stringify(logs).includes('secret.example'), false);
+});
