@@ -40,6 +40,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
     // 開放範圍：company＝只開放管理員時的公司帳號（403）；companyOpen＝已開放給公司帳號
     if ((mode === 'company' || mode === 'closedReason') && p.startsWith('/fb/')) return json({ ok: false, code: 'fb_forbidden', error: '排程發布目前關閉。', detail: { reason: mode === 'closedReason' ? '臉書權杖更換中' : '' } }, 403);
     if (p === '/fb/access') return json({ mode: mode === 'companyOpen' ? 'company' : 'admin' });
+    if (p === '/fb/threads/accounts' && opts.threads) return json(opts.threads);
     if (p === '/fb/pages') return mode === 'tokenbad' ? json({ ok: false, code: 'fb_token', error: '臉書 token 無效或過期。' }, 502) : json(PAGES);
     if (p === '/fb/post') {
       const body = req.postData() || '';
@@ -1377,6 +1378,35 @@ test('值班粉專：班段第一次開啟要先選（不能略過），選好�
   await page.waitForSelector('#fbpostApp:not([hidden])');
   await page.waitForTimeout(300);
   assert.equal(await page.isVisible('#dutyDlg'), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('值班粉專：Threads 帳號可單獨選（不選臉書粉專也能確定），新增發文只勾 Threads；可和粉專一起選', async () => {
+  const threads = [{ id: 't1', short: '新聞脆' }, { id: 't2', short: '娛樂脆' }];
+  const { page, errors } = await newPage('admin', { width: 1280, height: 900 }, { duty: false, noWide: true, threads });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.waitForSelector('#dutyDlg[open]');
+  assert.deepEqual(await page.$$eval('#dutyList .duty-item', (els) => els.map((e) => e.textContent.trim())), ['新聞', '娛樂', '國際', '新聞脆 Threads', '娛樂脆 Threads']);
+  assert.equal(await page.isDisabled('#dutyOk'), true, '都沒選不能確定');
+  await page.check('#dutyList input[value="th:t1"]');
+  assert.equal(await page.isDisabled('#dutyOk'), false, '只選 Threads 就能確定');
+  await page.click('#dutyOk');
+  assert.equal(await page.textContent('#dutyBtn'), '值班：新聞脆 Threads');
+  assert.deepEqual((await page.evaluate(() => JSON.parse(localStorage.getItem('tbx.fbpost.duty')))).pages, ['th:t1']);
+  await openPost(page);
+  const on = () => page.$$eval('#pages .chip.on', (els) => els.map((e) => e.dataset.page));
+  await page.waitForSelector('#pages .chip[data-page="th:t2"]');
+  assert.deepEqual(await on(), ['th:t1'], '只勾值班的 Threads');
+  // 和粉專一起選
+  await closeNew(page);
+  await page.click('#dutyBtn');
+  await page.check('#dutyList input[value="111"]');
+  await page.click('#dutyOk');
+  assert.equal(await page.textContent('#dutyBtn'), '值班：新聞、新聞脆 Threads');
+  await openNew(page);
+  await page.click('#clearBtn'); await page.click('#cfYes');
+  assert.deepEqual((await on()).sort(), ['111', 'th:t1']);
   assert.deepEqual(errors, []);
   await page.close();
 });
