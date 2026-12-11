@@ -263,8 +263,15 @@ function rtBars(series, x, y, ref) {
     if (views == null) return '';
     const left = x(i) - width / 2, height = 100 - y(views);
     const level = min === 0 ? '' : ' is-' + barLevel(views, ref);
-    return `<i class="st-pv-bar${min === 0 ? ' is-current' : level}${views === 0 ? ' is-zero' : ''}" style="left:${left}%;width:${width}%;height:${height}%"></i>`;
+    const from = min === 0 ? curBarFrom(height) : '';   // 本分鐘累計中的直條：從上次的高度長上去
+    return `<i class="st-pv-bar${min === 0 ? ' is-current' : level}${views === 0 ? ' is-zero' : ''}" style="left:${left}%;width:${width}%;height:${height}%${from}"></i>`;
   }).join('');
+}
+let curBarPrev = null;   // 上一次畫的本分鐘直條高度（%）；同高度重畫（例如拖游標）不重播動畫
+function curBarFrom(height) {
+  const prev = curBarPrev;
+  curBarPrev = height;
+  return prev != null && prev !== height ? `;--from:${prev}%` : prev === height ? ';animation:none' : '';
 }
 
 // 7 日參照膠囊：該時間點所屬小時的 7 日均值（舊版後端沒有逐點 base 時，只有本小時用 d.base）；選來源時沒有均值不顯示

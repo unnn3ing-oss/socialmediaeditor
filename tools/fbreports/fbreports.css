@@ -253,6 +253,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .st-pv-bar.is-low { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); }
 .st-legend .st-shade::before { width: 24px; border: 0; height: 8px; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 28%, var(--surface)) 0 33%, color-mix(in srgb, var(--accent) 62%, var(--surface)) 33% 66%, var(--accent-strong) 66%); }
 .st-pv-bar.is-current { background: var(--accent-soft); outline: 1.5px dashed currentColor; outline-offset: -1.5px; }
+/* 本分鐘累計中：高度變動時從上次的高度長上去，並有由下往上的脈衝光帶（尊重「減少動態」） */
+.st-pv-bar.is-current { overflow: hidden; animation: st-grow .8s cubic-bezier(.2, .8, .2, 1) both; }
+.st-pv-bar.is-current::after { content: ""; position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 70%; background: linear-gradient(to top, transparent, color-mix(in srgb, var(--accent) 38%, transparent) 45%, transparent); transform: translateY(100%); animation: st-pulse 2s ease-in-out infinite; }
+@keyframes st-grow { from { height: var(--from, 0%); } }
+@keyframes st-pulse { 0% { transform: translateY(100%); } 70%, 100% { transform: translateY(-100%); } }
+@media (prefers-reduced-motion: reduce) { .st-pv-bar.is-current, .st-pv-bar.is-current::after { animation: none; } }
 .st-pv-bar.is-zero { height: 2px !important; border-radius: 1px; }
 /* 上一分鐘懸浮卡（圖左上），游標選到底下的時間點時淡出 */
 .st-plot .st-float { position: absolute; top: var(--space-tight); left: var(--space-tight); z-index: 2; display: grid; justify-items: start; gap: var(--space-micro); margin: 0; padding: var(--space-snug); background: rgba(255, 255, 255, .94); border: 1px solid var(--line); border-radius: var(--radius-control); box-shadow: var(--shadow-menu); pointer-events: none; transition: opacity .15s; }
