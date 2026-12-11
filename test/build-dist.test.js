@@ -146,3 +146,118 @@ test('dist 的 shell/deploy.js：API 同網域 /api、沒有測試後端；來�
     assert.ok(!fs.existsSync(path.join(out, 'server')) && !fs.existsSync(path.join(out, 'wrangler.toml')));
   } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
+
+// ---- 長快取副本（dist/_v/<雜湊>/）----
+const mirror = bd.mirrorList(files);
+const mirrorSet = new Set(mirror);
+
+test('長快取副本：只含瀏覽器直接載入的靜態資源；HTML（除 shell/install.html）與下載安裝檔不放', () => {
+  assert.ok(mirror.length > 100);
+  for (const f of mirror) {
+    assert.ok(/\.(js|mjs|css|woff2|svg|png|jpe?g|webp|gif|ico)$/i.test(f) || f === 'shell/install.html', '不該進副本：' + f);
+    assert.ok(!f.startsWith('tools/ytdl/installers/') && !f.startsWith('docs/'), '不該進副本：' + f);
+  }
+  // admin/index.html 若進副本，/_v/…/admin/index.html 會繞過 /admin/* 的 frame-ancestors
+  assert.ok(!mirror.some((f) => f.endsWith('.html') && f !== 'shell/install.html'), 'HTML 不進副本');
+  for (const f of ['shell/main.js', 'ui/tokens.css', 'sdk/api.js', 'shell/deploy.js', 'tools/design/fonts/cactus-classical-serif.woff2', 'shell/install.html']) assert.ok(mirrorSet.has(f), '副本缺：' + f);
+  assert.ok(!mirrorSet.has('shell/catalog.json'), 'catalog.json 要每次驗證，不進副本');
+});
+
+test('副本版本：相同內容得到相同版本（可重現）；任何一個檔案或路徑改變，版本就變', () => {
+  const buf = (f) => Buffer.from('content of ' + f);
+  const v = bd.mirrorVersion(['a.js', 'b.css'], buf);
+  assert.match(v, /^[0-9a-f]{12}$/);
+  assert.equal(bd.mirrorVersion(['b.css', 'a.js'], buf), v, '與順序無關');
+  assert.notEqual(bd.mirrorVersion(['a.js', 'b.css'], (f) => (f === 'b.css' ? Buffer.from('x') : buf(f))), v, '內容變');
+  assert.notEqual(bd.mirrorVersion(['a.js', 'c.css'], buf), v, '路徑變');
+  assert.notEqual(bd.mirrorVersion(['a.js'], buf), v, '少一個檔案');
+  assert.equal(bd.build().mirrorVersion, bd.build().mirrorVersion, '連續兩次建置版本相同');
+});
+
+test('rewriteHtml：<script src>／stylesheet／modulepreload 指向副本並去掉 ?v=；其餘（網址、絕對路徑、icon、行內腳本、不在副本的目標）不動', () => {
+  const set = new Set(['ui/a.js', 'tools/x/x.css', 'tools/x/app.js']);
+  const html = [
+    '<script src="../../ui/a.js?v=old"></script>',
+    '<link rel="stylesheet" href=\'x.css?v=wide5\'>',
+    '<script type="module" src="app.js"></script>',
+    '<link rel="modulepreload" href="app.js">',
+    '<link rel="icon" href="../../ui/a.js">',
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=X">',
+    '<script src="/abs/a.js"></script>',
+    '<script src="missing.js"></script>',
+    '<script>var s = "src=\\"../../ui/a.js\\"";</script>'
+  ].join('\n');
+  const out = bd.rewriteHtml(html, 'tools/x/index.html', 'abc123abc123', set).split('\n');
+  assert.equal(out[0], '<script src="../../_v/abc123abc123/ui/a.js"></script>');
+  assert.equal(out[1], '<link rel="stylesheet" href=\'../../_v/abc123abc123/tools/x/x.css\'>');
+  assert.equal(out[2], '<script type="module" src="../../_v/abc123abc123/tools/x/app.js"></script>');
+  assert.equal(out[3], '<link rel="modulepreload" href="../../_v/abc123abc123/tools/x/app.js">');
+  assert.deepEqual(out.slice(4), html.split('\n').slice(4));
+});
+
+test('副本自足：副本內 JS／CSS 的相對 import、url()、new URL(…, import.meta.url) 目標都在副本裡（原路徑以外沒有漏網）', () => {
+  const missing = [];
+  const need = (f, ref) => {
+    const clean = ref.split(/[?#]/)[0];
+    if (!clean || /^(data:|blob:|https?:|\/|#)/.test(clean)) return;
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(f), clean));
+    if (!mirrorSet.has(target)) missing.push(`${f} → ${ref}`);
+  };
+  for (const f of mirror) {
+    const t = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    if (/\.(js|mjs)$/.test(f)) {
+      for (const m of t.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g)) need(f, m[1]);
+      for (const m of t.matchAll(/new URL\(\s*['"`]([^'"`]+)['"`]\s*,\s*import\.meta\.url/g)) need(f, m[1]);
+      // import.meta.url 的其他用法（目標算不出來）要人工確認，不能默默漏掉
+      const other = [...t.matchAll(/import\.meta\.url/g)].length - [...t.matchAll(/new URL\(\s*['"`]([^'"`]+)['"`]\s*,\s*import\.meta\.url/g)].length;
+      assert.equal(other, 0, f + ' 有無法靜態判斷目標的 import.meta.url，請確認目標在副本裡後再放行');
+    }
+    if (f.endsWith('.css')) for (const m of t.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)|@import\s+(['"])([^'"]+)\3/g)) need(f, m[2] || m[4]);
+  }
+  assert.deepEqual(missing, []);
+});
+
+test('建置輸出：副本與來源逐位元相同（deploy.js 除外）、HTML 引用全進副本且都存在、手寫 ?v= 消失、行內腳本與 CSP 雜湊一致', () => {
+  const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tbx-mirror-'));
+  try {
+    const r = bd.build({ out });
+    assert.deepEqual(r.problems, []);
+    const prefix = bd.MIRROR_DIR + '/' + r.mirrorVersion + '/';
+    for (const f of r.mirrorFiles) {
+      const a = fs.readFileSync(path.join(out, prefix + f));
+      const b = f === 'shell/deploy.js' ? Buffer.from(bd.DIST_DEPLOY) : fs.readFileSync(path.join(ROOT, f));
+      assert.ok(a.equals(b), '副本與來源不同：' + f);
+      assert.ok(fs.readFileSync(path.join(out, f)).equals(a), '原路徑檔案要和副本相同（沒有被改寫）：' + f);
+    }
+    assert.ok(!fs.readdirSync(path.join(out, bd.MIRROR_DIR)).some((d) => d !== r.mirrorVersion), '只有一個版本目錄');
+    const outHtml = [];
+    for (const f of files.filter((x) => x.endsWith('.html'))) {
+      const html = fs.readFileSync(path.join(out, f), 'utf8');
+      outHtml.push(html);
+      for (const m of html.matchAll(/<script\b[^>]*?\ssrc="([^"]+)"|<link\b[^>]*?\srel="(?:stylesheet|modulepreload)"[^>]*?\shref="([^"]+)"/gi)) {
+        const ref = m[1] || m[2];
+        if (/^(https?:|\/\/|\/)/.test(ref)) continue;
+        assert.ok(ref.includes(prefix), `${f} 的 ${ref} 沒有指向副本`);
+        assert.ok(!/\?v=/.test(ref), `${f} 的 ${ref} 還帶手寫版本`);
+        assert.ok(fs.existsSync(path.join(out, path.posix.normalize(path.posix.join(path.posix.dirname(f), ref)))), `${f} 的 ${ref} 不存在`);
+      }
+    }
+    // 行內腳本沒被動到，CSP 的雜湊包含 dist 內每一段
+    for (const h of bd.inlineScriptHashes(outHtml)) assert.ok(r.csp.includes(h), '行內腳本雜湊不在 CSP：' + h);
+    assert.deepEqual(bd.inlineScriptHashes(outHtml), bd.inlineScriptHashes(files.filter((x) => x.endsWith('.html')).map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'))), '行內腳本內容與來源一致');
+    assert.equal(fs.readFileSync(path.join(out, '_headers'), 'utf8'), r.headers);
+    // 不該憑空多出 HTML 副本，也不該有安裝檔副本
+    const walked = [];
+    (function w(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) (e.isDirectory() ? w(path.join(d, e.name)) : walked.push(path.relative(path.join(out, bd.MIRROR_DIR), path.join(d, e.name)))); })(path.join(out, bd.MIRROR_DIR));
+    assert.ok(!walked.some((p) => /\.html$/.test(p) && !p.endsWith('shell/install.html')) && !walked.some((p) => /installers|\.(zip|cmd|sh)$/.test(p)));
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});
+
+test('_headers：只有 /_v/* 設 immutable 長快取，其餘不設 Cache-Control（HTML 沿用每次驗證）；規則數仍在 100 條內', () => {
+  const h = bd.buildHeaders("default-src 'self'");
+  assert.match(h, /^\/_v\/\*\n {2}Cache-Control: public, max-age=31536000, immutable$/m);
+  assert.equal(bd.MIRROR_CACHE, 'public, max-age=31536000, immutable');
+  assert.equal(h.split('\n').filter((l) => /^\s+Cache-Control:/.test(l)).length, 1, '整份 _headers 只有一行 Cache-Control');
+  assert.ok(!/^\/(\*|index\.html|)\n(?: {2}[^\n]*\n)*? {2}Cache-Control/m.test(h), '/* 與首頁規則不能有 Cache-Control（會蓋到 /_v/* 或讓 HTML 無法驗證）');
+  assert.ok(h.split('\n').filter((l) => l && !l.startsWith('#') && !l.startsWith(' ')).length <= 100);
+});

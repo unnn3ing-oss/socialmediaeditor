@@ -4,6 +4,8 @@
 //   用法：node build-dist.js [--out dist]      寫出 dist/ 並自檢，有問題就以非 0 結束（部署前一定要先過）
 //         node build-dist.js --check            只在記憶體檢查白名單與 CSP，不寫檔
 //   CSP 的依據與驗證見 docs/handoff/2026-12-11-cloudflare-worker-security.md
+//   長快取：把 JS／CSS／字型／圖片原封不動再複製一份到 dist/_v/<內容雜湊>/（路徑結構相同，相對 import 與 url() 照常運作），
+//   HTML 內的 <script src>／<link rel=stylesheet href> 改指向這份副本，_headers 對 /_v/* 設 immutable；HTML 與原路徑檔案維持 Cloudflare 預設（每次驗證）。
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -42,6 +44,15 @@ const DIST_DEPLOY = [
   "export const DEPLOY = { site: '/', api: '/api', apiDev: '' };",
   ''
 ].join('\n');
+
+// ---- 長快取副本（dist/_v/<雜湊>/）----
+// 只放「瀏覽器直接載入的靜態資源」；HTML 不放（否則 /_v/…/admin/index.html 會繞過 /admin/* 的 frame-ancestors），下載用安裝檔不放。
+// 唯一的 HTML 例外：shell/install.html 是 SVG 圖示片段，shell/install.js 以 new URL('install.html', import.meta.url) 抓取，會落在副本目錄下。
+const MIRROR_DIR = '_v';
+const MIRROR_EXT = new Set(['.js', '.mjs', '.css', '.woff2', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico']);
+const MIRROR_EXTRA = new Set(['shell/install.html']);
+const MIRROR_SKIP = (f) => DOWNLOAD_DIRS.has(f.split('/').slice(0, -1).join('/')) || EXTRA_FILES.includes(f);
+const MIRROR_CACHE = 'public, max-age=31536000, immutable';
 
 const posix = (p) => p.split(path.sep).join('/');
 
@@ -93,6 +104,35 @@ function auditDist(files, read) {
     }
   }
   return problems;
+}
+
+// 哪些發布檔案要放進長快取副本
+function mirrorList(files) {
+  return files.filter((f) => !MIRROR_SKIP(f) && (MIRROR_EXTRA.has(f) || MIRROR_EXT.has(path.extname(f).toLowerCase())));
+}
+
+// 副本目錄的版本＝所有副本檔案（路徑＋內容）的雜湊；任何一個檔案變動版本就變，沒變動就固定不變（可重現）
+// getBuf(f)＝dist 實際會輸出的內容（Buffer）
+function mirrorVersion(list, getBuf) {
+  const h = crypto.createHash('sha256');
+  for (const f of [...list].sort()) h.update(f + '\0' + crypto.createHash('sha256').update(getBuf(f)).digest('hex') + '\n');
+  return h.digest('hex').slice(0, 12);
+}
+
+// 把 HTML 的 <script src>、<link rel=stylesheet|modulepreload href> 的本機相對路徑指向副本；順便去掉手寫的 ?v=…（雜湊已在路徑裡）
+// 只動這兩種標籤的這兩個屬性，行內 <script> 內容完全不碰（CSP 的 sha256 不受影響）；不在副本裡的目標原樣保留
+function rewriteHtml(html, htmlPath, version, mirrorSet) {
+  const fix = (tag, attr) => tag.replace(new RegExp('(\\s' + attr + '\\s*=\\s*)(["\'])([^"\']*)\\2', 'i'), (all, pre, q, ref) => {
+    if (!ref || /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(ref)) return all;   // 網址、絕對路徑、錨點都不動
+    const clean = ref.split(/[?#]/)[0];
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(htmlPath), clean));
+    if (!mirrorSet.has(target)) return all;
+    const rel = path.posix.relative(path.posix.dirname(htmlPath), MIRROR_DIR + '/' + version + '/' + target);
+    return pre + q + rel + q;
+  });
+  return html
+    .replace(/<script\b[^>]*>/gi, (tag) => fix(tag, 'src'))
+    .replace(/<link\b[^>]*>/gi, (tag) => (/\srel\s*=\s*["']?[^"'>]*\b(stylesheet|modulepreload)\b/i.test(tag) ? fix(tag, 'href') : tag));
 }
 
 // ---- CSP ----
@@ -163,6 +203,10 @@ function buildHeaders(csp) {
     '  Content-Security-Policy: frame-ancestors \'self\'',
     '/admin/*',
     '  Content-Security-Policy: frame-ancestors \'self\'',
+    '',
+    '# 長快取副本：路徑含內容雜湊，內容永遠不變，可以快取一年。其餘檔案（含 HTML）不設 Cache-Control，沿用 Cloudflare 預設的每次驗證（ETag／304）',
+    '/' + MIRROR_DIR + '/*',
+    '  Cache-Control: ' + MIRROR_CACHE,
     ''
   ].join('\n');
 }
@@ -171,27 +215,31 @@ const ASSETSIGNORE = ['.dev.vars*', '.env*', 'wrangler*.toml', 'wrangler*.json*'
 
 function build({ root = ROOT, out = null } = {}) {
   const files = listPublished(root);
-  const htmls = files.filter((f) => f.endsWith('.html')).map((f) => fs.readFileSync(path.join(root, f), 'utf8'));
-  const csp = buildCsp({ root, scriptHashes: inlineScriptHashes(htmls) });
+  // dist 實際會輸出的原始內容（deploy.js 用 Cloudflare 版覆蓋）
+  const raw = (f) => (f === DIST_DEPLOY_PATH ? Buffer.from(DIST_DEPLOY) : fs.readFileSync(path.join(root, f)));
+  const mirror = mirrorList(files);
+  const mirrorSet = new Set(mirror);
+  const version = mirrorVersion(mirror, raw);
+  const mirrorPath = (f) => MIRROR_DIR + '/' + version + '/' + f;
+  const htmlText = new Map(files.filter((f) => f.endsWith('.html')).map((f) => [f, rewriteHtml(raw(f).toString('utf8'), f, version, mirrorSet)]));
+  const csp = buildCsp({ root, scriptHashes: inlineScriptHashes([...htmlText.values()]) });
   const headers = buildHeaders(csp);
-  const outFiles = [...files, '_headers', '.assetsignore'];
-  const text = (f) => (f === '_headers' ? headers : f === '.assetsignore' ? ASSETSIGNORE : f === DIST_DEPLOY_PATH ? DIST_DEPLOY : fs.readFileSync(path.join(root, f), 'utf8'));
-  const problems = auditDist(outFiles, (f) => { try { return text(f); } catch { return null; } });
+  const outFiles = [...files, ...mirror.map(mirrorPath), '_headers', '.assetsignore'];
+  const mirrorOf = new Map(mirror.map((f) => [mirrorPath(f), f]));
+  const content = (f) => (f === '_headers' ? Buffer.from(headers) : f === '.assetsignore' ? Buffer.from(ASSETSIGNORE) : htmlText.has(f) ? Buffer.from(htmlText.get(f)) : raw(mirrorOf.get(f) || f));
+  const problems = auditDist(outFiles, (f) => { try { return content(f).toString('utf8'); } catch { return null; } });
   if (out && !problems.length) {
     fs.rmSync(out, { recursive: true, force: true });
-    for (const f of files) {
+    for (const f of outFiles) {
       const to = path.join(out, f);
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      if (f === DIST_DEPLOY_PATH) fs.writeFileSync(to, DIST_DEPLOY);
-      else fs.copyFileSync(path.join(root, f), to);
+      fs.writeFileSync(to, content(f));
     }
-    fs.writeFileSync(path.join(out, '_headers'), headers);
-    fs.writeFileSync(path.join(out, '.assetsignore'), ASSETSIGNORE);
   }
-  return { files: outFiles, csp, headers, problems };
+  return { files: outFiles, csp, headers, problems, mirrorVersion: version, mirrorFiles: mirror };
 }
 
-module.exports = { DIST_DEPLOY, EXTRA_FILES, build, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
+module.exports = { DIST_DEPLOY, EXTRA_FILES, MIRROR_DIR, MIRROR_CACHE, build, mirrorList, mirrorVersion, rewriteHtml, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
