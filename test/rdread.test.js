@@ -64,6 +64,23 @@ test('rdDayPlan：只取該區段；N 可為 undefined；區段不存在回 erro
   assert.match(plan(V, undefined, 1, 'ent').error, /娛樂粉/);
 });
 
+test('rdrNoteTime：備註可寫 1755、16:31、全形冒號，也可夾在其他字裡；不合法回 -1', () => {
+  const f = (v) => ctx.rdrNoteTime(v);
+  assert.equal(f('1755'), 17 * 60 + 55);
+  assert.equal(f('16:31'), 16 * 60 + 31);
+  assert.equal(f('9:05'), 9 * 60 + 5);
+  assert.equal(f('16：31'), 16 * 60 + 31);
+  assert.equal(f(' 0811 \n'), 8 * 60 + 11);
+  assert.equal(f('改到 17:55 發'), 17 * 60 + 55);
+  assert.equal(f('1755 急件'), 17 * 60 + 55);
+  assert.equal(f('2400'), -1);
+  assert.equal(f('12:60'), -1);
+  assert.equal(f('17550'), -1);
+  assert.equal(f('第3則'), -1);
+  assert.equal(f(''), -1);
+  assert.equal(f(undefined), -1);
+});
+
 test('rdTimeMarkPlan：右邊空白或分鐘碼 → 寫碼；別的字 → 註記', () => {
   assert.deepEqual(mp('', '08:00'), { kind: 'code', code: '0' });
   assert.deepEqual(mp('  ', '08:05'), { kind: 'code', code: '-5' });
