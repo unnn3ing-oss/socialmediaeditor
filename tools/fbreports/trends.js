@@ -5,6 +5,7 @@
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
 import { replaceDateTime } from '../../ui/datetime.js';
+import { setRowsAnimated } from './flip.js';
 import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderContent, initContent } from './analytics-content.js';
@@ -348,7 +349,7 @@ function renderRtTop() {
   if (analytics.live) {
     const rows = liveRanking(analytics.live.items, { source, sort: $('rtSort').value, pages: analytics.live.pages || [], canPost: T.canPost,
       query: $('rtSearch').value.trim().normalize('NFKC').toLowerCase() });
-    if (rows !== T.rtRows) { $('rtTop').innerHTML = rows; T.rtRows = rows; }
+    if (rows !== T.rtRows) { setRowsAnimated($('rtTop'), rows); T.rtRows = rows; }
     $('rtTopEmpty').hidden = !!rows;
     $('rtTopEmpty').textContent = '這個條件沒有可辨識的即時文章。';
     const label = CHANNELS[source] || $('analyticsSource').selectedOptions[0]?.text || '';
