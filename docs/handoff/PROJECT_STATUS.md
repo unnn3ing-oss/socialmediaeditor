@@ -4,6 +4,12 @@
 
 ## 目前進度
 
+- **Cloudflare 新站已部署上線；dist 長快取（#2）、`sdk/api.js` 錯誤分類（#8）、Windows 建置修正已併入 main（網站與 SDK 有改，後端與外掛不動、外掛不升版）**。
+  - **新站**：`https://toolbox-site.19jpz-3.workers.dev`，使用者於 2026-12-11 從本機 `npx wrangler deploy -c wrangler.cloudflare.toml` 部署；已驗證首頁安全標頭、`/api/site/vis`、`/server/wrangler.toml` 與 `/wrangler.cloudflare.toml` 回 404、管理後台登入、FB 權杖（新）、GA4 授權與 PV 跑馬、公司素材。巡檢維持關閉。舊站（GitHub Pages＋`toolbox-api`）照舊。
+  - **Windows 修正**：`build.js` 以 `pathToFileURL` 載入 `shell/contract.js`（原本 `C:\` 路徑丟 `ERR_UNSUPPORTED_ESM_URL_SCHEME`）。Windows 開 `core.autocrlf=true` 時 `node build.js --check` 會回「已過期」（換行改變雜湊），部署時 `[build]` 會重產，不用提交那 5 個產生檔。
+  - **#2 長快取**：`build-dist.js` 把 JS／CSS／字型／圖片多複製一份到 `dist/_v/<內容雜湊>/`，HTML 的 script／link 改指向副本，`_headers` 對 `/_v/*` 設 `immutable`；原路徑與行內腳本不動（CSP 雜湊不變）。代價：部署後仍開著的舊分頁延遲載入模組會 404，重新整理即可。**真實 Cloudflare 上 `/_v/*` 的標頭尚未驗證**。
+  - **#8 錯誤分類**：`sdk/api.js` 每個錯誤加 `kind`（network／timeout／auth／rate_limit／http_4xx／http_5xx／unknown_state／unknown），`code`／`message`／`detail` 不變；GET 預設重試 1 次，寫入類預設不重試（需 `idempotent:true`）；可選逾時；`console.warn('[tbx.api]')` 輕量遙測。`tools/fbpost/send.js` 的「結果不明」改用 `tb.api.isUnknownState`，`tools/pattern/quickfill.js` 加 30 秒逾時。**只有單元測試，未跑 fbpost e2e、未在真實臉書驗證**；`fbvideo` 分段上傳與 `ig.js withRetry` 仍各自處理。
+  - **未併入**：外掛 3.90（新站網域支援，會讓使用者重新授權）留在分支 `worktree-agent-aee4286e99fc5b169`，等使用者決定。
 - **Cloudflare 單一 Worker 版（網站＋API 同網域、API 改 `/api` 前綴）已併入 main（後端與網站程式有改，外掛不升版；未部署，GitHub 現有網站與 `toolbox-api` 照舊）**。
   - **做法**：`server/index.js` 有 `ASSETS` 綁定時 `/api/*` 進 API、其餘交給靜態網站；沒有 `ASSETS`（舊部署）路徑照舊。`server/core/http.js` 加 `stripApiPrefix`／`setApiPrefix`／`selfBase`，GA4／Threads 回呼、Webhook、公開圖片、管理頁轉址改用 `selfBase`。每分鐘一條 cron 內分流（GA4 輪詢、每 4 分鐘巡檢、UTC 19:17 每日清理）。網址類設定抽成 `shell/deploy.js`（GitHub 版預設不變；dist 版由 `build-dist.js` 覆蓋為 `api:'/api'`、`apiDev:''`，無測試後端時不顯示「切到測試後端」）。
   - **發布包**：`build-dist.js` 白名單複製到 `dist/`＋自檢（擋設定檔、密鑰、後端資料夾）＋產生 `_headers`（CSP，腳本不允許 `unsafe-inline`、行內腳本用 sha256；安全標頭；只有首頁與管理頁禁止被嵌入）與 `.assetsignore`；`npm run build:dist`／`check:dist`。`.gitignore` 補 `.dev.vars`、`.env*`、`dist/`。
