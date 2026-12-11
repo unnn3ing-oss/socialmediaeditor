@@ -69,7 +69,7 @@ function contentHash(root, dirs) {
 }
 
 async function build(root, { check = false, write = true } = {}) {
-  const { validateTool, validateRegistry } = await import(path.join(__dirname, 'shell/contract.js'));
+  const { validateTool, validateRegistry } = await import(require('node:url').pathToFileURL(path.join(__dirname, 'shell/contract.js')).href);
   const toolsDir = path.join(root, 'tools');
   const errors = [];
   const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
