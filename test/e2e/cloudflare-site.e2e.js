@@ -155,3 +155,47 @@ test('不該公開的檔案一律 404；舊的根路徑 API 在這個網站不�
   assert.equal((await fetch(base + 'api/site/vis')).status, 200);
   assert.equal((await fetch(base + 'api/nope')).status, 404);
 });
+
+test('長快取：頁面載入的 JS／CSS 都來自 /_v/<雜湊>/ 且帶 immutable；HTML 與 catalog.json 不長快取；工具頁（含延遲載入的模組）沒有 404', async () => {
+  const bad = [], seen = [];
+  const page = await browser.newPage();
+  page.on('response', (r) => {
+    const u = new URL(r.url());
+    if (u.origin !== new URL(base).origin) return;
+    if (r.status() >= 400 && !u.pathname.startsWith('/api/')) bad.push(r.status() + ' ' + u.pathname);
+    seen.push({ p: u.pathname, status: r.status(), cc: r.headers()['cache-control'] || '', type: r.request().resourceType() });
+  });
+  await page.goto(base, { waitUntil: 'load' });
+  await page.waitForSelector('#showcase .card');
+  await page.locator('#showcase .card').first().click();
+  await page.waitForSelector('#work iframe', { state: 'attached' });
+  await page.waitForTimeout(1500);
+  // 少數檔案是程式用「相對文件」的字串動態載入（pattern 的 app／stickers／quickfill／layout、design-ui、shell/install.css），仍走原路徑、每次驗證，行為與改動前相同
+  const DYNAMIC_ORIGINAL = /^\/(tools\/pattern\/(app|stickers|quickfill|layout)\.js|tools\/design\/design-ui\.js|shell\/install\.css)$/;
+  const assets = seen.filter((x) => ['script', 'stylesheet'].includes(x.type) && !DYNAMIC_ORIGINAL.test(x.p));
+  assert.ok(assets.length > 5, '有載入腳本與樣式');
+  for (const x of assets) {
+    assert.match(x.p, /^\/_v\/[0-9a-f]{12}\//, '腳本／樣式應走副本：' + x.p);
+    assert.equal(x.cc, 'public, max-age=31536000, immutable', x.p);
+  }
+  for (const x of seen.filter((y) => y.type === 'document' || /catalog\.json$/.test(y.p))) assert.ok(!/immutable|max-age=31536000/.test(x.cc), '不該長快取：' + x.p);
+  assert.deepEqual(bad, []);
+  await page.close();
+});
+
+test('長快取：fbpost 的延遲載入模組（compose／rdboard 等）走副本、沒有 404', async () => {
+  const bad = [], mods = new Set();
+  const page = await browser.newPage();
+  page.on('response', (r) => {
+    const u = new URL(r.url());
+    if (u.origin !== new URL(base).origin || u.pathname.startsWith('/api/')) return;
+    if (r.status() >= 400) bad.push(r.status() + ' ' + u.pathname);
+    if (/\/tools\/fbpost\/.*\.js$/.test(u.pathname)) mods.add(u.pathname);
+  });
+  await page.goto(base + 'tools/fbpost/index.html', { waitUntil: 'load' });
+  await page.waitForTimeout(2500);
+  assert.ok(mods.size > 0, 'fbpost 載入了自己的模組');
+  for (const m of mods) assert.match(m, /^\/_v\/[0-9a-f]{12}\/tools\/fbpost\//, m);
+  assert.deepEqual(bad, []);
+  await page.close();
+});
