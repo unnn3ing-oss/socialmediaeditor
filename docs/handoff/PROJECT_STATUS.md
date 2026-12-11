@@ -4,6 +4,13 @@
 
 ## 目前進度
 
+- **Cloudflare 單一 Worker 版（網站＋API 同網域、API 改 `/api` 前綴）已併入 main（後端與網站程式有改，外掛不升版；未部署，GitHub 現有網站與 `toolbox-api` 照舊）**。
+  - **做法**：`server/index.js` 有 `ASSETS` 綁定時 `/api/*` 進 API、其餘交給靜態網站；沒有 `ASSETS`（舊部署）路徑照舊。`server/core/http.js` 加 `stripApiPrefix`／`setApiPrefix`／`selfBase`，GA4／Threads 回呼、Webhook、公開圖片、管理頁轉址改用 `selfBase`。每分鐘一條 cron 內分流（GA4 輪詢、每 4 分鐘巡檢、UTC 19:17 每日清理）。網址類設定抽成 `shell/deploy.js`（GitHub 版預設不變；dist 版由 `build-dist.js` 覆蓋為 `api:'/api'`、`apiDev:''`，無測試後端時不顯示「切到測試後端」）。
+  - **發布包**：`build-dist.js` 白名單複製到 `dist/`＋自檢（擋設定檔、密鑰、後端資料夾）＋產生 `_headers`（CSP，腳本不允許 `unsafe-inline`、行內腳本用 sha256；安全標頭；只有首頁與管理頁禁止被嵌入）與 `.assetsignore`；`npm run build:dist`／`check:dist`。`.gitignore` 補 `.dev.vars`、`.env*`、`dist/`。
+  - **新檔**：`wrangler.cloudflare.toml`（Worker `toolbox-site`，新資源占位）、`docs/deploy-cloudflare.md`（8 步部署）、`docs/handoff/2026-12-11-cloudflare-worker-security.md`（決定、CSP 取捨、實測結果、帳號盤點）。
+  - **測試**：`test/server/api-prefix.test.js` 8、`test/build-dist.test.js` 13、`test/e2e/cloudflare-site.e2e.js` 5（真 Worker＋真 dist 同網域，CSP 無違規）；全量 e2e 以「只服務白名單檔案＋CSP 強制執行」跑過，違規只有測試後端 3 筆。
+  - **部署前要注意**：帳號 cron 上限（免費版 5 條，現有 4 條＋新增 1 條）；資料全新，FB 權杖要重新「驗證並儲存」；預覽網址的 Cloudflare Access 要在後台設定；刪測試後端要分別刪 Worker、D1、KV、R2。
+  - **未做／未驗證**：外掛支援新網域（`host_permissions`、`content_scripts.matches`、寫死的 `/socialmediaeditor/` 路徑）需另升版；真實 Cloudflare 上 `run_worker_first` 陣列寫法與 `_headers` 路徑比對、外掛側邊欄嵌入、Meta／Google 後台網址更新皆未驗證。
 - **排程發布值班可選 Threads＋RD 讀備註時間碼＋fbpost e2e 舊失敗清零（已併入 main）**。
   - **值班可選 Threads**：值班視窗除粉專外也列出已連結的 Threads 帳號（「〇〇 Threads」），選了就在新增發文自動勾選並排前面；仍須至少選 1 個臉書粉專。`duty.ids()` 只回臉書粉專（RD、列表、社群即時用），`duty.allIds()` 含 Threads（新增發文預設勾選用）。頁面載入先讀 Threads 帳號再檢查值班。`tools/fbpost/duty.js`、`app.js`。
   - **RD 讀備註時間碼**：`docs/rundown-gs/rdread.js` 的 `rdrNoteTime` 除 4 碼 HHMM，也收 `HH:MM`（含全形冒號、單位數小時），備註夾其他文字取第一個合法時間；沒冒號一定要 4 碼。**使用者已把整份 rundown.gs 重貼並部署新版本**（2026-12-11）。
