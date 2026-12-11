@@ -1,0 +1,3 @@
+# 統一換行為 LF：Windows 的 core.autocrlf=true 會讓產生檔（catalog 雜湊）和 Linux 不同，造成 build.js --check 顯示過期、git pull 衝突
+# 例外：tools/ytdl/installers/ 內有自己的 .gitattributes（-text，保留 .cmd 的 CRLF 與 zip 位元組）
+* text=auto eol=lf
