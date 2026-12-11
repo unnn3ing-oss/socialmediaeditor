@@ -10,7 +10,8 @@ const SITE_ORIGIN = new URL(SITE).origin;
 const PANEL = SITE + 'panel.html?tool=fbpost';
 const YTDL_PANEL = SITE + 'panel.html?tool=ytdl&embed=side';
 
-document.getElementById('openSite').addEventListener('click', () => { chrome.tabs.create({ url: SITE }); });
+// 「開啟網頁版」一律開 Cloudflare 新站（側板嵌入的站仍由上面的 tbx-site 開關決定）
+document.getElementById('openSite').addEventListener('click', () => { chrome.tabs.create({ url: SITES.cloudflare }); });
 const VER = `v${self.Updater.verOf(chrome.runtime.getManifest())}`;
 document.getElementById('extVer').textContent = VER;
 document.getElementById('extVer2').textContent = VER;

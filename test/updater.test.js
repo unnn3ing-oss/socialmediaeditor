@@ -179,7 +179,7 @@ test('sidepanel opens site：按主按鈕用 chrome.tabs.create 開網站', asyn
     });
     await page.goto('file://' + path.join(ROOT, 'extension/core/sidepanel.html'));
     await page.click('#openSite');
-    assert.deepEqual(await page.evaluate(() => window.__tabs), [{ url: SITE }]);
+    assert.deepEqual(await page.evaluate(() => window.__tabs), [{ url: 'https://toolbox-site.19jpz-3.workers.dev/' }]);
     assert.equal(await page.textContent('#extVer'), 'v1.00');
     await page.waitForFunction(() => document.getElementById('updateCard').getAttribute('aria-busy') === 'false');
     assert.match(await page.textContent('#upStatus'), /網路連線失敗|連不上/);

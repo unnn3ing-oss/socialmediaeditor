@@ -1,4 +1,11 @@
 {
+  "3.91": {
+    "summary": "側邊欄「開啟網頁版」改開新站",
+    "items": [
+      "側邊欄的「開啟網頁版」按鈕改為開啟新的 Cloudflare 版網站（toolbox-site.19jpz-3.workers.dev）。",
+      "舊的 GitHub 版網站網址仍可直接開啟使用。"
+    ]
+  },
   "3.90": {
     "summary": "外掛同時支援 GitHub 站與新的 Cloudflare 站",
     "items": [

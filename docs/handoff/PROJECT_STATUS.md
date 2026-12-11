@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **外掛 3.91：側邊欄「開啟網頁版」改開 Cloudflare 新站已併入 main（外掛升 3.91；後端與網站不動）**：`extension/core/sidepanel.js` 的 `#openSite` 一律開 `https://toolbox-site.19jpz-3.workers.dev/`；側板嵌入的站仍預設 GitHub 站（`tbx-site=cloudflare` 開關）。3.91 沒有新增權限，不會讓已更新到 3.90 的使用者再次被要求授權。`test/updater.test.js` 的開網站網址期望值已改；該測試仍有既有的 CSS 高度斷言失敗（預期 44px、實際 32px，與本次無關）。**未在 Chrome 實機驗證**。
 - **新增根目錄 `.gitattributes`（`* text=auto eol=lf`）已併入 main（純 repo 設定，網站、後端、外掛都不動）**：避免 Windows 的 `core.autocrlf=true` 讓 `shell/catalog.json` 等產生檔的雜湊與 Linux 不同（`node build.js --check` 顯示過期、`git pull` 被擋）。`tools/ytdl/installers/` 有自己的 `.gitattributes`（`-text`），優先於根目錄，`.cmd` 的 CRLF 與 zip 位元組不受影響。對全部已追蹤檔案 `git add --renormalize .` 驗證沒有任何檔案會改變。Windows 既有工作樹要在拉到後執行一次 `git add --renormalize .` 才會統一。
 - **外掛 3.90（支援 Cloudflare 新站網域）、D1 基準遷移、發文編號缺漏與佇列過期防護已併入 main（外掛升 3.90；後端有改，新站與舊後端都要重新部署才生效）**。
   - **外掛 3.80 → 3.90**：`host_permissions` 與 `content_scripts.matches` 新增 `https://toolbox-site.19jpz-3.workers.dev/*`，GitHub 站保留。**使用者更新時 Chrome 會因 host 權限擴張而停用外掛，需手動重新啟用／同意**。側板預設仍嵌 GitHub 站，側板 localStorage 設 `tbx-site=cloudflare` 才改嵌新站（隱藏開關，無 UI）。`ytdl`、`linepush` 寫死的 `/socialmediaeditor/` 改為依來源 origin 推導（`webBaseOf`、`fromLinepush`）。**未在 Chrome 實機載入驗證，未對新站實測 postMessage／bridge／LINE 推播**。
