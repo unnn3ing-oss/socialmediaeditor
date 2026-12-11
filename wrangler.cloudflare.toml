@@ -25,6 +25,8 @@ ALLOWED_ORIGIN = "https://toolbox-site.19jpz-3.workers.dev"
 binding = "DB"
 database_name = "toolbox-site"
 database_id = "填入你的 ID"
+# 基準遷移（server/migrations/0001_baseline.sql）：新環境用 wrangler d1 migrations apply 建表；既有環境套用為空操作。程式內執行時建表仍保留
+migrations_dir = "server/migrations"
 
 [[r2_buckets]]
 binding = "FILES"
