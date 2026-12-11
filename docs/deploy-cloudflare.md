@@ -85,7 +85,7 @@ node --test test/e2e/cloudflare-site.e2e.js
 ```
 
 > **長快取**：`build-dist.js` 會把 JS／CSS／字型／圖片原封不動多複製一份到 `dist/_v/<12 碼內容雜湊>/`，HTML 的 `<script src>`、`<link rel=stylesheet>` 改指向這份副本（手寫的 `?v=` 自動消失），`_headers` 對 `/_v/*` 設 `public, max-age=31536000, immutable`。HTML 與原路徑檔案不設 Cache-Control，仍每次驗證。
-> 取捨：版本是整包雜湊，每次部署所有副本網址都會換；部署後仍開著舊頁面的分頁，若再延遲載入模組會 404，重新整理即可。程式用字串動態載入的少數檔案（pattern 的 app／stickers／quickfill／layout、design-ui、shell/install.css）仍走原路徑、每次驗證。
+> 取捨：版本是整包雜湊，每次部署所有副本網址都會換；部署後仍開著舊頁面的分頁，若再延遲載入模組會 404，重新整理即可。程式用字串動態載入的少數檔案（pattern 的 app／stickers／quickfill／layout、shell/install.css）仍走原路徑、每次驗證。
 
 ## 步驟 5：部署
 
