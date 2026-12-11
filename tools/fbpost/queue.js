@@ -3,6 +3,13 @@
 //   重新開啟頁面：還沒送完的（wait、run）由呼叫端問要不要繼續；IndexedDB 讀寫失敗（無痕等）只存在記憶體，不影響送出
 const DB = 'tbx-fbpost-queue', STORE = 'jobs';
 export const FAIL_KEEP_MS = 24 * 3600 * 1000;
+// 還沒送完的「立即發布」放超過這個時間，重新開啟時不再問要不要繼續，直接轉成失敗（避免好幾個小時後才把舊內容發出去）
+//   排程貼文不受影響：時間已過的由後端 fb_bad_time 擋下，還沒到的照排
+export const WAIT_MAX_MS = 8 * 3600 * 1000;
+export const STALE_ERROR = '放了超過 8 小時沒有送出，為避免過期內容在現在才發出，已停止送出。請確認內容後重新編輯再送。';
+export const isStale = (j, nowMs) => !!j && (j.status === 'wait' || j.status === 'run')
+  && nowMs - (j.at || nowMs) > WAIT_MAX_MS
+  && Array.isArray(j.payload && j.payload.targets) && j.payload.targets.some((t) => t && t.at === null);
 export const OK_KEEP = 5;   // 完成的只留最新 5 則，其餘自動移除（失敗的不受限，2026-12-01）
 
 function openDb(idb) {
@@ -82,12 +89,13 @@ export function createQueue({ idb = globalThis.indexedDB, onChange = () => {}, n
       return c;
     },
     setRunner(fn) { run = fn; pump(); },
-    // 開頁面時讀回：完成的不會在庫裡；失敗超過 1 天的刪掉；中斷的（run）當成還沒送（後端用 sendId 擋重複）
+    // 開頁面時讀回：完成的不會在庫裡；失敗超過 1 天的刪掉；立即發布放超過 8 小時的轉成失敗；中斷的（run）當成還沒送（後端用 sendId 擋重複）
     async init() {
       let all = [];
       try { all = await reqDone((await db()).transaction(STORE).objectStore(STORE).getAll()); } catch { all = []; }
       for (const j of all.sort((a, b) => a.at - b.at)) {
         if (j.status === 'fail' && now() - (j.doneAt || j.at) > FAIL_KEEP_MS) { await del(j.id); continue; }
+        if (isStale(j, now())) { j.status = 'fail'; j.error = STALE_ERROR; j.doneAt = now(); j.editing = false; await put(j); if (!jobs.some((x) => x.id === j.id)) jobs.push(j); continue; }
         if (j.status === 'run') j.status = 'wait';
         j.editing = false;   // 上次關頁時正在重新編輯：回到一般失敗
         if (j.status === 'ok') { await del(j.id); continue; }

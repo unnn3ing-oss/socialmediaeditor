@@ -346,6 +346,19 @@ test('（計時器排不上，當場留）防重複：部分失敗後同一 send
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM fb_audit WHERE page = '222'").get().n, 1, '222 操作紀錄只有一筆');
 });
 
+test('臉書回 200 卻沒帶貼文編號＝待確認（不能當成功，也不能直接重送）', async (t) => {
+  const { f, env, headers } = await setup(t, { 'POST /111/feed': () => ({}) });
+  const targets = JSON.stringify([{ page: '111', at: null }]);
+  const r1 = (await send(env, headers, { message: 'm', targets, sendId: SID })).body.data.results[0];
+  assert.equal(r1.ok, false); assert.equal(r1.unknown, true); assert.match(r1.error, /沒有回傳貼文編號/);
+  assert.notEqual(r1.postId, 'undefined');
+  assert.equal(rowOf(env, '111').status, 'unknown');
+  const n = f.calls.filter((c) => c.path === '/111/feed').length;
+  const r2 = (await send(env, headers, { message: 'm', targets, sendId: SID })).body.data.results[0];
+  assert.equal(r2.unknown, true);
+  assert.equal(f.calls.filter((c) => c.path === '/111/feed').length, n, '沒帶 retry 不重送');
+});
+
 test('防重複：發布請求連不上臉書＝待確認；同 sendId 再送不重送，帶 retry 才重送', async (t) => {
   let down = true;
   const { f, env, headers } = await setup(t, {

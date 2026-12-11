@@ -40,3 +40,20 @@ test('背景收尾（tail）：那則維持送出中、下一則照送；收尾�
   assert.equal(q.get('a').status, 'ok'); assert.equal(q.get('a').results[0].th, 'done'); assert.equal(q.get('a').tail, undefined);
   assert.equal(q.get('c').status, 'fail'); assert.equal(q.get('c').error, '壞了');
 });
+
+test('立即發布的待送項目放超過 8 小時視為過期；排程與未超過的不受影響（#13）', async () => {
+  const { isStale, WAIT_MAX_MS } = await import('../tools/fbpost/queue.js');
+  assert.equal(WAIT_MAX_MS, 8 * 3600 * 1000);
+  const now = 10 * 24 * 3600 * 1000;
+  const job = (status, ageMs, targets) => ({ id: 'j', status, at: now - ageMs, payload: { targets } });
+  const imm = [{ page: '1', at: null }], sch = [{ page: '1', at: 1800000000 }];
+  assert.equal(isStale(job('wait', WAIT_MAX_MS + 1, imm), now), true, 'wait 超過 8 小時、立即發布');
+  assert.equal(isStale(job('run', WAIT_MAX_MS + 1, imm), now), true, 'run（中斷）也算');
+  assert.equal(isStale(job('wait', WAIT_MAX_MS, imm), now), false, '剛好 8 小時還不算');
+  assert.equal(isStale(job('wait', WAIT_MAX_MS - 1000, imm), now), false, '未超過');
+  assert.equal(isStale(job('wait', WAIT_MAX_MS * 3, sch), now), false, '全是排程不受影響');
+  assert.equal(isStale(job('wait', WAIT_MAX_MS * 3, [...sch, ...imm]), now), true, '混有立即發布的粉專就算');
+  assert.equal(isStale(job('fail', WAIT_MAX_MS * 3, imm), now), false, '失敗的不重複處理');
+  assert.equal(isStale(job('ok', WAIT_MAX_MS * 3, imm), now), false);
+  assert.equal(isStale({ id: 'x', status: 'wait', at: 0 }, now), false, '沒有 payload 不處理');
+});

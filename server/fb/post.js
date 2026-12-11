@@ -109,6 +109,15 @@ export function parsePostForm(fd) {
   return { message, link, lead, file, files, bg, extras, warn, sendId, retry, kind, noPreview, targets: targets.map((t) => ({ page: t.page, at: t.at })) };
 }
 
+// 臉書回 200 卻沒帶編號：貼文可能已經發出，當「結果不明」（待確認，不能直接重送）；照片上傳那步還沒有貼文，當一般失敗
+const idOf = (d, uncertain, key = 'id') => {
+  const v = d && (d[key] || d.id);
+  if (typeof v !== 'string' && typeof v !== 'number') throw new GraphError(-1, uncertain ? '臉書沒有回傳貼文編號，貼文可能已發出，請到「已發佈」確認' : '臉書沒有回傳照片編號', 200, undefined, uncertain);
+  const t = String(v);
+  if (!t || t === 'undefined' || t === 'null') throw new GraphError(-1, uncertain ? '臉書沒有回傳貼文編號，貼文可能已發出，請到「已發佈」確認' : '臉書沒有回傳照片編號', 200, undefined, uncertain);
+  return t;
+};
+
 // 多圖：每張先上傳成未發布照片（排程另加 temporary），再用 /feed 的 attached_media 合成一則貼文
 //   照片上傳失敗＝還沒有貼文，可安全重送（不算結果不明）
 async function publishMulti(env, page, token, { message, files, at }) {
@@ -118,14 +127,14 @@ async function publishMulti(env, page, token, { message, files, at }) {
     fd.set('source', f, f.name || 'image.jpg');
     fd.set('published', 'false');
     if (at !== null) fd.set('temporary', 'true');
-    try { ids.push(String((await graph(env, 'POST', '/' + page + '/photos', fd, token)).id)); }
+    try { ids.push(idOf(await graph(env, 'POST', '/' + page + '/photos', fd, token), false)); }
     catch (e) { if (e instanceof GraphError) e.uncertain = false; throw e; }
   }
   const params = { message };
   ids.forEach((id, i) => { params[`attached_media[${i}]`] = { media_fbid: id }; });
   if (at !== null) Object.assign(params, { published: 'false', scheduled_publish_time: at, unpublished_content_type: 'SCHEDULED' });
   const d = await graph(env, 'POST', '/' + page + '/feed', params, token);
-  return String(d.id);
+  return idOf(d, true);
 }
 async function publishOne(env, page, token, { message, file, files, bg, at }) {
   if (files && files.length > 1) return publishMulti(env, page, token, { message, files, at });
@@ -136,7 +145,7 @@ async function publishOne(env, page, token, { message, file, files, bg, at }) {
       fd.set('caption', message);
       fd.set('published', 'true');
       const d = await graph(env, 'POST', '/' + page + '/photos', fd, token);
-      return String(d.post_id || d.id);
+      return idOf(d, true, 'post_id');
     }
     const fd = new FormData();
     fd.set('source', file, file.name || 'image.jpg');
@@ -144,7 +153,7 @@ async function publishOne(env, page, token, { message, file, files, bg, at }) {
     fd.set('temporary', 'true');
     let photo;
     // 暫存照片不會發布：這步結果不明也能安全重送，當一般失敗
-    try { photo = await graph(env, 'POST', '/' + page + '/photos', fd, token); } catch (e) { if (e instanceof GraphError) e.uncertain = false; throw e; }
+    try { photo = await graph(env, 'POST', '/' + page + '/photos', fd, token); idOf(photo, false); } catch (e) { if (e instanceof GraphError) e.uncertain = false; throw e; }
     const d = await graph(env, 'POST', '/' + page + '/feed', {
       message,
       'attached_media[0]': { media_fbid: String(photo.id) },
@@ -152,12 +161,12 @@ async function publishOne(env, page, token, { message, file, files, bg, at }) {
       scheduled_publish_time: at,
       unpublished_content_type: 'SCHEDULED'
     }, token);
-    return String(d.id);
+    return idOf(d, true);
   }
   const params = at === null ? { message } : { message, published: 'false', scheduled_publish_time: at };
   if (bg) params.text_format_preset_id = bg;
   const d = await graph(env, 'POST', '/' + page + '/feed', params, token);
-  return String(d.id);
+  return idOf(d, true);
 }
 
 // who：送出的人（{ uid }），記給留言計時器，留言失敗通知只給他（和看全部的人）
