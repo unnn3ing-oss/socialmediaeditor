@@ -3,7 +3,7 @@
 //   D1 fb_settings k='ga4'：{ clientId, secret(加密), property, refresh(加密), email, linkedAt, lastOk, error }
 //   管理路由（敏感卡片 ga4conn，只有已解鎖系統管理者）：GET /admin/ga4/conn、POST /admin/ga4/app、GET /admin/ga4/auth、POST /admin/ga4/disconnect
 //   公開路由：GET /ga4/callback（state 簽章 10 分鐘）
-import { ok, fail } from './http.js';
+import { ok, fail, selfBase } from './http.js';
 import { ensureSettings } from './once.js';
 import { encryptToken, decryptToken } from '../fb/tokenstore.js';
 
@@ -58,7 +58,7 @@ export async function checkState(env, state, now = Date.now()) {
   }
   return true;
 }
-const callbackUrl = (request) => new URL(request.url).origin + '/ga4/callback';
+const callbackUrl = (request) => selfBase(request) + '/ga4/callback';
 
 // ---- access token（記憶體快取，到期前 5 分鐘換）----
 const tok = new WeakMap();

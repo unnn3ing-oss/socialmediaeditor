@@ -1,0 +1,51 @@
+# 小編工具箱・Cloudflare 單一 Worker 版（網站＋API 同網域）。部署步驟見 docs/deploy-cloudflare.md
+#   與 server/wrangler.toml（GitHub Pages 版的獨立 toolbox-api）完全獨立：不同的 Worker 名稱、新的 D1／KV／R2／密鑰，互不影響。
+#   部署：在專案根目錄執行 npx wrangler deploy -c wrangler.cloudflare.toml（需要 Wrangler 4.20.0 以上，run_worker_first 陣列寫法才支援）
+name = "toolbox-site"
+main = "server/index.js"
+compatibility_date = "2026-10-01"
+
+# 部署前先組裝並產生 dist/（白名單複製＋自檢＋_headers）；自檢失敗會中止部署
+[build]
+command = "node build.js && node build-dist.js"
+
+# 靜態網站：資源目錄一定是 dist/，絕不能是專案根目錄（會公開 server/、docs/、test/）
+# run_worker_first：只有 /api/* 先進 Worker，其餘（含 /admin/ 頁面）直接由靜態資源回應；Worker 內另有 ASSETS 後備
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+# 同網域時瀏覽器不會跨來源，這個只用來放行同源的 POST 請求（Origin 標頭）；網址是「Worker 名稱.帳號子網域.workers.dev」，改名要一起改
+ALLOWED_ORIGIN = "https://toolbox-site.19jpz-3.workers.dev"
+
+# ---- 全新的資源（不要填舊的 toolbox／toolbox-dev 的 ID）----
+[[d1_databases]]
+binding = "DB"
+database_name = "toolbox-site"
+database_id = "填入你的 ID"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "toolbox-site-files"
+
+[[kv_namespaces]]
+binding = "CACHE"
+id = "填入你的 ID"
+
+# 排程發布後補第一則留言（每則貼文一個 Durable Object 實例）。全新的 Worker 只需要 v1，不要帶舊 Worker 的 CommentHub 紀錄
+[[durable_objects.bindings]]
+name = "FB_TIMER"
+class_name = "FbCommentTimer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FbCommentTimer"]
+
+# 只用一條每分鐘的 cron（帳號 cron 數量有上限）：有人看趨勢頁時輪詢 GA4、每 4 分鐘背景巡檢、台灣 03:17 每日清理都在這一條裡分流
+[triggers]
+crons = ["* * * * *"]
+
+# Secrets 不寫在這裡，用 wrangler secret put -c wrangler.cloudflare.toml 設定（都要用新的值，SESSION_SECRET 不可沿用舊的）：
+#   SYS_STAFF_ID、ADMIN_PASSWORD、SESSION_SECRET、FB_USER_TOKEN、RUNDOWN_URL、RUNDOWN_TOKEN、POSTLOG_URL、POSTLOG_TOKEN（發文紀錄，選用）

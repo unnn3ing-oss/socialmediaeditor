@@ -28,12 +28,20 @@ const DOWNLOAD_EXT = new Set(['.cmd', '.sh', '.zip']);
 
 // ---- 自檢：dist 裡出現這些就失敗 ----
 const FORBIDDEN_TOP = new Set(['server', 'test', 'test-results', 'docs', 'extension', 'node_modules', '.git', '.github', '.claude', '.wrangler']);
-const FORBIDDEN_NAME = /^(wrangler\.(toml|json|jsonc)|\.dev\.vars.*|\.env.*|.*\.pem|.*\.key|schema\.sql|.*\.gen\.js\.map|CLAUDE\.md|AGENTS\.md)$/;
+const FORBIDDEN_NAME = /^(wrangler(\..+)?\.(toml|json|jsonc)|\.dev\.vars.*|\.env.*|.*\.pem|.*\.key|schema\.sql|.*\.gen\.js\.map|CLAUDE\.md|AGENTS\.md)$/;
 const SECRET_PATTERNS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, '私鑰'],
   [/\bEAA[A-Za-z0-9]{80,}/, '疑似 Facebook 權杖'],
   [/\b(ADMIN_PASSWORD|SESSION_SECRET|FB_USER_TOKEN|FB_APP_SECRET)\s*[:=]\s*['"][^'"\s]{8,}['"]/, '疑似寫死的密鑰']
 ];
+
+// Cloudflare 單一 Worker 版的部署設定：網站與 API 同網域，API 掛在 /api；沒有測試後端。覆蓋 dist/shell/deploy.js（來源檔是 GitHub Pages 版的預設值）
+const DIST_DEPLOY_PATH = 'shell/deploy.js';
+const DIST_DEPLOY = [
+  '// 由 build-dist.js 產生（Cloudflare 單一 Worker 版），請勿手動修改',
+  "export const DEPLOY = { site: '/', api: '/api', apiDev: '' };",
+  ''
+].join('\n');
 
 const posix = (p) => p.split(path.sep).join('/');
 
@@ -101,11 +109,14 @@ function inlineScriptHashes(htmls) {
   return [...set].sort();
 }
 
-function apiOrigins(root = ROOT) {
-  const cfg = fs.readFileSync(path.join(root, 'shell/config.js'), 'utf8');
-  const prod = /PROD_API_BASE\s*=\s*'([^']+)'/.exec(cfg);
+// legacyApi＝true：連 deploy.js 預設值（GitHub Pages 版，API 在另一個 Worker）；預設（dist 用）API 同網域，只有 'self'
+function apiOrigins(root = ROOT, legacyApi = false) {
   const origins = new Set(["'self'"]);
-  if (prod) origins.add(new URL(prod[1]).origin);
+  if (legacyApi) {
+    const dep = fs.readFileSync(path.join(root, DIST_DEPLOY_PATH), 'utf8');
+    const prod = /\bapi:\s*'(https?:[^']+)'/.exec(dep);
+    if (prod) origins.add(new URL(prod[1]).origin);
+  }
   // 目前寫在 tools/linepush/tool.js 的圖片代理
   const lp = fs.readFileSync(path.join(root, 'tools/linepush/tool.js'), 'utf8');
   const proxy = /IMAGE_PROXY\s*=\s*'([^']+)'/.exec(lp);
@@ -113,7 +124,7 @@ function apiOrigins(root = ROOT) {
   return [...origins];
 }
 
-function buildCsp({ root = ROOT, scriptHashes = null } = {}) {
+function buildCsp({ root = ROOT, scriptHashes = null, legacyApi = false } = {}) {
   const hashes = scriptHashes || inlineScriptHashes(listPublished(root).filter((f) => f.endsWith('.html')).map((f) => fs.readFileSync(path.join(root, f), 'utf8')));
   const d = {
     'default-src': ["'self'"],
@@ -123,7 +134,7 @@ function buildCsp({ root = ROOT, scriptHashes = null } = {}) {
     'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:', 'blob:'],   // blob:＝公司字型下載後以 FontFace 載入（ui/compose/assets.js）
     'img-src': ["'self'", 'data:', 'blob:', 'https:'],
     'media-src': ["'self'", 'blob:', 'https:'],
-    'connect-src': apiOrigins(root),
+    'connect-src': apiOrigins(root, legacyApi),
     'frame-src': ["'self'"],
     'worker-src': ["'self'", 'blob:'],
     'object-src': ["'none'"],
@@ -156,7 +167,7 @@ function buildHeaders(csp) {
   ].join('\n');
 }
 
-const ASSETSIGNORE = ['.dev.vars*', '.env*', 'wrangler.toml', 'wrangler.json*', '*.pem', '*.key', '_worker.js', '**/node_modules', '**/.git', '**/.DS_Store', ''].join('\n');
+const ASSETSIGNORE = ['.dev.vars*', '.env*', 'wrangler*.toml', 'wrangler*.json*', '*.pem', '*.key', '_worker.js', '**/node_modules', '**/.git', '**/.DS_Store', ''].join('\n');
 
 function build({ root = ROOT, out = null } = {}) {
   const files = listPublished(root);
@@ -164,14 +175,15 @@ function build({ root = ROOT, out = null } = {}) {
   const csp = buildCsp({ root, scriptHashes: inlineScriptHashes(htmls) });
   const headers = buildHeaders(csp);
   const outFiles = [...files, '_headers', '.assetsignore'];
-  const text = (f) => (f === '_headers' ? headers : f === '.assetsignore' ? ASSETSIGNORE : fs.readFileSync(path.join(root, f), 'utf8'));
+  const text = (f) => (f === '_headers' ? headers : f === '.assetsignore' ? ASSETSIGNORE : f === DIST_DEPLOY_PATH ? DIST_DEPLOY : fs.readFileSync(path.join(root, f), 'utf8'));
   const problems = auditDist(outFiles, (f) => { try { return text(f); } catch { return null; } });
   if (out && !problems.length) {
     fs.rmSync(out, { recursive: true, force: true });
     for (const f of files) {
       const to = path.join(out, f);
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.copyFileSync(path.join(root, f), to);
+      if (f === DIST_DEPLOY_PATH) fs.writeFileSync(to, DIST_DEPLOY);
+      else fs.copyFileSync(path.join(root, f), to);
     }
     fs.writeFileSync(path.join(out, '_headers'), headers);
     fs.writeFileSync(path.join(out, '.assetsignore'), ASSETSIGNORE);
@@ -179,7 +191,7 @@ function build({ root = ROOT, out = null } = {}) {
   return { files: outFiles, csp, headers, problems };
 }
 
-module.exports = { EXTRA_FILES, build, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
+module.exports = { DIST_DEPLOY, EXTRA_FILES, build, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

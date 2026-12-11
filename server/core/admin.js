@@ -1,4 +1,4 @@
-import { ok, fail } from './http.js';
+import { ok, fail, selfBase } from './http.js';
 import { loginWith } from './auth.js';
 import { adminList, adminPut, adminDelete } from './assets.js';
 import { adminWho, gate, meInfo } from './adminperm.js';
@@ -15,7 +15,9 @@ export async function handleAdmin(request, env, path) {
   if (path !== '/admin' && !path.startsWith('/admin/')) return null;
 
   if (path === '/admin' && request.method === 'GET') {
-    return new Response(null, { status: 302, headers: { location: ADMIN_URL, 'cache-control': 'no-store' } });
+    // 單一 Worker 版：管理頁就在同一個網站的 /admin/；舊部署轉去 GitHub Pages
+    const here = selfBase(request) !== new URL(request.url).origin ? new URL(request.url).origin + '/admin/' : ADMIN_URL;
+    return new Response(null, { status: 302, headers: { location: here, 'cache-control': 'no-store' } });
   }
   if (path === '/admin/login' && request.method === 'POST') {
     return loginWith(request, env, 'admin', 'ADMIN_PASSWORD', ADMIN_TTL);

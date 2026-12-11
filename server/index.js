@@ -1,6 +1,6 @@
 // 小編工具箱後端（Cloudflare Worker）。路由表見 docs/superpowers/specs/2026-11-05-toolbox-design.md 第 6 節
 import { toolRoutes } from './routes.gen.js';
-import { json, fail, preflight } from './core/http.js';
+import { json, fail, preflight, setApiPrefix, stripApiPrefix, API_PREFIX } from './core/http.js';
 import { handleAuth } from './core/auth.js';
 import { handleAssets } from './core/assets.js';
 import { handleAdmin, adminExtras } from './core/admin.js';
@@ -67,6 +67,15 @@ export const warmDue = (event) => {
   return tw >= WARM_FROM || tw < WARM_TO;
 };
 
+// 每天 03:17（UTC 19:17）清理日誌與排程發布操作紀錄（90 天）、防重複發文紀錄（7 天）、留言守門紀錄（30 天）等；一天最多跑一次
+async function runDaily(env, ctx) {
+  if (!(await dailyOnce(env, Date.now()))) return;
+  ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), cleanupVideo(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
+}
+// 單一 Worker 版只留一條每分鐘的 cron（帳號 cron 數量有上限），每日清理改在這條裡於 UTC 19:17 那一分鐘觸發
+export const DAILY_AT = 19 * 60 + 17;
+export const dailyDue = (event) => Math.floor((Number(event && event.scheduledTime) || Date.now()) / 60000) % 1440 === DAILY_AT;
+
 // 每分鐘 cron（2026-12-11 起取代每 4 分鐘那條，帳號 cron 總數不變）：
 //   ① 有人看趨勢頁／社群 PV 跑馬燈時，刷新 GA4 共用快取（沒人看不碰 GA4）；沒人看時維持原本每 20 分鐘暖一次
 //   ② 每 4 分鐘（UTC 分鐘數整除 4）才跑背景巡檢與值班流量，節奏同舊 cron
@@ -76,8 +85,14 @@ export const sweepDue = (event) => Math.floor((Number(event && event.scheduledTi
 export default {
   async fetch(request, env, ctx) {
     try {
+      // 單一 Worker 版（wrangler.cloudflare.toml 綁了 ASSETS）：/api/* 是 API，其餘全部交給靜態網站；
+      // 舊部署沒有 ASSETS，路徑照舊（也容許 /api 前綴）
+      const pathname = new URL(request.url).pathname;
+      const stripped = stripApiPrefix(pathname);
+      if (stripped === null && env.ASSETS && typeof env.ASSETS.fetch === 'function') return env.ASSETS.fetch(request);
       if (request.method === 'OPTIONS') return preflight(request, env);
-      const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
+      if (stripped !== null) setApiPrefix(request, API_PREFIX);
+      const path = (stripped !== null ? stripped : pathname).replace(/\/+$/, '') || '/';
       const pub = await handlePublic(request, env, path);   // /pub/<名>：給 Threads／IG 抓的暫存圖片，不擋爬蟲（Meta 用 cURL 抓）
       if (pub) return pub;
       const pubv = await handlePubVideo(request, env, path);   // /pubv/<tok>.mp4：給 Instagram 用 file_url 抓的暫存影片（pubvideo.js）
@@ -115,7 +130,8 @@ export default {
       ctx.waitUntil(Promise.all([
         pollGa4(env, now).then((polled) => (polled || !warmDue(event) ? null : warmGa4(env, now))).catch(() => {}),
         sweepDue(event) ? sweep(env, now).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
-        sweepDue(event) ? dutyTick(env, now).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null
+        sweepDue(event) ? dutyTick(env, now).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
+        dailyDue(event) ? runDaily(env, ctx).catch(() => {}) : null
       ]));
       return;
     }
@@ -131,9 +147,7 @@ export default {
       return;
     }
     // 其他 cron 一律當每日清理（本機 wrangler.toml 拼法可能不同），但一天最多跑一次（防每幾分鐘的 cron 拼錯而一直清理、續期）
-    if (!(await dailyOnce(env, Date.now()))) return;
-    // 每天 03:17（UTC 19:17）清理日誌與排程發布操作紀錄（90 天）、防重複發文紀錄（7 天）、留言守門紀錄（30 天）
-    ctx.waitUntil(Promise.all([cleanup(env, Date.now()), cleanupAudit(env, Date.now()), cleanupSends(env, Date.now()), cleanupGuard(env, Date.now()), cleanupNotices(env, Date.now()).catch(() => {}), cleanupMsgs(env, Date.now()), cleanupPublic(env, Date.now()).catch(() => {}), cleanupVideo(env, Date.now()).catch(() => {}), threadsCron(env, Date.now()).catch(() => {})]));
+    await runDaily(env, ctx);
   }
 };
 export { FbCommentTimer } from './fb/timer.js';

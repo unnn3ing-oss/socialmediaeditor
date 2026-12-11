@@ -2,7 +2,7 @@
 //   GET：臉書驗證——hub.mode=subscribe 且 hub.verify_token 相符才回 hub.challenge（純文字）
 //   POST：用「App 密鑰」驗 X-Hub-Signature-256；只記最後收到的時間與事件種類（D1 fb_settings k='webhook_last'），不存內容
 //   驗證權杖由 SESSION_SECRET 衍生，不另存
-import { readBody } from '../core/http.js';
+import { readBody, selfBase } from '../core/http.js';
 import { allAppCreds } from './tokenstore.js';
 import { ensureSettings, cached } from '../core/once.js';
 
@@ -94,7 +94,7 @@ export async function handleFbHook(request, env, path, ctx) {
 // 管理頁用：回呼網址、驗證權杖、能不能驗簽章、最後收到
 export async function webhookState(request, env) {
   return {
-    url: new URL(request.url).origin + HOOK_PATH,
+    url: selfBase(request) + HOOK_PATH,
     verifyToken: await verifyToken(env),
     signReady: (await allAppCreds(env)).length > 0,
     last: await readLast(env)

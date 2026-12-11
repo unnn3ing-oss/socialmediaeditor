@@ -24,7 +24,7 @@ let dist = null, cspValue = null;
 if (process.env.TBX_DIST_ONLY === '1' || process.env.TBX_CSP) {
   const bd = require('../../build-dist.js');
   if (process.env.TBX_DIST_ONLY === '1') dist = new Set(bd.listPublished());
-  if (process.env.TBX_CSP) cspValue = bd.buildCsp();
+  if (process.env.TBX_CSP) cspValue = bd.buildCsp({ legacyApi: true });   // e2e 服務的是 repo 原始檔（GitHub 版 deploy.js），API 在另一個網域
 }
 
 function serve(root, port = 0) {

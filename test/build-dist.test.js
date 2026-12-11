@@ -94,6 +94,9 @@ test('CSP：腳本不允許 unsafe-inline／unsafe-eval，行內腳本用 sha256
   assert.ok(dir('font-src').includes('blob:'), '公司字型以 blob: 載入');
   assert.ok(dir('connect-src').includes("'self'"));
   assert.ok(!dir('connect-src').includes('*') && !dir('connect-src').includes('https:'));
+  // dist 的 API 同網域：不再放行獨立的 toolbox-api，只剩 'self' 與圖片代理
+  assert.ok(!dir('connect-src').some((x) => /toolbox-api/.test(x)), 'dist 版不連獨立後端');
+  assert.ok(bd.buildCsp({ legacyApi: true }).includes('https://toolbox-api.19jpz-3.workers.dev'), 'GitHub 版（e2e 用）仍連獨立後端');
 });
 
 test('CSP：每個有行內腳本的 HTML，其雜湊都在 script-src', () => {
@@ -126,4 +129,20 @@ test('.gitignore 與 .assetsignore 擋掉本機密鑰檔', () => {
   for (const x of ['.dev.vars', '.env', 'dist/']) assert.ok(gi.includes(x), '.gitignore 缺 ' + x);
   assert.match(bd.ASSETSIGNORE, /\.dev\.vars/);
   assert.match(bd.ASSETSIGNORE, /\.env/);
+});
+
+test('dist 的 shell/deploy.js：API 同網域 /api、沒有測試後端；來源檔維持 GitHub 版預設值不動', () => {
+  assert.match(bd.DIST_DEPLOY, /api: '\/api'/);
+  assert.match(bd.DIST_DEPLOY, /apiDev: ''/);
+  const src = fs.readFileSync(path.join(ROOT, 'shell/deploy.js'), 'utf8');
+  assert.match(src, /api: 'https:\/\/toolbox-api\.19jpz-3\.workers\.dev'/);
+  assert.match(src, /apiDev: 'https:\/\/toolbox-api-dev\.19jpz-3\.workers\.dev'/);
+  const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tbx-dist-'));
+  try {
+    const r = bd.build({ out });
+    assert.deepEqual(r.problems, []);
+    assert.equal(fs.readFileSync(path.join(out, 'shell/deploy.js'), 'utf8'), bd.DIST_DEPLOY);
+    assert.ok(fs.existsSync(path.join(out, '_headers')) && fs.existsSync(path.join(out, 'index.html')));
+    assert.ok(!fs.existsSync(path.join(out, 'server')) && !fs.existsSync(path.join(out, 'wrangler.toml')));
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });

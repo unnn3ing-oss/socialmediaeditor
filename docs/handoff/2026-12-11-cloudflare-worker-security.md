@@ -18,7 +18,13 @@
 | `.gitignore` | 補 `.dev.vars`、`.dev.vars.*`、`.env`、`.env.*`、`dist/` | ✅ |
 | `test/build-dist.test.js` | 12 項：白名單、自檢、CSP、`_headers`、相對 import 閉包 | ✅ |
 | `test/helpers/serve.js` | 可選 `TBX_DIST_ONLY=1`、`TBX_CSP=report\|enforce`、`TBX_CSP_LOG`；預設關閉，行為不變 | ✅ |
-| `server/`（Worker 本體合併網站、路由前綴、`ASSETS` 綁定、`wrangler` 設定） | 尚未做，屬階段二主體 | ⬜ |
+| `server/core/http.js`、`server/index.js` | `/api` 前綴：`stripApiPrefix`／`setApiPrefix`／`selfBase`（WeakMap，不信任請求標頭）；有 `ASSETS` 時 `/api/*` 進 API、其餘交給靜態網站；沒有 `ASSETS`（舊部署）路徑照舊 | ✅ |
+| `server/core/ga4.js`、`server/fb/threads.js`、`server/fb/webhook.js`、`server/fb/ig.js`、`server/core/admin.js` | Worker 自己的網址（GA4／Threads 回呼、Webhook、公開圖片、管理頁轉址）改用 `selfBase(request)`，單一 Worker 版會帶 `/api` | ✅ |
+| `server/index.js` cron | 每分鐘 cron 內分流：GA4 輪詢、每 4 分鐘巡檢（`sweepDue`）、UTC 19:17 每日清理（`dailyDue`，沿用 `dailyOnce` 一天一次）；新環境只需一條 cron | ✅ |
+| `shell/deploy.js`、`shell/config.js`、`shell/company.js` | 網址類設定抽成 `deploy.js`（GitHub 版預設不變）；`HAS_DEV_API` 為假時不顯示「切到測試後端」、`readApiEnv` 固定 prod；dist 版由 `build-dist.js` 覆蓋成 `api: '/api'`、`apiDev: ''` | ✅ |
+| `wrangler.cloudflare.toml` | 新 Worker `toolbox-site`：`[assets]`（`./dist`、`ASSETS`、`run_worker_first = ["/api/*"]`）、新資源占位、DO migration v1、單一 cron、`[build]` 先建置自檢 | ✅ 未部署 |
+| `docs/deploy-cloudflare.md` | 8 步部署說明（建資源、Secrets、建置自檢、部署、驗證、Access、外部服務網址、刪測試後端） | ✅ |
+| `test/server/api-prefix.test.js`、`test/e2e/cloudflare-site.e2e.js` | 前綴與分流、網址帶前綴、每日清理 cron；真 Worker＋真 dist 同網域整合（同源呼叫、CSP 無違規、標頭、不該公開的檔案 404） | ✅ |
 
 ## 白名單的兩個例外（e2e 實測發現）
 - `tools/ytdl/ext/lib/*`：下載助手網頁端 `import` 外掛共用模組，其餘 `ext/` 不發布。
@@ -70,5 +76,8 @@
 - 未驗證：真實 Cloudflare 上 `_headers` 的路徑比對（`/`、`/admin/*` 是否如預期套用）、`frame-ancestors` 與外掛側邊欄實機嵌入、真實 FB／新聞圖片與 YouTube 縮圖在 `img-src https:` 下的載入（沙盒擋外部網址）。
 
 ## 下一步
-- [ ] 階段二主體：Worker 合併網站與 API、路由前綴（靜態 `/admin/` 與 API `/admin/*` 衝突要先處理）、`wrangler` 設定、預覽環境
+- [x] 階段二主體：Worker 合併網站與 API、`/api` 前綴（已解決 `/admin/` 靜態頁與 API 路徑衝突）、`wrangler` 設定（程式與測試完成，**尚未部署**）
+- [ ] 使用者部署（`docs/deploy-cloudflare.md`）；**部署前要先處理帳號 cron 上限**（舊 2＋2 條，新增 1 條共 5 條；免費版上限 5，需確認方案）
+- [ ] 外掛新網域支援（`manifest.base.json` 的 `host_permissions`／`content_scripts.matches`、寫死的 `/socialmediaeditor/` 路徑）＋升版
+- [ ] 實機驗證：真實 Cloudflare 上 `run_worker_first` 陣列寫法、`_headers` 路徑比對、外掛側邊欄嵌入、Meta／Google 後台網址更新
 - [ ] 使用者決定：刪除測試後端的時機、Meta／Google 後台網址更新時程

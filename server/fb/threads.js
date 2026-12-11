@@ -5,7 +5,7 @@
 //   圖片 JPEG／PNG ≤8MB 且要公開網址、輪播 2～20、建立後約等 30 秒再發布。
 // D1：fb_settings k='threads_app'（App ID＋AES-GCM 加密的密鑰）；threads_accounts（每個 Threads 帳號一筆，權杖加密）。
 // 發文＝共用排程工作 jobs.js（kind 'threads'）：立即與排程都交給 DO，一步一步做、進度存在 job.state，重跑不重複發。
-import { ok, fail, readBody } from '../core/http.js';
+import { ok, fail, readBody, selfBase } from '../core/http.js';
 import { ensureOnce, ensureSettings } from '../core/once.js';
 import { encryptToken, decryptToken } from './tokenstore.js';
 import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
@@ -144,7 +144,7 @@ export async function checkState(env, state, now = Date.now()) {
   if (!m || Number(m[1]) * 1000 < now) return false;
   return (await hmac(env, m[1] + '.' + m[2])) === m[3];
 }
-const callbackUrl = (request) => new URL(request.url).origin + '/threads/callback';
+const callbackUrl = (request) => selfBase(request) + '/threads/callback';
 
 const page = (title, msg, ok2) => new Response(
   '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow, noai, noimageai"><title>' + title + '</title></head>' +
@@ -169,6 +169,8 @@ export async function parseSignedRequest(env, sr) {
 }
 // 解除安裝／刪除回呼（Meta 後台填這兩個網址）：驗簽通過才刪除該 user_id 的權杖與帳號設定
 export const THREADS_DELETE_PAGE = 'https://unnn3ing-oss.github.io/socialmediaeditor/data-deletion/';
+// 資料刪除說明頁：單一 Worker 版（請求帶 /api 前綴）就用自己網站的 /data-deletion/；舊部署維持 GitHub Pages 的網址
+const deletePage = (request) => (selfBase(request) !== new URL(request.url).origin ? new URL(request.url).origin + '/data-deletion/' : THREADS_DELETE_PAGE);
 async function threadsRemoval(request, env, path) {
   if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
   let sr = '';
@@ -179,7 +181,7 @@ async function threadsRemoval(request, env, path) {
   await env.DB.prepare('DELETE FROM threads_accounts WHERE id = ?').bind(p.userId).run();
   if (path === '/threads/uninstall') return Response.json({ ok: true }, { headers: { 'cache-control': 'no-store' } });
   const code = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return Response.json({ url: THREADS_DELETE_PAGE + '?code=' + code, confirmation_code: code }, { headers: { 'cache-control': 'no-store' } });
+  return Response.json({ url: deletePage(request) + '?code=' + code, confirmation_code: code }, { headers: { 'cache-control': 'no-store' } });
 }
 
 export async function handleThreadsCallback(request, env, path) {
@@ -238,7 +240,7 @@ export async function adminThreads(request, env, path, who) {
   const m = request.method;
   if (path === '/admin/threads/conn' && m === 'GET') {
     const app = await readApp(env);
-    return ok(request, env, { appId: app ? app.appId : '', hasSecret: !!app, callback: callbackUrl(request), uninstall: new URL(request.url).origin + '/threads/uninstall', delete: new URL(request.url).origin + '/threads/delete', scope: TH_SCOPE, accounts: await listAccounts(env) });
+    return ok(request, env, { appId: app ? app.appId : '', hasSecret: !!app, callback: callbackUrl(request), uninstall: selfBase(request) + '/threads/uninstall', delete: selfBase(request) + '/threads/delete', scope: TH_SCOPE, accounts: await listAccounts(env) });
   }
   if (path === '/admin/threads/app' && m === 'POST') {
     const b = await readJson(request);
@@ -443,7 +445,7 @@ export function registerThreads(route) {
         return ok(request, env, { ok: false, unknown: true, error: c.status === 'pending' ? '上一次送出還沒有結果' : '上一次送出結果不明' });
       }
     }
-    const origin = new URL(request.url).origin;
+    const origin = selfBase(request);
     const names = [];
     try {
       const images = [];
