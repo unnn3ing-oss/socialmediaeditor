@@ -33,11 +33,31 @@ npx wrangler kv namespace create toolbox-site-cache
 
 ## 步驟 2：建立資料表
 
+用 D1 遷移（Wrangler migrations）套用「基準遷移」`server/migrations/0001_baseline.sql`，一次建出所有資料表的最終形態：
+
 ```
-npx wrangler d1 execute toolbox-site --remote --file server/schema.sql -c wrangler.cloudflare.toml
+npx wrangler d1 migrations apply toolbox-site --remote -c wrangler.cloudflare.toml
 ```
 
-**成功的樣子：** 沒有紅色錯誤。其他資料表由程式第一次使用時自動建立（與舊後端相同）。
+**成功的樣子：** 列出 `0001_baseline.sql` 並顯示已套用，沒有紅色錯誤。再跑一次會顯示沒有待套用的遷移。
+
+- **既有環境套用也安全**：基準遷移全部是 `CREATE TABLE／INDEX IF NOT EXISTS`，已存在的表一律略過，是空操作，不改表結構、不動資料。程式內的執行時建表與補欄位仍然保留（尚未移除），舊表缺的欄位照舊由程式補上。
+- **回復方式**：沒有資料變更，回復只需還原遷移的紀錄：到 D1 執行 `DROP TABLE d1_migrations;`（並刪除 `server/migrations/` 與 `wrangler.cloudflare.toml` 的 `migrations_dir` 那一行）。資料表與資料都不受影響。
+- 舊的 `npx wrangler d1 execute ... --file server/schema.sql` 仍可用（只含起始表），但新環境請改用上面的遷移。
+- 之後改 D1 結構：新增 `server/migrations/0002_*.sql`，不要改 0001；程式內建表須與 0001 保持一致，`test/server/migrations-baseline.test.js` 會檢查。
+
+> 尚未對真實 D1 驗證過這條指令；第一次套用建議先在新建的測試 D1 上跑。
+
+### 階段 2（尚未做）：移除程式內執行時建表
+
+階段 1 只加基準遷移，**不**移除程式內的 `CREATE TABLE`／`ALTER TABLE`。要進入階段 2 前須先滿足：
+
+1. 每個要上線的環境（`toolbox-site`、舊 `toolbox-api` 與 `-dev`）都已實際套用 0001，且用 `wrangler d1 migrations list` 確認；舊 `toolbox-api` 用另一份設定，需另行決定是否納入。
+2. 既有環境缺的欄位（例如較舊的 `staff` 沒有 `level`、`fb_video_jobs` 沒有 `draft`）必須由 `0002_*.sql` 的 `ALTER TABLE ADD COLUMN` 補齊；SQLite 的 `ADD COLUMN` 不能 `IF NOT EXISTS`，重複套用會失敗，所以需先逐環境以 `PRAGMA table_info` 確認現況再寫遷移。
+3. 部署流程要在程式碼上線前先套用遷移；否則先上線的新程式會遇到「no such table」。
+4. 測試的假 D1（`test/helpers/fake-env.js`）改成執行遷移檔，並保留一個「舊表升級」的測試。
+
+風險：忘了套用遷移就部署會讓功能整批報錯；移除補欄位後，任何環境漏補的欄位都會變成執行時錯誤；難以只回復程式而不回復資料表。
 
 ## 步驟 3：設定 Secrets（全部用新的值）
 
