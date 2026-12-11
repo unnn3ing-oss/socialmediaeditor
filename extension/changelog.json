@@ -1,4 +1,13 @@
 {
+  "3.90": {
+    "summary": "外掛同時支援 GitHub 站與新的 Cloudflare 站",
+    "items": [
+      "新增支援 Cloudflare 版網站（toolbox-site.19jpz-3.workers.dev，網站在根路徑、API 在 /api），原 GitHub 版網站照常可用。",
+      "LINE 推播、YT 下載與已開啟分頁補注入，依來源網站自動判斷路徑，兩站都能使用。",
+      "側邊欄預設仍嵌入 GitHub 版網站。",
+      "升級後 Chrome 會因為新增網站權限要求重新確認，請按「接受」。"
+    ]
+  },
   "3.80": {
     "summary": "側邊欄更新卡加入 YT 下載助手，可一次「全部更新」",
     "items": [

@@ -1,9 +1,13 @@
 // 必須和下載助手的代號一致（tools/ytdl/host 與安裝檔都用這個）。
 export const HOST_NAME = "com.tbx.ytdl";
 
-// 網頁版放在 GitHub Pages；只有這個來源能和外掛溝通。
-export const WEB_ORIGIN = "https://unnn3ing-oss.github.io";
-export const WEB_PATH = "/socialmediaeditor/";
+// 網頁版有兩個站（並存）：GitHub Pages（子路徑）與 Cloudflare（根路徑）；只有這些來源能和外掛溝通。
+export const WEB_SITES = [
+  { origin: "https://unnn3ing-oss.github.io", path: "/socialmediaeditor/" },
+  { origin: "https://toolbox-site.19jpz-3.workers.dev", path: "/" },
+];
+// 依網址的來源推導該站的根路徑；不是已知網站回 null。
+export const webBaseOf = (address) => WEB_SITES.find((site) => site.origin === address.origin)?.path ?? null;
 export const EXTENSION_NAME = "小編工具箱";
 export const TOOL_NAME = "YT 批量下載";
 export const HOST_DISPLAY_NAME = "小編工具箱下載助手";

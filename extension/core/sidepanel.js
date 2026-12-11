@@ -1,7 +1,11 @@
 // 側邊欄（版面照網新快速排程）：頂列「網頁版」＋分頁「發文／YT 下載／狀態與更新」。
 // 發文分頁嵌入網站的 panel.html?tool=fbpost（後端 toolbox-api）；狀態分頁的公司模式與一鍵檢測由嵌入頁用 postMessage 回報。
 // 更新邏輯在 updater.js。
-const SITE = 'https://unnn3ing-oss.github.io/socialmediaeditor/';
+// 兩個網站並存：GitHub Pages（子路徑 /socialmediaeditor/）與 Cloudflare（根路徑 /，API 在 /api）。
+// 預設仍嵌入 GitHub 站；在側板的 localStorage 設 tbx-site=cloudflare 即改嵌入 Cloudflare 站。
+const SITES = { github: 'https://unnn3ing-oss.github.io/socialmediaeditor/', cloudflare: 'https://toolbox-site.19jpz-3.workers.dev/' };
+const siteKey = (() => { try { return localStorage.getItem('tbx-site') === 'cloudflare' ? 'cloudflare' : 'github'; } catch (e) { return 'github'; } })();
+const SITE = SITES[siteKey];
 const SITE_ORIGIN = new URL(SITE).origin;
 const PANEL = SITE + 'panel.html?tool=fbpost';
 const YTDL_PANEL = SITE + 'panel.html?tool=ytdl&embed=side';
