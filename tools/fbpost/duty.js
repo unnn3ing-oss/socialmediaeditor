@@ -38,18 +38,22 @@ export function writeDuty(storage, ms, pages) {
   try { storage.setItem(DUTY_KEY, JSON.stringify({ shift: shiftOf(ms).key, pages })); } catch { /* 無痕或停用：只在這次開著時有效 */ }
 }
 
-// pages()：目前粉專清單；onChange(ids)：選好或改了；canAsk()：現在能不能跳出（例如沒有發文權限就不問）
-export function createDuty({ pages, onChange, canAsk = () => true, storage = globalThis.localStorage, now = () => Date.now() }) {
+// pages()：目前粉專清單；threads()：Threads 帳號 [{ id:'th:…', short }]（可選，不算進「至少 1 個」）；
+// onChange(ids)：選好或改了；canAsk()：現在能不能跳出（例如沒有發文權限就不問）
+export function createDuty({ pages, threads = () => [], onChange, canAsk = () => true, storage = globalThis.localStorage, now = () => Date.now() }) {
   const dlg = $('dutyDlg');
   let mem = null;   // localStorage 不能用時，記在記憶體
   const current = () => readDuty(storage, now()) || (mem && alive(mem.shift, now()) ? mem.pages : null);
-  const valid = () => { const ids = new Set(pages().map((p) => p.id)); return (current() || []).filter((id) => ids.has(id)); };
+  const all = () => [...pages(), ...threads()];
+  const valid = () => { const ids = new Set(all().map((p) => p.id)); return (current() || []).filter((id) => ids.has(id)); };
+  const isTh = (id) => String(id).startsWith('th:');
 
   function paintBtn() {
-    const ids = valid(), short = new Map(pages().map((p) => [p.id, p.short]));
+    const ids = valid(), short = new Map(all().map((p) => [p.id, p.short]));
     $('dutyBtn').textContent = ids.length ? `值班：${ids.map((id) => short.get(id)).join('、')}` : '值班粉專';
   }
-  function updateOk() { $('dutyOk').disabled = !$('dutyList').querySelector('input:checked'); }
+  // 至少要選 1 個粉專；Threads 只是附加選項
+  function updateOk() { $('dutyOk').disabled = ![...$('dutyList').querySelectorAll('input:checked')].some((c) => !isTh(c.value)); }
 
   // must＝班段第一次（不能取消）
   function open(must) {
@@ -59,7 +63,7 @@ export function createDuty({ pages, onChange, canAsk = () => true, storage = glo
     $('dutyCancel').hidden = must;
     dlg.dataset.must = must ? '1' : '';
     const box = $('dutyList'); box.textContent = '';
-    for (const p of pages()) {
+    for (const p of all()) {
       const l = document.createElement('label'); l.className = 'duty-item';
       const c = document.createElement('input'); c.type = 'checkbox'; c.value = p.id; c.checked = cur.has(p.id);
       c.addEventListener('change', updateOk);
@@ -74,7 +78,7 @@ export function createDuty({ pages, onChange, canAsk = () => true, storage = glo
   $('dutyCancel').addEventListener('click', () => dlg.close());
   $('dutyOk').addEventListener('click', () => {
     const ids = [...$('dutyList').querySelectorAll('input:checked')].map((c) => c.value);
-    if (!ids.length) return;
+    if (!ids.some((id) => !isTh(id))) return;
     writeDuty(storage, now(), ids);
     mem = { shift: shiftOf(now()).key, pages: ids };
     dlg.close(); paintBtn(); onChange(ids);
@@ -92,5 +96,6 @@ export function createDuty({ pages, onChange, canAsk = () => true, storage = glo
   let had = !!current();
   setInterval(() => { const has = !!current(); if (had && !has) check(); had = has; }, 60000);
 
-  return { check, ids: valid, paint: paintBtn };
+  // ids＝只有臉書粉專（RD、列表、社群即時用）；allIds＝含 Threads（新增發文預設勾選用）
+  return { check, ids: () => valid().filter((id) => !isTh(id)), allIds: valid, paint: paintBtn };
 }

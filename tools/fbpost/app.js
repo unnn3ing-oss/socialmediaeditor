@@ -110,23 +110,30 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     if (tickAllow === null) tickAllow = true;
     if (ticker) ticker.allow(tickAllow);
     wide.setCanPost(canPost); if ($('fbpostApp').hidden) reveal();
-    $('dutyBtn').hidden = !canPost; duty.check();
-    // 有檢視權限才自動讀列表；還得先選值班粉專（值班視窗開著）就等選完再讀
-    manage.allowView(!$('fbpostApp').classList.contains('no-view'), $('dutyDlg').open);
+    $('dutyBtn').hidden = !canPost;
+    // 先讀 Threads 帳號（值班視窗要列出），再檢查值班；有檢視權限才自動讀列表，還得先選值班粉專（值班視窗開著）就等選完再讀
+    (canPost ? thLoad() : Promise.resolve()).then(() => {
+      duty.check();
+      manage.allowView(!$('fbpostApp').classList.contains('no-view'), $('dutyDlg').open);
+    });
   });
   // 網頁版（可能進滿版三欄）先等 /fb/me 判斷權限再顯示，不先閃一下舊版面；外掛側邊欄與手機照舊馬上顯示
   const reveal = () => { booted(true); $('fbpostApp').hidden = false; };
   if (!wide.maybe()) reveal();
   $('noPreview').addEventListener('change', () => { $('npNote').hidden = !$('noPreview').checked; });
   // 列表頁只載 manage／dialog；做圖、粉專膠囊、送出、素材、活動留言等到第一次按「＋ 新增發文」才載入（只載一次，之後內容保留）
+  let thList = [], thRaw = [], thP = null;   // Threads 帳號（值班視窗可選；管理頁連結過才有）
   let currentPages = pages, targets = null, loading = null, composer = null, sender = null, steps = null;
   const history = createHistory();
-  const duty = createDuty({ pages: () => currentPages, canAsk: () => canPost, onChange: () => { if (targets) targets.applyDefaults(); manage.dutyChanged(); syncTicker(); } });
+  const duty = createDuty({ pages: () => currentPages, threads: () => thList, canAsk: () => canPost, onChange: () => { if (targets) targets.applyDefaults(); manage.dutyChanged(); syncTicker(); } });
   // 頁首「社群即時」：值班粉專含「新聞」才顯示；點一篇文章帶到新增發文（pickArticle）
   createRdCheck({ tb, canRead: () => canPost });   // 新增發文標題列「今日 RD」
   ticker = createTicker({ tb, onPick: (it) => pickArticle(it), canPick: () => canPost });
   if (tickAllow !== null) ticker.allow(tickAllow);
   const syncTicker = () => ticker.setDuty(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).short));
+  const thLoad = () => thP || (thP = tb.api.call('/fb/threads/accounts')
+    .then((l) => { thRaw = (Array.isArray(l) ? l : []).filter((x) => !x.broken); thList = thRaw.map((x) => ({ id: 'th:' + x.id, short: `${x.short} Threads` })); duty.paint(); return thRaw; })
+    .catch(() => []));
   const ensureCompose = () => loading || (loading = (async () => {
     const [{ loadComposeAssets }, { createComposer }, { createTargets }, { createSender }, { createTimePop }, { createRd }, { createComments }] =
       await Promise.all([import('../../ui/compose/assets.js'), import('./compose.js'), import('./targets.js'), import('./send.js'),
@@ -143,13 +150,13 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
       const selected = $('pages').querySelector('.chip.on:not([data-page^="th:"])') || $('pages').querySelector('.chip:not([data-page^="th:"])');
       const short = selected && targets.shortOf(selected.dataset.page);
       $('leadBubbleHead').textContent = short ? (short.endsWith('粉專') ? short : short + '粉專') : '第一則留言';
-    }, defaults: () => duty.ids() });
+    }, defaults: () => duty.allIds() });
     sender = createSender({ tb, composer, targets, rd: createRd({ tb }), comments: createComments({ tb }), history, queue,
       onRestored: () => { if (!dialog.isOpen || !dialog.isOpen()) dialog.open(); } });
     steps = createSteps({ composer, sender, dialog });   // 手機：① 編輯 → ② 選粉專＋RD
     targets.setPages(currentPages);
     // Threads 帳號（管理頁連結過才有；讀不到就不出現）
-    if (canPost) tb.api.call('/fb/threads/accounts').then((l) => { if (Array.isArray(l) && l.length) targets.setThreads(l.filter((x) => !x.broken)); }).catch(() => {});
+    if (canPost) thLoad().then((l) => { if (l.length) targets.setThreads(l); });
   })().catch((e) => { loading = null; throw e; }));
   // 留言失敗：回到列表就切到「已發佈」並讀出錯誤（最新一則失敗的粉專）；外掛側邊欄另有即時狀態燈
   const goFailed = (items) => { if (!items.length || !$('tab-pub')) return; manage.showPub(items[0].page); showTab('pub'); };   // 先換粉專再切分頁：不先讀舊粉專

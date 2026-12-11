@@ -1,15 +1,19 @@
 // FB RUNDOWN Apps Script 補丁：讀取某天某區段的稿子（給排程發布左欄檢查時段）＋寫稿後補時間碼（貼法見 docs/rundown-gs-read.md）
 // 這段貼在 rundown.gs 最後面；只用 rundown.gs 原有的 rdStr、rdIsCode、rdMinCode、rdFindSheetName、rdFindDateCol、rdFindSection、rdBlocks、rdRowTimes、rdFmt。
 //
-// 讀取規則：每列的時間＝x 欄（今天欄）那格的註記（4 碼 HHMM）→ 沒有註記就用 rdRowTimes（分鐘碼 → A 欄時段 → 沿用上一列）。
+// 讀取規則：每列的時間＝x 欄（今天欄）那格的註記（HHMM 或 HH:MM，備註內夾其他文字也可）→ 沒有註記就用 rdRowTimes（分鐘碼 → A 欄時段 → 沿用上一列）。
 // 寫入規則：稿子寫完後，右邊一格（隔天欄）是空白或分鐘碼 → 寫上這則的分鐘碼（#3c78d8、12 級、粗體、Arial、置中）；
 //   右邊已是別天的稿子 → 不動右邊，改在稿子那格加註記 HHMM（例 0811）。
 
 function rdrNoteTime(note) {
   var s = rdStr(note);
-  if (!/^\d{4}$/.test(s)) return -1;
-  var h = +s.slice(0, 2), m = +s.slice(2);
-  return h <= 23 && m <= 59 ? h * 60 + m : -1;
+  // HH:MM（也收全形冒號）或獨立的 4 碼 HHMM，可夾在其他備註文字裡；取第一個合法的
+  var re = /(?:^|[^\d])([01]?\d|2[0-3])(?:[:：]([0-5]\d)|([0-5]\d))(?!\d)/g, m;
+  while ((m = re.exec(s))) {
+    if (m[3] !== undefined && m[1].length < 2) continue;   // 沒冒號時一定要 4 碼
+    return +m[1] * 60 + +(m[2] !== undefined ? m[2] : m[3]);
+  }
+  return -1;
 }
 
 // V：getDisplayValues()；N：getNotes()（同大小，可為 undefined）；x：日期欄（0 起算）；page：news｜ent｜shaokang｜intl｜threads

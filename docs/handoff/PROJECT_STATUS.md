@@ -4,6 +4,11 @@
 
 ## 目前進度
 
+- **排程發布值班可選 Threads＋RD 讀備註時間碼＋fbpost e2e 舊失敗清零（已併入 main）**。
+  - **值班可選 Threads**：值班視窗除粉專外也列出已連結的 Threads 帳號（「〇〇 Threads」），選了就在新增發文自動勾選並排前面；仍須至少選 1 個臉書粉專。`duty.ids()` 只回臉書粉專（RD、列表、社群即時用），`duty.allIds()` 含 Threads（新增發文預設勾選用）。頁面載入先讀 Threads 帳號再檢查值班。`tools/fbpost/duty.js`、`app.js`。
+  - **RD 讀備註時間碼**：`docs/rundown-gs/rdread.js` 的 `rdrNoteTime` 除 4 碼 HHMM，也收 `HH:MM`（含全形冒號、單位數小時），備註夾其他文字取第一個合法時間；沒冒號一定要 4 碼。**使用者已把整份 rundown.gs 重貼並部署新版本**（2026-12-11）。
+  - **e2e 舊失敗清零**：fbpost e2e 101／101。8 項是測試跟不上版面（寬版、側邊欄把「圖片」按鈕移走、文案「第二則」、網址與預覽間多了圖片／套版切換列），改成關寬版（`noWide`）或改斷言；1 項改樣式：`.is-side .tabs-row .new-btn` 與分頁外框等高（原 34px 比分頁外框 38px 矮），`fbpost.css?v=wide5`。
+  - **未驗證**：Threads 勾選沒有專屬 e2e、沒看過有 Threads 帳號時的值班視窗畫面；rundown 備註時間碼未在真實試算表上跑過。純網站＋Apps Script，不需部署後端、外掛不升版號。
 - **GA4 後端「有人看才輪詢」＋單飛鎖（開發分支 `claude/modest-pasteur-oxiyku`，未併入 main、未部署）**。
   - **起因**：`warmGa4` 每 20 分鐘暖一次，但即時快取 TTL 只有 60 秒，暖好的資料一分鐘就過期，等於沒有輪詢；快取過期時多個執行個體會各打一次 GA4。
   - **做法**：`server/fb/trends.js` 趨勢頁與社群 PV 跑馬燈（`social-ticker`、`live-articles`、`site`）每次被讀就記 D1 `ga4_cache` 的 `demand`（每執行個體最多每分鐘寫一次）；`server/index.js` 新增 `POLL_CRON = '* * * * *'`，10 分鐘內有人看就刷新 `rt`／今天／跑馬燈（提早 20 秒過期，接上 60 秒 TTL），沒人看不碰 GA4、維持原本每 20 分鐘暖快取；背景巡檢與值班流量改為每 4 分鐘（`sweepDue`）才跑，節奏同舊 cron。`cachedMeta` 加 D1 單飛鎖（`lock:<key>`，20 秒失效，最多等 3.2 秒）。使用者按重新整理仍是「快取新就直接用、過期才即時查」。
