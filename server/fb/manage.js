@@ -1,10 +1,11 @@
 // 已排程／已發佈列表，改時間、取消、刪除（一律以臉書為準，按刷新才查）
-import { graph } from './graph.js';
+import { graph, GraphError } from './graph.js';
 import { pageTokens } from './pages.js';
 import { timeOk } from './post.js';
 import { retimeTimer, cancelTimer, timerStatus } from './timer.js';
 import { setNotice } from './notices.js';
 import { cachedList, fillKinds } from './listcache.js';
+import { logEvent } from '../core/logs.js';
 
 const toSec = (v) => (typeof v === 'number' ? v : Number.isFinite(Date.parse(v)) ? Math.floor(Date.parse(v) / 1000) : null);
 
@@ -40,15 +41,50 @@ const nextOf = (d) => (d.paging && d.paging.next && d.paging.cursors ? d.paging.
 //   （D1 永久記住，新貼文每 5 則用 ?ids= 補查）；列表快照 60 秒共用（cachedList）
 // 每批 25 則（2026-12-08 使用者指定）；仍遇碼 1 再改 10 則重讀（翻頁游標照常），還失敗就照原錯誤回
 export const LIST_LIMITS = [25, 10];
-async function readList(env, path, fields, after, token) {
+// 2026-12-13 新站首次遇到：25、10 都碼 1（新站 D1 沒有舊快照可以先給，錯誤直接露出來）。
+//   最後一招：只讀 id 與排程時間（lean），message／縮圖／建立時間改用 ?ids= 小批補，補不到的只留空，列表照常出來
+async function readList(env, path, fields, after, token, lean = '') {
   for (let i = 0; ; i++) {
     try { return await graph(env, 'GET', path, { limit: LIST_LIMITS[i], after: after || undefined, fields }, token); }
-    catch (e) { if (!e || e.code !== 1 || i === LIST_LIMITS.length - 1) throw e; }
+    catch (e) {
+      if (!e || e.code !== 1) throw e;
+      if (i < LIST_LIMITS.length - 1) continue;
+      if (!lean) throw e;
+      const d = await graph(env, 'GET', path, { limit: LIST_LIMITS[LIST_LIMITS.length - 1], after: after || undefined, fields: lean }, token);
+      return { ...d, lean: true };
+    }
   }
 }
+const LEAN_GROUP = 10;
+// 補 lean 列表缺的欄位：10 則一批，碼 1 拆成單則，單則仍失敗就留空
+async function enrichPosts(env, token, posts) {
+  const ids = posts.map((p) => String(p && p.id)).filter((id) => /^[\d_]{1,64}$/.test(id));
+  const got = new Map();
+  const look = async (group) => {
+    try {
+      const d = await graph(env, 'GET', '/', { ids: group.join(','), fields: 'message,full_picture,created_time' }, token);
+      for (const id of group) if (d && d[id]) got.set(id, d[id]);
+    } catch (e) {
+      if (!(e instanceof GraphError)) throw e;
+      if (group.length > 1 && e.code === 1) await Promise.all(group.map((id) => look([id])));
+    }
+  };
+  const groups = [];
+  for (let i = 0; i < ids.length; i += LEAN_GROUP) groups.push(ids.slice(i, i + LEAN_GROUP));
+  await Promise.all(groups.map(look));
+  for (const p of posts) { const x = got.get(String(p.id)); if (x) { p.message = x.message; p.full_picture = x.full_picture; p.created_time = x.created_time; } }
+  return posts;
+}
 // 讀一批：先看共享快照，再補類型（tab＝scheduled／published／drafts）
-async function readTab(env, page, tab, path, fields, after, token, fresh) {
-  const d = await cachedList(env, page, tab, after, fresh, () => readList(env, path, fields, after, token));
+async function readTab(env, page, tab, path, fields, after, token, fresh, lean = '') {
+  const d = await cachedList(env, page, tab, after, fresh, async () => {
+    const r = await readList(env, path, fields, after, token, lean);
+    if (r && r.lean) {
+      try { await logEvent(env, 'fbpost', 'fb_list_lean', page, '完整欄位碼 1，改用精簡欄位（' + tab + '）'); } catch { /* 記不了不影響 */ }
+      await enrichPosts(env, token, Array.isArray(r.data) ? r.data : []);
+    }
+    return r;
+  });
   const data = (d && Array.isArray(d.data) ? d.data : []).map((p) => ({ ...p }));
   await fillKinds(env, page, token, data);
   return { ...d, data };
@@ -85,7 +121,7 @@ const vidOf = (p, kind) => { const v = kind === 'video' || kind === 'reel' ? vid
 
 // after：翻頁游標；回 { items, next }（路由依 v=2 決定要不要包起來，舊前端收陣列）
 export async function listScheduled(env, page, token, after, fresh = false) {
-  const d = await readTab(env, page, 'scheduled', '/' + page + '/scheduled_posts', 'id,message,scheduled_publish_time,full_picture,created_time', after, token, fresh);
+  const d = await readTab(env, page, 'scheduled', '/' + page + '/scheduled_posts', 'id,message,scheduled_publish_time,full_picture,created_time', after, token, fresh, 'id,scheduled_publish_time');
   const out = [];
   for (const p of d.data || []) {
     const at = toSec(p.scheduled_publish_time);

@@ -363,9 +363,28 @@ test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗
   okAt = 0;
   const bad = await call('/fb/scheduled?page=111&v=2&fresh=1');
   assert.equal(bad.body.code, 'fb_error', '按刷新：照實回錯誤，不拿舊快照');
-  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10']);
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10', '10'], '25、10 都碼 1 後還會再試一次精簡欄位');
   const row = env.DB.raw.prepare("SELECT detail FROM logs WHERE code = 'fb_code_1'").get();
-  assert.match(row.detail, /reduce the amount of data.*@ \/fb\/scheduled/);
+  assert.match(row.detail, /reduce the amount of data.*@ \/fb\/scheduled page=111/, '錯誤紀錄帶粉專編號');
+});
+
+test('已排程列表：25、10 都碼 1 → 改只讀 id＋排程時間，再用 ?ids= 補內容；補不到的留空，列表照常出來', async (t) => {
+  const { gErr } = require('../helpers/fake-fb.js');
+  const { f, call, env } = await setup(t, {
+    'GET /111/scheduled_posts': (c) => (String(c.query.fields).includes('message') ? gErr(1, 500, 'Please reduce the amount of data you\'re asking for, then retry your request')
+      : { data: [{ id: '111_1', scheduled_publish_time: 1900000000 }, { id: '111_2', scheduled_publish_time: 1900000100 }] }),
+    'GET /': (c) => {
+      const ids = c.query.ids.split(',');
+      if (ids.length > 1) return gErr(1, 500, 'reduce');   // 整批碼 1 → 拆單則
+      return ids[0] === '111_2' ? gErr(1, 500, 'reduce') : { [ids[0]]: { id: ids[0], message: '內容一', full_picture: 'https://cdn/a.jpg', created_time: '2026-12-13T01:00:00+0000' } };
+    }
+  });
+  const r = await call('/fb/scheduled?page=111&v=2');
+  assert.equal(r.status, 200);
+  const [a, b] = r.body.data.items;
+  assert.equal(a.id, '111_1'); assert.equal(a.message, '內容一'); assert.equal(a.picture, 'https://cdn/a.jpg');
+  assert.equal(b.id, '111_2'); assert.equal(b.message, '', '單則仍碼 1：只留空，不整份失敗');
+  assert.ok(env.DB.raw.prepare("SELECT 1 FROM logs WHERE code = 'fb_list_lean'").get(), '記一筆 fb_list_lean 方便回頭查');
 });
 
 test('共享快照：60 秒內共用、刷新（fresh）重讀、過期搶不到鎖先給舊的、臉書失敗先給舊的、刪除後清掉', async (t) => {

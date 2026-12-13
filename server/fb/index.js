@@ -38,7 +38,7 @@ export async function fbFail(request, env, e) {
   if (e instanceof FbSetupError) return fail(request, env, e.code);
   if (e instanceof GraphError) {
     // 臉書碼 1（未知錯誤）中文看不出原因：英文原文記到管理頁「錯誤紀錄」，游標移到錯誤碼可看
-    if (e.code === 1 && env.DB) { try { await logEvent(env, 'fbpost', 'fb_code_1', '', String(e.raw || '').slice(0, 300) + ' @ ' + new URL(request.url).pathname); } catch { /* 記不了不影響 */ } }
+    if (e.code === 1 && env.DB) { try { await logEvent(env, 'fbpost', 'fb_code_1', '', String(e.raw || '').slice(0, 300) + ' @ ' + new URL(request.url).pathname + ' page=' + String(new URL(request.url).searchParams.get('page') || '').replace(/\D/g, '').slice(0, 30)); } catch { /* 記不了不影響 */ } }
     return fail(request, env, 'fb_error', '臉書：' + String(e.message).slice(0, 200));
   }
   throw e;
