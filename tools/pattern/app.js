@@ -1184,7 +1184,8 @@ batchDownloadAllBtn.addEventListener('click', async () => {
     const ok = await askConfirm({
       title: '有缺標題或背景的圖',
       message: `有 ${missing} 組缺標題或背景，要先下載可以下載的 ${ready.length} 組嗎？`,
-      okText: '下載可下載的'
+      okText: '下載可下載的',
+      danger: false
     });
     if (!ok) return;
   }
@@ -1237,36 +1238,19 @@ helpBtn.addEventListener('click', openHelp);
 helpCloseBtn.addEventListener('click', closeHelp);
 helpOverlay.addEventListener('click', e => { if (e.target === helpOverlay) closeHelp(); });
 
-// ---- confirm modal (used before any "清空全部" action) ----
-const confirmOverlay = document.getElementById('confirmOverlay');
-const confirmCancelBtn = document.getElementById('confirmCancelBtn');
-const confirmOkBtn = document.getElementById('confirmOkBtn');
-const confirmTitle = document.getElementById('confirmTitle');
-const confirmMessage = document.getElementById('confirmMessage');
-let confirmResolve = null;
+// ---- 確認框：改用全站共用的 ui/confirm.js（紅色確定鈕、預設焦點在「先不要」、Esc／點背景取消）----
 function askConfirm({
   title = '確定要全部清除？',
   message = '這會清空目前畫面上的所有設定，且無法復原。',
-  okText = '全部清除'
+  okText = '全部清除',
+  danger = true
 } = {}) {
-  confirmTitle.textContent = title;
-  confirmMessage.textContent = message;
-  confirmOkBtn.textContent = okText;
-  confirmOverlay.classList.add('open');
-  return new Promise(resolve => { confirmResolve = resolve; });
+  return import('../../ui/confirm.js').then(m => m.askConfirm({ title, message, okText, cancelText: '先不要', danger }));
 }
-function closeConfirm(result) {
-  confirmOverlay.classList.remove('open');
-  if (confirmResolve) { confirmResolve(result); confirmResolve = null; }
-}
-confirmCancelBtn.addEventListener('click', () => closeConfirm(false));
-confirmOkBtn.addEventListener('click', () => closeConfirm(true));
-confirmOverlay.addEventListener('click', e => { if (e.target === confirmOverlay) closeConfirm(false); });
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (confirmOverlay.classList.contains('open')) closeConfirm(false);
-  else if (helpOverlay.classList.contains('open')) closeHelp();
+  if (helpOverlay.classList.contains('open')) closeHelp();
   else if (!fxPop.hidden) setFxPop(false, { restoreFocus: true });
 });
 

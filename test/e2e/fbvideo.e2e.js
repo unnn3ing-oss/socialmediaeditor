@@ -385,7 +385,7 @@ test('上傳中：擋移除影片與切類型；關分頁要確認；停止上�
   const unloadBlocked = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
   assert.equal(await unloadBlocked(), true, '上傳中關分頁要先確認');
   await page.click('#stopBtn');
-  await page.click('#cfYes');
+  await page.click('#tbxCfYes');
   await page.waitForSelector('#toast:has-text("已停止")');
   release();
   await page.waitForSelector(ED + ' .up-msg:has-text("已停止上傳")');
@@ -415,18 +415,18 @@ test('清除列表：空列表停用；已傳與未傳並存只問清已傳；�
   assert.equal(await page.isDisabled('#clearBtn'), false);
   // 已傳＋未傳：只問清已傳；取消不動
   await page.click('#clearBtn');
-  assert.equal(await page.textContent('#cfTitle'), '清除已傳的影片？');
-  assert.match(await page.textContent('#cfBody'), /1 支已傳.*1 支還沒傳/);
-  await page.click('#cfNo');
+  assert.equal(await page.textContent('#tbxCfTitle'), '清除已傳的影片？');
+  assert.match(await page.textContent('#tbxCfMsg'), /1 支已傳.*1 支還沒傳/);
+  await page.click('#tbxCfNo');
   assert.equal(await page.locator('.vq-item').count(), 2);
   await page.click('#clearBtn');
-  await page.click('#cfYes');
+  await page.click('#tbxCfYes');
   await until(async () => (await page.locator('.vq-item').count()) === 1);
   assert.match(await page.textContent('.vq-name'), /未傳/, '未傳的留著');
   // 只剩未傳：整批清
   await page.click('#clearBtn');
-  assert.equal(await page.textContent('#cfTitle'), '清除列表？');
-  await page.click('#cfYes');
+  assert.equal(await page.textContent('#tbxCfTitle'), '清除列表？');
+  await page.click('#tbxCfYes');
   await until(async () => (await page.locator('.vq-item').count()) === 0);
   assert.equal(await page.isDisabled('#clearBtn'), true);
   assert.deepEqual(errors, []);
@@ -880,7 +880,7 @@ test('停止上傳：停止請求還沒回來時分段剛好傳完，網頁不�
   await until(() => api.chunk.length >= 1);
   await page.waitForSelector('#stopBtn:not([hidden])');
   await page.click('#stopBtn');
-  await page.click('#cfYes');
+  await page.click('#tbxCfYes');
   await until(() => api.stop.length === 1);
   setHold(null); releaseChunk();                 // 分段先回來（帶著下一段）
   await new Promise((r) => setTimeout(r, 300));
@@ -949,7 +949,7 @@ test('Instagram 合併協作：主帳號發布一則，勾選的其他帳號只�
   assert.match(await page.textContent(ED + ' .ig-collab-auto'), /@tvbs_news/);
   await page.fill(ED + ' .msg', '小編文\n【協作測試】');
   await page.click('#sendBtn');
-  await page.getByText(/主帳號不能邀請自己協作/).waitFor();
+  await page.locator('#sendErr').filter({ hasText: /主帳號不能邀請自己協作/ }).waitFor();   // 送出失敗的原因常駐在送出列（toast 另有一份）
   assert.equal(api.igStart.length, 0);
   await page.fill(ED + ' .ig-collab-input', '@news.extra, @TVBS_NEWS');
   if (SHOT) await page.locator(ED + ' .pg-editor').screenshot({ path: path.join(SHOT, 'fbvideo-ig-collab.png') });

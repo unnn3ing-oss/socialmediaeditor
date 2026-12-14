@@ -230,13 +230,13 @@ test('快速填入：已有內容要確認；取消不動內容；確認才覆�
   await setupItem(page, frame, '我自己打的標題');
   await frame.fill('#qfUrl', 'https://news.tvbs.com.tw/local/1');
   await frame.click('#qfBtn');
-  await frame.waitForSelector('#confirmOverlay.open');
-  await frame.click('#confirmCancelBtn');
+  await frame.waitForSelector('#tbxConfirm[open]');
+  await frame.click('#tbxCfNo');
   await frame.waitForFunction(() => /已取消/.test(document.getElementById('qfHint').textContent));
   assert.equal(await frame.inputValue('.batch-item-block textarea'), '我自己打的標題');
   await frame.click('#qfBtn');
-  await frame.waitForSelector('#confirmOverlay.open');
-  await frame.click('#confirmOkBtn');
+  await frame.waitForSelector('#tbxConfirm[open]');
+  await frame.click('#tbxCfYes');
   await frame.waitForFunction(() => /已帶入/.test(document.getElementById('qfHint').textContent), null, { timeout: 8000 });
   assert.notEqual(await frame.inputValue('.batch-item-block textarea'), '我自己打的標題');
 });
@@ -583,9 +583,9 @@ test('全部下載：部分缺標題或背景會問；確認後只下載可下�
   await setupItem(page, frame, '第一張');
   await frame.click('#thumbAddBtn');   // 第二張空的
   await frame.click('#batchDownloadAllBtn');
-  await frame.waitForSelector('#confirmOverlay.open');
-  assert.match(await frame.textContent('#confirmMessage'), /1 組缺標題或背景/);
-  await frame.click('#confirmCancelBtn');
+  await frame.waitForSelector('#tbxConfirm[open]');
+  assert.match(await frame.textContent('#tbxCfMsg'), /1 組缺標題或背景/);
+  await frame.click('#tbxCfNo');
   await page.close();
 });
 
@@ -603,7 +603,7 @@ test('左側只顯示選中的那一組；刪除選前一張；手機切換列',
   assert.match(await frame.textContent('.batch-item-head .label'), /#2/);
   // 刪掉第二組 → 選前一張（第一組）
   await frame.click('.batch-item-head .remove-btn');
-  await frame.click('#confirmOkBtn');
+  await frame.click('#tbxCfYes');
   await frame.waitForFunction(() => document.querySelectorAll('.thumb-item').length === 2);
   assert.equal(await frame.inputValue('.batch-item-block textarea'), '第一組');
   // 手機：切換列 ‹ 第 1／2 張 ›

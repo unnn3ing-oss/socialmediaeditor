@@ -1207,7 +1207,9 @@ function buildCardUI(i) {
     }, msg => { dzText.textContent = msg; });
   }
 
+  dz.tabIndex = 0; dz.setAttribute('role', 'button'); dz.setAttribute('aria-label', `第 ${i + 1} 格：選擇圖片`);   // 鍵盤也能放照片
   dz.addEventListener('click', () => { setActiveCard(i); fi.click(); });
+  dz.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === dz) { e.preventDefault(); setActiveCard(i); fi.click(); } });
   fi.addEventListener('change', e => handleFile(e.target.files[0]));
   dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); setActiveCard(i); });
   dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
@@ -1249,6 +1251,8 @@ function buildCardUI(i) {
       sw.className = 'color-swatch';
       sw.style.background = hex;
       sw.title = hex;
+      sw.tabIndex = 0; sw.setAttribute('role', 'button'); sw.setAttribute('aria-label', '色票 ' + hex);
+      sw.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sw.click(); } });
       if (hex.toLowerCase() === activePage().cards[i][colorKey].toLowerCase()) sw.classList.add('selected');
       sw.addEventListener('click', e => {
         // Stop the row's own toggle listener from firing too, which would
@@ -1256,8 +1260,8 @@ function buildCardUI(i) {
         e.stopPropagation();
         setActiveCard(i);
         activePage().cards[i][colorKey] = hex;
-        els.forEach(s => s.classList.remove('selected'));
-        sw.classList.add('selected');
+        els.forEach(s => { s.classList.remove('selected'); s.setAttribute('aria-pressed', 'false'); });
+        sw.classList.add('selected'); sw.setAttribute('aria-pressed', 'true');
         if (indicator) indicator.style.background = hex;
         render();
       });
@@ -2623,27 +2627,10 @@ const CONFIRM_DEFAULTS = {
   body: '這會清空「本頁」所有格子目前的文字、標籤與圖片設定，且無法復原（不會影響另一頁）。',
   okText: '清除這張',
 };
+// 確認框：改用全站共用的 ui/confirm.js（紅色確定鈕、預設焦點在「先不要」、Esc／點背景取消、焦點圈住）
 function askConfirm(opts = {}) {
   const o = { ...CONFIRM_DEFAULTS, ...opts };
-  document.getElementById('confirmTitle').textContent = o.title;
-  document.getElementById('confirmBody').textContent = o.body;
-  document.getElementById('confirmOkBtn').textContent = o.okText;
-  const overlay = document.getElementById('confirmOverlay');
-  overlay.classList.add('open');
-  return new Promise(resolve => {
-    const ok = document.getElementById('confirmOkBtn');
-    const cancel = document.getElementById('confirmCancelBtn');
-    function cleanup(result) {
-      overlay.classList.remove('open');
-      ok.removeEventListener('click', onOk);
-      cancel.removeEventListener('click', onCancel);
-      resolve(result);
-    }
-    function onOk() { cleanup(true); }
-    function onCancel() { cleanup(false); }
-    ok.addEventListener('click', onOk);
-    cancel.addEventListener('click', onCancel);
-  });
+  return import('../../ui/confirm.js').then(m => m.askConfirm({ title: o.title, message: o.body, okText: o.okText, cancelText: '先不要', danger: true }));
 }
 
 document.getElementById('resetAllBtn').addEventListener('click', async () => {

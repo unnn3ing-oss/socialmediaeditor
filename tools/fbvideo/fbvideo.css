@@ -357,3 +357,6 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
 /* 留言標題列右側「警語 ▾」 */
 .cm-lbl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cm-lbl-row .lbl { margin: 0; }
+
+/* 送出失敗的原因：常駐顯示（toast 會消失），下次按送出才清掉 */
+.send-err { margin: 4px 0 0; color: var(--bad-text, #b42318); font-weight: 600; font-size: 14px; }

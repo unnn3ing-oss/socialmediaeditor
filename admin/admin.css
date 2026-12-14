@@ -320,6 +320,8 @@ table.col-fixed td input[type=text],table.col-fixed td input[type=number],table.
 .dash-list button:hover:not(:disabled){background:var(--fill);color:var(--text)}
 .dash-list .go{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
 .dash-ok{margin:0;color:var(--ok-text);font-weight:500}
+.dash-ok.stale{color:var(--warn-text)}
+.dash-at.stale{color:var(--warn-text);font-weight:700}
 .dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--line-strong)}
 .dot.ok{background:#12b76a}.dot.info{background:#98a2b3}.dot.warn{background:#f79009}.dot.bad{background:#d92d20}
 .dash-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-snug);margin-top:var(--space-snug)}
@@ -388,3 +390,5 @@ table.col-fixed td input[type=text],table.col-fixed td input[type=number],table.
 .bx-live{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 @media (max-width:820px){.dash-cell[data-size="2"]{grid-column:span 2}.bx-grip{display:none}}
 @media (max-width:420px){.dash-cell[data-size="2"]{grid-column:auto}}
+
+.dirty-tag{margin-left:var(--space-tight);vertical-align:middle;font-size:var(--fs-xs,12px);font-weight:600}

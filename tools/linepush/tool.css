@@ -736,3 +736,6 @@ canvas {
   .s8p-fold[open] > .s8p-more { display: flex; flex-direction: column; gap: var(--s8-gap); padding-top: 8px; }
 }
 .s8p-more { display: flex; flex-direction: column; gap: var(--s8-gap); }
+
+/* 鍵盤焦點：格子上傳區、色票（原本是不能聚焦的 div） */
+.dropzone:focus-visible, .color-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

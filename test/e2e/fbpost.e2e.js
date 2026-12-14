@@ -156,14 +156,14 @@ test('純文字貼文：勾到沒設定文字 UTM 的粉專會先提醒，返回
   await page.click(chip(111) + ' .chip-l');
   await page.click(chip(333) + ' .chip-l');
   await page.click('#sendBtn');
-  await page.waitForSelector('#cfDlg[open]');
-  assert.match(await page.textContent('#cfBody'), /^國際 沒有設定純文字貼文的 UTM/);
-  await page.click('#cfNo');
+  await page.waitForSelector('#tbxConfirm[open]');
+  assert.match(await page.textContent('#tbxCfMsg'), /^國際 沒有設定純文字貼文的 UTM/);
+  await page.click('#tbxCfNo');
   await page.waitForTimeout(200);
   assert.equal(api.posts.length, 0);
   await page.click('#sendBtn');
-  await page.waitForSelector('#cfDlg[open]');
-  await page.click('#cfYes');
+  await page.waitForSelector('#tbxConfirm[open]');
+  await page.click('#tbxCfYes');
   await page.waitForSelector('#bgqBtn.is-ok', { state: 'attached' });
   assert.equal(api.posts.length, 1);
   await page.close();
@@ -387,13 +387,13 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   assert.equal(api.reschedules.length, 1);
   assert.ok(Math.abs(api.reschedules[0].at - at) <= 60);
   await page.click('#schedList li .acts >> text=刪除');
-  await page.waitForSelector('#cfDlg[open]');
-  await page.click('#cfNo');
+  await page.waitForSelector('#tbxConfirm[open]');
+  await page.click('#tbxCfNo');
   assert.equal(api.cancels.length, 0);
   await page.click('#schedList li .acts >> text=刪除');
-  await page.waitForSelector('#cfDlg[open]');
+  await page.waitForSelector('#tbxConfirm[open]');
   const liBefore = await page.locator('#schedList li').count();
-  await page.click('#cfYes');
+  await page.click('#tbxCfYes');
   await page.waitForFunction((n) => document.querySelectorAll('#schedList li').length === n, liBefore - 1);
   assert.deepEqual(api.cancels, [{ page: '111' }]);
 
@@ -421,8 +421,8 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   assert.equal(await page.isVisible('#pubList .pv-open'), false);
   assert.deepEqual(await page.$$eval('#pubList li:first-child .acts button', (b) => b.map((x) => x.textContent)), ['編輯', '再發一次', '幫直出', '刪除']);
   await page.click('#pubList li >> text=刪除');
-  await page.waitForSelector('#cfDlg[open]');
-  await page.click('#cfYes');
+  await page.waitForSelector('#tbxConfirm[open]');
+  await page.click('#tbxCfYes');
   await page.waitForFunction(() => !document.querySelector('#pubList li'));
   assert.deepEqual(api.deletes, [{ page: '111' }]);
   assert.deepEqual(errors, []);
@@ -568,8 +568,8 @@ test('清空：確認後清掉內容與勾選，留言內容清空', async () =>
   await page.fill('#lead', '自訂');
   await page.click(chip(111) + ' .chip-l');
   await page.click('#clearBtn');
-  await page.waitForSelector('#cfDlg[open]');
-  await page.click('#cfYes');
+  await page.waitForSelector('#tbxConfirm[open]');
+  await page.click('#tbxCfYes');
   assert.equal(await page.inputValue('#msg'), '');
   assert.equal(await page.inputValue('#lead'), '', '留言內容清空（沒輸入＝預設文字）');
   assert.doesNotMatch(await page.getAttribute(chip(111), 'class'), /\bon\b/);
@@ -1024,7 +1024,7 @@ test('U7：換粉專自動讀一次、切回不重查；改時間、取消成功
   assert.equal(fbCalls.filter((c) => c === '/fb/scheduled').length, n1, '改時間不重查');
   page.once('dialog', (d) => d.accept());
   await page.click('#schedList li .acts >> text=刪除');
-  await page.click('#cfYes');
+  await page.click('#tbxCfYes');
   await page.waitForFunction(() => !document.querySelector('#schedList li'));
   assert.equal(fbCalls.filter((c) => c === '/fb/scheduled').length, n1, '取消不重查');
   assert.deepEqual(errors, []);
@@ -1200,15 +1200,15 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
   await page.waitForSelector('#restoreBar:not([hidden])');
   assert.equal(await page.textContent('#restoreMsg'), '國際粉專發布失敗（結果不明），按送出只重送國際・新聞已成功');
   await page.click('#sendBtn');
-  await page.waitForSelector('#cfDlg[open]');
-  assert.match(await page.textContent('#cfBody'), /^國際 上次送出時沒有收到臉書的結果/);
-  await page.click('#cfNo');
+  await page.waitForSelector('#tbxConfirm[open]');
+  assert.match(await page.textContent('#tbxCfMsg'), /^國際 上次送出時沒有收到臉書的結果/);
+  await page.click('#tbxCfNo');
   await page.waitForTimeout(200);
   assert.equal(api.posts.length, 1);
   // 確定＝同 sendId＋retry，只送失敗的國際
   await page.click('#sendBtn');
-  await page.waitForSelector('#cfDlg[open]');
-  await page.click('#cfYes');
+  await page.waitForSelector('#tbxConfirm[open]');
+  await page.click('#tbxCfYes');
   for (let i = 0; i < 100 && api.posts.length < 2; i++) await page.waitForTimeout(50);
   await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0');
   assert.equal(await page.locator('#bgqList li, #bgqBtn').count() >= 1, true);
@@ -1219,8 +1219,8 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
   // 還是待確認：清單「再試一次」也先問，確定才送（同 sendId）
   await page.click('#bgqBtn');
   await page.click('#bgqList .bgq-acts .btn-primary');
-  await page.waitForSelector('#cfDlg[open]');
-  await page.click('#cfYes');
+  await page.waitForSelector('#tbxConfirm[open]');
+  await page.click('#tbxCfYes');
   await page.waitForFunction(() => document.getElementById('bgqBtn').classList.contains('is-ok'));
   assert.equal(field(api.posts[2], 'sendId'), sid);
   assert.equal(field(api.posts[2], 'retry'), '["333"]');
@@ -1360,7 +1360,7 @@ test('值班粉專：班段第一次開啟要先選（不能略過），選好�
   await page.click(chip(111) + ' .chip-l');
   await page.click(chip(222) + ' .chip-l');
   await page.click('#clearBtn');
-  await page.click('#cfYes');
+  await page.click('#tbxCfYes');
   assert.deepEqual(await on(), ['111', '333']);
   // 從按鈕改值班（可以取消）；已有勾選時不蓋掉
   await closeNew(page);
@@ -1371,7 +1371,7 @@ test('值班粉專：班段第一次開啟要先選（不能略過），選好�
   assert.equal(await page.textContent('#dutyBtn'), '值班：新聞');
   await openNew(page);
   assert.deepEqual(await on(), ['111', '333'], '正在編輯的勾選不被改掉');
-  await page.click('#clearBtn'); await page.click('#cfYes');
+  await page.click('#clearBtn'); await page.click('#tbxCfYes');
   assert.deepEqual(await on(), ['111']);
   // 重新整理：同班段不再問
   await page.reload();
@@ -1405,7 +1405,7 @@ test('值班粉專：Threads 帳號可單獨選（不選臉書粉專也能確定
   await page.click('#dutyOk');
   assert.equal(await page.textContent('#dutyBtn'), '值班：新聞、新聞脆 Threads');
   await openNew(page);
-  await page.click('#clearBtn'); await page.click('#cfYes');
+  await page.click('#clearBtn'); await page.click('#tbxCfYes');
   assert.deepEqual((await on()).sort(), ['111', 'th:t1']);
   assert.deepEqual(errors, []);
   await page.close();
@@ -1477,11 +1477,11 @@ test('再發一次：送出記錄帶回網址、照片、發出時的標題與�
   await setTitle(page, '正在編輯');
   await closeNew(page);
   await page.click(r9);
-  await page.waitForSelector('#cfDlg[open]');
-  await page.click('#cfNo');
+  await page.waitForSelector('#tbxConfirm[open]');
+  await page.click('#tbxCfNo');
   assert.equal(await page.inputValue('#title'), '正在編輯');
   // 再送一次是新的一則（不同 sendId）
-  await page.click(r9); await page.waitForSelector('#cfDlg[open]'); await page.click('#cfYes');
+  await page.click(r9); await page.waitForSelector('#tbxConfirm[open]'); await page.click('#tbxCfYes');
   await page.waitForSelector('#postDlg:not([hidden])');
   await page.fill('#msg', '第二次');
   await sendAndWait(page);
@@ -1554,12 +1554,12 @@ test('探測限台灣：只有系統管理者在影片／Reels 列看得到；�
   await a.page.waitForSelector('#schedList li[data-id="111_1"] .act-geo');
   assert.equal(await a.page.$$eval('#schedList .act-geo', (els) => els.length), 2);
   await a.page.click('#schedList li[data-id="111_2"] .act-geo');
-  await a.page.waitForSelector('#cfDlg[open]');
-  await a.page.click('#cfYes');
-  await a.page.waitForFunction(() => /探測結果/.test(document.querySelector('#cfTitle').textContent) && document.querySelector('#cfDlg').open);
-  assert.match(await a.page.textContent('#cfBody'), /臉書不接受[\s\S]*臉書碼 100/);
+  await a.page.waitForSelector('#tbxConfirm[open]');
+  await a.page.click('#tbxCfYes');
+  await a.page.waitForFunction(() => /探測結果/.test(document.querySelector('#tbxCfTitle').textContent) && document.querySelector('#tbxConfirm').open);
+  assert.match(await a.page.textContent('#tbxCfMsg'), /臉書不接受[\s\S]*臉書碼 100/);
   assert.deepEqual(a.api.geo, [{ page: '111', postId: '111_2' }]);
-  await a.page.click('#cfNo');
+  await a.page.click('#tbxCfNo');
   assert.deepEqual(a.errors, []);
   await a.page.close();
   const b = await newPage('admin', { width: 1280, height: 900 }, { duty: ['111'], sched, me: { admin: false, perms: ['view', 'post', 'edit', 'delete'], name: '乙' } });
@@ -2023,17 +2023,17 @@ test('手機兩步驟：① 底部只有取消發文／下一步 → ② 摘要�
   // 空白：直接回列表，不跳提醒
   await page.click('#mCancel');
   assert.equal(await page.isHidden('#postDlg'), true);
-  assert.equal(await page.evaluate(() => document.getElementById('cfDlg').open), false);
+  assert.equal(await page.evaluate(() => !!document.getElementById('tbxConfirm')?.open), false);
   // 有內容：先問；繼續編輯＝留著
   await openNew(page); await page.waitForSelector('#postDlg:not([hidden])');
   await page.fill('#link', 'https://example.com/a'); await setTitle(page, '測試標題');
   await page.click('#mCancel');
-  await page.waitForFunction(() => document.getElementById('cfDlg').open);
-  assert.equal(await page.textContent('#cfYes'), '取消發文'); assert.equal(await page.textContent('#cfNo'), '繼續編輯');
-  const box = await page.$eval('#cfDlg', (d) => { const r = d.getBoundingClientRect(); return [r.left, r.right, innerWidth]; });
+  await page.waitForFunction(() => !!document.getElementById('tbxConfirm')?.open);
+  assert.equal(await page.textContent('#tbxCfYes'), '取消發文'); assert.equal(await page.textContent('#tbxCfNo'), '繼續編輯');
+  const box = await page.$eval('#tbxConfirm', (d) => { const r = d.getBoundingClientRect(); return [r.left, r.right, innerWidth]; });
   assert.ok(box[0] >= 0 && box[1] <= box[2], '提醒不超出畫面 ' + box);
   if (SHOT) await page.screenshot({ path: SHOT + '/fbpost-m-cancel.png' });
-  await page.click('#cfNo');
+  await page.click('#tbxCfNo');
   assert.equal(await page.inputValue('#title'), '測試標題');
   if (SHOT) await page.screenshot({ path: SHOT + '/fbpost-m-step1.png' });
   // ② 下一步
@@ -2052,8 +2052,8 @@ test('手機兩步驟：① 底部只有取消發文／下一步 → ② 摘要�
   await page.click('#mBack');
   assert.equal(await vis('#link'), true); assert.equal(await page.inputValue('#title'), '測試標題');
   // 有內容取消：確定＝清空回列表
-  await page.click('#mCancel'); await page.waitForFunction(() => document.getElementById('cfDlg').open);
-  await page.click('#cfYes');
+  await page.click('#mCancel'); await page.waitForFunction(() => !!document.getElementById('tbxConfirm')?.open);
+  await page.click('#tbxCfYes');
   assert.equal(await page.isHidden('#postDlg'), true);
   await openNew(page); await page.waitForSelector('#postDlg:not([hidden])');
   assert.equal(await page.inputValue('#title'), '', '已清空');
@@ -2299,7 +2299,7 @@ test('背景送出清單：失敗排最上面，再來是完成；完成只留�
     if (!(await page.isChecked(chip(pageId) + ' input').catch(() => false))) await page.click(chip(pageId) + ' .chip-l');
     const n = api.posts.length;
     await page.click('#sendBtn');
-    if (await page.waitForSelector('#cfDlg[open]', { timeout: 800 }).catch(() => null)) await page.click('#cfYes');   // 娛樂沒有文字 UTM 的提醒
+    if (await page.waitForSelector('#tbxConfirm[open]', { timeout: 800 }).catch(() => null)) await page.click('#tbxCfYes');   // 娛樂沒有文字 UTM 的提醒
     for (let i = 0; i < 100 && api.posts.length <= n; i++) await page.waitForTimeout(50);
     await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0');
   };
@@ -2359,7 +2359,7 @@ test('即時狀態：失敗分「貼文失敗」「留言失敗」，貼文尚�
   await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
   await page.click(chip(222) + ' .chip-l');
   await page.click('#sendBtn');
-  if (await page.waitForSelector('#cfDlg[open]', { timeout: 800 }).catch(() => null)) await page.click('#cfYes');
+  if (await page.waitForSelector('#tbxConfirm[open]', { timeout: 800 }).catch(() => null)) await page.click('#tbxCfYes');
   await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0' && document.getElementById('bgqBtn').dataset.done === '1');
   assert.match(await page.textContent('#bgqText'), /貼文失敗 1 則/);
   if (await page.isHidden('#bgqPop')) await page.click('#bgqBtn');

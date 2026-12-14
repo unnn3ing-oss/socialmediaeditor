@@ -9,6 +9,7 @@ import { initConnPill } from '../../ui/connpill.js';
 import { autoKind, rdText, rdTextQ, routeOf, titleFromSource } from './rules.js';
 import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
+import { rovingTabs } from '../../ui/tabs.js';
 import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt, failureTime } from './util.js';
 import * as fx from '../../ui/fx.js';
 import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy, uploadIgDraft, discardIgDraft, igJob, igJobs } from './ig.js';
@@ -50,6 +51,7 @@ function showTab(name) {
   document.dispatchEvent(new CustomEvent('fbvideo:tab', { detail: name }));
 }
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+rovingTabs($('tabs'), { panelPrefix: 'tab-' });   // ←→ 換分頁、面板關聯
 
 // ===== 啟動：權限同排程發布 =====
 // 骨架收掉：ok＝能用（顯示內容），否則顯示停用卡片
@@ -467,13 +469,13 @@ async function clearList() {
   let target, ok;
   if (sent.length && unsent.length) {
     target = sent;
-    ok = await confirmBox('清除已傳的影片？', `列表有 ${sent.length} 支已傳（已排程／發布）、${unsent.length} 支還沒傳。只清除已傳的 ${sent.length} 支，沒傳的會留著。`, '清除已傳');
+    ok = await confirmBox('清除已傳的影片？', `列表有 ${sent.length} 支已傳（已排程／發布）、${unsent.length} 支還沒傳。只清除已傳的 ${sent.length} 支，沒傳的會留著。`, '清除已傳', { danger: true });
   } else if (sent.length) {
     target = sent;
-    ok = await confirmBox('清除列表？', `會清除 ${sent.length} 支已傳（已排程／發布）的影片，不影響已發出的貼文。`, '清除列表');
+    ok = await confirmBox('清除列表？', `會清除 ${sent.length} 支已傳（已排程／發布）的影片，不影響已發出的貼文。`, '清除列表', { danger: true });
   } else {
     target = unsent;
-    ok = await confirmBox('清除列表？', `會移除 ${unsent.length} 支還沒傳的影片，未送出的內容不會發布，也不能復原。`, '全部清除');
+    ok = await confirmBox('清除列表？', `會移除 ${unsent.length} 支還沒傳的影片，未送出的內容不會發布，也不能復原。`, '全部清除', { danger: true });
   }
   if (!ok) return;
   const list = target.filter(clearable);
@@ -621,7 +623,7 @@ $('stopBtn').addEventListener('click', async () => {
   const list = S.videos.filter(canStopUpload);
   if (!list.length) return;
   const sentOnes = list.filter((v) => v.sent).length;
-  const ok = await confirmBox('停止上傳？', `會停止 ${list.length} 支影片的上傳${sentOnes ? `（其中 ${sentOnes} 支已按送出，停止後不會發布）` : ''}。影片與文字會留著，可以按「重新上傳」。`, '停止上傳');
+  const ok = await confirmBox('停止上傳？', `會停止 ${list.length} 支影片的上傳${sentOnes ? `（其中 ${sentOnes} 支已按送出，停止後不會發布）` : ''}。影片與文字會留著，可以按「重新上傳」。`, '停止上傳', { danger: true });
   if (!ok) return;
   const sb = $('stopBtn');
   fx.busy(sb, '停止中');
@@ -685,16 +687,19 @@ function updateFoot() {
   $('footMsg').textContent = parts.join('・');
   renderFoot();
 }
+// 送出失敗的原因常駐顯示（toast 幾秒就消失）；下次按送出才清掉
+function sendErr(text) { const e = $('sendErr'); e.textContent = text || ''; e.hidden = !text; }
 $('sendBtn').addEventListener('click', async () => {
+  sendErr('');
   const list = S.videos.filter((v) => v.checked && !v.sent);
   if (sending || !list.length || list.some((v) => v.dropping)) return;
   const forms = [];
   for (const v of list) {
     const label = `第 ${S.videos.indexOf(v) + 1} 支（${v.ed.titleText() || v.name}）`;
     const c = v.ed.collect();
-    if (c.error) { select(v); toast(label + '：' + c.error); return; }
+    if (c.error) { select(v); sendErr(label + '：' + c.error); toast(label + '：' + c.error); return; }
     const p = v.ed.pagesForSend();
-    if (p.error) { select(v); v.ed.openPicker({ focus: true, page: p.page }); toast(label + '：' + p.error); return; }
+    if (p.error) { select(v); v.ed.openPicker({ focus: true, page: p.page }); sendErr(label + '：' + p.error); toast(label + '：' + p.error); return; }
     if (companyIgBusy(v)) { select(v); toast(label + '：Instagram 還在上傳，完成後就能送出。'); return; }
     if (v.upload === 'stopped' || v.upload === 'error') { select(v); toast(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
     const fbPages = p.pages.filter((x) => !isIg(x.page));   // 只勾 Instagram 時 fbPages 空：不呼叫臉書，直接走 IG 流程
@@ -746,7 +751,7 @@ $('sendBtn').addEventListener('click', async () => {
   // 結果一次說清楚：幾支送出、幾支傳完後自動發布、哪幾支失敗
   const parts = [];
   if (okN) parts.push(`已送出 ${okN} 支` + (waitN ? `（其中 ${waitN} 支還在上傳，傳完會自動發布）` : ''));
-  if (fails.length) parts.push(`${fails.length} 支沒送出：${fails.join('；')}`);
+  if (fails.length) { parts.push(`${fails.length} 支沒送出：${fails.join('；')}`); sendErr(`${fails.length} 支沒送出：${fails.join('；')}`); }
   toast(parts.join('。') || '沒有送出任何影片', null, fails.length ? 12000 : 6000);
 });
 

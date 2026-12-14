@@ -62,7 +62,7 @@ test('工具內切換（轉換方式、輸出格式）不清空照片與尺寸',
   assert.equal(await frame.inputValue('#rsH'), '360');
   assert.equal(await frame.evaluate(() => window.Resize.state.photos.length), 2);
   // 「全部清除」才會清空
-  await frame.click('#rsResetBtn'); await frame.click('#confirmOkBtn');
+  await frame.click('#rsResetBtn'); await frame.click('#tbxCfYes');
   assert.equal(await frame.evaluate(() => window.Resize.state.photos.length), 0);
 });
 

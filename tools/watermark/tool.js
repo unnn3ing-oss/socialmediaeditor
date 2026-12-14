@@ -253,6 +253,8 @@ tb.init('watermark');
         rm.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
         rm.addEventListener('click', e => { e.stopPropagation(); removePhoto(p.id); });
         wrap.addEventListener('click', () => { st.cur = st.photos.findIndex(x => x.id === p.id); schedule(); });
+        wrap.tabIndex = 0; wrap.setAttribute('role', 'button'); wrap.setAttribute('aria-label', `選取第 ${i + 1} 張：${p.name}`);   // 鍵盤也能選縮圖
+        wrap.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === wrap) { e.preventDefault(); wrap.click(); } });
         wrap.append(c, badge, rm);
         thumbsEl.append(wrap);
       });
@@ -262,6 +264,7 @@ tb.init('watermark');
       const wrap = thumbsEl.children[i];
       if (!wrap) return;
       wrap.classList.toggle('active-thumb', i === st.cur);
+      wrap.setAttribute('aria-current', i === st.cur ? 'true' : 'false');
       wrap.classList.toggle('own-pos', !!p.pos);
       wrap.title = `#${i + 1} ${p.name}${p.pos ? '（位置單獨設定）' : ''}`;
       paintThumb(wrap.firstChild, p);

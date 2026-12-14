@@ -1,4 +1,5 @@
 // 影片發布：共用小工具（確認視窗、提示、時間格式）
+import { askConfirm } from '../../ui/confirm.js';
 export const $ = (id) => document.getElementById(id);
 export const errText = (e) => (e && e.message) || '失敗';
 const pad = (n) => String(n).padStart(2, '0');
@@ -29,16 +30,9 @@ export function toast(text, action = null, ms = 4000) {
   toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
-export function confirmBox(title, body, yes = '確定') {
-  return new Promise((res) => {
-    const d = $('cfDlg');
-    $('cfTitle').textContent = title; $('cfBody').textContent = body; $('cfYes').textContent = yes;
-    const done = (v) => { d.close(); res(v); };
-    $('cfYes').onclick = () => done(true);
-    $('cfNo').onclick = () => done(false);
-    d.addEventListener('cancel', () => res(false), { once: true });
-    d.showModal();
-  });
+// 確認框：全站共用的 ui/confirm.js；danger＝紅色確定鈕、預設焦點在「先不要」
+export function confirmBox(title, body, yes = '確定', opts = {}) {
+  return askConfirm({ title, message: body, okText: yes, cancelText: '返回', danger: !!opts.danger });
 }
 
 // 分段鈕：按鈕有 data-<key>；回傳 set(value)

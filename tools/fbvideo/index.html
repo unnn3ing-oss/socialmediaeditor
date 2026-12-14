@@ -131,6 +131,7 @@
         <p class="st-text" id="stText" role="status"></p>
       </div>
       <p class="hint" id="footMsg"></p>
+      <p class="send-err" id="sendErr" role="alert" hidden></p>
       <span class="grow"></span>
       <label class="rd-switch"><input type="checkbox" id="rdOn"><span class="track" aria-hidden="true"></span><span class="rd-lbl">排入 RD</span></label>
       <button type="button" class="btn btn-secondary" id="stopBtn" hidden>停止上傳</button>
@@ -233,14 +234,6 @@
 
 <div class="toast" id="toast" role="alert" hidden></div>
 
-<dialog class="dlg" id="cfDlg" aria-labelledby="cfTitle">
-  <h2 id="cfTitle"></h2>
-  <p id="cfBody"></p>
-  <div class="actions">
-    <button type="button" class="btn btn-secondary" id="cfNo">返回</button>
-    <button type="button" class="btn btn-primary" id="cfYes">確定</button>
-  </div>
-</dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

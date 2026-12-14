@@ -459,7 +459,11 @@ if (window.top !== window.self) {
       .then(function () { $('acOpen').disabled = $('acClose').disabled = $('acReasonSave').disabled = false; fxEnd(btn, $('acMsg'), done); });
   }
   $('acOpen').onclick = function () { acSet('company', '已開放', $('acOpen')); };
-  $('acClose').onclick = function () { acSet('admin', '已關閉', $('acClose')); };
+  $('acClose').onclick = async function () {
+    // 關閉＝全公司帳號的排程發布、影片發布、數據報表立刻被擋，先確認（預設焦點在「先不要」）
+    if (!(await askConfirm({ title: '關閉臉書工具？', message: '排程發布、影片發布、數據報表會立刻對所有公司帳號關閉，只有系統管理者與權限組勾了「關閉時仍可使用」的人還能用。', okText: '關閉', danger: true }))) return;
+    acSet('admin', '已關閉', $('acClose'));
+  };
   $('acReasonSave').onclick = function () { acSet(acMode || 'admin', '已儲存原因', $('acReasonSave')); };
 
   // ---- 粉專設定（/admin/fb/pages）----
@@ -565,16 +569,29 @@ if (window.top !== window.self) {
       meta.textContent = bits.join('．'); li.appendChild(meta);
       var row = document.createElement('div'); row.className = 'row';
       if (!x.active) {
-        var act = tpBtn('切換為使用中', function () { tpCall('POST', '/admin/fb/profiles/' + x.id + '/activate', null, '已切換到「' + x.name + '」。'); });
+        var act = tpBtn('切換為使用中', async function () {
+          if (!(await askConfirm({ title: '切換到「' + x.name + '」？', message: '排程發布與影片發布會改用這一組的權杖與粉專清單，全公司立刻生效。', okText: '切換' }))) return;
+          tpCall('POST', '/admin/fb/profiles/' + x.id + '/activate', null, '已切換到「' + x.name + '」。');
+        });
         act.disabled = !x.hasToken; if (!x.hasToken) act.title = '先在「臉書連線」驗證並儲存權杖';
         row.appendChild(act);
       }
       row.appendChild(tpBtn('設定這一組', function () { fbPick(x.id); var c = $('fbCard'); if (c.scrollIntoView) c.scrollIntoView({ block: 'start' }); }));
-      row.appendChild(tpBtn('重新命名', function () {
-        var n = window.prompt('新的組別名稱（最多 20 字）', x.name);
-        if (n === null) return;
-        tpCall('POST', '/admin/fb/profiles/' + x.id, { name: n }, '已改名。');
-      }));
+      var renameBtn = tpBtn('重新命名', function () {
+        // 列內輸入框取代原生 prompt：Enter 儲存、Esc 取消
+        if (h.querySelector('input')) return;
+        var inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = 20; inp.value = x.name; inp.setAttribute('aria-label', '新的組別名稱（最多 20 字）'); inp.autocomplete = 'off';
+        h.replaceChild(inp, nm); inp.focus(); inp.select();
+        renameBtn.textContent = '儲存名稱';
+        renameBtn.onclick = save;
+        inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); tpShow(tpData); } };
+        function save() {
+          var n = inp.value.trim();
+          if (!n) { say($('tpMsg'), '名稱不能空白。', 'err'); inp.focus(); return; }
+          tpCall('POST', '/admin/fb/profiles/' + x.id, { name: n }, '已改名。');
+        }
+      });
+      row.appendChild(renameBtn);
       if (!x.active) row.appendChild(tpBtn('刪除', async function () {
         if (!(await askConfirm({ title: '刪除組別「' + x.name + '」？', message: '這一組存的權杖與 App 密鑰會一起刪除，無法復原。', okText: '刪除組別', danger: true }))) return;
         tpCall('DELETE', '/admin/fb/profiles/' + x.id, null, '已刪除。');
@@ -2034,7 +2051,19 @@ if (window.top !== window.self) {
   $('auBtn').onclick = function () { fxStart($('auBtn'), '查詢中'); auPager.go(0).then(function () { fxEnd($('auBtn'), $('auMsg')); }); };
 
   // ---- 首頁儀表板（GET /admin/dash）：進到首頁查一次；「重新整理」帶 fresh=1 ----
-  var dashLoaded = false, dashSeq = 0;
+  var dashLoaded = false, dashSeq = 0, dashAtMs = 0, dashFail = false;
+  var DASH_STALE_MS = 10 * 60 * 1000;   // 超過 10 分鐘沒更新就標「資料過期」，不再顯示「沒有需要處理」
+  function dashStale() { return dashFail || (dashAtMs > 0 && Date.now() - dashAtMs > DASH_STALE_MS); }
+  function dashStaleSync() {
+    var s = dashStale(), at = $('dashAt');
+    if (dashAtMs) { var d = new Date(dashAtMs); at.textContent = (s ? '資料已過期・' : '') + '資料時間 ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+    at.classList.toggle('stale', s);
+    var ok = $('dashAllOk');
+    ok.textContent = s ? '資料可能已過期，無法確認目前有沒有需要處理的項目，請按「重新整理」。' : '目前沒有需要處理的項目。';
+    ok.classList.toggle('stale', s);
+    if (ok.dataset.need) ok.hidden = ok.dataset.need === '1' && !s;
+  }
+  setInterval(function () { if (dashAtMs) dashStaleSync(); }, 30000);
   var DASH_TABS = { adv: '功能開關', rec: '使用紀錄', conn: '連線與權杖', people: '人員與權限', post: '發文設定' };
   // 首頁方塊：便當盒／瀑布流切換與版面重排（只有首頁用，偏好依登入者存在自己的瀏覽器）
   var home = createHomeGrid({ grid: $('dashGrid'), tools: $('dashTools'), who: function () { return me ? String(me.id || me.name || '') : ''; } });
@@ -2046,10 +2075,10 @@ if (window.top !== window.self) {
     api('/admin/dash' + (fresh ? '?fresh=1' : '')).then(function (res) {
       if (seq !== dashSeq) return;
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error || ''); }
-      dashRender(res.data); say($('dashMsg'), '');
+      dashFail = false; dashRender(res.data); say($('dashMsg'), '');
     }).catch(function (e) {
       if (seq !== dashSeq) return;
-      dashLoaded = false;
+      dashLoaded = false; dashFail = true; dashStaleSync();
       say($('dashMsg'), '讀取失敗' + (e && e.message ? '：' + e.message : '') + '，請按「重新整理」再試一次。', 'err');
     }).then(function () {
       if (seq !== dashSeq) return;
@@ -2066,6 +2095,7 @@ if (window.top !== window.self) {
     var p = function (v) { return String(v).padStart(2, '0'); }, at = new Date(d.at);
     $('dashAt').textContent = '資料時間 ' + p(at.getHours()) + ':' + p(at.getMinutes());
     $('dashAt').title = fmtTime(d.at);
+    dashAtMs = d.at; dashStaleSync();
     var need = d.items.filter(function (x) { return x.level === 'bad'; }).concat(d.items.filter(function (x) { return x.level === 'warn'; }));
     var ul = $('dashList'); ul.textContent = '';
     need.forEach(function (x) {
@@ -2075,7 +2105,7 @@ if (window.top !== window.self) {
       b.appendChild(dot); b.appendChild(t); b.appendChild(go); b.onclick = dashGo(x.tab, x.key);
       li.appendChild(b); ul.appendChild(li);
     });
-    $('dashAllOk').hidden = !!need.length;
+    $('dashAllOk').dataset.need = need.length ? '1' : '0'; dashStaleSync();
     var grid = $('dashGrid'); grid.textContent = '';
     d.items.forEach(function (x) {
       var cell = document.createElement('div'), b = document.createElement('button'), nm = document.createElement('span'), dot = document.createElement('span'), tx = document.createElement('span');
@@ -2326,6 +2356,7 @@ if (window.top !== window.self) {
     if (id === 'people' && me && me.role === 'sys' && !msLoaded && token) { msLoaded = true; msLoad(); }
     if (id === 'conn' && !rdLoaded && token && can('rundown')) rdLoad();
     if (id === 'assets' && !assetsLoaded && token && can('assets')) { assetsLoaded = true; load(); }
+    if (id === 'home' && dashStale()) dashLoaded = false;   // 放太久或上次讀取失敗：切回首頁就重抓
     if (id === 'home' && !dashLoaded && token && me && me.dash && me.dash.length) dashLoad(false);
     if (id === 'adv' && !dcLoaded && token && can('dashcfg')) dcLoad();
     if (id === 'people' && !tvLoaded && token && can('toolvis')) tvLoad();
@@ -2333,6 +2364,32 @@ if (window.top !== window.self) {
     if (id === 'adv' && !labLoaded && token && can('labs')) labLoad();
   }
   function showHash() { var h = parseHash(); showTab(h.tab, false, h.sub); }
+
+  // ---- 未儲存提示：卡片裡的欄位改過、還沒收到「已儲存」就離開（重新整理、關分頁），瀏覽器會先問；卡片標題旁標「未儲存」----
+  //   查詢列、紀錄篩選、密碼欄、列內新增表單不算；後端回成功（訊息變綠）才清掉
+  var DIRTY_SKIP = { auCard: 1, lgCard: 1, gdLogCard: 1, listCard: 1, upCard: 1, fsCard: 1, usCard: 1, rdCard: 1, olCard: 1 };
+  var dirtyCards = {};
+  function dirtySet(card, on) {
+    if (!card || !card.id) return;
+    if (on) dirtyCards[card.id] = true; else delete dirtyCards[card.id];
+    var h = card.querySelector('h2'); if (!h) return;
+    var tag = h.querySelector('.dirty-tag');
+    if (on && !tag) { tag = document.createElement('span'); tag.className = 'tag warn dirty-tag'; tag.textContent = '未儲存'; h.appendChild(document.createTextNode(' ')); h.appendChild(tag); }
+    else if (!on && tag) tag.remove();
+  }
+  function dirtyOnEdit(e) {
+    var t = e.target, card = t && t.closest ? t.closest('section.card[data-card]') : null;
+    if (!card || DIRTY_SKIP[card.id] || t.type === 'password' || t.type === 'search' || t.closest('form') || t.hasAttribute('data-nodirty')) return;
+    dirtySet(card, true);
+  }
+  document.addEventListener('input', dirtyOnEdit); document.addEventListener('change', dirtyOnEdit);
+  new MutationObserver(function (list) {
+    list.forEach(function (m) {
+      var t = m.target;
+      if (t.classList && t.classList.contains('msg') && t.classList.contains('good')) dirtySet(t.closest('section.card'), false);
+    });
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+  window.addEventListener('beforeunload', function (e) { if (Object.keys(dirtyCards).length) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---- 電腦版：左側分類手風琴。目前分類一直展開；游標停 150ms（或鍵盤聚焦）展開其他分類，把下面往下推。
   //      游標還在左側時展開過的都不收（收合會讓下方往上縮、游標底下換人）；離開左側才收回只剩目前分類 ----

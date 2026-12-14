@@ -4,6 +4,7 @@
 //   targets.js 粉專膠囊＋timepop.js 排程時間、rd.js 排入 RD、send.js 送出；time.js、slug.js、rules.js 是純規則，util.js 共用小工具
 // 工具內切換一律用 hidden，不重建畫面。
 import { tb } from '../../sdk/toolbox.js';
+import { rovingTabs } from '../../ui/tabs.js';
 import { $, errText, confirmBox, say } from './util.js';
 import * as fx from '../../ui/fx.js';
 import { createManage } from './manage.js';
@@ -35,6 +36,7 @@ function showTab(name) {
 $('tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab);
 });
+rovingTabs($('tabs'), { panelPrefix: 'tab-' });   // ←→ 換分頁、面板關聯
 
 // 啟動：有公司憑證才問 /fb/pages；開放／關閉由後端決定（管理頁切換，關閉＝只有管理員密碼能用），403 就維持停用並顯示關閉原因
 // 骨架收掉：ok＝能用（顯示列表），否則顯示停用卡片

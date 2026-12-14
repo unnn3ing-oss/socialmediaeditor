@@ -1,4 +1,5 @@
 // 排程發布：各模組共用的小工具（時間格式、錯誤文字、確認對話、留言狀態文字）
+import { askConfirm } from '../../ui/confirm.js';
 export const $ = (id) => document.getElementById(id);
 export const MIN_S = 10 * 60, MAX_S = 30 * 24 * 3600;   // 排程：10 分鐘～30 天
 
@@ -27,18 +28,9 @@ export const commentState = (c) => {
 export function say(id, text, bad) { $(id).textContent = text; $(id).classList.toggle('bad', !!bad); }
 
 // opts：{ yes, no, danger }＝按鈕文字（預設 確定／返回）與「確定」用紅色
+// 確認框：全站共用的 ui/confirm.js（Esc／點背景＝取消；danger＝紅色確定鈕、預設焦點在「先不要」）
 export function confirmBox(title, body, opts = {}) {
-  return new Promise((res) => {
-    const d = $('cfDlg');
-    $('cfTitle').textContent = title; $('cfBody').textContent = body; $('cfBody').classList.toggle('pre', !!opts.pre);
-    $('cfYes').textContent = opts.yes || '確定'; $('cfNo').textContent = opts.no || '返回';
-    $('cfYes').classList.toggle('btn-danger', !!opts.danger); $('cfYes').classList.toggle('btn-primary', !opts.danger);
-    const done = (v) => { d.close(); res(v); };
-    $('cfYes').onclick = () => done(true);
-    $('cfNo').onclick = () => done(false);
-    d.addEventListener('cancel', () => res(false), { once: true });
-    d.showModal();
-  });
+  return askConfirm({ title, message: body, okText: opts.yes || '確定', cancelText: opts.no || '返回', danger: !!opts.danger });
 }
 
 // 分段切換鈕（隱藏切換用）：buttons 有 data-<key>；回傳 set(value)

@@ -58,7 +58,7 @@ test('工具內切換（等分／自由框、調整框／調整照片）不清�
   await frame.click('#cgRows button[data-n="2"]');
   assert.equal(await filled(frame), 2);
   // 「全部清除」才會清空
-  await frame.click('#cgResetBtn'); await frame.click('#confirmOkBtn');
+  await frame.click('#cgResetBtn'); await frame.click('#tbxCfYes');
   assert.equal(await filled(frame), 0);
 });
 

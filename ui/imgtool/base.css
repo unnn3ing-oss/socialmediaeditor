@@ -52,7 +52,7 @@ button:hover:not(:disabled) { border-color: var(--accent); }
 button.primary { background: var(--accent); border: none; color: #fff; font-weight: 500; box-shadow: var(--shadow-btn); }
 button.primary:hover:not(:disabled) { background: var(--accent-dark); }
 button:disabled { opacity: .5; cursor: not-allowed; }
-button:focus-visible, input:focus-visible, .dropzone:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, .dropzone:focus-visible, .wm-thumb:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .dropzone {
   border-radius: var(--radius-control); border: 2px dashed var(--line-strong); background: var(--fill);

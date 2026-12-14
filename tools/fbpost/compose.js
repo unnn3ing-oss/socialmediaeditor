@@ -570,7 +570,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
 
   document.addEventListener('paste', (e) => {
     if ($('postDlg').hidden) return;
-    if ($('cfDlg').open) return;
+    if (document.querySelector('#tbxConfirm[open]')) return;
     const cd = e.clipboardData;
     if (![...(cd?.files || [])].some((f) => /^image\//.test(f.type))) return;   // 不是圖片：照常貼文字
     // 從 Excel／Word 複製會同時帶文字和圖片：貼在文字欄位時照常貼文字

@@ -25,12 +25,21 @@ document.getElementById('extVer2').textContent = VER;
   function show(name) {
     for (const [k, [tab, pane]] of Object.entries(tabs)) {
       tab.setAttribute('aria-selected', String(k === name));
+      tab.tabIndex = k === name ? 0 : -1;   // 目前分頁才在 Tab 順序內，其餘用方向鍵
       pane.hidden = k !== name;
     }
     if (name === 'ytdl' && !ytdlFrame.src) ytdlFrame.src = YTDL_PANEL; // 第一次切過來才載入，之後只隱藏不重建
     try { localStorage.setItem('tbx-sp-tab', name); } catch (e) { /* 存不了就算了 */ }
   }
   for (const [k, [tab]] of Object.entries(tabs)) tab.addEventListener('click', () => show(k));
+  // ←→／Home／End 換分頁（WAI-ARIA tabs 慣例）
+  const order = Object.keys(tabs);
+  for (const [k, [tab]] of Object.entries(tabs)) tab.addEventListener('keydown', (e) => {
+    const i = order.indexOf(k);
+    const j = e.key === 'ArrowRight' ? (i + 1) % order.length : e.key === 'ArrowLeft' ? (i - 1 + order.length) % order.length : e.key === 'Home' ? 0 : e.key === 'End' ? order.length - 1 : -1;
+    if (j < 0) return;
+    e.preventDefault(); show(order[j]); tabs[order[j]][0].focus();
+  });
   let saved = 'post';
   try { const v = localStorage.getItem('tbx-sp-tab'); saved = Object.hasOwn(tabs, v || '') ? v : 'post'; } catch (e) { /* 預設發文 */ }
   show(saved);

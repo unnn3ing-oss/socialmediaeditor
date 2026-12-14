@@ -128,7 +128,7 @@ export function createWide() {
   $('wideShade').addEventListener('click', closeDrawers);
   document.addEventListener('keydown', (e) => {
     // 排程時間小視窗、確認對話開著時由它們自己處理 Esc
-    if (e.key !== 'Escape' || e.defaultPrevented || !drawer || !$('timePop').hidden || !$('tpMenu').hidden || !$('bgqPop').hidden || $('cfDlg').open || $('dutyDlg').open) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || !drawer || !$('timePop').hidden || !$('tpMenu').hidden || !$('bgqPop').hidden || document.querySelector('#tbxConfirm[open]') || $('dutyDlg').open) return;
     e.preventDefault(); const was = drawer; closeDrawers(); $(was === 'l' ? 'railL' : 'railR').focus();
   });
   for (const mq of [mqWide, mqFull, mqB]) mq.addEventListener('change', apply);

@@ -66,7 +66,7 @@ test('沒密碼：輸出格式、位置切換不清空照片與 Logo', async () 
   await frame.click('#wmFormat button[data-fmt="auto"]');
   assert.equal(await photos(frame), 1);
   assert.equal(await frame.evaluate(() => !!window.Watermark.state.custom), true);
-  await frame.click('#wmResetBtn'); await frame.click('#confirmOkBtn');
+  await frame.click('#wmResetBtn'); await frame.click('#tbxCfYes');
   assert.equal(await photos(frame), 0);
 });
 

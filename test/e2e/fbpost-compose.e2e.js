@@ -106,8 +106,8 @@ test('已有內容時帶入先確認，按返回不覆蓋', async () => {
   await setTitle(frame, '我自己打的標題');
   await frame.fill('#link', 'https://news.tvbs.com.tw/politics/1');
   await frame.press('#link', 'Enter');
-  await frame.waitForSelector('#cfDlg[open]');
-  await frame.click('#cfNo');
+  await frame.waitForSelector('#tbxConfirm[open]');
+  await frame.click('#tbxCfNo');
   await frame.waitForFunction(() => /已取消帶入/.test(document.getElementById('pullHint').textContent));
   assert.equal(await frame.inputValue('#title'), '我自己打的標題');
   await page.close();
@@ -367,8 +367,8 @@ test('貼上網址只帶入一次；帶入中換網址，讀完會接著帶入�
   await frame.fill('#link', 'https://news.tvbs.com.tw/slow/4000001');   // 讀很久
   await page.waitForTimeout(900);
   await frame.fill('#link', 'https://news.tvbs.com.tw/politics/4000002'); // 讀取中換網址
-  await frame.waitForSelector('#cfDlg[open]', { timeout: 6000 });         // 已有內容 → 問要不要覆蓋
-  await frame.click('#cfYes');
+  await frame.waitForSelector('#tbxConfirm[open]', { timeout: 6000 });         // 已有內容 → 問要不要覆蓋
+  await frame.click('#tbxCfYes');
   for (let i = 0; i < 40 && !articles.includes('https://news.tvbs.com.tw/politics/4000002'); i++) await page.waitForTimeout(100);
   assert.ok(articles.includes('https://news.tvbs.com.tw/politics/4000002'), '新網址有帶入：' + articles.join(','));
   await page.close();
@@ -402,8 +402,8 @@ test('預覽上編輯標題時帶入：編輯框收起，標題是文章標題',
   await frame.dblclick('#cv');
   await frame.waitForSelector('#cvWrap .cv-title:not([hidden])');
   await frame.evaluate(() => { const el = document.getElementById('link'); el.value = 'https://news.tvbs.com.tw/life/4000003'; el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
-  await frame.waitForSelector('#cfDlg[open]');
-  await frame.click('#cfYes');
+  await frame.waitForSelector('#tbxConfirm[open]');
+  await frame.click('#tbxCfYes');
   await frame.waitForFunction(() => /已帶入/.test(document.getElementById('pullHint').textContent));
   assert.equal(await frame.isHidden('#cvWrap .cv-title'), true);
   assert.equal((await frame.inputValue('#title')).replace(/\n/g, ''), TITLE.replace(/\s/g, ''));
@@ -715,7 +715,7 @@ test('隨機背景：照管理頁「列入隨機」（rnd）挑；舊後端沒�
     await frame.click('#modeSeg [data-mode=text]');
     const pick = async (r) => {
       await frame.evaluate((v) => { Math.random = () => v; }, r);
-      await frame.click('#clearBtn'); await frame.waitForSelector('#cfDlg[open]'); await frame.click('#cfYes');
+      await frame.click('#clearBtn'); await frame.waitForSelector('#tbxConfirm[open]'); await frame.click('#tbxCfYes');
       return frame.textContent('#bgName');
     };
     assert.equal(await pick(0), '紅→藍漸層');
@@ -726,7 +726,7 @@ test('隨機背景：照管理頁「列入隨機」（rnd）挑；舊後端沒�
   const { page, frame } = await openFb();
   await frame.click('#modeSeg [data-mode=text]');
   await frame.evaluate(() => { Math.random = () => 0.999; });
-  await frame.click('#clearBtn'); await frame.waitForSelector('#cfDlg[open]'); await frame.click('#cfYes');
+  await frame.click('#clearBtn'); await frame.waitForSelector('#tbxConfirm[open]'); await frame.click('#tbxCfYes');
   assert.equal(await frame.textContent('#bgName'), '紅→藍漸層');
   await page.close();
 });

@@ -635,12 +635,7 @@ body.no-scroll { overflow: hidden; }
 .btn-danger { background: #d92d20; border-color: #d92d20; color: #fff; }
 .btn-danger:hover { background: #b42318; border-color: #b42318; }
 .m-sum, .m-lbl, .m-row, .m-back { display: none; }
-#cfDlg { width: min(340px, calc(100vw - 32px)); max-width: calc(100vw - 32px); box-sizing: border-box; }
-#cfDlg .actions .btn { min-width: 0; }
-#cfBody.pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; line-height: 1.5; max-height: 50vh; overflow: auto; text-align: left; }
-#cfDlg:has(#cfBody.pre) { width: min(560px, calc(100vw - 32px)); }
 @media (max-width: 820px) {
-  #cfDlg .actions { display: grid; grid-template-columns: 1fr 1fr; }
   html:not(.is-side) .post-foot { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-tight); }
   /* ① 編輯：底部只有「取消發文／下一步」 */
   html:not(.is-side) .post:not(.step2) .post-foot > :not(.m-row) { display: none; }

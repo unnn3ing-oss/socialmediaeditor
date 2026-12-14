@@ -53,7 +53,8 @@ function usageNow() {
   return { ...USAGE, app: { ...USAGE.app, at: n - 3 * 60000 }, pages: USAGE.pages.map((p, i) => ({ ...p, at: n - (i + 1) * 60000 })) };
 }
 // 首頁儀表板替身
-const DASH = { fresh: [], cfgSaved: null };
+let DASH_ITEMS_SAVED = null;
+const DASH = { fresh: [], cfgSaved: null, at: null };
 const DASH_ITEMS = [
   { key: 'access', name: '排程發布', level: 'info', text: '關閉中（只有管理員可用）', tab: 'adv' },
   { key: 'fbtoken', name: '臉書權杖', level: 'warn', text: '9 天後到期', tab: 'conn' },
@@ -69,7 +70,7 @@ const SR_OPTIONS = [{ id: 'pattern', name: '圖片套版' }, { id: 'linepush', n
 const IL = { appId: '', posts: [], accounts: [{ id: '17841424759427268', username: 'tvbs_wealth', short: 'tvbs_wealth', show: true, order: 0, expires: Date.now() + 50 * 86400000, broken: false }] };
 const TH = { appId: '', posts: [], accounts: [{ id: '999', username: 'tbxnews', short: 'tbxnews', utm: '', show: true, order: 0, expires: Date.now() + 50 * 86400000, broken: false }, { id: '888', username: 'tbxent', short: 'tbxent', utm: '', show: true, order: 1, expires: Date.now() + 50 * 86400000, broken: false }] };
 const DATA = {
-  'GET /admin/dash': (b, u) => { DASH.fresh.push(u.searchParams.get('fresh')); return { at: Date.UTC(2026, 10, 23, 6, 32), items: DASH_ITEMS }; },
+  'GET /admin/dash': (b, u) => { DASH.fresh.push(u.searchParams.get('fresh')); return { at: DASH.at ?? Date.now(), items: DASH_ITEMS }; },
   'GET /admin/dash/config': () => ({ items: ['access', 'fbtoken', 'logs'], all: [{ key: 'access', name: '排程發布' }, { key: 'fbtoken', name: '臉書權杖' }, { key: 'logs', name: '未處理錯誤' }, { key: 'online', name: '目前在線' }] }),
   'POST /admin/dash/config': (b) => { DASH.cfgSaved = b; return b; },
   'GET /admin/site/vis': () => ({ on: TV.on, hide: TV.hide }),
@@ -733,6 +734,11 @@ test('排程發布開放／關閉：讀取狀態與原因、關閉帶原因、�
   assert.equal(await page.inputValue('#acReason'), '臉書權杖更換中', '開放後原因保留');
   await page.fill('#acReason', '');
   await page.click('#acClose');
+  await page.waitForSelector('#tbxConfirm[open]');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tbxCfNo', '預設焦點在「先不要」');
+  await page.click('#tbxCfNo');
+  assert.equal(AC.mode, 'company', '按「先不要」不會關閉');
+  await page.click('#acClose'); await page.click('#tbxCfYes');
   await page.waitForFunction(() => document.getElementById('acMsg').textContent === '已關閉');
   assert.deepEqual(AC, { mode: 'admin', reason: '' });
   assert.ok(calls.some((c) => c.key === 'POST /admin/fb/access' && c.auth === 'Bearer T'));
@@ -962,6 +968,7 @@ test('權杖組別：列出、新增後設定中的組別換成新組（API 帶 
   assert.ok(urls.some((u) => u.endsWith('/admin/fb/status?p=pabcdef12')) && urls.some((u) => u.endsWith('/admin/fb/app?p=pabcdef12')), urls.join(' '));
   await show(page, 'tpCard');
   await page.click('#tpList li:nth-child(2) button:has-text("切換為使用中")');
+  await page.waitForSelector('#tbxConfirm[open]'); await page.click('#tbxCfYes');
   await page.waitForFunction(() => /已切換到「鈞評測試」/.test(document.querySelector('#tpMsg').textContent));
   assert.match(await page.textContent('#tpList li.on'), /鈞評測試/);
   if (SHOT) await page.locator('#tpCard').screenshot({ path: path.join(SHOT, 'admin-tp-switched.png') });
@@ -1776,4 +1783,28 @@ test('分類重整：卡片在新分類；舊網址（#adv/fbconn、#post/linepu
   await page.evaluate(() => { location.hash = '#post/linepush'; });
   await page.waitForSelector('#lpCard:not(.sub-off)');
   assert.ok(page.url().endsWith('#adv/linepush'), 'LINE 推播搬到功能開關：' + page.url());
+});
+
+test('後台防呆：欄位改過沒儲存標「未儲存」並在離開前詢問；首頁資料超過 10 分鐘標過期、不再顯示沒有需要處理', async () => {
+  DASH.fresh = []; DASH.at = Date.now() - 11 * 60 * 1000;
+  const me = { ...SYS, cards: ALL_CARDS, dash: ['access'] };
+  DASH_ITEMS_SAVED = DASH_ITEMS.splice(0, DASH_ITEMS.length, { key: 'access', name: '排程發布', level: 'ok', text: '開放中', tab: 'adv' });
+  try {
+    const { page } = await open({ width: 1280, height: 860 }, '', { token: 'F9', me });
+    await page.waitForSelector('#dashGrid .dash-cell');
+    assert.match(await page.textContent('#dashAt'), /資料已過期/);
+    assert.equal(await page.isVisible('#dashAllOk'), true);
+    assert.match(await page.textContent('#dashAllOk'), /無法確認/);
+    DASH.at = null;
+    await page.click('#dashRefresh');
+    await page.waitForFunction(() => !/資料已過期/.test(document.getElementById('dashAt').textContent));
+    assert.match(await page.textContent('#dashAllOk'), /目前沒有需要處理/);
+  } finally { DASH_ITEMS.splice(0, DASH_ITEMS.length, ...DASH_ITEMS_SAVED); }
+  const { page, calls } = await open({ width: 1280, height: 860 }, '#adv/access');
+  await login(page);
+  await page.waitForSelector('#acState');
+  await page.fill('#acReason', '改到一半');
+  assert.equal(await page.isVisible('#acCard .dirty-tag'), true, '改過欄位標未儲存');
+  const prevented = await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+  assert.equal(prevented, true, '離開前會詢問');
 });

@@ -38,4 +38,4 @@ export function askConfirm({ title = '確定嗎？', message = '', okText = '確
   (danger ? no : yes).focus();
   return new Promise((res) => { resolver = res; });
 }
-window.tbxConfirm = askConfirm;
+if (typeof window !== 'undefined') window.tbxConfirm = askConfirm;   // Node 單元測試 import 到 util 時沒有 window
