@@ -4,7 +4,7 @@
 
 ## 目前進度
 
-- **2026-12-14 追加：排程發布左欄「2359 Reels 清單」（後端有改要重新部署；Apps Script 要重貼 `rundown.gs` 並在 doPost 加 q2359 那行；外掛不動不升版）**：左欄 RD 狀態拿掉「已排／未排程／最近空檔」三塊（空檔數仍在左欄頁籤徽章），底部新增清單，讀試算表藍色粗體「2359」標記（今天欄右邊第 3～10 欄）下的 reels 格，顯示現在前後 2 小時、由早到晚、已填（綠粗體）與空位（reels/）。`POST /rundown/q2359`（post／vpost，快取 60 秒，fresh 略過）→ Apps Script `action:'q2359'`；`tools/fbpost/rdboard.js`＋`rdgrid.js pickQ2359`。測試：rdslot 21、fb-rundown 19、fbpost-rdgrid 12、fbpost-wide e2e 9。未驗證：真實試算表讀取。
+- **2026-12-14 追加：排程發布左欄「2359 Reels 清單」（後端有改要重新部署；Apps Script 要重貼 `rundown.gs` 並在 doPost 加 q2359 那行；外掛不動不升版）**：左欄 RD 狀態拿掉「已排／未排程／最近空檔」三塊（空檔數仍在左欄頁籤徽章），底部新增「2359／網新 清單」，讀試算表藍色粗體「2359」與「網新已上傳」標記欄下**已填 SLUG** 的格子（預留格不列），顯示現在前後 2 小時、由早到晚，捲軸隱藏、最高 30%。`POST /rundown/q2359`（post／vpost，快取 60 秒，fresh 略過）→ Apps Script `action:'q2359'`；`tools/fbpost/rdboard.js`＋`rdgrid.js pickQ2359`。測試：rdslot 22、fb-rundown 19、fbpost-rdgrid 12、fbpost-wide e2e 9。未驗證：真實試算表讀取。
 - **2026-12-14 本輪（尚未併入 main；後端有改要重新部署，網站有改，外掛不動不升版；Apps Script 要整份重貼 `rundown.gs` 並重新部署）**
   - **後台進階設定**：高風險設定（改動影響所有人／會讓功能失效／最高層級）全部集中到「進階設定」（原「功能開關」）：臉書工具開關、權限組、自行註冊、未登入隱藏工具、留言守門設定、粉專設定、Threads 帳號、權杖組別、臉書／Threads／Instagram／GA4 連線、Webhook、Rundown 連線；一般功能（LINE 推播、趨勢設定、首頁顯示項目、實驗功能）為第 2 組。頁首固定提示「改動會影響所有人」。「連線與權杖」改名「連線狀態」（只剩粉專連線狀態、速率限制）；發文設定剩活動留言、警語、文字背景、影片設定；人員與權限剩授權名單、目前在線、發送通知；留言管理剩紀錄。舊網址（`#conn/…`、`#people/groups` 等）經 `MOVED` 轉過去，`#post/threads` → `#adv/thacct`。依使用者確認：Rundown 連線、粉專設定、Threads 帳號移進進階，授權名單留在人員。admin e2e 58／59（1 項既有：趨勢設定）。
   - **排程發布右側欄**：移除「草稿」分頁與 `/fb/drafts`（讀不到未發布貼文）；已排程／已發佈列表快照共用由 60 秒放寬到 5 分鐘，按「刷新」若 20 秒內有人讀過直接給快照（降低臉書 App 呼叫量；自己發文、改時間、取消、刪除仍清快照）。fbpost e2e 102／102。

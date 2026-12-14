@@ -1,7 +1,7 @@
 import { articleId, slugOf, rdText, rdNeedsId } from './slug.js';
 // 寬版左欄「RD 狀態」：讀 RD 某天某粉專區段，每 5 分鐘一列，空檔留空列（2026-12-04）
 // 資料：POST /rundown/day → { rows:[{t,text}], range:{from,to} }；規則在 rdgrid.js（純函式）
-// 底部「2359 Reels 清單」：POST /rundown/q2359 → { blocks:[{t,items:[{text,free}]}] }，pickQ2359 挑現在前後 2 小時
+// 底部「2359／網新 清單」：POST /rundown/q2359 → { blocks:[{t,items:[{text,free}]}] }，pickQ2359 挑現在前後 2 小時
 // 讀取時機：打開、切粉專／日期、按「重新讀取」（fresh）、每 5 分鐘、送出寫 RD 後（fbpost:rd-written）
 import { $ } from './util.js';
 import { dateStr, check } from './time.js';
@@ -42,9 +42,9 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   list.setAttribute('role', 'region');
   list.setAttribute('aria-label', 'RD 時間區塊');
   list.setAttribute('aria-live', 'polite');
-  // 2359 Reels 清單（左欄底部）：試算表藍色粗體「2359」標記下的 reels 格，現在前後 2 小時
-  const q = el('section', 'rdq'); q.setAttribute('aria-label', '2359 Reels 清單');
-  const qHead = el('div', 'rdq-h'), qTitle = el('h3', '', '2359 Reels 清單'), qCount = el('span', 'rdq-n');
+  // 2359／網新 清單（左欄底部）：試算表藍色粗體「2359」、「網新已上傳」標記下已填 SLUG 的格子，現在前後 2 小時
+  const q = el('section', 'rdq'); q.setAttribute('aria-label', '2359／網新 清單');
+  const qHead = el('div', 'rdq-h'), qTitle = el('h3', '', '2359／網新 清單'), qCount = el('span', 'rdq-n');
   qHead.append(qTitle, qCount);
   const qBody = el('div', 'rdq-body'); qBody.setAttribute('aria-live', 'polite');
   q.append(qHead, qBody);
@@ -201,17 +201,16 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
     }
     if (!st.q) { qCount.textContent = ''; msgBox('讀取中…'); return; }
     const now = new Date(), nowMin = st.day === today() ? now.getHours() * 60 + now.getMinutes() : null;
-    const { groups, free } = pickQ2359(st.q, nowMin);
-    qCount.textContent = groups.length ? `${free} 個空位` : '';
-    if (!groups.length) { msgBox(nowMin == null ? '這天沒有找到藍色粗體「2359」標記。' : '現在前後 2 小時內，沒有找到藍色粗體「2359」標記。'); return; }
+    const { groups, count } = pickQ2359(st.q, nowMin);
+    qCount.textContent = count ? `${count} 則` : '';
+    if (!groups.length) { msgBox(nowMin == null ? '這天沒有已填入的 2359／網新影片。' : '現在前後 2 小時內，沒有已填入的 2359／網新影片。'); return; }
     for (const g of groups) {
       const h = el('div', 'rdq-grp' + (g.state === 'now' ? ' cur' : ''));
       h.append(el('span', '', `${g.t}–${g.t.slice(0, 2)}:59`), el('span', 'rdq-state', g.state === 'now' ? '● 現在' : g.state === 'next' ? '之後' : g.state === 'past' ? '已過' : ''));
       qBody.append(h);
-      if (!g.items.length) qBody.append(el('p', 'rdq-msg', '標記下沒有格子'));
       g.items.forEach((it, i) => {
-        const r = el('div', 'rdq-it' + (it.free ? ' empty' : ''));
-        r.append(el('span', 'rdq-no', '#' + (i + 1)), el('span', 'rdq-tx', it.free ? '空位（' + it.text + '）' : it.text));
+        const r = el('div', 'rdq-it');
+        r.append(el('span', 'rdq-no', '#' + (i + 1)), el('span', 'rdq-tx', it.text));
         r.title = it.text;
         qBody.append(r);
       });

@@ -101,15 +101,15 @@ test('每小時 count 只算有稿的則數；壞資料列略過', async () => {
   assert.equal(g.total, 2);
 });
 
-// 2359 Reels 清單：現在前後 2 小時、由早到晚、標出現在／之後／已過
-test('pickQ2359：挑現在前後 2 小時的區塊，依時間排序並標狀態、算空位', async () => {
+// 2359／網新 清單：現在前後 2 小時、由早到晚、標出現在／之後／已過
+test('pickQ2359：挑現在前後 2 小時的區塊，依時間排序並標狀態、算則數；沒有內容的區塊不列', async () => {
   const { pickQ2359 } = await load();
-  const B = (t, ...items) => ({ t, items: items.map((x) => ({ text: x, free: /^reels\/$/i.test(x) })) });
-  const blocks = [B('22:00', 'Reels/c'), B('18:00', 'Reels/a'), B('20:00', 'Reels/b', 'reels/'), B('19:00', 'reels/', 'reels/'), B('15:00', 'reels/')];
+  const B = (t, ...items) => ({ t, items: items.map((text) => ({ text })) });
+  const blocks = [B('22:00', 'Reels/c'), B('18:00', 'Reels/a'), B('20:00', 'Reels/b', '網新/d'), B('19:00'), B('15:00', 'Reels/e')];
   const r = pickQ2359(blocks, 20 * 60 + 12);
-  assert.deepEqual(r.groups.map((g) => [g.t, g.state]), [['18:00', 'past'], ['19:00', 'past'], ['20:00', 'now'], ['22:00', 'next']], '15:00 超過 2 小時不列；排序由早到晚');
-  assert.equal(r.free, 3);
-  assert.equal(pickQ2359(blocks, null).groups.length, 5, '非今天：全列、不標狀態');
+  assert.deepEqual(r.groups.map((g) => [g.t, g.state]), [['18:00', 'past'], ['20:00', 'now'], ['22:00', 'next']], '15:00 超過 2 小時、19:00 沒內容都不列；排序由早到晚');
+  assert.equal(r.count, 4);
+  assert.equal(pickQ2359(blocks, null).groups.length, 4, '非今天：全列（仍略過沒內容的）、不標狀態');
   assert.equal(pickQ2359(blocks, null).groups[0].state, '');
-  assert.deepEqual(pickQ2359(null, 100), { groups: [], free: 0 });
+  assert.deepEqual(pickQ2359(null, 100), { groups: [], count: 0 });
 });

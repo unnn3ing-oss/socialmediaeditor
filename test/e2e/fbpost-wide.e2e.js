@@ -254,30 +254,31 @@ test('左欄 RD：Apps Script 補丁還沒貼 → 顯示設定提示，其他照
   assert.match(await page.textContent('#rdBoardBody .rdb-err'), /RD 讀取尚未設定/);
   assert.equal(await page.$$eval('#listCard .rd-mark', (a) => a.length), 0, '讀不到不顯示對帳');
   await page.waitForSelector('#rdBoardBody .rdq-msg.err');
-  assert.match(await page.textContent('#rdBoardBody .rdq'), /2359 清單尚未啟用/, '2359 清單也顯示啟用提示、沒有重試鈕');
+  assert.match(await page.textContent('#rdBoardBody .rdq'), /2359 清單尚未啟用/, '清單也顯示啟用提示、沒有重試鈕');
   assert.equal(await page.locator('#rdBoardBody .rdq-retry').count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-test('左欄 2359 Reels 清單：現在前後 2 小時、由早到晚、已填與空位、空位數', async () => {
+test('左欄 2359／網新 清單：只列已填 SLUG、現在前後 2 小時、由早到晚、不顯示捲軸', async () => {
   const qCalls = [];
   const { page, errors } = await open({ width: 1920, height: 1000 }, {
     clock: '2026-12-04T20:12:00', qCalls,
     rd: { rows: [{ t: '20:00', text: '4120001/圖文/甲' }], range: { from: '20:00', to: '20:59' } },
-    q: [{ t: '22:00', items: [{ text: 'Reels/加班日常', free: false }] }, { t: '18:00', items: [{ text: 'Reels/颱風假', free: false }, { text: 'reels/', free: true }] }, { t: '20:00', items: [{ text: 'Reels/跨年', free: false }, { text: 'reels/', free: true }] }, { t: '15:00', items: [{ text: 'reels/', free: true }] }]
+    q: [{ t: '22:00', items: [{ text: 'Reels/加班日常' }] }, { t: '18:00', items: [{ text: 'Reels/颱風假' }, { text: '網新/長片' }] }, { t: '20:00', items: [{ text: 'Reels/跨年' }] }, { t: '15:00', items: [{ text: 'Reels/太早' }] }]
   });
   await waitPost(page);
   await page.waitForSelector('#rdBoardBody .rdq-it');
   assert.deepEqual(qCalls[0], { date: '2026-12-04', page: 'news' });
   assert.deepEqual(await page.$$eval('#rdBoardBody .rdq-grp', (a) => a.map((x) => x.textContent)), ['18:00–18:59已過', '20:00–20:59● 現在', '22:00–22:59之後'], '15:00 超過 2 小時不列');
-  assert.deepEqual(await page.$$eval('#rdBoardBody .rdq-tx', (a) => a.map((x) => x.textContent)), ['Reels/颱風假', '空位（reels/）', 'Reels/跨年', '空位（reels/）', 'Reels/加班日常']);
-  assert.equal(await page.textContent('#rdBoardBody .rdq-n'), '2 個空位');
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-q2359.png') });
+  assert.deepEqual(await page.$$eval('#rdBoardBody .rdq-tx', (a) => a.map((x) => x.textContent)), ['Reels/颱風假', '網新/長片', 'Reels/跨年', 'Reels/加班日常']);
+  assert.equal(await page.textContent('#rdBoardBody .rdq-n'), '4 則');
+  assert.equal(await page.$eval('#rdBoardBody .rdq-body', (e) => getComputedStyle(e).scrollbarWidth), 'none', '捲軸隱藏，同上方時間軸');
   assert.equal(await page.locator('#rdBoardBody .rdb-stat').count(), 0);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-q2359.png') });
   await page.click('#rdBoardBody .rdb-reload');
   await page.waitForFunction(() => document.querySelector('#rdBoardBody .rdb-reload')?.textContent.includes('重讀'));
-  assert.equal(qCalls[qCalls.length - 1].fresh, true, '按重新讀取 → 2359 清單也 fresh 重讀');
+  assert.equal(qCalls[qCalls.length - 1].fresh, true, '按重新讀取 → 清單也 fresh 重讀');
   assert.deepEqual(errors, []);
   await page.close();
 });

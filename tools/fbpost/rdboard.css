@@ -76,19 +76,19 @@ html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .
 }
 #rdBoard .rdb-hour-block.is-current .rdb-hour { background: transparent; color: var(--accent-strong); }
 
-/* 2359 Reels 清單（左欄底部；內部自己捲動，最多佔 40% 高度） */
-#rdBoard .rdq{flex:none;max-height:40%;display:flex;flex-direction:column;border-top:2px solid var(--line);background:var(--surface)}
+/* 2359／網新 清單（左欄底部；只列已填 SLUG，內部可捲動但不顯示捲軸，同上方時間軸；最多佔 30% 高度） */
+#rdBoard .rdq{flex:none;max-height:30%;display:flex;flex-direction:column;border-top:2px solid var(--line);background:var(--surface)}
 #rdBoard .rdq-h{display:flex;align-items:center;gap:var(--space-2,8px);padding:var(--space-tight) var(--rd-inset);background:var(--fill);border-bottom:1px solid var(--line)}
 #rdBoard .rdq-h h3{margin:0;font-size:var(--fs-sm)}
 #rdBoard .rdq-n{margin-left:auto;font-size:12px;color:var(--muted)}
-#rdBoard .rdq-body{overflow-y:auto;min-height:0;padding-bottom:var(--space-tight)}
+#rdBoard .rdq-body{overflow-y:auto;min-height:0;padding-bottom:var(--space-tight);scrollbar-width:none}
+#rdBoard .rdq-body::-webkit-scrollbar{display:none}
 #rdBoard .rdq-grp{display:flex;justify-content:space-between;padding:var(--space-tight) var(--rd-inset) 2px;font-size:12px;font-weight:700;color:var(--muted)}
 #rdBoard .rdq-grp.cur{color:var(--accent-strong)}
 #rdBoard .rdq-state{font-weight:600}
 #rdBoard .rdq-it{display:grid;grid-template-columns:32px minmax(0,1fr);gap:var(--space-2,8px);align-items:center;min-height:28px;padding:1px var(--rd-inset);font-size:var(--fs-sm)}
 #rdBoard .rdq-no{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 #rdBoard .rdq-tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700;color:#38761d}
-#rdBoard .rdq-it.empty .rdq-tx{font-weight:500;color:var(--muted);background:var(--fill);border-radius:6px;padding:2px 8px}
 #rdBoard .rdq-msg{margin:0;padding:var(--space-tight) var(--rd-inset);font-size:var(--fs-sm);color:var(--muted)}
 #rdBoard .rdq-msg.err{color:var(--text)}
 #rdBoard .rdq-retry{margin-left:var(--space-2,8px);height:26px;min-height:26px;padding-inline:10px}
