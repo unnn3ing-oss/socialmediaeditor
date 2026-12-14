@@ -8,6 +8,7 @@ import { enhanceTime } from '../ui/datetime.js';
 enhanceTime(document.getElementById('rdFrom')); enhanceTime(document.getElementById('rdTo'));   // RD 檢查時段：打 4 碼自動補冒號
 import { fbPostUrl } from '../shell/notices.js';
 import { createHomeGrid } from './layout.js';
+import { createSearch } from './search.js';
 
 // 不讓別的網站把後台嵌進框架（GitHub Pages 不能設 x-frame-options）
 if (window.top !== window.self) {
@@ -2315,7 +2316,6 @@ if (window.top !== window.self) {
       v.forEach(function (s, i) {
         var g = i > 0 && v[i - 1][3] !== s[3];
         $('sub-' + t + '-' + s[0]).classList.toggle('grp', g);
-        var sb = $('side-' + t + '-' + s[0]); if (sb) sb.classList.toggle('grp', g);
       });
       $('subs-' + t).hidden = v.length < 2;
       markSub(t, curSub[t]);
@@ -2341,8 +2341,8 @@ if (window.top !== window.self) {
     });
     var k = SUBS[id] ? markSub(id, sub || curSub[id]) : '';
     var h = id + (k && visSubs(id).length > 1 ? '/' + k : '');
-    if (location.hash.slice(1) !== h) history.replaceState(null, '', '#' + h);
-    renderSide();
+    // 使用者切換分類／功能＝新增一筆瀏覽紀錄（「上一頁」回到前一個功能）；網址本身帶進來時只校正、不再新增
+    if (location.hash.slice(1) !== h) history[fromHash ? 'replaceState' : 'pushState'](null, '', '#' + h);
     // 標題跟著目前位置（瀏覽器分頁與歷史紀錄看得出在哪）
     document.title = $('tab-' + id).textContent + (k && visSubs(id).length > 1 ? '・' + $('sub-' + id + '-' + k).textContent : '') + '｜小編工具箱後台';
     // 解鎖列：還沒解鎖的系統管理者，在有敏感卡片的分類最上方看到
@@ -2363,7 +2363,8 @@ if (window.top !== window.self) {
     if (id === 'people' && !srLoaded && token && can('selfreg')) srLoad();
     if (id === 'adv' && !labLoaded && token && can('labs')) labLoad();
   }
-  function showHash() { var h = parseHash(); showTab(h.tab, false, h.sub); }
+  var fromHash = false;
+  function showHash() { var h = parseHash(); fromHash = true; try { showTab(h.tab, false, h.sub); } finally { fromHash = false; } }
 
   // ---- 未儲存提示：卡片裡的欄位改過、還沒收到「已儲存」就離開（重新整理、關分頁），瀏覽器會先問；卡片標題旁標「未儲存」----
   //   查詢列、紀錄篩選、密碼欄、列內新增表單不算；後端回成功（訊息變綠）才清掉
@@ -2391,62 +2392,11 @@ if (window.top !== window.self) {
   }).observe(document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
   window.addEventListener('beforeunload', function (e) { if (Object.keys(dirtyCards).length) { e.preventDefault(); e.returnValue = ''; } });
 
-  // ---- 電腦版：左側分類手風琴。目前分類一直展開；游標停 150ms（或鍵盤聚焦）展開其他分類，把下面往下推。
-  //      游標還在左側時展開過的都不收（收合會讓下方往上縮、游標底下換人）；離開左側才收回只剩目前分類 ----
-  var nav = $('tab-adv').parentNode, sideOpen = {}, sideT = 0, sideSkip = false;
-  var wide = window.matchMedia ? window.matchMedia('(min-width:821px)') : { matches: true };
-  Object.keys(SUBS).forEach(function (t) {
-    var g = document.createElement('div');
-    g.className = 'side-sub'; g.id = 'side-' + t; g.hidden = true; g.setAttribute('role', 'group'); g.setAttribute('aria-label', $('tab-' + t).textContent + '的功能');
-    SUBS[t].forEach(function (s) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.textContent = s[1]; b.setAttribute('data-sub', s[0]); b.id = 'side-' + t + '-' + s[0];
-      b.onclick = function () { showTab(t, false, s[0]); };
-      g.appendChild(b);
-    });
-    var tb = $('tab-' + t); tb.parentNode.insertBefore(g, tb.nextSibling);
-  });
-  function curTab() { var c = ''; TABS.forEach(function (t) { if ($('tab-' + t).getAttribute('aria-selected') === 'true') c = t; }); return c; }
-  function renderSide() {
-    var cur = curTab();
-    Object.keys(SUBS).forEach(function (t) {
-      var v = visSubs(t), g = $('side-' + t), on = wide.matches && v.length > 1 && !$('tab-' + t).hidden && (t === cur || !!sideOpen[t]);
-      g.hidden = !on;
-      if (t === cur) $('tab-' + t).removeAttribute('aria-expanded'); else $('tab-' + t).setAttribute('aria-expanded', on ? 'true' : 'false');
-      if (v.length < 2 || !wide.matches) $('tab-' + t).removeAttribute('aria-expanded');
-      SUBS[t].forEach(function (s) {
-        var b = $('side-' + t + '-' + s[0]);
-        b.hidden = v.indexOf(s) < 0;
-        if (t === cur && curSub[t] === s[0]) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
-      });
-    });
-  }
-  function sideClose() { clearTimeout(sideT); sideOpen = {}; renderSide(); }
-  nav.addEventListener('mouseleave', sideClose);
-  nav.addEventListener('focusout', function (e) { if (!e.relatedTarget || !nav.contains(e.relatedTarget)) sideClose(); });
-  if (wide.addEventListener) wide.addEventListener('change', renderSide);
-  // 子功能按鈕：上下鍵移動、Esc 收起（目前分類不收）並回到分類
-  nav.addEventListener('keydown', function (e) {
-    var g = e.target.parentNode; if (!g || !g.classList || !g.classList.contains('side-sub')) return;
-    var t = g.id.slice(5), bs = Array.prototype.filter.call(g.querySelectorAll('button'), function (x) { return !x.hidden; }), i = bs.indexOf(e.target);
-    if (e.key === 'Escape') { delete sideOpen[t]; renderSide(); sideSkip = true; $('tab-' + t).focus(); sideSkip = false; e.preventDefault(); return; }
-    var d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (d === undefined) return;
-    e.preventDefault(); bs[(i + d + bs.length) % bs.length].focus();
-  });
-
+  // ---- 左側只放分類（沒有 hover 展開的子功能：子功能只留右側上方那一排，避免兩份導覽、版面跳動）----
   TABS.forEach(function (t) {
     var b = $('tab-' + t);
     b.onclick = function () { showTab(t); };
-    b.addEventListener('mouseenter', function () {
-      clearTimeout(sideT);
-      if (!SUBS[t] || sideOpen[t]) return;
-      sideT = setTimeout(function () { sideOpen[t] = true; renderSide(); }, 150);
-    });
-    b.addEventListener('mouseleave', function () { clearTimeout(sideT); });
-    // 鍵盤聚焦（不是滑鼠點）也展開
-    b.addEventListener('focus', function () { if (!sideSkip && SUBS[t] && b.matches && b.matches(':focus-visible')) { sideOpen[t] = true; renderSide(); } });
     b.onkeydown = function (e) {
-      if (e.key === 'Escape' && sideOpen[t]) { delete sideOpen[t]; renderSide(); e.preventDefault(); return; }
       var v = visTabs(), i = v.indexOf(t);
       var d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
       if (e.key === 'Home') d = -i; else if (e.key === 'End') d = v.length - 1 - i;
@@ -2455,6 +2405,25 @@ if (window.top !== window.self) {
       showTab(v[(i + d + v.length) % v.length], true);
     };
   });
+  // ---- 設定搜尋（Ctrl/⌘ + K）：選到就跳到那個分類的功能 ----
+  var SEARCH_KW = {
+    'conn/profiles': 'token profile 權杖 組別 切換', 'conn/fbconn': 'facebook fb app token 權杖 密鑰 secret', 'conn/webhook': 'webhook 回呼 驗證 簽章', 'conn/usage': 'rate limit 限流 用量 速率',
+    'conn/threads': 'threads 串文', 'conn/iglogin': 'instagram ig 登入 連線', 'conn/ga4': 'ga4 analytics 流量', 'conn/rd': 'rundown 播出表 試算表', 'conn/fb': '粉專 連線 狀態 權杖 到期',
+    'post/warnings': 'warning 警語 提醒', 'post/presets': '活動 留言 預設', 'post/bg': '背景 文字 圖樣', 'post/pages': '粉專 page 縮寫 utm', 'post/video': '影片 reels 上傳',
+    'people/staff': '員工 授權 名單 帳號 密碼', 'people/online': 'online 在線 誰在用', 'people/groups': '權限 組 permission', 'people/selfreg': '註冊 register', 'people/toolvis': '未登入 隱藏 工具', 'people/msg': '通知 訊息 公告',
+    'adv/access': '臉書工具 開關 開放 關閉 排程發布', 'adv/linepush': 'line 推播 super8', 'adv/trend': '趨勢 採樣 倍數 門檻', 'adv/dash': '首頁 儀表板 顯示', 'adv/labs': '實驗 labs',
+    'guard/set': '留言 巡檢 守門 規則', 'rec/audit': '操作 紀錄 audit', 'rec/logs': '錯誤 紀錄 log'
+  };
+  function searchItems() {
+    var out = [];
+    visTabs().forEach(function (t) {
+      var name = $('tab-' + t).textContent;
+      if (!SUBS[t]) { out.push({ label: name, group: '分類', tab: t, sub: '', text: (name + ' ' + t).toLowerCase() }); return; }
+      visSubs(t).forEach(function (s) { out.push({ label: s[1], group: name, tab: t, sub: s[0], text: (s[1] + ' ' + name + ' ' + (SEARCH_KW[t + '/' + s[0]] || '')).toLowerCase() }); });
+    });
+    return out;
+  }
+  createSearch({ getItems: searchItems, onGo: function (x) { showTab(x.tab, true, x.sub || undefined); }, button: $('searchBtn') });
   window.addEventListener('hashchange', function () { if (me) showHash(); });
   // 首頁已登入（員工編號）就直接進；否則顯示密碼登入
   frontToken = readFront();

@@ -309,9 +309,11 @@
           <div class="dz-overlay" id="dzOverlay"></div>
         </div>
         <div class="dz-pagebar">
-          <div class="dz-pages" id="dzPages" aria-label="頁面（可拖曳排序）"></div>
+          <div class="dz-pages" id="dzPages" aria-label="頁面（可拖曳排序，也可用旁邊的前移、後移按鈕）"></div>
           <div class="dz-page-btns">
             <button type="button" id="dzPageAdd">＋ 新增頁面</button>
+            <button type="button" id="dzPageLeft" aria-label="目前頁面往前移一格">◀ 前移</button>
+            <button type="button" id="dzPageRight" aria-label="目前頁面往後移一格">後移 ▶</button>
             <button type="button" id="dzPageDup">複製頁面</button>
             <button type="button" id="dzPageDel">刪除頁面</button>
           </div>
@@ -419,6 +421,7 @@
     drawOverlay();
     positionTextEdit();
     drawThumbs();
+    syncPageMoveBtns();
     syncChrome();
     syncPanel();
     drawLayers();
@@ -557,7 +560,7 @@
       thumbOrder = order;
       box.textContent = '';
       d.pages.forEach((p, i) => {
-        const b = el('button', { type: 'button', class: 'dz-thumb', draggable: 'true', 'data-page': p.id, title: `第 ${i + 1} 頁（拖曳可以調整順序）` },
+        const b = el('button', { type: 'button', class: 'dz-thumb', draggable: 'true', 'data-page': p.id, title: `第 ${i + 1} 頁（拖曳或 Alt＋←／→ 調整順序）` },
           el('canvas', { width: 1, height: 1 }), el('span', { text: String(i + 1) }));
         box.append(b);
         delete thumbSig[p.id];
@@ -1122,8 +1125,24 @@
     const r = act('刪除頁面', d => core().removePage(d, id));
     if (r.ok) { state.pageId = state.doc.pages[Math.min(i, state.doc.pages.length - 1)].id; state.selection = []; fitView(); refresh(); }
   }
+  // 頁面順序的非拖曳替代：前移／後移按鈕（也可在縮圖上按 Alt＋←／→）；移動後會念出新位置
+  function movePageBy(dir) {
+    const i = pageIndex(), to = i + dir;
+    if (to < 0 || to >= state.doc.pages.length) return;
+    const id = page().id;
+    const r = act('調整頁面順序', d => core().movePage(d, id, to));
+    if (r.ok) say(`第 ${i + 1} 頁移到第 ${to + 1} 個`);
+    syncPageMoveBtns();
+  }
+  function syncPageMoveBtns() {
+    const i = pageIndex(), n = state.doc.pages.length;
+    $('dzPageLeft').disabled = i <= 0; $('dzPageRight').disabled = i >= n - 1;
+  }
   let dragPageId = null;
   function wirePages() {
+    $('dzPageLeft').addEventListener('click', () => movePageBy(-1));
+    $('dzPageRight').addEventListener('click', () => movePageBy(1));
+    $('dzPages').addEventListener('keydown', e => { if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { const b = e.target.closest('.dz-thumb'); if (b && b.dataset.page === page().id) { e.preventDefault(); movePageBy(e.key === 'ArrowLeft' ? -1 : 1); $('dzPages').querySelector('.dz-thumb.active')?.focus(); } } });
     const box = $('dzPages');
     box.addEventListener('click', e => { const b = e.target.closest('.dz-thumb'); if (b) goPage(b.dataset.page); });
     box.addEventListener('dragstart', e => {

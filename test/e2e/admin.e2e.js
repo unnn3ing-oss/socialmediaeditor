@@ -1432,7 +1432,7 @@ test('發送通知（系統管理者）：選收件方式、確認人數、送�
   assert.equal(await p2.isVisible('#msCard'), false);
 });
 
-test('左側分類手風琴：目前分類展開、游標移上展開並往下推、離開左側收回；點功能只顯示該卡片、上方功能分頁、網址記功能；手機不展開', async () => {
+test('後台導覽：左側只有分類（沒有 hover 展開）、上方功能分頁、網址記功能、瀏覽器上一頁回到前一個功能；手機功能分頁在', async () => {
   const { page } = await open({ width: 1280, height: 860 }, '#post/video');
   await login(page);
   // 網址帶功能：直接打開影片設定，同分類其他卡片隱藏
@@ -1440,67 +1440,65 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#pgCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
   assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', 'Threads 帳號', '活動留言', '警語', '文字背景', '影片設定']);
-  // 依功能分群：換群組的第一個前面有分隔線（帳號｜留言｜素材）
+  // 依功能分群：換群組的第一個前面有分隔線
   assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['活動留言', '影片設定']);
-  // 目前分類一直展開，標出目前功能
-  assert.equal(await page.isVisible('#side-post'), true);
-  assert.equal(await page.getAttribute('#side-post-video', 'aria-current'), 'true');
-  assert.equal(await page.isVisible('#side-rec'), false);
-  // 游標移到「功能開關」：在下方展開，把「使用紀錄」往下推
-  const recY0 = (await page.locator('#tab-rec').boundingBox()).y;
-  await page.hover('#tab-adv');
-  await page.waitForSelector('#side-adv:not([hidden])');
-  assert.deepEqual(await page.$$eval('#side-adv button', (b) => b.map((x) => x.textContent)), ['臉書工具開關', 'LINE 推播', '趨勢設定', '首頁顯示項目', '實驗功能']);
-  assert.ok((await page.locator('#tab-rec').boundingBox()).y > recY0 + 40, '往下推');
-  await page.hover('#tab-rec');
-  await page.waitForSelector('#side-rec:not([hidden])');
-  assert.deepEqual(await page.$$eval('#side-rec button', (b) => b.map((x) => x.textContent)), ['操作紀錄', '錯誤紀錄']);
-  // 游標往上移到別的分類：已展開的不收（游標底下不會換掉）
+  // 左側只有分類：沒有子功能列，游標移上去也不展開、不把下面往下推
+  assert.equal(await page.$('.side-sub'), null);
   const recY = (await page.locator('#tab-rec').boundingBox()).y;
-  await page.hover('#tab-conn'); await page.waitForSelector('#side-conn:not([hidden])');
-  assert.equal(await page.isVisible('#side-rec'), true);
-  assert.equal((await page.locator('#tab-conn').boundingBox()).y < recY, true);
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-subnav-fly.png') });
-  await page.click('#side-rec-logs');
+  await page.hover('#tab-adv'); await new Promise((r) => setTimeout(r, 400));
+  assert.equal((await page.locator('#tab-rec').boundingBox()).y, recY, '不會往下推');
+  // 點功能只顯示該卡片，網址記功能，每次切換新增一筆瀏覽紀錄
+  await page.click('#tab-rec'); await page.click('#sub-rec-logs');
   assert.equal(await page.isVisible('#lgCard'), true);
   assert.equal(await page.isVisible('#auCard'), false);
   assert.ok(page.url().endsWith('#rec/logs'));
-  // 離開左側：收回，只剩目前分類展開
-  await page.mouse.move(900, 600);
-  await page.waitForSelector('#side-conn', { state: 'hidden' });
-  assert.equal(await page.isVisible('#side-rec'), true);
-  assert.equal(await page.isVisible('#side-post'), false);
-  assert.equal(await page.getAttribute('#side-rec-logs', 'aria-current'), 'true');
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-subnav-one.png') });
-  // 上方功能分頁切換，左側跟著標
   await page.click('#sub-rec-audit');
-  assert.equal(await page.isVisible('#auCard'), true);
-  assert.equal(await page.isVisible('#lgCard'), false);
   assert.ok(page.url().endsWith('#rec/audit'));
-  assert.equal(await page.getAttribute('#side-rec-audit', 'aria-current'), 'true');
+  assert.equal(await page.isVisible('#auCard'), true);
+  await page.goBack();
+  await page.waitForFunction(() => location.hash === '#rec/logs');
+  assert.equal(await page.isVisible('#lgCard'), true, '上一頁回到前一個功能');
+  assert.match(await page.title(), /錯誤紀錄/, '標題跟著功能');
   // 填到一半切走再回來，內容還在
+  await page.click('#sub-rec-audit');
   await page.fill('#auUid', '填到一半');
   await page.click('#sub-rec-logs'); await page.click('#sub-rec-audit');
   assert.equal(await page.inputValue('#auUid'), '填到一半');
-  // 素材設定不拆：沒有子功能
-  assert.equal(await page.$('#side-assets'), null);
-  // 鍵盤：Esc 收起並回到分類
-  await page.hover('#tab-guard'); await page.waitForSelector('#side-guard:not([hidden])');
-  await page.focus('#side-guard button'); await page.keyboard.press('Escape');
-  assert.equal(await page.isVisible('#side-guard'), false);
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-guard');
+  // 鍵盤：方向鍵在分類間移動
+  await page.focus('#tab-rec'); await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-adv');
   // 舊網址只寫分類：開第一個功能
   await page.evaluate(() => { location.hash = '#guard'; });
   await page.waitForFunction(() => location.hash === '#guard/set');
   assert.equal(await page.isVisible('#gdCard'), true);
   assert.equal(await page.isVisible('#gdLogCard'), false);
-  // 手機：左側不展開，功能分頁在
+  // 手機：功能分頁在、不橫向捲動
   await page.setViewportSize({ width: 390, height: 800 });
-  assert.equal(await page.isVisible('#side-guard'), false);
   assert.equal(await page.isVisible('#subs-guard'), true);
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-subnav-phone.png') });
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(over <= 0, '橫向捲動 ' + over);
+});
+
+test('設定搜尋：Ctrl+K 開啟、輸入關鍵字、方向鍵加 Enter 直接跳到該功能；沒有結果有建議；Esc 關閉並還原焦點', async () => {
+  const { page } = await open({ width: 1280, height: 860 }, '#post/pages');
+  await login(page);
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('dialog.srch[open]');
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '搜尋功能或設定');
+  await page.fill('dialog.srch input', 'webhook');
+  assert.deepEqual(await page.$$eval('dialog.srch [role=option]', (l) => l.map((x) => x.textContent)), ['Webhook連線與權杖']);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => location.hash === '#conn/webhook');
+  assert.equal(await page.isVisible('#whCard'), true);
+  // 用中文關鍵字（同義詞）搜尋：權杖 → 方向鍵選第二個
+  await page.click('#searchBtn');
+  await page.fill('dialog.srch input', '權杖 組別');
+  assert.equal(await page.$$eval('dialog.srch [role=option]', (l) => l.length) >= 1, true);
+  await page.fill('dialog.srch input', '不存在的東西xyz');
+  assert.match(await page.textContent('dialog.srch li.none'), /試試：/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('dialog.srch'), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'searchBtn', 'Esc 後焦點回到搜尋鈕');
 });
 
 test('文字背景「列入隨機」：勾選欄與快捷鈕、摘要只算顯示中且已下載', async () => {

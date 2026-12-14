@@ -130,6 +130,27 @@ test('切換頁面再切回來，物件還在；切換匯出範圍不重設其�
   assert.equal(await frame.getAttribute('#dzExpFmt button[data-v="jpg"]', 'class'), 'active');
 });
 
+test('頁面順序：不用拖曳，按前移／後移或 Alt＋方向鍵就能調整，並念出新位置', async () => {
+  const { page, frame } = await open();
+  await frame.click('#dzPageAdd');
+  await frame.click('#dzPageAdd');
+  await frame.waitForFunction(() => QPTDesign.ui.state.doc.pages.length === 3);
+  const ids = () => frame.evaluate(() => QPTDesign.ui.state.doc.pages.map(p => p.id));
+  const before = await ids();
+  // 目前在第 3 頁：後移不可按、前移可按
+  assert.equal(await frame.isDisabled('#dzPageRight'), true);
+  await frame.click('#dzPageLeft');
+  let now = await ids();
+  assert.deepEqual(now, [before[0], before[2], before[1]]);
+  assert.match(await frame.textContent('#dzStatus'), /第 3 頁移到第 2 個/);
+  // 鍵盤：在目前頁縮圖上按 Alt+ArrowLeft 再往前一格
+  await frame.focus('#dzPages .dz-thumb.active');
+  await page.keyboard.press('Alt+ArrowLeft');
+  now = await ids();
+  assert.deepEqual(now, [before[2], before[0], before[1]]);
+  assert.equal(await frame.isDisabled('#dzPageLeft'), true);
+});
+
 test('沒用 localStorage 存設計內容', async () => {
   const { page, frame } = await open();
   await add(frame, 'text');
