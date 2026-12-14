@@ -45,14 +45,22 @@
     <button type="button" role="tab" id="tab-post" data-tab="post" aria-controls="panel-post">發文設定</button>
     <button type="button" role="tab" id="tab-guard" data-tab="guard" aria-controls="panel-guard">留言管理</button>
     <button type="button" role="tab" id="tab-people" data-tab="people" aria-controls="panel-people">人員與權限</button>
-    <button type="button" role="tab" id="tab-conn" data-tab="conn" aria-controls="panel-conn">連接狀態</button>
+    <button type="button" role="tab" id="tab-conn" data-tab="conn" aria-controls="panel-conn">連線與權杖</button>
     <button type="button" role="tab" id="tab-assets" data-tab="assets" aria-controls="panel-assets">素材設定</button>
+    <button type="button" role="tab" id="tab-adv" data-tab="adv" aria-controls="panel-adv">功能開關</button>
     <button type="button" role="tab" id="tab-rec" data-tab="rec" aria-controls="panel-rec">使用紀錄</button>
-    <span class="sep" aria-hidden="true"></span>
-    <button type="button" role="tab" id="tab-adv" data-tab="adv" aria-controls="panel-adv">進階設定</button>
   </nav>
 
   <main>
+    <section class="card unlock" id="unlockBar" hidden>
+        <h2>需要解鎖</h2>
+        <p>臉書工具開放／關閉、權杖組別、臉書連線、Threads／Instagram／GA4 連線、Webhook、權限組、自行註冊、未登入隱藏工具、實驗功能，要輸入管理員密碼才能看和改。解鎖只在這個分頁有效，關掉就要重新解鎖。</p>
+        <form id="unlockForm" class="sf-add">
+          <label class="sf-f">管理員密碼<input id="unlockPw" type="password" autocomplete="current-password" required></label>
+          <button class="primary" type="submit" id="unlockBtn">解鎖</button>
+        </form>
+        <p class="msg" id="unlockMsg" role="status"></p>
+      </section>
 
     <!-- 首頁儀表板（GET /admin/dash；進頁查一次，手動重新整理） -->
     <div class="panel" id="panel-home" role="tabpanel" aria-labelledby="tab-home" hidden>
@@ -67,6 +75,7 @@
         <p class="dash-ok" id="dashAllOk" hidden>目前沒有需要處理的項目。</p>
         <div id="dashSkel"><div class="sk"></div><div class="sk"></div></div>
       </section>
+      <div class="dash-tools" id="dashTools" hidden></div>
       <div class="dash-grid" id="dashGrid"></div>
       <p class="msg" id="dashMsg" role="status"></p>
     </div>
@@ -179,33 +188,6 @@
         </section>
         <div class="row"><button id="vsSave" class="primary" type="button">儲存</button></div>
       </section>
-      <section class="card" id="lpCard" data-card="linepush">
-        <h2>LINE 推播設定（Super8）</h2>
-        <p>LINE 推播「帶入 S8 建立草稿」會依選擇的版面，開啟對應粉專的 Super8 群發列表，複製最近一則已發送的多則訊息當範本，只儲存草稿。</p>
-        <p class="msg" id="lpMsg" role="status"></p>
-        <label>新聞：目標粉專的 Super8 群發列表網址<input type="url" id="lpNews" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
-        <label>新聞：Super8 組織名稱<input type="text" id="lpNewsOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
-        <label>娛樂：目標粉專的 Super8 群發列表網址<input type="url" id="lpEnt" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
-        <label>娛樂：Super8 組織名稱<input type="text" id="lpEntOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
-        <p class="fb-hint">網址：在 Super8 打開該粉專的「群發訊息」列表，複製網址列貼上；留空＝這個版面不能建立草稿。組織名稱：Super8 停在別的組織時，外掛會用右上角選單切到這個名稱；留空就只能在 Super8 已經停在正確組織時建立草稿。</p>
-        <div class="row"><button id="lpSave" class="primary" type="button">儲存</button></div>
-      </section>
-      <section class="card" id="trCard" data-card="trend">
-        <h2>趨勢設定（數據報表）</h2>
-        <p>開啟後，後端每 4 分鐘讀一次各粉專近 24 小時的貼文與互動，算出哪些貼文正在衝（數據報表「趨勢」）。剛發的貼文瀏覽數還沒入帳時先看互動（心情＋留言＋分享），入帳後改看瀏覽。</p>
-        <p class="msg" id="trMsg" role="status"></p>
-        <label class="tr-on"><input type="checkbox" id="trOn"> 開啟背景採樣</label>
-        <div class="tr-grid">
-          <label for="trSurge">飆升：每分鐘速度達基準的幾倍</label><input type="number" id="trSurge" min="1.2" max="20" step="0.1">
-          <label for="trRise">上升：達基準的幾倍且比上次快</label><input type="number" id="trRise" min="1.05" max="10" step="0.05">
-          <label for="trMinView">依瀏覽判斷時，每分鐘至少幾次瀏覽</label><input type="number" id="trMinView" min="0" max="100000" step="10">
-          <label for="trMinEng">依互動判斷時，每分鐘至少幾個互動</label><input type="number" id="trMinEng" min="0" max="10000" step="1">
-          <label for="trMinAge">發文至少幾分鐘後才判斷</label><input type="number" id="trMinAge" min="4" max="120" step="1">
-          <label for="trTickerMax">排程發布「社群即時」跑馬燈最多列幾則</label><input type="number" id="trTickerMax" min="1" max="30" step="1">
-        </div>
-        <p class="fb-hint" id="trState"></p>
-        <div class="row"><button id="trSave" class="primary" type="button">儲存</button></div>
-      </section>
     </div>
 
     <!-- 留言管理 -->
@@ -282,7 +264,7 @@
     <!-- 人員與權限 -->
     <div class="panel" id="panel-people" role="tabpanel" aria-labelledby="tab-people" hidden>
       <h1>人員與權限</h1>
-      <p>誰能用員工編號登入、屬於哪個權限組。權限組決定能用哪些功能，以及管理頁能看到哪些卡片。</p>
+      <p>誰能登入、屬於哪個權限組，以及註冊與未登入時看到什麼。權限組決定能用哪些功能，以及管理頁能看到哪些卡片。</p>
 
       <section class="card" id="olCard" data-card="staff" hidden>
         <div class="ol-head"><h2>目前在線 <span id="olCount" class="ol-count">0 人</span></h2><span class="ol-at" id="olAt"></span><button id="olRefresh" type="button">刷新</button></div>
@@ -348,12 +330,40 @@
           <div class="row"><button class="primary" type="button" id="sfCodeOk">完成</button></div>
         </dialog>
       </section>
+      <section class="card" id="sgCard" data-card="groups">
+        <h2>權限組</h2>
+        <p>每個人屬於一個權限組，權限組決定能做哪些事（排程發布、影片發布、數據報表，以及管理頁的哪些卡片）。管理頁的敏感卡片（權杖、Webhook、權限組等）只有系統管理者能用，不能勾給員工。改完按該組的「儲存」才會生效，對方下一次操作就套用。</p>
+        <div id="sgRows"></div>
+        <div class="row"><button id="sgNew" type="button">＋ 新增權限組</button></div>
+        <p class="msg" id="sgMsg" role="status"></p>
+      </section>
+
+      <section class="card" id="srCard" data-card="selfreg">
+        <h2>自行註冊</h2>
+        <p>開放後，登入時查不到員工編號會出現「註冊」：填員工編號與姓名（送出前再輸入一次編號），拿到 10 分鐘一次性密碼後馬上設定自己的密碼。註冊的人在授權名單標示「自行註冊」、沒有權限組；指派權限組後就和一般員工一樣。<b>指派前請核對姓名與本人</b>（任何人都能用沒在名單內的編號註冊；有疑慮就重置密碼，把設定碼交給本人）。待指派最多 50 位。</p>
+        <label class="check"><input type="checkbox" id="srOn"> 開放註冊</label>
+        <p class="hint">註冊的人可以使用這些工具的公司素材（排程發布、影片發布、數據報表一律不開放）：</p>
+        <div class="dc-list" id="srList"></div>
+        <div class="row"><button class="primary" id="srSave" type="button" disabled>儲存</button></div>
+        <p class="msg" id="srMsg" role="status"></p>
+      </section>
+
+      <section class="card" id="tvCard" data-card="toolvis">
+        <h2>未登入時隱藏的工具</h2>
+        <p>啟用後，勾選的工具在<b>沒登入</b>時不會出現在網站首頁與上方選單；登入後立即出現。直接開工具網址時照樣打開並跳出登入框。只影響顯示，工具的權限仍由後端檢查。</p>
+        <label class="check"><input type="checkbox" id="tvOn"> 啟用（關閉＝所有人都看得到全部工具）</label>
+        <p class="hint">沒登入時隱藏：</p>
+        <div class="dc-list" id="tvList"></div>
+        <div class="row"><button class="primary" id="tvSave" type="button" disabled>儲存</button></div>
+        <p class="msg" id="tvMsg" role="status"></p>
+      </section>
+
     </div>
 
     <!-- 連接狀態 -->
     <div class="panel" id="panel-conn" role="tabpanel" aria-labelledby="tab-conn" hidden>
-      <h1>連接狀態</h1>
-      <p>臉書粉專、用量與 Rundown 的連接情形。</p>
+      <h1>連線與權杖</h1>
+      <p>臉書粉專、用量與 Rundown 現在通不通，以及各平台憑證與 Webhook 怎麼接。</p>
 
       <section class="card" id="fsCard" data-card="fbstate">
         <h2>臉書粉專連線狀態</h2>
@@ -388,184 +398,6 @@
         <p class="fb-hint">「立即查詢」會對使用中組別的每個粉專各打一次最輕的查詢，會用掉一點額度。</p>
         <p class="msg" id="usMsg" role="status"></p>
       </section>
-    </div>
-
-    <!-- 素材 -->
-    <div class="panel" id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
-      <h1>素材設定</h1>
-      <p>小編工具箱的公開與公司素材都在這裡上傳、替換、刪除。</p>
-      <section class="card" id="upCard" data-card="assets">
-        <h2>上傳或替換素材</h2>
-        <p>素材名稱相同就會替換掉舊的。只接受 PNG、JPEG、WebP、SVG、WOFF2，每個最大 10 MB。</p>
-        <form id="upForm">
-          <label for="tier">等級</label>
-          <select id="tier">
-            <option value="company">company（公司專屬，要密碼才拿得到）</option>
-            <option value="public">public（所有人都看得到）</option>
-          </select>
-          <label for="key">素材名稱</label>
-          <input id="key" type="text" placeholder="選檔案後自動帶入檔名（例如 logo-white）" pattern="[a-z0-9][a-z0-9._\-]{0,63}" autocapitalize="off" required>
-          <label for="file">檔案</label>
-          <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,font/woff2,.woff2" required>
-          <div class="row"><button class="primary" type="submit" id="upBtn">上傳</button></div>
-          <p class="msg" id="upMsg" role="status"></p>
-        </form>
-      </section>
-
-      <section class="card" id="listCard" data-card="assets" aria-busy="true">
-        <h2>目前的素材</h2>
-        <div id="skel"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
-        <div class="scroll" id="tableWrap" hidden>
-          <table>
-            <thead><tr><th>名稱</th><th>等級</th><th>大小</th><th>更新時間</th><th>操作</th></tr></thead>
-            <tbody id="rows"></tbody>
-          </table>
-        </div>
-        <p id="empty" hidden>還沒有任何素材。</p>
-        <p class="msg" id="listMsg" role="status"></p>
-      </section>
-    </div>
-
-    <!-- 使用紀錄 -->
-    <div class="panel" id="panel-rec" role="tabpanel" aria-labelledby="tab-rec" hidden>
-      <h1>使用紀錄</h1>
-      <section class="card" id="auCard" data-card="audit">
-        <h2>操作紀錄</h2>
-        <p>誰在什麼時候從工具發布、排程、改時間或刪除了哪一則貼文、用了哪些工具（下載、載入 Super8、進入工具頁），以及在後台做了哪些操作，保存 90 天。</p>
-        <div class="sf-add">
-          <label class="sf-f">期間<select id="auDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select></label>
-          <label class="sf-f">員工編號或姓名（選填）<input id="auUid" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-          <label class="sf-f">類別<select id="auSrc"><option value="">全部</option><option value="tool">工具</option><option value="use">使用</option><option value="admin">後台</option></select></label>
-          <label class="sf-f">每頁<select id="auSize" class="pg-size"><option value="20">20 筆</option><option value="50">50 筆</option><option value="100">100 筆</option></select></label>
-          <button id="auBtn" type="button">查詢</button>
-        </div>
-        <p class="msg" id="auMsg" role="status"></p>
-        <div class="scroll" id="auWrap" hidden>
-          <table>
-            <thead><tr><th>時間</th><th>員工編號</th><th>姓名</th><th>類別</th><th>動作</th><th>粉專</th><th>貼文</th></tr></thead>
-            <tbody id="auRows"></tbody>
-          </table>
-        </div>
-        <div class="pager" id="auPager" hidden><button type="button" id="auPrev">‹ 上一頁</button><span id="auPage"></span><button type="button" id="auNext">下一頁 ›</button></div>
-      </section>
-
-      <section class="card" id="lgCard" data-card="logs">
-        <h2>錯誤紀錄</h2>
-        <p>工具回報的錯誤只記工具名稱、錯誤代碼、版本；留言失敗另記粉專、貼文 ID 與摘要、類型、發布時間，保留 30 天。按「完成」＝結案，首頁的留言失敗通知也一起收掉。</p>
-        <div class="sf-add">
-          <label class="sf-f">期間<select id="lgDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></label>
-          <label class="sf-f">狀態<select id="lgSt"><option value="">全部</option><option value="open">未處理</option><option value="handled">發文者已處理</option><option value="closed">已結案</option></select></label>
-          <label class="sf-f">每頁<select id="lgSize" class="pg-size"><option value="20">20 筆</option><option value="50">50 筆</option><option value="100">100 筆</option></select></label>
-          <button id="logBtn" type="button">查詢</button>
-        </div>
-        <p class="msg" id="logMsg" role="status"></p>
-        <div class="scroll" id="logWrap" hidden>
-          <table class="lg-table"><thead><tr><th>時間</th><th>工具</th><th>錯誤說明</th><th>粉專</th><th>貼文</th><th>狀態</th></tr></thead><tbody id="logRows"></tbody></table>
-        </div>
-        <div class="pager" id="lgPager" hidden><button type="button" id="lgPrev">‹ 上一頁</button><span id="lgPage"></span><button type="button" id="lgNext">下一頁 ›</button></div>
-      </section>
-    </div>
-    <!-- 進階設定（只有系統管理者；要解鎖） -->
-    <div class="panel" id="panel-adv" role="tabpanel" aria-labelledby="tab-adv" hidden>
-      <h1>進階設定</h1>
-      <p>只有系統管理者能用，要先輸入管理員密碼解鎖。</p>
-      <section class="card unlock" id="unlockBar" hidden>
-        <h2>進階設定已鎖住</h2>
-        <p>臉書工具開放／關閉、儀表板顯示項目、實驗功能、權杖組別、臉書連線、Webhook、權限組，要輸入管理員密碼才能看和改。解鎖只在這個分頁有效，重新整理要再輸入一次。</p>
-        <form id="unlockForm" class="sf-add">
-          <label class="sf-f">管理員密碼<input id="unlockPw" type="password" autocomplete="current-password" required></label>
-          <button class="primary" type="submit" id="unlockBtn">解鎖</button>
-        </form>
-        <p class="msg" id="unlockMsg" role="status"></p>
-      </section>
-      <section class="card" id="acCard" data-card="access">
-        <h2>臉書工具開放／關閉</h2>
-        <p>同時管排程發布、影片發布、數據報表。開放時，授權名單內的人依權限組使用；關閉時，只有系統管理者與權限組勾了「關閉時仍可使用」的人能用，其他人會看到「功能停用」和下面填的原因。切換後馬上生效，已排定的貼文與留言不受影響。</p>
-        <p class="fb-state" id="acState">狀態：尚未讀取</p>
-        <div class="row ac-row"><button id="acOpen" type="button" aria-pressed="false">開放</button><button id="acClose" type="button" aria-pressed="false">關閉</button></div>
-        <label for="acReason">關閉原因（選填，最多 100 字；公司帳號會看到）</label>
-        <input id="acReason" type="text" maxlength="100" placeholder="例如：臉書權杖更換中">
-        <div class="row" id="acReasonRow" hidden><button id="acReasonSave" type="button">儲存原因</button></div>
-        <p class="msg" id="acMsg" role="status"></p>
-      </section>
-
-      <section class="card" id="dcCard" data-card="dashcfg">
-        <h2>儀表板顯示項目</h2>
-        <p>勾選的項目才會出現在「首頁」。其他人還要在權限組勾了對應的「管理頁：首頁儀表板」項目才看得到。</p>
-        <div class="dc-list" id="dcList"></div>
-        <div class="row"><button class="primary" id="dcSave" type="button" disabled>儲存</button></div>
-        <p class="msg" id="dcMsg" role="status"></p>
-      </section>
-
-      <section class="card" id="tvCard" data-card="toolvis">
-        <h2>未登入時隱藏的工具</h2>
-        <p>啟用後，勾選的工具在<b>沒登入</b>時不會出現在網站首頁與上方選單；登入後立即出現。直接開工具網址時照樣打開並跳出登入框。只影響顯示，工具的權限仍由後端檢查。</p>
-        <label class="check"><input type="checkbox" id="tvOn"> 啟用（關閉＝所有人都看得到全部工具）</label>
-        <p class="hint">沒登入時隱藏：</p>
-        <div class="dc-list" id="tvList"></div>
-        <div class="row"><button class="primary" id="tvSave" type="button" disabled>儲存</button></div>
-        <p class="msg" id="tvMsg" role="status"></p>
-      </section>
-
-      <section class="card" id="srCard" data-card="selfreg">
-        <h2>自行註冊</h2>
-        <p>開放後，登入時查不到員工編號會出現「註冊」：填員工編號與姓名（送出前再輸入一次編號），拿到 10 分鐘一次性密碼後馬上設定自己的密碼。註冊的人在授權名單標示「自行註冊」、沒有權限組；指派權限組後就和一般員工一樣。<b>指派前請核對姓名與本人</b>（任何人都能用沒在名單內的編號註冊；有疑慮就重置密碼，把設定碼交給本人）。待指派最多 50 位。</p>
-        <label class="check"><input type="checkbox" id="srOn"> 開放註冊</label>
-        <p class="hint">註冊的人可以使用這些工具的公司素材（排程發布、影片發布、數據報表一律不開放）：</p>
-        <div class="dc-list" id="srList"></div>
-        <div class="row"><button class="primary" id="srSave" type="button" disabled>儲存</button></div>
-        <p class="msg" id="srMsg" role="status"></p>
-      </section>
-
-      <section class="card" id="labCard" data-card="labs">
-        <h2>實驗功能</h2>
-        <p>還沒確認有效的功能，可以只開給指定的員工試用。</p>
-        <div class="lab-item">
-          <h3>第一則留言發出後再編輯一次（試著拿掉連結預覽）</h3>
-          <p class="hint">臉書 API 沒有「關閉連結預覽」的參數，這是替代做法，<b>不一定有效</b>。只對「看更多新聞內容＋連結」那則有效；編輯失敗不影響留言。對象看的是<b>發文的人</b>。</p>
-          <label class="check"><input type="checkbox" id="labOn"> 啟用</label>
-          <fieldset class="lab-who" id="labWhoBox">
-            <legend>對象</legend>
-            <label class="check"><input type="radio" name="labWho" value="all" checked> 全部人</label>
-            <label class="check"><input type="radio" name="labWho" value="some"> 指定員工</label>
-          </fieldset>
-          <div id="labPeople" class="lab-people" hidden></div>
-          <div class="row"><button class="primary" id="labSave" type="button" disabled>儲存</button></div>
-          <p class="msg" id="labMsg" role="status"></p>
-        </div>
-        <div class="lab-item">
-          <h3>影片串流上傳（影片分段邊收邊轉給臉書）</h3>
-          <p class="hint">現行做法是後端先收完整段（最多 32MB）再轉給臉書；這個做法收到多少就轉多少，<b>不一定比較快或比較穩</b>。多個粉專要的分段長度不同時，自動改回現行做法。串流不能在後端重送，失敗時由影片發布工具每段自動重送 2 次。對象看的是<b>上傳影片的人</b>，約 1 分鐘內生效。</p>
-          <label class="check"><input type="checkbox" id="labVOn"> 啟用</label>
-          <fieldset class="lab-who" id="labVWhoBox">
-            <legend>對象</legend>
-            <label class="check"><input type="radio" name="labVWho" value="all" checked> 全部人</label>
-            <label class="check"><input type="radio" name="labVWho" value="some"> 指定員工</label>
-          </fieldset>
-          <div id="labVPeople" class="lab-people" hidden></div>
-          <div class="row"><button class="primary" id="labVSave" type="button" disabled>儲存</button></div>
-          <p class="msg" id="labVMsg" role="status"></p>
-        </div>
-        <div class="lab-item">
-          <h3>第一則留言移除連結預覽</h3>
-          <p class="hint">啟用後，適用的人在排程發布「留言內容」右側會多一個「移除預覽」勾選，<b>只對那一次送出有效</b>。臉書 API 沒有移除預覽的參數，下面兩種方法都是<b>推測、不一定有效</b>，臉書回成功也不代表預覽消失，請到粉專確認。對象看的是<b>發文的人</b>，約 1 分鐘內生效。</p>
-          <label class="check"><input type="checkbox" id="labPOn"> 啟用</label>
-          <fieldset class="lab-who" id="labPMethodBox">
-            <legend>方法</legend>
-            <label class="check"><input type="radio" name="labPMethod" value="a" checked> A：先留「看更多新聞內容」，再編輯加上連結（編輯失敗時留言只有文字、沒有連結）</label>
-            <label class="check"><input type="radio" name="labPMethod" value="b"> B：留完整內容後，編輯時清空附件</label>
-          </fieldset>
-          <fieldset class="lab-who" id="labPWhoBox">
-            <legend>對象</legend>
-            <label class="check"><input type="radio" name="labPWho" value="all" checked> 全部人</label>
-            <label class="check"><input type="radio" name="labPWho" value="some"> 指定員工</label>
-          </fieldset>
-          <div id="labPPeople" class="lab-people" hidden></div>
-          <div class="row"><button class="primary" id="labPSave" type="button" disabled>儲存</button></div>
-          <p class="msg" id="labPMsg" role="status"></p>
-        </div>
-      </section>
-
       <section class="card" id="tpCard" data-card="profiles">
         <h2>權杖組別</h2>
         <p>可以存好幾組臉書權杖（例如主管的、自己的），各自命名，選一組「使用中」給排程發布與影片發布用；切換後粉專清單換成那一組的粉專。已排程的留言、影片封面、改時間與刪除，使用中那組沒有該粉專時會改用其他組的權杖。最多 5 組。</p>
@@ -695,13 +527,184 @@
 
       </section>
 
-      <section class="card" id="sgCard" data-card="groups">
-        <h2>權限組</h2>
-        <p>每個人屬於一個權限組，權限組決定能做哪些事（排程發布、影片發布、數據報表，以及管理頁的哪些卡片）。管理頁的敏感卡片（權杖、Webhook、權限組等）只有系統管理者能用，不能勾給員工。改完按該組的「儲存」才會生效，對方下一次操作就套用。</p>
-        <div id="sgRows"></div>
-        <div class="row"><button id="sgNew" type="button">＋ 新增權限組</button></div>
-        <p class="msg" id="sgMsg" role="status"></p>
+    </div>
+
+    <!-- 素材 -->
+    <div class="panel" id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
+      <h1>素材設定</h1>
+      <p>小編工具箱的公開與公司素材都在這裡上傳、替換、刪除。</p>
+      <section class="card" id="upCard" data-card="assets">
+        <h2>上傳或替換素材</h2>
+        <p>素材名稱相同就會替換掉舊的。只接受 PNG、JPEG、WebP、SVG、WOFF2，每個最大 10 MB。</p>
+        <form id="upForm">
+          <label for="tier">等級</label>
+          <select id="tier">
+            <option value="company">company（公司專屬，要密碼才拿得到）</option>
+            <option value="public">public（所有人都看得到）</option>
+          </select>
+          <label for="key">素材名稱</label>
+          <input id="key" type="text" placeholder="選檔案後自動帶入檔名（例如 logo-white）" pattern="[a-z0-9][a-z0-9._\-]{0,63}" autocapitalize="off" required>
+          <label for="file">檔案</label>
+          <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,font/woff2,.woff2" required>
+          <div class="row"><button class="primary" type="submit" id="upBtn">上傳</button></div>
+          <p class="msg" id="upMsg" role="status"></p>
+        </form>
       </section>
+
+      <section class="card" id="listCard" data-card="assets" aria-busy="true">
+        <h2>目前的素材</h2>
+        <div id="skel"><div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
+        <div class="scroll" id="tableWrap" hidden>
+          <table>
+            <thead><tr><th>名稱</th><th>等級</th><th>大小</th><th>更新時間</th><th>操作</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" hidden>還沒有任何素材。</p>
+        <p class="msg" id="listMsg" role="status"></p>
+      </section>
+    </div>
+
+    <!-- 使用紀錄 -->
+    <div class="panel" id="panel-rec" role="tabpanel" aria-labelledby="tab-rec" hidden>
+      <h1>使用紀錄</h1>
+      <section class="card" id="auCard" data-card="audit">
+        <h2>操作紀錄</h2>
+        <p>誰在什麼時候從工具發布、排程、改時間或刪除了哪一則貼文、用了哪些工具（下載、載入 Super8、進入工具頁），以及在後台做了哪些操作，保存 90 天。</p>
+        <div class="sf-add">
+          <label class="sf-f">期間<select id="auDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select></label>
+          <label class="sf-f">員工編號或姓名（選填）<input id="auUid" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <label class="sf-f">類別<select id="auSrc"><option value="">全部</option><option value="tool">工具</option><option value="use">使用</option><option value="admin">後台</option></select></label>
+          <label class="sf-f">每頁<select id="auSize" class="pg-size"><option value="20">20 筆</option><option value="50">50 筆</option><option value="100">100 筆</option></select></label>
+          <button id="auBtn" type="button">查詢</button>
+        </div>
+        <p class="msg" id="auMsg" role="status"></p>
+        <div class="scroll" id="auWrap" hidden>
+          <table>
+            <thead><tr><th>時間</th><th>員工編號</th><th>姓名</th><th>類別</th><th>動作</th><th>粉專</th><th>貼文</th></tr></thead>
+            <tbody id="auRows"></tbody>
+          </table>
+        </div>
+        <div class="pager" id="auPager" hidden><button type="button" id="auPrev">‹ 上一頁</button><span id="auPage"></span><button type="button" id="auNext">下一頁 ›</button></div>
+      </section>
+
+      <section class="card" id="lgCard" data-card="logs">
+        <h2>錯誤紀錄</h2>
+        <p>工具回報的錯誤只記工具名稱、錯誤代碼、版本；留言失敗另記粉專、貼文 ID 與摘要、類型、發布時間，保留 30 天。按「完成」＝結案，首頁的留言失敗通知也一起收掉。</p>
+        <div class="sf-add">
+          <label class="sf-f">期間<select id="lgDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></label>
+          <label class="sf-f">狀態<select id="lgSt"><option value="">全部</option><option value="open">未處理</option><option value="handled">發文者已處理</option><option value="closed">已結案</option></select></label>
+          <label class="sf-f">每頁<select id="lgSize" class="pg-size"><option value="20">20 筆</option><option value="50">50 筆</option><option value="100">100 筆</option></select></label>
+          <button id="logBtn" type="button">查詢</button>
+        </div>
+        <p class="msg" id="logMsg" role="status"></p>
+        <div class="scroll" id="logWrap" hidden>
+          <table class="lg-table"><thead><tr><th>時間</th><th>工具</th><th>錯誤說明</th><th>粉專</th><th>貼文</th><th>狀態</th></tr></thead><tbody id="logRows"></tbody></table>
+        </div>
+        <div class="pager" id="lgPager" hidden><button type="button" id="lgPrev">‹ 上一頁</button><span id="lgPage"></span><button type="button" id="lgNext">下一頁 ›</button></div>
+      </section>
+    </div>
+    <!-- 進階設定（只有系統管理者；要解鎖） -->
+    <div class="panel" id="panel-adv" role="tabpanel" aria-labelledby="tab-adv" hidden>
+      <h1>功能開關</h1>
+      <p>開放或關閉某項功能：臉書工具、LINE 推播、趨勢設定、首頁顯示項目與實驗功能。</p>
+      <section class="card" id="acCard" data-card="access">
+        <h2>臉書工具開放／關閉</h2>
+        <p>同時管排程發布、影片發布、數據報表。開放時，授權名單內的人依權限組使用；關閉時，只有系統管理者與權限組勾了「關閉時仍可使用」的人能用，其他人會看到「功能停用」和下面填的原因。切換後馬上生效，已排定的貼文與留言不受影響。</p>
+        <p class="fb-state" id="acState">狀態：尚未讀取</p>
+        <div class="row ac-row"><button id="acOpen" type="button" aria-pressed="false">開放</button><button id="acClose" type="button" aria-pressed="false">關閉</button></div>
+        <label for="acReason">關閉原因（選填，最多 100 字；公司帳號會看到）</label>
+        <input id="acReason" type="text" maxlength="100" placeholder="例如：臉書權杖更換中">
+        <div class="row" id="acReasonRow" hidden><button id="acReasonSave" type="button">儲存原因</button></div>
+        <p class="msg" id="acMsg" role="status"></p>
+      </section>
+
+      <section class="card" id="dcCard" data-card="dashcfg">
+        <h2>儀表板顯示項目</h2>
+        <p>勾選的項目才會出現在「首頁」。其他人還要在權限組勾了對應的「管理頁：首頁儀表板」項目才看得到。</p>
+        <div class="dc-list" id="dcList"></div>
+        <div class="row"><button class="primary" id="dcSave" type="button" disabled>儲存</button></div>
+        <p class="msg" id="dcMsg" role="status"></p>
+      </section>
+
+      <section class="card" id="labCard" data-card="labs">
+        <h2>實驗功能</h2>
+        <p>還沒確認有效的功能，可以只開給指定的員工試用。</p>
+        <div class="lab-item">
+          <h3>第一則留言發出後再編輯一次（試著拿掉連結預覽）</h3>
+          <p class="hint">臉書 API 沒有「關閉連結預覽」的參數，這是替代做法，<b>不一定有效</b>。只對「看更多新聞內容＋連結」那則有效；編輯失敗不影響留言。對象看的是<b>發文的人</b>。</p>
+          <label class="check"><input type="checkbox" id="labOn"> 啟用</label>
+          <fieldset class="lab-who" id="labWhoBox">
+            <legend>對象</legend>
+            <label class="check"><input type="radio" name="labWho" value="all" checked> 全部人</label>
+            <label class="check"><input type="radio" name="labWho" value="some"> 指定員工</label>
+          </fieldset>
+          <div id="labPeople" class="lab-people" hidden></div>
+          <div class="row"><button class="primary" id="labSave" type="button" disabled>儲存</button></div>
+          <p class="msg" id="labMsg" role="status"></p>
+        </div>
+        <div class="lab-item">
+          <h3>影片串流上傳（影片分段邊收邊轉給臉書）</h3>
+          <p class="hint">現行做法是後端先收完整段（最多 32MB）再轉給臉書；這個做法收到多少就轉多少，<b>不一定比較快或比較穩</b>。多個粉專要的分段長度不同時，自動改回現行做法。串流不能在後端重送，失敗時由影片發布工具每段自動重送 2 次。對象看的是<b>上傳影片的人</b>，約 1 分鐘內生效。</p>
+          <label class="check"><input type="checkbox" id="labVOn"> 啟用</label>
+          <fieldset class="lab-who" id="labVWhoBox">
+            <legend>對象</legend>
+            <label class="check"><input type="radio" name="labVWho" value="all" checked> 全部人</label>
+            <label class="check"><input type="radio" name="labVWho" value="some"> 指定員工</label>
+          </fieldset>
+          <div id="labVPeople" class="lab-people" hidden></div>
+          <div class="row"><button class="primary" id="labVSave" type="button" disabled>儲存</button></div>
+          <p class="msg" id="labVMsg" role="status"></p>
+        </div>
+        <div class="lab-item">
+          <h3>第一則留言移除連結預覽</h3>
+          <p class="hint">啟用後，適用的人在排程發布「留言內容」右側會多一個「移除預覽」勾選，<b>只對那一次送出有效</b>。臉書 API 沒有移除預覽的參數，下面兩種方法都是<b>推測、不一定有效</b>，臉書回成功也不代表預覽消失，請到粉專確認。對象看的是<b>發文的人</b>，約 1 分鐘內生效。</p>
+          <label class="check"><input type="checkbox" id="labPOn"> 啟用</label>
+          <fieldset class="lab-who" id="labPMethodBox">
+            <legend>方法</legend>
+            <label class="check"><input type="radio" name="labPMethod" value="a" checked> A：先留「看更多新聞內容」，再編輯加上連結（編輯失敗時留言只有文字、沒有連結）</label>
+            <label class="check"><input type="radio" name="labPMethod" value="b"> B：留完整內容後，編輯時清空附件</label>
+          </fieldset>
+          <fieldset class="lab-who" id="labPWhoBox">
+            <legend>對象</legend>
+            <label class="check"><input type="radio" name="labPWho" value="all" checked> 全部人</label>
+            <label class="check"><input type="radio" name="labPWho" value="some"> 指定員工</label>
+          </fieldset>
+          <div id="labPPeople" class="lab-people" hidden></div>
+          <div class="row"><button class="primary" id="labPSave" type="button" disabled>儲存</button></div>
+          <p class="msg" id="labPMsg" role="status"></p>
+        </div>
+      </section>
+
+      <section class="card" id="lpCard" data-card="linepush">
+        <h2>LINE 推播設定（Super8）</h2>
+        <p>LINE 推播「帶入 S8 建立草稿」會依選擇的版面，開啟對應粉專的 Super8 群發列表，複製最近一則已發送的多則訊息當範本，只儲存草稿。</p>
+        <p class="msg" id="lpMsg" role="status"></p>
+        <label>新聞：目標粉專的 Super8 群發列表網址<input type="url" id="lpNews" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
+        <label>新聞：Super8 組織名稱<input type="text" id="lpNewsOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
+        <label>娛樂：目標粉專的 Super8 群發列表網址<input type="url" id="lpEnt" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
+        <label>娛樂：Super8 組織名稱<input type="text" id="lpEntOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
+        <p class="fb-hint">網址：在 Super8 打開該粉專的「群發訊息」列表，複製網址列貼上；留空＝這個版面不能建立草稿。組織名稱：Super8 停在別的組織時，外掛會用右上角選單切到這個名稱；留空就只能在 Super8 已經停在正確組織時建立草稿。</p>
+        <div class="row"><button id="lpSave" class="primary" type="button">儲存</button></div>
+      </section>
+
+      <section class="card" id="trCard" data-card="trend">
+        <h2>趨勢設定（數據報表）</h2>
+        <p>開啟後，後端每 4 分鐘讀一次各粉專近 24 小時的貼文與互動，算出哪些貼文正在衝（數據報表「趨勢」）。剛發的貼文瀏覽數還沒入帳時先看互動（心情＋留言＋分享），入帳後改看瀏覽。</p>
+        <p class="msg" id="trMsg" role="status"></p>
+        <label class="tr-on"><input type="checkbox" id="trOn"> 開啟背景採樣</label>
+        <div class="tr-grid">
+          <label for="trSurge">飆升：每分鐘速度達基準的幾倍</label><input type="number" id="trSurge" min="1.2" max="20" step="0.1">
+          <label for="trRise">上升：達基準的幾倍且比上次快</label><input type="number" id="trRise" min="1.05" max="10" step="0.05">
+          <label for="trMinView">依瀏覽判斷時，每分鐘至少幾次瀏覽</label><input type="number" id="trMinView" min="0" max="100000" step="10">
+          <label for="trMinEng">依互動判斷時，每分鐘至少幾個互動</label><input type="number" id="trMinEng" min="0" max="10000" step="1">
+          <label for="trMinAge">發文至少幾分鐘後才判斷</label><input type="number" id="trMinAge" min="4" max="120" step="1">
+          <label for="trTickerMax">排程發布「社群即時」跑馬燈最多列幾則</label><input type="number" id="trTickerMax" min="1" max="30" step="1">
+        </div>
+        <p class="fb-hint" id="trState"></p>
+        <div class="row"><button id="trSave" class="primary" type="button">儲存</button></div>
+      </section>
+
     </div>
   </main>
 </div>

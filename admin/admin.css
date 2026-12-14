@@ -224,9 +224,6 @@ textarea{width:100%;min-height:72px;padding:var(--space-tight) var(--space-snug)
   .card{padding:var(--space-default)}
 }
 /* 進階設定分類：紅框提醒 */
-nav.side #tab-adv{border:1px solid #f04438;color:#b42318}
-nav.side #tab-adv:hover:not(:disabled){border-color:#d92d20;background:#fef3f2;color:#b42318}
-nav.side #tab-adv[aria-selected=true]{border-color:#d92d20;background:#fef3f2;color:#b42318;box-shadow:none}
 
 /* 文字背景 */
 #bgPaste{width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
@@ -357,12 +354,9 @@ table.col-fixed td input[type=text],table.col-fixed td input[type=number],table.
 .tr-on{display:flex;align-items:center;gap:var(--space-tight)}
 @media (max-width:560px){.tr-grid{grid-template-columns:1fr}}
 
-/* 全部總覽：同一分類的卡片排成便當盒（12 欄）或瀑布流；單張檢視仍是整列寬。順序與顯示方式存在各人瀏覽器（admin/layout.js） */
-.sub-tabs button[data-sub=all]{position:relative;margin-right:var(--space-tight)}
-.sub-tabs button[data-sub=all]::after{content:'';position:absolute;right:calc(-1 * var(--space-tight) / 2 - 3px);top:9px;bottom:9px;width:1px;background:#c3ccd8}
-.bx-bar{display:flex;align-items:center;gap:var(--space-snug);flex-wrap:wrap;margin:var(--space-micro) 0 var(--space-default)}
-.bx-bar .sub-tabs{margin:0}
-.bx-tools{margin-left:auto;display:flex;align-items:center;gap:var(--space-tight);flex-wrap:wrap}
+/* 首頁方塊：便當盒（4 欄，部分方塊橫跨 2 欄）或瀑布流；順序與顯示方式存在各人瀏覽器（admin/layout.js） */
+.dash-tools{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-tight);flex-wrap:wrap;margin-top:var(--space-snug)}
+.dash-tools[hidden]{display:none}
 .bx-seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:10px;overflow:hidden}
 .bx-seg button{min-width:40px;min-height:34px;padding:0;border:0;border-radius:0;background:var(--surface);color:var(--muted)}
 .bx-seg button svg{width:18px;height:18px}
@@ -370,19 +364,17 @@ table.col-fixed td input[type=text],table.col-fixed td input[type=number],table.
 .bx-seg button[aria-pressed=true]{background:var(--accent);color:#fff}
 .bx-edit[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 .bx-reset{border-color:transparent;background:transparent;color:var(--muted)}
-.bx-grid{display:block}
-.bx-grid.is-all{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--space-default);grid-auto-flow:dense;align-items:start}
-.bx-grid.is-all>.card{margin:0;min-width:0;grid-column:span 12;border-radius:var(--radius-card)}
-.bx-grid.is-all>.card[data-size=s]{grid-column:span 4}
-.bx-grid.is-all>.card[data-size=m]{grid-column:span 6}
-.bx-grid.is-all>.card[data-size=l]{grid-column:span 8}
-.bx-grid.is-all.is-masonry{display:block;columns:2 340px;column-gap:var(--space-default)}
-.bx-grid.is-all.is-masonry>.card{break-inside:avoid;margin-bottom:var(--space-default)}
-.bx-grid.is-all.is-masonry>.card[data-size=xl]{column-span:all}
+.dash-cell{display:flex;flex-direction:column;min-width:0}
+.dash-cell[data-size="2"]{grid-column:span 2}
+.dash-cell>.dash-tile{flex:1}
+.dash-grid.is-masonry{display:block;columns:3 220px;column-gap:var(--space-snug)}
+.dash-grid.is-masonry>.dash-cell{break-inside:avoid;margin-bottom:var(--space-snug)}
+.dash-grid.is-masonry>.dash-cell[data-size="2"]{column-span:none}
 .bx-strip{display:none}
-.bx-grid.is-editing>.card{outline:2px dashed var(--line-strong);outline-offset:-2px}
-.bx-grid.is-editing>.card.is-dragging{opacity:.45;outline-color:var(--accent)}
-.bx-grid.is-editing .bx-strip{display:flex;align-items:center;gap:var(--space-tight);margin:calc(-1 * var(--space-micro)) 0 var(--space-snug);padding-bottom:var(--space-tight);border-bottom:1px dashed var(--line-strong)}
+.dash-grid.is-editing>.dash-cell{outline:2px dashed var(--line-strong);outline-offset:2px;border-radius:14px}
+.dash-grid.is-editing>.dash-cell.is-dragging{opacity:.45;outline-color:var(--accent)}
+.dash-grid.is-editing .bx-strip{display:flex;align-items:center;gap:var(--space-micro);margin-bottom:var(--space-micro)}
+.dash-grid.is-editing .dash-tile{pointer-events:none}
 .bx-grip{display:grid;place-items:center;width:32px;height:32px;color:var(--muted);cursor:grab;border-radius:8px}
 .bx-grip:hover{background:var(--fill);color:var(--text)}
 .bx-grip svg{width:16px;height:16px}
@@ -390,15 +382,5 @@ table.col-fixed td input[type=text],table.col-fixed td input[type=number],table.
 .bx-strip button{min-width:32px;min-height:32px;padding:0;border-color:transparent;color:var(--muted)}
 .bx-strip button svg{width:16px;height:16px}
 .bx-live{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
-@media (max-width:1100px){
-  .bx-grid.is-all>.card[data-size=s]{grid-column:span 6}
-  .bx-grid.is-all>.card[data-size=l]{grid-column:span 12}
-}
-@media (max-width:820px){
-  .bx-grid.is-all{grid-template-columns:minmax(0,1fr)}
-  .bx-grid.is-all>.card[data-size]{grid-column:auto}
-  .bx-grid.is-all.is-masonry{columns:1}
-  .bx-grip{display:none}
-  .bx-tools{margin-left:0}
-}
-@media (prefers-reduced-motion:no-preference){.bx-grid.is-editing>.card{transition:opacity .15s}}
+@media (max-width:820px){.dash-cell[data-size="2"]{grid-column:span 2}.bx-grip{display:none}}
+@media (max-width:420px){.dash-cell[data-size="2"]{grid-column:auto}}

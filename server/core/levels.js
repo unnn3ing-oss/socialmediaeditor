@@ -35,10 +35,10 @@ export const CARD_KEYS = CARDS.map((c) => c.key);
 //   tab＝點了跳到的管理頁分類
 export const DASH_ITEMS = [
   { key: 'access', name: '排程發布', tab: 'adv' },
-  { key: 'profile', name: '使用中權杖組別', tab: 'adv' },
-  { key: 'fbtoken', name: '臉書權杖', tab: 'adv' },
-  { key: 'webhook', name: 'Webhook', tab: 'adv' },
-  { key: 'groups', name: '權限組', tab: 'adv' },
+  { key: 'profile', name: '使用中權杖組別', tab: 'conn' },
+  { key: 'fbtoken', name: '臉書權杖', tab: 'conn' },
+  { key: 'webhook', name: 'Webhook', tab: 'conn' },
+  { key: 'groups', name: '權限組', tab: 'people' },
   { key: 'logs', name: '未處理錯誤', tab: 'rec' },
   { key: 'rundown', name: 'Rundown 連線', tab: 'conn' },
   { key: 'usage', name: '速率用量', tab: 'conn' },
