@@ -101,6 +101,9 @@ function render() {
   workEl.hidden = !showing;
   panes.sync(showing ? byId(state.tool) : null);
   toolbar.setPressed(L.visible(state));
+  // 瀏覽器分頁與歷史紀錄看得出目前在哪個工具
+  const cur = showing ? byId(state.tool) : null;
+  document.title = cur && cur.name ? cur.name + '｜小編工具箱' : '小編工具箱';
 }
 
 function renderCatalog() {

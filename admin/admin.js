@@ -915,7 +915,10 @@ if (window.top !== window.self) {
       $('whSign').textContent = d.signReady ? '已設定 App 密鑰，可以驗證臉書簽章' : '還沒設定 App 密鑰（見「臉書連線」），收到的通知一律拒收';
       $('whSign').className = d.signReady ? 'good' : 'err';
       $('whLast').textContent = d.last ? fmtTime(d.last.at) + '．' + (d.last.object || '未知') + (d.last.fields.length ? '／' + d.last.fields.join('、') : '') : '還沒收到';
-    }).catch(function (e) { say($('whMsg'), '讀取 Webhook 狀態失敗：' + (e && e.message || ''), 'err'); });
+    }).catch(function (e) {
+      $('whUrl').textContent = '讀取失敗'; $('whTok').textContent = '讀取失敗'; $('whSign').textContent = '讀取失敗'; $('whSign').className = 'err';
+      say($('whMsg'), '讀取 Webhook 狀態失敗：' + (e && e.message || ''), 'err');
+    });
   }
   function whCopy(id, label) {
     var t = $(id).textContent;
@@ -937,7 +940,11 @@ if (window.top !== window.self) {
       st.textContent = d.error ? d.error : (bad ? '有問題：' : '正常：') + '使用中組別「' + d.profile + '」，' + d.pages.length + ' 個粉專' + (d.broken ? '，粉專權杖已失效' : '');
       d.pages.forEach(function (p) { var li = document.createElement('li'); li.textContent = p.name; li.className = d.broken ? 'bad' : ''; ul.appendChild(li); });
       if (d.warn) say($('fsMsg'), d.warn.text, d.warn.level === 'bad' ? 'err' : '');
-    }).catch(function (e) { say($('fsMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+    }).catch(function (e) {
+      // 讀取失敗要把狀態列也改掉，不要停在「讀取中」
+      $('fsState').className = 'fb-state off'; $('fsState').textContent = '讀取失敗';
+      say($('fsMsg'), '讀取失敗：' + (e && e.message || ''), 'err');
+    });
   }
   $('fsReload').onclick = function () { fsLoad(); };
   // ---- 留言管理（/admin/fb/guard*）：模式、守門用組別、規則、粉專訂閱、紀錄 ----
@@ -2306,6 +2313,8 @@ if (window.top !== window.self) {
     var h = id + (k && visSubs(id).length > 1 ? '/' + k : '');
     if (location.hash.slice(1) !== h) history.replaceState(null, '', '#' + h);
     renderSide();
+    // 標題跟著目前位置（瀏覽器分頁與歷史紀錄看得出在哪）
+    document.title = $('tab-' + id).textContent + (k && visSubs(id).length > 1 ? '・' + $('sub-' + id + '-' + k).textContent : '') + '｜小編工具箱後台';
     // 解鎖列：還沒解鎖的系統管理者，在有敏感卡片的分類最上方看到
     $('unlockBar').hidden = !(me && me.role === 'sys' && !me.unlocked && ['people', 'conn', 'adv'].indexOf(id) >= 0);
     if (focus) $('tab-' + id).focus();

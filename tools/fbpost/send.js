@@ -370,7 +370,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     document.dispatchEvent(new Event('fbpost:cleared'));   // 手機兩步驟回 ①
   }
   $('clearBtn').addEventListener('click', async () => {
-    if (!(await confirmBox('清空這則發文', '網址、圖片、標題、貼文內容、粉專勾選和結果都會清掉。'))) return;
+    if (!(await confirmBox('清空這則發文', '網址、圖片、標題、貼文內容、粉專勾選和結果都會清掉。', { danger: true, yes: '清空' }))) return;
     clearAll();
   });
 

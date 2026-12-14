@@ -41,6 +41,9 @@ export function createPanes(root) {
     } else if (!locked && lock) {
       lock.remove();
     }
+    // 鎖定時底下的工具也不能用鍵盤操作（焦點不會跑到被遮住的欄位）
+    const f = p.pane.querySelector('iframe');
+    if (f) f.inert = locked;
   }
 
   return {

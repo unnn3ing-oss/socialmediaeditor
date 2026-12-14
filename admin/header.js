@@ -20,6 +20,7 @@ async function checkExt(pill) {
 
 function toast(text) {
   const t = mk('div', 'acct-toast', text);
+  t.setAttribute('role', 'status');
   document.body.append(t);
   setTimeout(() => t.remove(), 4000);
 }

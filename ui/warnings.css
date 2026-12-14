@@ -21,7 +21,8 @@
   padding: 6px 10px; border: 0; border-radius: 10px; background: transparent;
   font: inherit; font-size: 14px; text-align: left; color: var(--text, #1f2328); cursor: pointer;
 }
-.warn-opt:hover, .warn-opt:focus-visible { background: #eaf1ff; outline: none; }
+.warn-opt:hover, .warn-opt:focus-visible { background: #eaf1ff; }
+.warn-opt:focus-visible { outline: 2px solid var(--accent, #155eef); outline-offset: -2px; }
 .warn-ck { flex: none; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-strong, #c3ccd8); position: relative; }
 .warn-opt[aria-checked="true"] .warn-ck { background: var(--accent, #155eef); border-color: var(--accent, #155eef); }
 .warn-opt[aria-checked="true"] .warn-ck::after {

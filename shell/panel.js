@@ -53,6 +53,7 @@ function setLocked(id, locked) {
     lock.append(p, b);
     $('panel').appendChild(lock);
   } else if (!locked && lock) lock.remove();
+  frame.inert = locked;   // 鎖定時底下的工具不能用鍵盤操作
 }
 
 function render() {

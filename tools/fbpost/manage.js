@@ -448,7 +448,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
         if (!edit.hidden) { dTime.focus(); dTime.select(); }
       });
       const bCancel = delBtn(async () => {
-        if (!await confirmBox('刪除排程貼文', '確定要刪除這則排程貼文嗎？刪除後不會發布，無法復原。')) return;
+        if (!await confirmBox('刪除排程貼文', '確定要刪除這則排程貼文嗎？刪除後不會發布，無法復原。', { danger: true, yes: '刪除' })) return;
         fx.busy(bCancel, '刪除中');
         try {
           await tb.api.call(`/fb/posts/${encodeURIComponent(it.id)}/cancel`, { method: 'POST', body: { page } });
@@ -483,7 +483,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       acts.append(editSoon(), resendBtn(it, idx));
       if (onDirect) { const bDirect = btn('幫直出', 'btn-secondary act-direct', () => onDirect(it, page, bDirect)); bDirect.title = '帶入這則貼文的內容、圖片、連結，另外發到其他粉專'; acts.append(bDirect); }
       const bDel = delBtn(async () => {
-        if (!await confirmBox('刪除貼文', '確定要刪除這則已發佈的貼文嗎？無法復原。')) return;
+        if (!await confirmBox('刪除貼文', '確定要刪除這則已發佈的貼文嗎？無法復原。', { danger: true, yes: '刪除' })) return;
         fx.busy(bDel, '刪除中');
         try {
           await tb.api.call(`/fb/posts/${encodeURIComponent(it.id)}/delete`, { method: 'POST', body: { page } });
