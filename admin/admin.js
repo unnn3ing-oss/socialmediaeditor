@@ -90,7 +90,7 @@ if (window.top !== window.self) {
       var vis = Array.prototype.some.call($('panel-' + t).querySelectorAll('[data-card]'), function (el) { return !el.hidden; });
       $('tab-' + t).hidden = !vis;
     });
-    // 功能開關：系統管理者一定看得到（沒解鎖時由上方解鎖列帶去解鎖）
+    // 進階設定：系統管理者一定看得到（沒解鎖時由上方解鎖列帶去解鎖）
     if (me.role === 'sys') $('tab-adv').hidden = false;
     // 首頁儀表板：可看的項目（me.dash）有一項以上才顯示
     $('tab-home').hidden = !(me.dash && me.dash.length);
@@ -777,7 +777,7 @@ if (window.top !== window.self) {
     return api('/admin/threads/settings').then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
       thItems = res.data.accounts; thRender();
-      say($('thMsg'), thItems.length ? '' : '還沒有連結任何 Threads 帳號（連線與權杖 → Threads 連線）。', thItems.length ? '' : 'err');
+      say($('thMsg'), thItems.length ? '' : '還沒有連結任何 Threads 帳號（進階設定 → Threads 連線）。', thItems.length ? '' : 'err');
     }).catch(function (e) { say($('thMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
   }
   $('thSave').onclick = function () {
@@ -2065,7 +2065,7 @@ if (window.top !== window.self) {
     if (ok.dataset.need) ok.hidden = ok.dataset.need === '1' && !s;
   }
   setInterval(function () { if (dashAtMs) dashStaleSync(); }, 30000);
-  var DASH_TABS = { adv: '功能開關', rec: '使用紀錄', conn: '連線與權杖', people: '人員與權限', post: '發文設定' };
+  var DASH_TABS = { adv: '進階設定', rec: '使用紀錄', conn: '連線狀態', people: '人員與權限', post: '發文設定' };
   // 首頁方塊：便當盒／瀑布流切換與版面重排（只有首頁用，偏好依登入者存在自己的瀏覽器）
   var home = createHomeGrid({ grid: $('dashGrid'), tools: $('dashTools'), who: function () { return me ? String(me.id || me.name || '') : ''; } });
   function dashLoad(fresh) {
@@ -2090,7 +2090,7 @@ if (window.top !== window.self) {
   var DASH_SUB = { selfreg: 'selfreg', access: 'access', profile: 'profiles', fbtoken: 'fbconn', webhook: 'webhook', groups: 'groups', logs: 'logs', rundown: 'rd', usage: 'usage', online: 'online', bg: 'bg' };
   function dashGo(tab, key) { return function () { if (home.editing()) return; if (!$('tab-' + tab).hidden) showTab(tab, true, DASH_SUB[key]); }; }
   // 分類重整後這幾項搬了家；舊後端還回舊分類時，前端先照新位置帶過去
-  var DASH_TAB = { profile: 'conn', fbtoken: 'conn', webhook: 'conn', groups: 'people' };
+  var DASH_TAB = { profile: 'adv', fbtoken: 'adv', webhook: 'adv', groups: 'adv', selfreg: 'adv', rundown: 'adv' };
   function dashRender(d) {
     d.items.forEach(function (x) { if (DASH_TAB[x.key]) x.tab = DASH_TAB[x.key]; });
     var p = function (v) { return String(v).padStart(2, '0'); }, at = new Date(d.at);
@@ -2261,16 +2261,21 @@ if (window.top !== window.self) {
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
   // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
-    post: [['pages', '粉專設定', 'pgCard', 1], ['threads', 'Threads 帳號', 'thCard', 1], ['presets', '活動留言', 'psCard', 2], ['warnings', '警語', 'wnCard', 2], ['bg', '文字背景', 'bgCard', 2], ['video', '影片設定', 'vsCard', 3]],
-    guard: [['set', '設定', 'gdCard', 1], ['log', '紀錄', 'gdLogCard', 1]],
-    people: [['staff', '授權名單', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1], ['groups', '權限組', 'sgCard', 2], ['selfreg', '自行註冊', 'srCard', 2], ['toolvis', '未登入隱藏工具', 'tvCard', 2]],
-    conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1],
-      ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['iglogin', 'Instagram 登入連線', 'ilCard', 2], ['ga4', 'GA4 連線', 'gaCard', 2], ['webhook', 'Webhook', 'whCard', 2]],
-    adv: [['access', '臉書工具開關', 'acCard', 1], ['linepush', 'LINE 推播', 'lpCard', 1], ['trend', '趨勢設定', 'trCard', 1], ['dash', '首頁顯示項目', 'dcCard', 2], ['labs', '實驗功能', 'labCard', 2]],
+    post: [['presets', '活動留言', 'psCard', 1], ['warnings', '警語', 'wnCard', 1], ['bg', '文字背景', 'bgCard', 1], ['video', '影片設定', 'vsCard', 2]],
+    guard: [['log', '紀錄', 'gdLogCard', 1]],
+    people: [['staff', '授權名單', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
+    conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1]],
+    // 進階設定：第 1 組＝改動會影響所有人／可能讓功能失效／最高層級（全站開關、權限、權杖與連線、共用設定）；第 2 組＝一般功能設定
+    adv: [['access', '臉書工具開關', 'acCard', 1], ['groups', '權限組', 'sgCard', 1], ['selfreg', '自行註冊', 'srCard', 1], ['toolvis', '未登入隱藏工具', 'tvCard', 1], ['set', '留言守門設定', 'gdCard', 1],
+      ['pages', '粉專設定', 'pgCard', 1], ['thacct', 'Threads 帳號', 'thCard', 1],
+      ['profiles', '權杖組別', 'tpCard', 1], ['fbconn', '臉書連線', 'fbCard', 1], ['threads', 'Threads 連線', 'tcCard', 1], ['iglogin', 'Instagram 登入連線', 'ilCard', 1], ['ga4', 'GA4 連線', 'gaCard', 1], ['webhook', 'Webhook', 'whCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1],
+      ['linepush', 'LINE 推播', 'lpCard', 2], ['trend', '趨勢設定', 'trCard', 2], ['dash', '首頁顯示項目', 'dcCard', 2], ['labs', '實驗功能', 'labCard', 2]],
     rec: [['audit', '操作紀錄', 'auCard', 1], ['logs', '錯誤紀錄', 'lgCard', 1]]
   };
-  // 2026-12-14 分類重整前的網址（#adv/fbconn 等）轉到新位置：「舊分類/舊功能」→ 新分類
-  var MOVED = { 'adv/profiles': 'conn', 'adv/fbconn': 'conn', 'adv/threads': 'conn', 'adv/iglogin': 'conn', 'adv/ga4': 'conn', 'adv/webhook': 'conn', 'adv/groups': 'people', 'adv/selfreg': 'people', 'adv/toolvis': 'people', 'post/linepush': 'adv', 'post/trend': 'adv' };
+  // 值＝新分類，或「新分類/新功能」（功能代號也改了的）
+  var MOVED = { 'adv/profiles': 'adv', 'adv/fbconn': 'adv', 'adv/threads': 'adv', 'adv/iglogin': 'adv', 'adv/ga4': 'adv', 'adv/webhook': 'adv', 'adv/groups': 'adv', 'adv/selfreg': 'adv', 'adv/toolvis': 'adv', 'post/linepush': 'adv', 'post/trend': 'adv',
+    'conn/profiles': 'adv', 'conn/fbconn': 'adv', 'conn/threads': 'adv', 'conn/iglogin': 'adv', 'conn/ga4': 'adv', 'conn/webhook': 'adv', 'conn/rd': 'adv', 'people/groups': 'adv', 'people/selfreg': 'adv', 'people/toolvis': 'adv',
+    'post/pages': 'adv', 'post/threads': 'adv/thacct', 'guard/set': 'adv' };
 
   var curSub = {};   // 每個分類目前的功能
   var assetsLoaded = false;
@@ -2279,9 +2284,10 @@ if (window.top !== window.self) {
   function visSubs(t) { return (SUBS[t] || []).filter(function (s) { return !$(s[2]).hidden; }); }
   function parseHash() {
     var h = decodeURIComponent(location.hash.slice(1)).split('/'), t = OLD_TABS[h[0]] || h[0], v = visTabs();
-    if (MOVED[h[0] + '/' + h[1]]) t = MOVED[h[0] + '/' + h[1]];
+    var mv = MOVED[h[0] + '/' + h[1]], sub = h[1] || '';
+    if (mv) { var mp = mv.split('/'); t = mp[0]; if (mp[1]) sub = mp[1]; }
     if (v.indexOf(t) < 0) return { tab: v[0], sub: '' };
-    return { tab: t, sub: h[1] || '' };
+    return { tab: t, sub: sub };
   }
   function tabFromHash() { return parseHash().tab; }
   // 每個分類上方建一排功能分頁（隱藏切換）
@@ -2350,17 +2356,17 @@ if (window.top !== window.self) {
     if (focus) $('tab-' + id).focus();
     // 手機版分類列會橫向捲動：把目前分類捲進畫面
     var tb = $('tab-' + id); if (tb.scrollIntoView && window.matchMedia && window.matchMedia('(max-width:820px)').matches) tb.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    // 臉書相關卡片（發文設定、留言管理、連線與權杖、功能開關）共用一次讀取
+    // 臉書相關卡片（發文設定、留言管理、連線狀態、進階設定）共用一次讀取
     if ((id === 'post' || id === 'guard' || id === 'conn' || id === 'adv') && !fbLoaded && token) fbLoad();
-    if (id === 'people' && !staffLoaded && token && (can('staff') || can('groups'))) { staffLoaded = true; sfLoad(); }
+    if ((id === 'people' || id === 'adv') && !staffLoaded && token && (can('staff') || can('groups'))) { staffLoaded = true; sfLoad(); }
     if (id === 'people' && me && me.role === 'sys' && !msLoaded && token) { msLoaded = true; msLoad(); }
-    if (id === 'conn' && !rdLoaded && token && can('rundown')) rdLoad();
+    if (id === 'adv' && !rdLoaded && token && can('rundown')) rdLoad();
     if (id === 'assets' && !assetsLoaded && token && can('assets')) { assetsLoaded = true; load(); }
     if (id === 'home' && dashStale()) dashLoaded = false;   // 放太久或上次讀取失敗：切回首頁就重抓
     if (id === 'home' && !dashLoaded && token && me && me.dash && me.dash.length) dashLoad(false);
     if (id === 'adv' && !dcLoaded && token && can('dashcfg')) dcLoad();
-    if (id === 'people' && !tvLoaded && token && can('toolvis')) tvLoad();
-    if (id === 'people' && !srLoaded && token && can('selfreg')) srLoad();
+    if (id === 'adv' && !tvLoaded && token && can('toolvis')) tvLoad();
+    if (id === 'adv' && !srLoaded && token && can('selfreg')) srLoad();
     if (id === 'adv' && !labLoaded && token && can('labs')) labLoad();
   }
   var fromHash = false;
@@ -2407,12 +2413,12 @@ if (window.top !== window.self) {
   });
   // ---- 設定搜尋（Ctrl/⌘ + K）：選到就跳到那個分類的功能 ----
   var SEARCH_KW = {
-    'conn/profiles': 'token profile 權杖 組別 切換', 'conn/fbconn': 'facebook fb app token 權杖 密鑰 secret', 'conn/webhook': 'webhook 回呼 驗證 簽章', 'conn/usage': 'rate limit 限流 用量 速率',
-    'conn/threads': 'threads 串文', 'conn/iglogin': 'instagram ig 登入 連線', 'conn/ga4': 'ga4 analytics 流量', 'conn/rd': 'rundown 播出表 試算表', 'conn/fb': '粉專 連線 狀態 權杖 到期',
-    'post/warnings': 'warning 警語 提醒', 'post/presets': '活動 留言 預設', 'post/bg': '背景 文字 圖樣', 'post/pages': '粉專 page 縮寫 utm', 'post/video': '影片 reels 上傳',
-    'people/staff': '員工 授權 名單 帳號 密碼', 'people/online': 'online 在線 誰在用', 'people/groups': '權限 組 permission', 'people/selfreg': '註冊 register', 'people/toolvis': '未登入 隱藏 工具', 'people/msg': '通知 訊息 公告',
-    'adv/access': '臉書工具 開關 開放 關閉 排程發布', 'adv/linepush': 'line 推播 super8', 'adv/trend': '趨勢 採樣 倍數 門檻', 'adv/dash': '首頁 儀表板 顯示', 'adv/labs': '實驗 labs',
-    'guard/set': '留言 巡檢 守門 規則', 'rec/audit': '操作 紀錄 audit', 'rec/logs': '錯誤 紀錄 log'
+    'adv/profiles': 'token profile 權杖 組別 切換', 'adv/fbconn': 'facebook fb app token 權杖 密鑰 secret', 'adv/webhook': 'webhook 回呼 驗證 簽章', 'conn/usage': 'rate limit 限流 用量 速率',
+    'adv/threads': 'threads 串文', 'adv/iglogin': 'instagram ig 登入 連線', 'adv/ga4': 'ga4 analytics 流量', 'adv/rd': 'rundown 播出表 試算表', 'conn/fb': '粉專 連線 狀態 權杖 到期',
+    'post/warnings': 'warning 警語 提醒', 'post/presets': '活動 留言 預設', 'post/bg': '背景 文字 圖樣', 'adv/pages': '粉專 page 縮寫 utm', 'post/video': '影片 reels 上傳',
+    'people/staff': '員工 授權 名單 帳號 密碼', 'people/online': 'online 在線 誰在用', 'adv/groups': '權限 組 permission', 'adv/selfreg': '註冊 register', 'adv/toolvis': '未登入 隱藏 工具', 'people/msg': '通知 訊息 公告',
+    'adv/access': '臉書工具 開關 開放 關閉 排程發布', 'adv/linepush': 'line 推播 super8', 'adv/trend': '趨勢 採樣 倍數 門檻', 'adv/dash': '首頁 儀表板 顯示', 'adv/thacct': 'threads 帳號 縮寫 utm 發文', 'adv/labs': '實驗 labs',
+    'adv/set': '留言 巡檢 守門 規則', 'rec/audit': '操作 紀錄 audit', 'rec/logs': '錯誤 紀錄 log'
   };
   function searchItems() {
     var out = [];

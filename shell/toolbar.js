@@ -1,10 +1,10 @@
 // 單列全域導覽（2026-11-18 UI 規範 §5、手機規範 §2）。
-// 桌面：工具首頁＋各分類 disclosure 下拉（有滑鼠時 hover 150ms 開、離開 200ms 關；觸控／鍵盤用點擊）。
+// 桌面：工具首頁＋各分類 disclosure 下拉（有滑鼠時 hover 150ms 開、離開 700ms 才關（游標慢慢移到選單不會被收掉）；觸控／鍵盤用點擊）。
 // ≤820px：只剩一顆「工具」，點開非模態面板（工具首頁＋各分類＋完整狀態）。
 // 同一份 DOM：工具按鈕只建一次，桌面在下拉、手機在面板，用 CSS 切換。
 
 const OPEN_DELAY = 150;
-const CLOSE_DELAY = 200;
+const CLOSE_DELAY = 700;
 
 const mk = (tag, cls, text) => {
   const e = document.createElement(tag);

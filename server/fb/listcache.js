@@ -1,5 +1,5 @@
 // 排程發布列表共享快取（2026-12-09 使用者選定方案 B）
-//   ① 列表快照 fb_list_cache：同一粉專同一分頁（已排程／已發佈／草稿）同一游標，60 秒內所有人共用一份臉書回應；
+//   ① 列表快照 fb_list_cache：同一粉專同一分頁（已排程／已發佈）同一游標，5 分鐘內所有人共用一份臉書回應（2026-12-14 由 60 秒放寬）；
 //      過期時只有搶到鎖的那個人重讀臉書，其他人先拿舊快照。按「刷新」（fresh）一律重讀；本工具發文、改時間、刪除後清掉該粉專快照。
 //      快照只存臉書原始回應（輕量欄位，不含 attachments），留言狀態、Reels 補判每次照舊從 D1／計時器算，不會跟著舊。
 //   ② 類型 fb_post_kind：貼文 ID → attachments 的 media_type／type／影片 ID。查到就永久用（類型發出後不會變）；
@@ -9,14 +9,17 @@
 import { graph, GraphError } from './graph.js';
 import { logEvent } from '../core/logs.js';
 
-export const LIST_TTL_MS = 60 * 1000;
+// 2026-12-14 降低臉書 App 呼叫量：快照共用 60 秒 → 5 分鐘；按「刷新」也先看快照有多新，20 秒內有人讀過就直接給（避免多人連按各打一次）。
+//   本工具發文、改時間、取消、刪除仍會清掉該粉專快照（dropLists），所以自己的操作馬上看得到；Business Suite 等外部變動最慢 5 分鐘進來，要立刻看請按刷新（超過 20 秒就會重讀）
+export const LIST_TTL_MS = 5 * 60 * 1000;
+export const FRESH_MIN_MS = 20 * 1000;
 export const LIST_LOCK_MS = 15 * 1000;
 export const KIND_RETRY_MS = 10 * 60 * 1000;
 export const KIND_GROUP = 5;
 const KIND_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 const SNAP_KEEP_MS = 60 * 60 * 1000;
 export const KIND_FIELD = 'attachments{media_type,type,target{id}}';
-export const TABS = ['scheduled', 'published', 'drafts'];
+export const TABS = ['scheduled', 'published'];
 
 const ready = new WeakSet();
 async function ensure(env) {
@@ -38,7 +41,7 @@ export async function cachedList(env, page, tab, cursor, fresh, fetcher) {
   let row = null;
   try { row = await env.DB.prepare('SELECT body, at, lock_until FROM fb_list_cache WHERE page = ? AND tab = ? AND cursor = ?').bind(...key).first(); } catch { row = null; }
   const old = row && row.body ? parse(row.body) : null;
-  if (!fresh && old && now - row.at < LIST_TTL_MS) return old;
+  if (old && now - row.at < (fresh ? FRESH_MIN_MS : LIST_TTL_MS)) return old;
   if (!fresh && old) {
     // 過期：搶鎖，搶不到＝別人正在重讀 → 先給舊快照
     let got = true;

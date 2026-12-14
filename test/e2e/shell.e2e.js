@@ -172,7 +172,7 @@ test('沒裝外掛：1 秒內就顯示「未安裝外掛」', async () => {
   assert.equal(await page.textContent('#status .pill-warn'), '未安裝外掛');
 });
 
-test('桌面下拉：hover 150ms 才開、快速路過不開、離開 200ms 關、跨間隙不關', async () => {
+test('桌面下拉：hover 150ms 才開、快速路過不開、離開 700ms 才關、跨間隙不關', async () => {
   const page = await open();
   const trig = page.locator('.nav-trigger').first();
   const box = await trig.boundingBox();
@@ -193,9 +193,9 @@ test('桌面下拉：hover 150ms 才開、快速路過不開、離開 200ms 關�
   await page.waitForTimeout(300);
   assert.equal(await trig.getAttribute('aria-expanded'), 'true');
   await page.mouse.move(900, 600);
-  await page.waitForTimeout(100);
-  assert.equal(await trig.getAttribute('aria-expanded'), 'true', '200ms 內不關');
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(450);
+  assert.equal(await trig.getAttribute('aria-expanded'), 'true', '700ms 內不關');
+  await page.waitForTimeout(450);
   assert.equal(await trig.getAttribute('aria-expanded'), 'false');
 });
 

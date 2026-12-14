@@ -57,7 +57,6 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
     if (p === '/fb/scheduled' && opts.sched) return json(opts.sched);
     if (p === '/fb/scheduled') return json([{ id: '111_7', message: '排好的貼文'.repeat(20), at: soon, picture: 'data:image/png;base64,' + fakeAsset().toString('base64'), comment: 'pending' }]);
     if (p === '/staff/me/notices' && opts.notices) { api.noticeCalls = (api.noticeCalls || 0) + 1; return json(typeof opts.notices === 'function' ? opts.notices() : opts.notices); }
-    if (p === '/fb/drafts') return json({ items: opts.drafts || [{ id: '111_9', message: '還沒發的草稿', time: new Date().toISOString(), picture: null, kind: 'text' }], next: null });
     if (p === '/fb/published') api.pubPages = [...(api.pubPages || []), u.searchParams.get('page')];
     if (p === '/fb/comment/retry') { api.retries.push(JSON.parse(req.postData() || '{}')); return opts.retryFail ? json({ ok: false, code: 'bad_request', error: '沒有失敗的留言' }, 400) : json({ ok: true }); }
     if (p === '/fb/published' && opts.pubFn) return json(opts.pubFn(u));
@@ -263,7 +262,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   await page.waitForSelector('#fbpostApp:not([hidden])');
   assert.equal(await page.locator('#fbpostOff').isVisible(), false);
   assert.match(await page.textContent('#connTip'), /測試模式（僅管理員可用）/);
-  assert.deepEqual(await page.locator('#tabs [data-tab]').allTextContents(), ['已排程', '已發佈', '草稿']);
+  assert.deepEqual(await page.locator('#tabs [data-tab]').allTextContents(), ['已排程', '已發佈']);
   assert.equal(await page.isVisible('#tab-sched'), true, '預設是已排程');
   assert.equal(await page.isHidden('#postDlg'), true);
 
@@ -397,15 +396,6 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   await page.waitForFunction((n) => document.querySelectorAll('#schedList li').length === n, liBefore - 1);
   assert.deepEqual(api.cancels, [{ page: '111' }]);
 
-  // 草稿：第三個分頁，列出未發布貼文（只看不操作）
-  assert.deepEqual(await page.$$eval('#tabs [data-tab]', (b) => b.map((x) => x.textContent)), ['已排程', '已發佈', '草稿']);
-  await page.click('#tabs [data-tab=draft]');
-  await page.waitForFunction(() => /還沒發的草稿/.test(document.getElementById('draftList').textContent));   // 切過來才讀（先顯示骨架）
-  assert.match(await page.textContent('#draftList li'), /還沒發的草稿/);
-  assert.equal(await page.isVisible('#ctl-draft'), true);
-  assert.equal(await page.isVisible('#tab-sched'), false);
-  assert.deepEqual(await page.$$eval('#tabs [data-tab]', (b) => b.map((x) => x.getAttribute('aria-selected'))), ['false', 'false', 'true'], '草稿分頁選取');
-  if (SHOT) { await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOT, 'fbpost-draft-desktop.png') }); }
   // 已發佈
   await page.click('#tabs [data-tab=pub]');
   await page.click('#pubReload');
@@ -1864,7 +1854,7 @@ test('背景讀取：切到別的分頁就暫停，切回來接著讀', async ()
   const sc = () => fbCalls.filter((c) => c === '/fb/scheduled').length;
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForFunction(() => /共 25 則/.test(document.getElementById('schedHint').textContent));
-  await page.click('[data-tab=draft]');
+  await page.click('[data-tab=pub]');
   await page.waitForTimeout(2500);
   assert.equal(sc(), 1, '已排程不在畫面上不讀');
   await page.click('[data-tab=sched]');

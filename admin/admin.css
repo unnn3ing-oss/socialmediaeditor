@@ -395,3 +395,7 @@ dialog.srch li{display:flex;gap:var(--space-tight);padding:var(--space-tight) va
 dialog.srch li[aria-selected=true]{background:var(--accent-soft);color:var(--accent)}
 dialog.srch li small{margin-left:auto;color:var(--muted)}
 dialog.srch li.none{cursor:default;color:var(--muted)}
+
+/* 進階設定頁首提醒：這裡的改動會影響所有人或讓功能失效 */
+.adv-warn { margin: 0 0 var(--space-4, 16px); padding: 10px 14px; border-radius: 10px; border: 1px solid #fedf89; background: #fffaeb; color: #93370d; font-size: 13px; }
+.adv-warn b { margin-right: 4px; }

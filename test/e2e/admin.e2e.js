@@ -281,18 +281,19 @@ test('登入後依分類切換，按鈕打到後端 API 並帶 token', async () 
 
   // 預設在臉書發文
   assert.equal(await page.getAttribute('#tab-post', 'aria-selected'), 'true');
-  assert.ok(page.url().endsWith('#post/pages'));
+  assert.ok(page.url().endsWith('#post/presets'));
   assert.equal(await page.isVisible('#logout'), true);
   assert.ok(!calls.some((c) => c.key === 'GET /admin/assets'), '沒進素材分類前不讀素材');
   // 5 個分類；沒有後端 API 的卡片（預設文字、嘗試次數）不出現
-  assert.deepEqual(await page.$$eval('nav.side [role=tab]', (els) => els.filter((e) => !e.hidden).map((e) => e.textContent)), ['發文設定', '留言管理', '人員與權限', '連線與權杖', '素材設定', '功能開關', '使用紀錄']);
+  assert.deepEqual(await page.$$eval('nav.side [role=tab]', (els) => els.filter((e) => !e.hidden).map((e) => e.textContent)), ['發文設定', '留言管理', '人員與權限', '連線狀態', '素材設定', '進階設定', '使用紀錄']);
+  await page.click('#tab-adv'); await show(page, 'pgCard');
   await page.waitForSelector('#pgWrap:not([hidden])');
   await page.fill('.pg-short >> nth=0', '填到一半');
 
   // 切到素材再切回來，填到一半的內容還在
   await page.click('#tab-assets');
-  assert.equal(await page.isVisible('#panel-post'), false);
-  await page.click('#tab-post');
+  assert.equal(await page.isVisible('#panel-adv'), false);
+  await page.click('#tab-adv');
   assert.equal(await page.inputValue('.pg-short >> nth=0'), '填到一半');
 
   // 素材：第一次進來才讀
@@ -403,7 +404,7 @@ test('臉書發文：狀態、到期日與缺少權限；粉專表依順序顯�
   assert.match(perms, /使用者權杖權限pages_read_engagement、public_profile/);
   assert.match(perms, /粉專權杖權限pages_manage_engagement、pages_read_engagement/);
   assert.equal(await page.locator('#fbPerms b', { hasText: 'pages_read_engagement' }).count(), 2, '工具需要的權限標粗');
-  await page.click('#tab-post'); await page.waitForSelector('#pgWrap:not([hidden])');
+  await show(page, 'pgCard'); await page.waitForSelector('#pgWrap:not([hidden])');
   assert.equal(await page.locator('#pgRows .pg-card').count(), 3);
   assert.deepEqual(await page.$$eval('#pgRows .pg-card', (rs) => rs.map((r) => r.querySelector('.pg-no').textContent + r.querySelector('.pg-name').textContent)), ['1TVBS 新聞', '2TVBS 娛樂', '3TVBS 少康戰情室']);
   assert.equal(await page.inputValue('#pgRows .pg-card:nth-child(2) .pg-utm'), '?&utm_source=facebook');
@@ -463,7 +464,7 @@ test('臉書連線：按鈕才查粉專與 IG、複製完整 ID、切換組別�
 
 test('粉專設定：改簡稱、RD、上移後儲存，body 含新值與正確 order', async () => {
   PG_SAVED = null;
-  const { page } = await open({ width: 1280, height: 860 }, '#fb');
+  const { page } = await open({ width: 1280, height: 860 }, '#adv/pages');
   await login(page);
   await page.waitForSelector('#pgWrap:not([hidden])');
   await page.fill('#pgRows .pg-card:nth-child(1) .pg-short', '主粉');
@@ -486,7 +487,7 @@ test('粉專設定：改簡稱、RD、上移後儲存，body 含新值與正確 
 
 test('粉專設定：簡稱空白不送出', async () => {
   PG_SAVED = null;
-  const { page } = await open({ width: 1280, height: 860 }, '#fb');
+  const { page } = await open({ width: 1280, height: 860 }, '#adv/pages');
   await login(page);
   await page.waitForSelector('#pgWrap:not([hidden])');
   await page.fill('#pgRows .pg-card:nth-child(1) .pg-short', '');
@@ -496,20 +497,20 @@ test('粉專設定：簡稱空白不送出', async () => {
 });
 
 test('臉書發文與 Rundown：手機 390px 頁面不橫向捲動', async () => {
-  const { page } = await open({ width: 390, height: 800 }, '#fb');
+  const { page } = await open({ width: 390, height: 800 }, '#adv/pages');
   await login(page);
   await page.waitForSelector('#pgWrap:not([hidden])');
   const over = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok((await over()) <= 0, '臉書發文橫向捲動');
-  await page.click('#tab-conn');
+  await show(page, 'rdCard');
   assert.ok((await over()) <= 0, 'Rundown 橫向捲動');
 });
 
 test('Rundown 分類：測試連線打 /admin/rundown/ping 並顯示試算表名稱', async () => {
-  const { page, calls } = await open({ width: 1280, height: 860 }, '#rd');
+  const { page, calls } = await open({ width: 1280, height: 860 }, '#adv/rd');
   await login(page);
   await show(page, 'rdCard');
-  assert.equal(await page.isVisible('#panel-conn'), true);
+  assert.equal(await page.isVisible('#panel-adv'), true);
   await page.waitForFunction(() => document.getElementById('rdState').textContent === '狀態：已設定');
   await page.click('#rdPing');
   await page.waitForFunction(() => /連線正常：FB RUNDOWN\(2026\)/.test(document.getElementById('rdMsg').textContent));
@@ -1002,7 +1003,8 @@ test('首頁員工（管理者）直接進入：只看到權限組有的卡片�
   assert.equal(await page.textContent('#whoTag'), '王小明・主管組');
   assert.equal(await page.isVisible('#logout'), false);
   assert.equal(await page.isVisible('#unlockBar'), false);
-  assert.deepEqual(await page.$$eval('nav.side [role=tab]', (b) => b.filter((x) => !x.hidden).map((x) => x.dataset.tab)), ['post', 'people', 'rec'], '管理者看不到進階設定');
+  assert.deepEqual(await page.$$eval('nav.side [role=tab]', (b) => b.filter((x) => !x.hidden).map((x) => x.dataset.tab)), ['people', 'adv', 'rec'], '管理者的進階設定只有權限組勾到的卡片（這裡只有粉專設定）');
+  await page.click('#tab-adv');
   assert.equal(await page.isVisible('#pgCard'), true);
   for (const id of ['#acCard', '#tpCard', '#fbCard', '#whCard', '#usCard', '#psCard']) assert.equal(await page.isVisible(id), false, id);
   // 沒有權限的卡片不打 API；帶的是首頁憑證
@@ -1029,12 +1031,13 @@ test('首頁管理員登入（未解鎖）：敏感卡片隱藏、顯示解鎖�
   const { page } = await open({ width: 1280, height: 860 }, '', { token: 'F3', me: locked });
   await page.waitForSelector('#app:not([hidden])');
   assert.equal(await page.isVisible('#unlockBar'), false, '其他分類不顯示解鎖區');
-  assert.equal(await page.isVisible('#pgCard'), true);
   assert.equal(await page.isVisible('#tab-adv'), true);
   await page.click('#tab-adv');
   assert.equal(await page.isVisible('#unlockBar'), true);
+  await show(page, 'pgCard');
+  assert.equal(await page.isVisible('#pgCard'), true, '粉專設定不是敏感卡片，未解鎖也看得到');
   assert.equal(await page.isVisible('#tpCard'), false); assert.equal(await page.isVisible('#acCard'), false);
-  await page.click('#tab-conn'); assert.equal(await page.isVisible('#unlockBar'), true, '連線與權杖也有解鎖區');
+  await page.click('#tab-conn'); assert.equal(await page.isVisible('#unlockBar'), true, '連線狀態分類也有解鎖區');
   await page.click('#tab-adv');
   assert.match(await page.textContent('#whoTag'), /系統管理者（敏感設定已鎖）/);
   await page.fill('#unlockPw', 'wrong'); await page.click('#unlockBtn');
@@ -1043,8 +1046,8 @@ test('首頁管理員登入（未解鎖）：敏感卡片隱藏、顯示解鎖�
   await page.waitForSelector('#sub-adv-access:not([hidden])');
   await page.click('#sub-adv-access');
   assert.equal(await page.isVisible('#acCard'), true, '解鎖後臉書工具開關出現');
-  await page.click('#tab-conn'); await show(page, 'tpCard');
-  assert.equal(await page.isVisible('#tpCard'), true, '權杖組別搬到連線與權杖');
+  await show(page, 'tpCard');
+  assert.equal(await page.isVisible('#tpCard'), true, '權杖組別在進階設定');
   assert.equal(await page.isVisible('#fsCard'), false, '一次只顯示一個功能');
   assert.equal(await page.isVisible('#unlockBar'), false);
   assert.equal(await page.textContent('#logout'), '鎖定');
@@ -1125,7 +1128,7 @@ test('截圖：電腦版（系統管理者、管理者）與手機版', async ()
 
 test('留言守門卡片：打開不查權限、按了才查、儲存規則、開粉專、紀錄隱藏', async () => {
   GD_CHECKS.length = 0;
-  const { page, calls } = await open({ width: 1280, height: 900 }, '#guard');
+  const { page, calls } = await open({ width: 1280, height: 900 }, '#adv/set');
   await login(page);
   await page.waitForFunction(() => document.querySelectorAll('#gdLog tr.gd-row').length === 1);
   assert.equal(await page.inputValue('#gdProfile'), 'p1', '沒存過設定：預選發文使用中組別');
@@ -1324,7 +1327,7 @@ test('首頁儀表板：預設打開、需要處理（紅在前黃在後）、�
   await page.waitForSelector('#dashGrid .dash-tile');
   assert.equal(await page.getAttribute('#tab-home', 'aria-selected'), 'true', '沒有網址分類時預設首頁');
   assert.equal((await page.$$eval('nav.side [role=tab]', (b) => b.filter((x) => !x.hidden).map((x) => x.dataset.tab)))[0], 'home');
-  assert.deepEqual(await page.$$eval('#dashList li', (l) => l.map((x) => x.textContent)), ['未處理錯誤：2 則未處理使用紀錄', '臉書權杖：9 天後到期連線與權杖']);
+  assert.deepEqual(await page.$$eval('#dashList li', (l) => l.map((x) => x.textContent)), ['未處理錯誤：2 則未處理使用紀錄', '臉書權杖：9 天後到期進階設定']);
   assert.equal(await page.isVisible('#dashAllOk'), false);
   assert.equal(await page.locator('#dashGrid .dash-tile').count(), 5);
   assert.match(await page.textContent('#dashAt'), /^資料時間 \d\d:\d\d$/);
@@ -1439,9 +1442,9 @@ test('後台導覽：左側只有分類（沒有 hover 展開）、上方功能�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#pgCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', 'Threads 帳號', '活動留言', '警語', '文字背景', '影片設定']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['活動留言', '警語', '文字背景', '影片設定']);
   // 依功能分群：換群組的第一個前面有分隔線
-  assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['活動留言', '影片設定']);
+  assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['影片設定']);
   // 左側只有分類：沒有子功能列，游標移上去也不展開、不把下面往下推
   assert.equal(await page.$('.side-sub'), null);
   const recY = (await page.locator('#tab-rec').boundingBox()).y;
@@ -1468,27 +1471,27 @@ test('後台導覽：左側只有分類（沒有 hover 展開）、上方功能�
   await page.focus('#tab-rec'); await page.keyboard.press('ArrowUp');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-adv');
   // 舊網址只寫分類：開第一個功能
-  await page.evaluate(() => { location.hash = '#guard'; });
-  await page.waitForFunction(() => location.hash === '#guard/set');
-  assert.equal(await page.isVisible('#gdCard'), true);
-  assert.equal(await page.isVisible('#gdLogCard'), false);
+  await page.evaluate(() => { location.hash = '#adv'; });
+  await page.waitForFunction(() => location.hash === '#adv/access');
+  assert.equal(await page.isVisible('#acCard'), true);
+  assert.equal(await page.isVisible('#sgCard'), false);
   // 手機：功能分頁在、不橫向捲動
   await page.setViewportSize({ width: 390, height: 800 });
-  assert.equal(await page.isVisible('#subs-guard'), true);
+  assert.equal(await page.isVisible('#subs-adv'), true);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(over <= 0, '橫向捲動 ' + over);
 });
 
 test('設定搜尋：Ctrl+K 開啟、輸入關鍵字、方向鍵加 Enter 直接跳到該功能；沒有結果有建議；Esc 關閉並還原焦點', async () => {
-  const { page } = await open({ width: 1280, height: 860 }, '#post/pages');
+  const { page } = await open({ width: 1280, height: 860 }, '#adv/pages');
   await login(page);
   await page.keyboard.press('Control+k');
   await page.waitForSelector('dialog.srch[open]');
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '搜尋功能或設定');
   await page.fill('dialog.srch input', 'webhook');
-  assert.deepEqual(await page.$$eval('dialog.srch [role=option]', (l) => l.map((x) => x.textContent)), ['Webhook連線與權杖']);
+  assert.deepEqual(await page.$$eval('dialog.srch [role=option]', (l) => l.map((x) => x.textContent)), ['Webhook進階設定']);
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => location.hash === '#conn/webhook');
+  await page.waitForFunction(() => location.hash === '#adv/webhook');
   assert.equal(await page.isVisible('#whCard'), true);
   // 用中文關鍵字（同義詞）搜尋：權杖 → 方向鍵選第二個
   await page.click('#searchBtn');
@@ -1766,21 +1769,23 @@ test('首頁：便當盒／瀑布流切換與版面重排只在首頁；偏好�
   if (SHOT) { await page.setViewportSize({ width: 1280, height: 860 }); await page.screenshot({ path: path.join(SHOT, 'admin-home-masonry.png'), fullPage: true }); await page.click('[data-mode=bento]'); await page.screenshot({ path: path.join(SHOT, 'admin-home-bento.png'), fullPage: true }); }
 });
 
-test('分類重整：卡片在新分類；舊網址（#adv/fbconn、#post/linepush）轉到新位置', async () => {
-  const { page } = await open({ width: 1280, height: 860 }, '#adv/fbconn');
+test('分類重整：高風險設定集中在進階設定；舊網址轉到新位置', async () => {
+  const { page } = await open({ width: 1280, height: 860 }, '#conn/fbconn');
   await login(page);
-  assert.ok(page.url().endsWith('#conn/fbconn'), '臉書連線搬到連線與權杖：' + page.url());
+  assert.ok(page.url().endsWith('#adv/fbconn'), '臉書連線在進階設定：' + page.url());
   assert.equal(await page.isVisible('#fbCard'), true);
   const subs = async (t) => page.$$eval('#subs-' + t + ' button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent));
-  assert.deepEqual(await subs('conn'), ['臉書粉專連線狀態', '速率限制', 'Rundown 連線', '權杖組別', '臉書連線', 'Threads 連線', 'Instagram 登入連線', 'GA4 連線', 'Webhook']);
-  assert.deepEqual(await page.$$eval('#subs-conn button.grp', (b) => b.map((x) => x.textContent)), ['權杖組別']);
+  assert.deepEqual(await subs('conn'), ['臉書粉專連線狀態', '速率限制']);
   await page.click('#tab-people');
-  assert.deepEqual(await subs('people'), ['授權名單', '目前在線', '發送通知', '權限組', '自行註冊', '未登入隱藏工具']);
+  assert.deepEqual(await subs('people'), ['授權名單', '目前在線', '發送通知']);
   await page.click('#tab-adv');
-  assert.deepEqual(await subs('adv'), ['臉書工具開關', 'LINE 推播', '趨勢設定', '實驗功能'], '「首頁顯示項目」要有 dashcfg 卡片才出現');
-  await page.evaluate(() => { location.hash = '#post/linepush'; });
-  await page.waitForSelector('#lpCard:not(.sub-off)');
-  assert.ok(page.url().endsWith('#adv/linepush'), 'LINE 推播搬到功能開關：' + page.url());
+  assert.deepEqual(await subs('adv'), ['臉書工具開關', '權限組', '自行註冊', '未登入隱藏工具', '留言守門設定', '粉專設定', 'Threads 帳號', '權杖組別', '臉書連線', 'Threads 連線', 'Instagram 登入連線', 'GA4 連線', 'Webhook', 'Rundown 連線', 'LINE 推播', '趨勢設定', '實驗功能'], '「首頁顯示項目」要有 dashcfg 卡片才出現');
+  assert.deepEqual(await page.$$eval('#subs-adv button.grp', (b) => b.map((x) => x.textContent)), ['LINE 推播'], '全站影響／一般功能兩組');
+  assert.match(await page.textContent('.adv-warn'), /影響所有人/);
+  for (const [from, to] of [['#post/linepush', '#adv/linepush'], ['#post/pages', '#adv/pages'], ['#people/groups', '#adv/groups'], ['#post/threads', '#adv/thacct'], ['#conn/rd', '#adv/rd'], ['#guard/set', '#adv/set']]) {
+    await page.evaluate((h) => { location.hash = h; }, from);
+    await page.waitForFunction((h) => location.hash === h, to);
+  }
 });
 
 test('後台防呆：欄位改過沒儲存標「未儲存」並在離開前詢問；首頁資料超過 10 分鐘標過期、不再顯示沒有需要處理', async () => {

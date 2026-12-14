@@ -83,7 +83,7 @@ async function enrichPosts(env, token, posts) {
   for (const p of posts) { const x = got.get(String(p.id)); if (x) { p.message = x.message; p.full_picture = x.full_picture; p.created_time = x.created_time; } }
   return posts;
 }
-// 讀一批：先看共享快照，再補類型（tab＝scheduled／published／drafts）
+// 讀一批：先看共享快照，再補類型（tab＝scheduled／published）
 async function readTab(env, page, tab, path, fields, after, token, fresh, lean = '') {
   const d = await cachedList(env, page, tab, after, fresh, async () => {
     const r = await readList(env, path, fields, after, token, lean);
@@ -151,18 +151,6 @@ export async function listPublished(env, page, token, after, fresh = false) {
   return { items: await refineReels(env, items), next: nextOf(d) };
 }
 
-// 草稿＝粉專的未發布貼文（2026-12-08 使用者確認）：/feed 會回已發布與未發布，用 is_published 分（Graph API Page Feed 參考頁摘要；
-//   完整頁面讀不到，Meta Business Suite 存的草稿是否算在內未確認，要用真的粉專驗證）；有排程時間的屬於已排程，不列
-export async function listDrafts(env, page, token, after, fresh = false) {
-  const d = await readTab(env, page, 'drafts', '/' + page + '/feed', 'id,message,created_time,full_picture,is_published,scheduled_publish_time', after, token, fresh);
-  const items = [];
-  for (const p of d.data || []) {
-    if (p.is_published !== false || p.scheduled_publish_time) continue;
-    const kind = kindOf(p);
-    items.push({ id: String(p.id), message: p.message || '', time: p.created_time || null, picture: p.full_picture || null, kind, ...vidOf(p, kind) });
-  }
-  return { items: await refineReels(env, items), next: nextOf(d) };
-}
 
 export async function reschedule(env, id, token, at) {
   await graph(env, 'POST', '/' + id, { scheduled_publish_time: at }, token);

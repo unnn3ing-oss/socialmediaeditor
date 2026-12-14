@@ -334,20 +334,11 @@ test('探測限台灣：臉書拒絕時回各步驟錯誤；不是影片不送�
   assert.equal(s.status, 403); assert.equal((await s.json()).code, 'fb_no_perm');
 });
 
-test('草稿：讀 /feed，只列 is_published=false 且沒有排程時間的貼文', async (t) => {
-  const { f, call } = await setup(t, {
-    'GET /111/feed': () => ({ data: [
-      { id: '111_1', message: '已發的', created_time: '2026-12-08T01:00:00+0000', is_published: true },
-      { id: '111_2', message: '草稿', created_time: '2026-12-08T02:00:00+0000', is_published: false, full_picture: 'https://cdn/d.jpg' },
-      { id: '111_3', message: '排程的', created_time: '2026-12-08T03:00:00+0000', is_published: false, scheduled_publish_time: 1900000000 }
-    ], paging: { cursors: { after: 'NXT' }, next: 'https://next' } })
-  });
+test('草稿路由已移除（讀不到未發布貼文）：/fb/drafts 回 404，不再打臉書', async (t) => {
+  const { f, call } = await setup(t, {});
   const r = await call('/fb/drafts?page=111');
-  assert.equal(r.status, 200);
-  assert.deepEqual(r.body.data.items, [{ id: '111_2', message: '草稿', time: '2026-12-08T02:00:00+0000', picture: 'https://cdn/d.jpg', kind: 'photo' }]);
-  assert.equal(r.body.data.next, 'NXT');
-  assert.match(f.calls.find((c) => c.path === '/111/feed').query.fields, /is_published/);
-  assert.equal((await call('/fb/drafts?page=999')).status, 400, '沒有這個粉專');
+  assert.equal(r.status, 404);
+  assert.equal(f.calls.length, 0);
 });
 
 test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗才回錯誤並記英文原文', async (t) => {
@@ -361,6 +352,7 @@ test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗
   assert.equal(r.body.data.items.length, 1);
   assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit)), ['25', '10']);
   okAt = 0;
+  env.DB.raw.prepare('UPDATE fb_list_cache SET at = ?').run(Date.now() - 25000);   // 刷新要超過 20 秒才會重讀
   const bad = await call('/fb/scheduled?page=111&v=2&fresh=1');
   assert.equal(bad.body.code, 'fb_error', '按刷新：照實回錯誤，不拿舊快照');
   assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10', '10', '5', '2', '1'], '25、10 都碼 1 後精簡欄位再逐級縮小 10→5→2→1');
@@ -400,7 +392,7 @@ test('已排程列表：精簡欄位 10 則仍碼 1 → 再縮小到 5、2 則�
   assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit)), ['25', '10', '10', '5', '2']);
 });
 
-test('共享快照：60 秒內共用、刷新（fresh）重讀、過期搶不到鎖先給舊的、臉書失敗先給舊的、刪除後清掉', async (t) => {
+test('共享快照：5 分鐘內共用、刷新（fresh）20 秒內也共用、超過才重讀、過期搶不到鎖先給舊的、臉書失敗先給舊的、刪除後清掉', async (t) => {
   const { gErr } = require('../helpers/fake-fb.js');
   let fail = false, n = 0;
   const { f, call, env } = await setup(t, {
@@ -411,13 +403,16 @@ test('共享快照：60 秒內共用、刷新（fresh）重讀、過期搶不到
   const list = () => f.calls.filter((c) => c.path === '/111/scheduled_posts').length;
   const ids = async (qs = '') => (await call('/fb/scheduled?page=111&v=2' + qs)).body.data.items.map((x) => x.id);
   assert.deepEqual(await ids(), ['111_1']);
-  assert.deepEqual(await ids(), ['111_1'], '60 秒內：別人讀到同一份');
+  assert.deepEqual(await ids(), ['111_1'], '5 分鐘內：別人讀到同一份');
   assert.equal(list(), 1);
-  assert.deepEqual(await ids('&fresh=1'), ['111_2'], '按刷新：重讀臉書');
-  assert.equal(list(), 2);
+  assert.deepEqual(await ids('&fresh=1'), ['111_1'], '剛有人讀過（20 秒內）：按刷新也直接給快照，不多打臉書');
+  assert.equal(list(), 1);
   const db = env.DB.raw;
+  db.prepare("UPDATE fb_list_cache SET at = ? WHERE page = '111'").run(Date.now() - 25000);
+  assert.deepEqual(await ids('&fresh=1'), ['111_2'], '超過 20 秒：按刷新重讀臉書');
+  assert.equal(list(), 2);
   // 過期但別人正在重讀（鎖還在）→ 先給舊的，不打臉書
-  db.prepare("UPDATE fb_list_cache SET at = ?, lock_until = ? WHERE page = '111'").run(Date.now() - 61000, Date.now() + 10000);
+  db.prepare("UPDATE fb_list_cache SET at = ?, lock_until = ? WHERE page = '111'").run(Date.now() - 301000, Date.now() + 10000);
   assert.deepEqual(await ids(), ['111_2']);
   assert.equal(list(), 2);
   // 過期、沒人在讀 → 這個人重讀
@@ -425,7 +420,7 @@ test('共享快照：60 秒內共用、刷新（fresh）重讀、過期搶不到
   assert.deepEqual(await ids(), ['111_3']);
   assert.equal(list(), 3);
   // 過期且臉書暫時失敗 → 先給舊的；刷新則照實報錯
-  db.prepare("UPDATE fb_list_cache SET at = ?").run(Date.now() - 61000);
+  db.prepare("UPDATE fb_list_cache SET at = ?").run(Date.now() - 301000);
   fail = true;
   assert.deepEqual(await ids(), ['111_3']);
   assert.equal((await call('/fb/scheduled?page=111&v=2&fresh=1')).body.code, 'fb_error');
