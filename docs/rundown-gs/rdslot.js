@@ -158,6 +158,47 @@ function rdQ2359Plan(V, F, W, x, page, hhmm) {
   return { error: '前後 2 小時內找不到藍色粗體「2359」下空的「reels/」' };
 }
 
+// ---- 讀「2359 Reels 清單」（唯讀；排程發布左欄 RD 狀態下方）----
+// 範圍同放待排 2359：今天欄右邊第 3～10 欄、藍色粗體含「2359」的標記；每個時段區塊把標記下面的格子依欄由左到右、列由上到下收進來。
+// 有內容的格子（Reels/SLUG）free:false；預留格「reels/」free:true。標記下方到區塊尾端；沒有標記的區塊不列。依時段由早到晚。
+// 回 { blocks:[{ t:'HH:MM', items:[{ text, free }] }] } 或 { error }；要看哪個時段由前端依現在時間挑
+function rdQ2359ListPlan(V, F, W, x, page) {
+  var sec = rdFindSection(V, page);
+  if (!sec) return { error: '找不到「' + (RD_SECTIONS[page] || [page])[0] + '」區段' };
+  var blocks = rdBlocks(V, sec).slice().sort(function (a, b) { return a.min - b.min; }), width = V[0] ? V[0].length : 0, out = [];
+  blocks.forEach(function (blk) {
+    var items = [], hit = false;
+    for (var c = x + RDQ_FROM; c <= x + RDQ_TO && c < width; c++) {
+      for (var r = blk.start; r < blk.end; r++) {
+        if (!rdqMarker(V[r][c], F[r] && F[r][c], W[r] && W[r][c])) continue;
+        hit = true;
+        for (var r2 = r + 1; r2 < blk.end; r2++) {
+          var t = rdStr(V[r2][c]);
+          if (!t) continue;
+          items.push({ text: t.slice(0, 100), free: rdslIs(t, ['reels/']) });
+        }
+        break;   // 一欄只看第一個標記
+      }
+    }
+    if (hit) out.push({ t: ('0' + Math.floor(blk.min / 60)).slice(-2) + ':' + ('0' + (blk.min % 60)).slice(-2), items: items.slice(0, 60) });
+  });
+  return { blocks: out };
+}
+// body：{ date, page }；doPost 加：if (body.action === 'q2359') return rdJson(rdQ2359List(ss, body));
+function rdQ2359List(ss, body) {
+  var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rdStr(body && body.date));
+  if (!dm || !RD_SECTIONS[body.page]) return { ok: false, error: '資料不完整' };
+  var y = +dm[1], m = +dm[2], d = +dm[3];
+  var name = rdFindSheetName(ss.getSheets().map(function (s) { return s.getName(); }), y, m);
+  if (!name) return { ok: false, error: '找不到 ' + y + '/' + rdPad(m) + ' 分頁' };
+  var rg = ss.getSheetByName(name).getDataRange(), V = rg.getDisplayValues();
+  var x = rdFindDateCol(V, m, d);
+  if (x < 0) return { ok: false, error: name + ' 找不到 ' + rdPad(m) + rdPad(d) + ' 欄' };
+  var p = rdQ2359ListPlan(V, rg.getFontColors(), rg.getFontWeights(), x, body.page);
+  if (p.error) return { ok: false, error: p.error };
+  return { ok: true, date: body.date, page: body.page, sheet: name, blocks: p.blocks };
+}
+
 // ---- 以下只在 Apps Script 執行（rdAddOne 開頭加：if (en.slot) return rdSlotAdd(ss, names, en);）----
 function rdSlotAdd(ss, names, en) {
   var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rdStr(en.date)), text = rdStr(en.text);
@@ -185,4 +226,4 @@ function rdSlotAdd(ss, names, en) {
   return { ok: true, page: en.page, status: 'slot', cell: name + '!' + rdA1(p.row, p.col), time: rdStr(en.time) };
 }
 
-if (typeof module !== 'undefined') module.exports = { rdslOverflow: rdslOverflow, rdSlotPlan: rdSlotPlan, rdslMarker: rdslMarker, rdQ2359Plan: rdQ2359Plan };
+if (typeof module !== 'undefined') module.exports = { rdQ2359ListPlan: rdQ2359ListPlan, rdslOverflow: rdslOverflow, rdSlotPlan: rdSlotPlan, rdslMarker: rdslMarker, rdQ2359Plan: rdQ2359Plan };

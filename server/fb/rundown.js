@@ -118,6 +118,8 @@ const cleanRows = (rows) => (Array.isArray(rows) ? rows : []).slice(0, 800)
   .map((r) => ({ t: r.t, text: r.text.slice(0, 100), ...(typeof r.aid === 'string' && /^\d{6,9}$/.test(r.aid) ? { aid: r.aid } : {}) }));
 const NOREAD = 'RD 讀取尚未設定：請貼上 docs/rundown-gs-read.md 的補丁並重新部署';
 
+const NOQ = '2359 清單尚未啟用：請貼上最新的 rundown.gs（docs/rundown-gs/rdslot.js）並重新部署';
+
 // 讀某天某區段的 RD 稿子：快取 60 秒（fresh 略過讀取、仍寫入）；回 { rows } 或 { code, error }
 //   快取分兩層：同一執行個體的記憶體（只存結果值，不存 Promise）＋ KV（跨執行個體）。
 //   opts.kv=false：只用記憶體、完全不碰 KV。背景輪詢（趨勢頁每 2 分鐘、即時文章每 75 秒）走這條：
@@ -153,6 +155,37 @@ export async function rundownDay(request, env, body, ctx) {
   const r = await readRdDay(env, b.date, b.page, !!b.fresh);
   if (!r.rows) return fail(request, env, r.code, r.code === 'rundown_noread' ? NOREAD : r.error);
   return ok(request, env, { rows: r.rows, range: await readRange(env) }, { 'cache-control': 'no-store' });
+}
+
+// ---- 2359 Reels 清單（左欄 RD 狀態下方；Apps Script 唯讀 action q2359，docs/rundown-gs/rdslot.js）----
+// 回整天所有「藍色粗體 2359」標記區塊（不分現在時間，快取好共用）；前端再挑現在前後 2 小時。快取 60 秒（記憶體＋KV），fresh 略過讀取
+const cleanQ = (blocks) => (Array.isArray(blocks) ? blocks : []).slice(0, 48)
+  .filter((b) => b && typeof b.t === 'string' && HHMM.test(b.t) && Array.isArray(b.items))
+  .map((b) => ({ t: b.t, items: b.items.slice(0, 60).filter((i) => i && typeof i.text === 'string').map((i) => ({ text: i.text.slice(0, 100), free: !!i.free })) }));
+export async function readRdQ2359(env, date, page, fresh = false) {
+  const key = `rd:q2359:${date}:${page}`, mem = rdMemOf(env);
+  if (!fresh) {
+    const m = mem.get(key);
+    if (m && Date.now() - m.at < RD_MEM_MS) return { blocks: m.rows };
+    if (env.CACHE) {
+      try { const hit = await env.CACHE.get(key); if (hit) { const c = JSON.parse(hit); if (c && Array.isArray(c.blocks)) { mem.set(key, { at: Date.now(), rows: c.blocks }); return { blocks: c.blocks }; } } } catch { /* 快取壞掉就重讀 */ }
+    }
+  }
+  const r = await forward(env, { action: 'q2359', date, page });
+  if (!r.ok) return r;
+  const blocks = cleanQ(r.data.blocks);
+  mem.set(key, { at: Date.now(), rows: blocks });
+  if (env.CACHE) { try { await env.CACHE.put(key, JSON.stringify({ blocks }), { expirationTtl: 60 }); } catch { /* 寫不進去不影響 */ } }
+  return { blocks };
+}
+// body：{ date, page, fresh? }
+export async function rundownQ2359(request, env, body) {
+  const b = body || {};
+  if (!PAGES.includes(b.page) || typeof b.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || (b.fresh !== undefined && typeof b.fresh !== 'boolean')) return fail(request, env, 'bad_request');
+  if (!rundownReady(env)) return fail(request, env, 'rundown_off');
+  const r = await readRdQ2359(env, b.date, b.page, !!b.fresh);
+  if (!r.blocks) return fail(request, env, r.code, r.code === 'rundown_noread' ? NOQ : r.error);
+  return ok(request, env, { blocks: r.blocks }, { 'cache-control': 'no-store' });
 }
 
 // 管理頁（已通過管理憑證）

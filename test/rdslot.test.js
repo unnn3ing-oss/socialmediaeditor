@@ -208,3 +208,18 @@ test('rdSlotAdd（假試算表）：欄滿換欄的寫入順序＝插整列 → 
   assert.equal(res.ok, true, JSON.stringify(res));
   assert.deepEqual(JSON.parse(JSON.stringify(ops)), [['insCells', 3, 5, 18, 'COLUMNS'], ['fmt', 3, 4, 'to'], ['set', 3, 5, '純影已上傳'], ['set', 4, 5, '純影/新片']]);
 });
+
+// ---- 2359 清單（唯讀）：標記下的 reels 格依時段由早到晚 ----
+test('2359 清單：每個有標記的區塊列出標記下的格子（已填 free:false、reels/ free:true），沒標記的區塊不列', () => {
+  const s = qsheet();
+  const r = JSON.parse(JSON.stringify(ctx.rdQ2359ListPlan(s.V, s.F, s.Wt, 1, 'news')));
+  assert.deepEqual(r.blocks.map((b) => b.t), ['10:00', '12:00', '15:00']);
+  assert.deepEqual(r.blocks[0].items.map((i) => [i.text, i.free]), [['reels/學生揮刀', false], ['reels/', true]], '右邊第 2、11 欄的標記不算，只收第 4 欄');
+  assert.deepEqual(r.blocks[1].items, [{ text: 'reels/', free: true }]);
+});
+
+test('2359 清單：不是藍色粗體的標記不列；找不到區段回 error', () => {
+  const s = qsheet(); s.Wt[6][6] = 'normal';
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.rdQ2359ListPlan(s.V, s.F, s.Wt, 1, 'news').blocks)).map((b) => b.t), ['10:00', '15:00']);
+  assert.match(ctx.rdQ2359ListPlan(s.V, s.F, s.Wt, 1, 'intl').error, /找不到/);
+});

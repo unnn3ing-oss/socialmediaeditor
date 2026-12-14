@@ -207,3 +207,30 @@ test('熱文文章 ID（aid）：只有 hot 可帶 6～9 碼數字，原樣轉�
   assert.equal((await call('/rundown', H, { entries: [E({ text: '熱文/某某', style: 'hot', aid: '12ab' })] })).status, 400);
   assert.equal((await call('/rundown', H, { entries: [E({ text: '熱文/某某', aid: '4042359' })] })).status, 400);
 });
+
+// ---- 2359 Reels 清單（/rundown/q2359）----
+test('rundown/q2359：轉送 action q2359、清洗 blocks、KV 快取 60 秒、fresh 略過', async (t) => {
+  let n = 0;
+  const blocks = () => [{ t: '18:00', items: [{ text: 'Reels/v' + ++n, free: false }, { text: 'x'.repeat(150), free: 1 }, { text: 5 }] }, { t: '8:5', items: [] }, { t: '19:00' }];
+  const { f, env, h, call } = await setup(t, () => ({ ok: true, blocks: blocks() }));
+  const H = await h('company', true);
+  const r = await call('/rundown/q2359', H, D());
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.blocks.length, 1, '壞時間與沒有 items 的區塊被濾掉');
+  assert.deepEqual(r.body.data.blocks[0].items.map((i) => i.text.length), [8, 100]);
+  assert.equal(r.body.data.blocks[0].items[1].free, true);
+  assert.deepEqual(f.calls[0].body, { token: 'rd-token-123456', action: 'q2359', date: '2026-12-04', page: 'news' });
+  await call('/rundown/q2359', H, D());
+  assert.equal(f.calls.length, 1, '60 秒內不重讀');
+  assert.equal((await call('/rundown/q2359', H, D({ fresh: true }))).body.data.blocks[0].items[0].text, 'Reels/v2');
+  assert.ok(await env.CACHE.get('rd:q2359:2026-12-04:news'));
+});
+
+test('rundown/q2359：參數驗證；Apps Script 還沒貼補丁 → rundown_noread', async (t) => {
+  const { h, call } = await setup(t, () => ({ ok: true, blocks: [] }));
+  const H = await h('company', true);
+  for (const b of [D({ date: '12/04' }), D({ page: 'x' }), D({ fresh: 'y' })]) assert.equal((await call('/rundown/q2359', H, b)).status, 400);
+  const a = await setup(t, () => ({ ok: false, error: '不支援的動作：q2359' }));
+  const r = await a.call('/rundown/q2359', await a.h('company', true), D());
+  assert.equal(r.status, 502); assert.equal(r.body.code, 'rundown_noread'); assert.match(r.body.error, /2359 清單尚未啟用/);
+});

@@ -8,12 +8,6 @@
 .rdb-day { flex: 1; text-align: center; font-weight: 600; font-size: 13px; }
 .rdb-seg { margin-top: var(--space-2, 8px); display: flex; }
 .rdb-seg button { flex: 1; min-width: 0; padding-inline: 4px; white-space: nowrap; }
-.rdb-sum { display: flex; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
-.rdb-stat { flex: 1; min-width: 0; border-radius: 10px; padding: 6px 10px; background: #f8fafc; border: 1px solid #eef1f5; }
-.rdb-stat-l { display: block; font-size: 12px; color: #667085; white-space: nowrap; }
-.rdb-stat b { font-size: 17px; }
-.rdb-stat.warn { background: #fff5f4; border-color: #fecdca; }
-.rdb-stat.warn b { color: #b42318; }
 .rdb-meta { margin-top: 6px; font-size: 12px; color: #667085; }
 .rdb-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .rdb-list::-webkit-scrollbar { display: none; }
@@ -52,11 +46,8 @@
 .rdb-day { white-space: nowrap; }
 html.wide-b .rdb-head { padding-inline: 12px; }
 html.wide-b .rdb-day { font-size: 12.5px; }
-html.wide-b .rdb-stat { padding: 5px 8px; }
-html.wide-b .rdb-stat-l { font-size: 11px; }
-html.wide-b .rdb-stat b { font-size: 15px; }
 html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .rdb-fold { padding-inline: 12px; }
-@media (min-width: 1600px) { html.wide-b .rdb-head, html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .rdb-fold { padding-inline: 16px; } html.wide-b .rdb-stat-l { font-size: 12px; } html.wide-b .rdb-stat b { font-size: 17px; } html.wide-b .rdb-day { font-size: 13px; } }
+@media (min-width: 1600px) { html.wide-b .rdb-head, html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .rdb-fold { padding-inline: 16px; } html.wide-b .rdb-day { font-size: 13px; } }
 
 /* RD 重讀、時段與草稿佔位 */
 #rdBoard .rdb-reload{background:linear-gradient(to right,var(--accent-soft) 0 var(--rd-progress,100%),var(--surface) var(--rd-progress,100%));font-variant-numeric:tabular-nums;min-width:124px}
@@ -69,8 +60,6 @@ html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .
 #rdBoard .rdb-seg button{height:28px;min-height:28px;font-size:var(--fs-sm)}
 #rdBoard .rdb-seg{padding:var(--space-micro);gap:var(--space-micro)}
 #rdBoard .rdb-hour-block{border:1px solid var(--line);border-radius:var(--radius-control);overflow:hidden;margin:var(--space-tight) var(--rd-inset)}
-#rdBoard .rdb-stat.warn{background:var(--fill);border-color:var(--line)}
-#rdBoard .rdb-stat.warn b{color:var(--text)}
 #rdBoard .rdb-hour-block .rdb-hour{background:var(--fill)}
 #rdBoard .rdb-hour-block .rdb-hour .bad{color:var(--muted)}
 #rdBoard .rdb-row.gap :is(.rdb-t,.rdb-tx){color:var(--muted)}
@@ -86,3 +75,20 @@ html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .
     linear-gradient(155deg, var(--accent), var(--line) 85%) border-box;
 }
 #rdBoard .rdb-hour-block.is-current .rdb-hour { background: transparent; color: var(--accent-strong); }
+
+/* 2359 Reels 清單（左欄底部；內部自己捲動，最多佔 40% 高度） */
+#rdBoard .rdq{flex:none;max-height:40%;display:flex;flex-direction:column;border-top:2px solid var(--line);background:var(--surface)}
+#rdBoard .rdq-h{display:flex;align-items:center;gap:var(--space-2,8px);padding:var(--space-tight) var(--rd-inset);background:var(--fill);border-bottom:1px solid var(--line)}
+#rdBoard .rdq-h h3{margin:0;font-size:var(--fs-sm)}
+#rdBoard .rdq-n{margin-left:auto;font-size:12px;color:var(--muted)}
+#rdBoard .rdq-body{overflow-y:auto;min-height:0;padding-bottom:var(--space-tight)}
+#rdBoard .rdq-grp{display:flex;justify-content:space-between;padding:var(--space-tight) var(--rd-inset) 2px;font-size:12px;font-weight:700;color:var(--muted)}
+#rdBoard .rdq-grp.cur{color:var(--accent-strong)}
+#rdBoard .rdq-state{font-weight:600}
+#rdBoard .rdq-it{display:grid;grid-template-columns:32px minmax(0,1fr);gap:var(--space-2,8px);align-items:center;min-height:28px;padding:1px var(--rd-inset);font-size:var(--fs-sm)}
+#rdBoard .rdq-no{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+#rdBoard .rdq-tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700;color:#38761d}
+#rdBoard .rdq-it.empty .rdq-tx{font-weight:500;color:var(--muted);background:var(--fill);border-radius:6px;padding:2px 8px}
+#rdBoard .rdq-msg{margin:0;padding:var(--space-tight) var(--rd-inset);font-size:var(--fs-sm);color:var(--muted)}
+#rdBoard .rdq-msg.err{color:var(--text)}
+#rdBoard .rdq-retry{margin-left:var(--space-2,8px);height:26px;min-height:26px;padding-inline:10px}

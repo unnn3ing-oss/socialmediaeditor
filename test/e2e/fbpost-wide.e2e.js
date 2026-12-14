@@ -41,6 +41,7 @@ async function open(viewport, opts = {}) {
     if (p === '/fb/pages') return json(PAGES);
     if (p === '/fb/access') return json({ mode: 'admin' });
     if (p === '/rundown/day') { (opts.rdCalls || []).push(req.postDataJSON()); return opts.rd ? json(opts.rd) : r.fulfill({ status: 502, headers: CORS, json: { ok: false, code: 'rundown_noread', error: 'RD 讀取尚未設定' } }); }
+    if (p === '/rundown/q2359') { (opts.qCalls || []).push(req.postDataJSON()); return opts.q ? json({ blocks: opts.q }) : r.fulfill({ status: 502, headers: CORS, json: { ok: false, code: 'rundown_noread', error: '2359 清單尚未啟用' } }); }
     if (p === '/fb/scheduled' && opts.sched) return json(opts.sched);
     if (p === '/fb/scheduled') return json([{ id: '111_7', message: '排好的貼文'.repeat(8), at: soon, picture: 'data:image/png;base64,' + fakeAsset().toString('base64'), comment: 'pending' }]);
     if (p === '/fb/published') return json({ items: [{ id: '111_5', message: '已發的貼文', time: new Date().toISOString(), picture: null, url: 'https://www.facebook.com/111/posts/5', comment: 'done' }], next: null });
@@ -212,7 +213,8 @@ test('左欄 RD：每 5 分鐘一列、空檔留空列、排這裡改排程時�
   // 10:00～10:55 共 12 格：有稿 10:00、10:05、10:30（同格兩則）；10:20 是預留格算空檔 → 空檔 9
   const gaps = await page.$$eval('#rdBoardBody .rdb-row.gap .rdb-t', (a) => a.map((x) => x.textContent));
   assert.deepEqual(gaps, ['10:10', '10:15', '10:20', '10:25', '10:35', '10:40', '10:45', '10:50', '10:55']);
-  assert.equal(await page.textContent('#rdBoardBody .rdb-stat.warn b'), '9');
+  assert.equal(await page.textContent('#rdRailBadge'), '9', '空檔數在左欄頁籤徽章');
+  assert.equal(await page.locator('#rdBoardBody .rdb-stat').count(), 0, '已排／未排程／最近空檔三塊已拿掉');
   assert.equal(await page.$$eval('#rdBoardBody .rdb-row:not(.gap)', (a) => a.length), 4, '有稿 4 則（含熱文），預留格不列');
   assert.ok(await page.isVisible('#rdBoardBody .rdb-now'), '現在時間線');
   // 10:10 離現在不到 10 分鐘：沒有「排這裡」；10:15 有
@@ -251,6 +253,31 @@ test('左欄 RD：Apps Script 補丁還沒貼 → 顯示設定提示，其他照
   await page.waitForSelector('#rdBoardBody .rdb-err');
   assert.match(await page.textContent('#rdBoardBody .rdb-err'), /RD 讀取尚未設定/);
   assert.equal(await page.$$eval('#listCard .rd-mark', (a) => a.length), 0, '讀不到不顯示對帳');
+  await page.waitForSelector('#rdBoardBody .rdq-msg.err');
+  assert.match(await page.textContent('#rdBoardBody .rdq'), /2359 清單尚未啟用/, '2359 清單也顯示啟用提示、沒有重試鈕');
+  assert.equal(await page.locator('#rdBoardBody .rdq-retry').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('左欄 2359 Reels 清單：現在前後 2 小時、由早到晚、已填與空位、空位數', async () => {
+  const qCalls = [];
+  const { page, errors } = await open({ width: 1920, height: 1000 }, {
+    clock: '2026-12-04T20:12:00', qCalls,
+    rd: { rows: [{ t: '20:00', text: '4120001/圖文/甲' }], range: { from: '20:00', to: '20:59' } },
+    q: [{ t: '22:00', items: [{ text: 'Reels/加班日常', free: false }] }, { t: '18:00', items: [{ text: 'Reels/颱風假', free: false }, { text: 'reels/', free: true }] }, { t: '20:00', items: [{ text: 'Reels/跨年', free: false }, { text: 'reels/', free: true }] }, { t: '15:00', items: [{ text: 'reels/', free: true }] }]
+  });
+  await waitPost(page);
+  await page.waitForSelector('#rdBoardBody .rdq-it');
+  assert.deepEqual(qCalls[0], { date: '2026-12-04', page: 'news' });
+  assert.deepEqual(await page.$$eval('#rdBoardBody .rdq-grp', (a) => a.map((x) => x.textContent)), ['18:00–18:59已過', '20:00–20:59● 現在', '22:00–22:59之後'], '15:00 超過 2 小時不列');
+  assert.deepEqual(await page.$$eval('#rdBoardBody .rdq-tx', (a) => a.map((x) => x.textContent)), ['Reels/颱風假', '空位（reels/）', 'Reels/跨年', '空位（reels/）', 'Reels/加班日常']);
+  assert.equal(await page.textContent('#rdBoardBody .rdq-n'), '2 個空位');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-q2359.png') });
+  assert.equal(await page.locator('#rdBoardBody .rdb-stat').count(), 0);
+  await page.click('#rdBoardBody .rdb-reload');
+  await page.waitForFunction(() => document.querySelector('#rdBoardBody .rdb-reload')?.textContent.includes('重讀'));
+  assert.equal(qCalls[qCalls.length - 1].fresh, true, '按重新讀取 → 2359 清單也 fresh 重讀');
   assert.deepEqual(errors, []);
   await page.close();
 });

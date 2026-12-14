@@ -1,10 +1,11 @@
 import { articleId, slugOf, rdText, rdNeedsId } from './slug.js';
 // 寬版左欄「RD 狀態」：讀 RD 某天某粉專區段，每 5 分鐘一列，空檔留空列（2026-12-04）
 // 資料：POST /rundown/day → { rows:[{t,text}], range:{from,to} }；規則在 rdgrid.js（純函式）
+// 底部「2359 Reels 清單」：POST /rundown/q2359 → { blocks:[{t,items:[{text,free}]}] }，pickQ2359 挑現在前後 2 小時
 // 讀取時機：打開、切粉專／日期、按「重新讀取」（fresh）、每 5 分鐘、送出寫 RD 後（fbpost:rd-written）
 import { $ } from './util.js';
 import { dateStr, check } from './time.js';
-import { buildGrid } from './rdgrid.js';
+import { buildGrid, pickQ2359 } from './rdgrid.js';
 
 const PAGES = [['news', '主粉'], ['shaokang', '少康'], ['ent', '娛樂'], ['intl', '國際'], ['threads', '脆']];
 const AUTO_MS = 5 * 60000;
@@ -16,7 +17,7 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 
 // targets：中欄粉專膠囊（排這裡用）；defaultPage()：預設 RD 區段（值班主要粉專的 RD 區段）
 export function createRdBoard({ tb, root, badge, targets = () => null, defaultPage = () => 'news', mode = () => undefined }) {
-  const st = { page: null, day: dateStr(Date.now()), data: null, err: null, loading: false, seq: 0, openPast: false, at: 0, triedAt: 0, ids: new Map() };
+  const st = { page: null, day: dateStr(Date.now()), data: null, err: null, loading: false, seq: 0, openPast: false, at: 0, triedAt: 0, ids: new Map(), q: null, qErr: '', qSeq: 0, qScrolled: false };
   root.innerHTML = '';
   // 標頭
   const head = el('div', 'rdb-head');
@@ -31,22 +32,24 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   dateBar.append(prev, dateLbl, next);
   const seg = el('div', 'seg rdb-seg'); seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'RD 區段');
   const segBtns = PAGES.map(([id, label]) => { const b = el('button', '', label); b.type = 'button'; b.dataset.page = id; b.setAttribute('role', 'tab'); seg.append(b); return b; });
-  const sum = el('div', 'rdb-sum');
-  const sTotal = el('div', 'rdb-stat'), sGaps = el('div', 'rdb-stat warn'), sNext = el('div', 'rdb-stat');
-  sum.append(sTotal, sGaps, sNext);
   const meta = el('div', 'rdb-meta');
   const msg = el('p', 'rdb-msg'); msg.setAttribute('role', 'status'); msg.hidden = true;
   let msgTimer = 0;
   const toast = (text) => { msg.textContent = text; msg.hidden = false; clearTimeout(msgTimer); msgTimer = setTimeout(() => { msg.hidden = true; }, 4000); };
-  head.append(h2, dateBar, seg, sum, meta, msg);
+  head.append(h2, dateBar, seg, meta, msg);
   const list = el('div', 'rdb-list');
   list.tabIndex = 0;
   list.setAttribute('role', 'region');
   list.setAttribute('aria-label', 'RD 時間區塊');
   list.setAttribute('aria-live', 'polite');
-  root.append(head, list);
+  // 2359 Reels 清單（左欄底部）：試算表藍色粗體「2359」標記下的 reels 格，現在前後 2 小時
+  const q = el('section', 'rdq'); q.setAttribute('aria-label', '2359 Reels 清單');
+  const qHead = el('div', 'rdq-h'), qTitle = el('h3', '', '2359 Reels 清單'), qCount = el('span', 'rdq-n');
+  qHead.append(qTitle, qCount);
+  const qBody = el('div', 'rdq-body'); qBody.setAttribute('aria-live', 'polite');
+  q.append(qHead, qBody);
+  root.append(head, list, q);
 
-  const stat = (box, label, value) => { box.replaceChildren(el('span', 'rdb-stat-l', label), el('b', '', value)); };
   const today = () => dateStr(Date.now());
   const dayLabel = (d) => { const x = new Date(d + 'T00:00:00'); const w = '日一二三四五六'[x.getDay()]; const t = d === today() ? '　今天' : ''; return `${pad(x.getMonth() + 1)}/${pad(x.getDate())}（${w}）${t}`; };
   const shift = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return dateStr(x.getTime()); };
@@ -138,16 +141,11 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
       const retry = el('button', 'btn btn-secondary', '重新讀取'); retry.type = 'button'; retry.addEventListener('click', () => load(true));
       box.append(retry);
       list.replaceChildren(box);
-      stat(sTotal, '已排', '—'); stat(sGaps, '未排程', '—'); stat(sNext, '最近空檔', '—');
       if (badge) badge.hidden = true;
       return;
     }
     if (!st.data) return;
     const g = buildGrid(st.data.rows, { now: new Date(), date: st.day, range: st.data.range || { from: '08:00', to: '23:59' } });
-    stat(sTotal, '已排', String(g.total));
-    stat(sGaps, '未排程', String(g.gapsAhead));
-    stat(sNext, '最近空檔', g.nextGap || '—');
-    sGaps.classList.toggle('warn', g.gapsAhead > 0);
     if (badge) { badge.textContent = String(g.gapsAhead); badge.hidden = !g.gapsAhead; }
     meta.textContent = `讀取於 ${new Date(st.at).toTimeString().slice(0, 5)}・每 5 分鐘一則` + (st.stale ? `（${st.stale}）` : '');
     const nodes = [];
@@ -192,7 +190,52 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
     else list.scrollTop = keep;
   }
 
+  function paintQ() {
+    qBody.replaceChildren();
+    const msgBox = (text, cls) => { const p = el('p', 'rdq-msg' + (cls ? ' ' + cls : ''), text); qBody.append(p); return p; };
+    if (st.qErr && !st.q) {
+      qCount.textContent = '';
+      const p = msgBox(st.qErr, 'err');
+      if (st.qErr.indexOf('尚未啟用') < 0) { const b = el('button', 'btn btn-secondary rdq-retry', '再試一次'); b.type = 'button'; b.addEventListener('click', () => loadQ(true)); p.append(b); }
+      return;
+    }
+    if (!st.q) { qCount.textContent = ''; msgBox('讀取中…'); return; }
+    const now = new Date(), nowMin = st.day === today() ? now.getHours() * 60 + now.getMinutes() : null;
+    const { groups, free } = pickQ2359(st.q, nowMin);
+    qCount.textContent = groups.length ? `${free} 個空位` : '';
+    if (!groups.length) { msgBox(nowMin == null ? '這天沒有找到藍色粗體「2359」標記。' : '現在前後 2 小時內，沒有找到藍色粗體「2359」標記。'); return; }
+    for (const g of groups) {
+      const h = el('div', 'rdq-grp' + (g.state === 'now' ? ' cur' : ''));
+      h.append(el('span', '', `${g.t}–${g.t.slice(0, 2)}:59`), el('span', 'rdq-state', g.state === 'now' ? '● 現在' : g.state === 'next' ? '之後' : g.state === 'past' ? '已過' : ''));
+      qBody.append(h);
+      if (!g.items.length) qBody.append(el('p', 'rdq-msg', '標記下沒有格子'));
+      g.items.forEach((it, i) => {
+        const r = el('div', 'rdq-it' + (it.free ? ' empty' : ''));
+        r.append(el('span', 'rdq-no', '#' + (i + 1)), el('span', 'rdq-tx', it.free ? '空位（' + it.text + '）' : it.text));
+        r.title = it.text;
+        qBody.append(r);
+      });
+    }
+    const cur = qBody.querySelector('.rdq-grp.cur');
+    if (cur && !st.qScrolled) { st.qScrolled = true; qBody.scrollTop = Math.max(0, cur.offsetTop - qBody.offsetTop - 8); }
+  }
+  async function loadQ(fresh = false) {
+    const seq = ++st.qSeq;
+    try {
+      const d = await tb.api.call('/rundown/q2359', { method: 'POST', body: { date: st.day, page: st.page, ...(fresh ? { fresh: true } : {}) } });
+      if (seq !== st.qSeq) return;
+      st.q = Array.isArray(d.blocks) ? d.blocks : []; st.qErr = '';
+    } catch (e) {
+      if (seq !== st.qSeq) return;
+      if (st.q) return;   // 重讀失敗：保留舊資料
+      st.qErr = e && e.code === 'rundown_noread' ? '2359 清單尚未啟用：Apps Script 要貼上最新的 rundown.gs 並重新部署。'
+        : e && e.code === 'rundown_off' ? 'RD 尚未設定。' : '讀取 2359 清單失敗：' + ((e && e.message) || '失敗');
+    }
+    if (seq === st.qSeq) paintQ();
+  }
+
   async function load(fresh = false) {
+    loadQ(fresh);
     const seq = ++st.seq;
     st.loading = true; st.err = null;
     if (!st.data) skeleton();
@@ -216,11 +259,12 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
     }
   }
 
-  const setPage = (p) => { if (p === st.page) return; st.page = p; st.data = null; st.scrolled = false; load(); };
+  const resetQ = () => { st.q = null; st.qErr = ''; st.qScrolled = false; paintQ(); };
+  const setPage = (p) => { if (p === st.page) return; st.page = p; st.data = null; st.scrolled = false; resetQ(); load(); };
   seg.addEventListener('click', (e) => { const b = e.target.closest('button[data-page]'); if (b) setPage(b.dataset.page); });
   reload.addEventListener('click', () => load(true));
-  prev.addEventListener('click', () => { st.day = shift(st.day, -1); st.data = null; st.openPast = true; st.scrolled = false; load(); });
-  next.addEventListener('click', () => { st.day = shift(st.day, 1); st.data = null; st.openPast = st.day < today(); st.scrolled = false; load(); });
+  prev.addEventListener('click', () => { st.day = shift(st.day, -1); st.data = null; resetQ(); st.openPast = true; st.scrolled = false; load(); });
+  next.addEventListener('click', () => { st.day = shift(st.day, 1); st.data = null; resetQ(); st.openPast = st.day < today(); st.scrolled = false; load(); });
   document.addEventListener('fbpost:rd-written', () => load(true));
   const refreshPreview = () => {
     if (!pendingSlot) return;
@@ -245,7 +289,7 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   }, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !st.loading && Date.now() - st.triedAt >= AUTO_MS) load(); });
   // 每分鐘重畫（現在時間線、過去的格子），不重讀
-  setInterval(() => { if (st.data && !document.hidden) paint(); }, 60000);
+  setInterval(() => { if (st.data && !document.hidden) { paint(); paintQ(); } }, 60000);
 
   st.page = PAGES.some(([id]) => id === defaultPage()) ? defaultPage() : 'news';
   load();

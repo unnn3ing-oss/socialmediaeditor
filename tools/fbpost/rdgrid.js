@@ -64,3 +64,18 @@ export function buildGrid(rows, { now, date, range, step = 5 } = {}) {
   });
   return { hours, total, gapsAhead, nextGap, ids };
 }
+
+// 2359 Reels 清單：從整天的標記區塊挑「現在前後 2 小時」的，依時間由早到晚（nowMin＝今天的現在分鐘，其他日期給 null＝全列）
+// blocks：[{ t:'HH:MM', items:[{ text, free }] }]；回 { groups:[{ t, state:'now'|'next'|'past'|'', items }], free }
+export function pickQ2359(blocks, nowMin, spanMin = 120) {
+  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+  const groups = [];
+  for (const b of Array.isArray(blocks) ? blocks : []) {
+    const m = mins(b.t);
+    if (nowMin != null && (m + 59 < nowMin - spanMin || m > nowMin + spanMin)) continue;
+    const state = nowMin == null ? '' : m <= nowMin && nowMin < m + 60 ? 'now' : m > nowMin ? 'next' : 'past';
+    groups.push({ t: b.t, m, state, items: b.items || [] });
+  }
+  groups.sort((a, b) => a.m - b.m);
+  return { groups, free: groups.reduce((n, g) => n + g.items.filter((i) => i.free).length, 0) };
+}
