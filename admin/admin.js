@@ -695,7 +695,7 @@ if (window.top !== window.self) {
     if (!ul.children.length) { var li = document.createElement('li'); li.textContent = '還沒有用量資料：工具呼叫臉書後會出現，或按「立即查詢」。'; ul.appendChild(li); }
     var th = $('usThrottle');
     th.hidden = !d.throttle;
-    if (d.throttle) { th.textContent = '最近一次被臉書限流：' + fmtTime(d.throttle.at) + '．' + (US_LABEL['CODE' + d.throttle.code] || ('錯誤碼 ' + d.throttle.code)); th.className = 'fb-state off'; }
+    if (d.throttle) { th.textContent = '最近一次被臉書限流：' + fmtTime(d.throttle.at) + '．' + (US_LABEL['CODE' + d.throttle.code] || ('錯誤碼 ' + d.throttle.code)) + (d.throttle.kind ? '（' + (d.throttle.kind === 'page' ? '粉專權杖' : '使用者權杖') + (d.throttle.path ? '：' + d.throttle.path : '') + '）' : ''); th.className = 'fb-state off'; }
   }
   function usLoad() {
     return api('/admin/fb/usage').then(function (res) {

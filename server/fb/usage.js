@@ -5,6 +5,7 @@
 //   graph() 每次回應都交給 noteUsage；被限流（4／17／32／613／80001）交給 noteThrottle
 //   存 D1 fb_settings k='rate_usage'：{ app, pages:{ id: {...} }, throttle }；每個執行個體最多每 60 秒寫一次，被限流或 ≥75% 立即寫
 import { ensureSettings } from '../core/once.js';
+import { logEvent } from '../core/logs.js';
 const KEY = 'rate_usage';
 const WRITE_GAP = 60 * 1000;
 const URGENT_GAP = 10 * 1000;   // 高用量時也至少隔 10 秒才寫（限流紀錄與立即查詢除外）
@@ -85,12 +86,22 @@ export async function noteUsage(env, headers, { force = false, now = Date.now() 
 }
 
 // 被限流：記最後一次（立即寫）
-export async function noteThrottle(env, code, message, now = Date.now()) {
+const THROTTLE_LOG_GAP = 5 * 60 * 1000;   // 錯誤日誌同一個執行個體每 5 分鐘最多記一筆限流，避免洗版
+const lastThrottleLog = new WeakMap();
+// extra：{ path, kind }＝哪一種呼叫、用的是粉專權杖（page）還是使用者權杖（user）；只為了事後找出限流來源，不影響任何行為
+export async function noteThrottle(env, code, message, now = Date.now(), extra = {}) {
   if (!env || !env.DB) return;
   const s = st(env);
-  s.throttle = { code: Number(code) || 0, message: String(message || '').slice(0, 200), at: now };
+  const path = typeof extra.path === 'string' ? extra.path.slice(0, 80) : '';
+  const kind = extra.kind === 'page' || extra.kind === 'user' ? extra.kind : '';
+  s.throttle = { code: Number(code) || 0, message: String(message || '').slice(0, 200), at: now, ...(path ? { path } : {}), ...(kind ? { kind } : {}) };
   s.dirty = true;
   await flush(env, now);
+  const prev = lastThrottleLog.get(env.DB);
+  if (!prev || now - prev >= THROTTLE_LOG_GAP) {
+    lastThrottleLog.set(env.DB, now);
+    try { await logEvent(env, 'fbpost', 'fb_throttle', '', 'code ' + (Number(code) || 0) + '．' + (kind === 'page' ? '粉專權杖' : kind === 'user' ? '使用者權杖' : '權杖不明') + '．' + (path || '路徑不明')); } catch { /* 記不了不影響 */ }
+  }
 }
 
 // 管理頁讀取：存好的＋這個執行個體還沒寫進去的

@@ -234,3 +234,27 @@ test('讀瀏覽整批遇臉書 100：這輪逐篇讀、不支援的貼文標記�
   snap = (await s.readSnaps(env)).get('111');
   assert.ok(pickInsightIds(snap, now + NO_INS_MS + MIN).includes('111_2'), '6 小時後再試');
 });
+
+test('診斷：限流紀錄帶路徑與權杖種類、錯誤日誌最多每 5 分鐘一筆；巡檢錯誤標籤帶 HTTP 狀態與訊息', async () => {
+  const { noteThrottle, readUsage } = await import('../../server/fb/usage.js');
+  const { pathOf } = await import('../../server/fb/graph.js');
+  const { errTag } = await import('../../server/fb/sweep.js');
+  const { GraphError } = await import('../../server/fb/graph.js');
+  assert.equal(pathOf('https://graph.facebook.com/v27.0/419217714880192/insights?metric=x&access_token=SECRET'), '/:id/insights', '不含查詢字串與權杖');
+  assert.equal(pathOf('https://graph.facebook.com/v27.0/me/accounts'), '/me/accounts');
+  assert.equal(pathOf('not a url'), '');
+  assert.equal(errTag(new GraphError(-1, '讀不到臉書的回應', 200)), '-1 HTTP 200 讀不到臉書的回應');
+  assert.equal(errTag(new GraphError(100, 'x', 0)), '100 x', '沒有 HTTP 狀態就不帶');
+  assert.equal(errTag(new Error('boom'), 3), 'boo');
+  const env = mkEnv({});
+  await noteThrottle(env, 4, 'app limit', 1000000, { path: '/me/accounts', kind: 'user' });
+  await noteThrottle(env, 4, 'app limit', 1000000 + 60000, { path: '/:id/insights', kind: 'page' });
+  const u = await readUsage(env);
+  assert.equal(u.throttle.kind, 'page'); assert.equal(u.throttle.path, '/:id/insights');
+  const rows = env.DB.raw.prepare("SELECT detail FROM logs WHERE code = 'fb_throttle'").all();
+  assert.equal(rows.length, 1, '5 分鐘內只記一筆');
+  assert.match(rows[0].detail, /使用者權杖.*\/me\/accounts/);
+  await noteThrottle(env, 4, 'x', 1000000 + 6 * 60000, { kind: 'bogus', path: 5 });
+  const v = await readUsage(env);
+  assert.equal(v.throttle.kind, undefined, '不認得的種類不記'); assert.equal(v.throttle.path, undefined);
+});

@@ -20,6 +20,9 @@ const LAG_KEEP = 30;
 const POST_FIELDS = 'id,created_time,message,permalink_url,status_type,full_picture,attachments{type,unshimmed_url},'
   + 'reactions.summary(total_count).limit(0),comments.filter(stream).summary(total_count).limit(0),shares';
 
+// 巡檢錯誤標籤：臉書錯誤帶 HTTP 狀態與訊息片段（-1 才分得出是連不上、讀不到回應還是別的）；其他例外截斷訊息
+export const errTag = (e, n = 40) => (e instanceof GraphError ? e.code + (e.status ? ' HTTP ' + e.status : '') + ' ' + String(e.message || '').slice(0, n) : String(e && e.message || e).slice(0, n));
+
 const SNAP_SQL = 'CREATE TABLE IF NOT EXISTS fb_trend_snap (page TEXT PRIMARY KEY, at INTEGER NOT NULL, v TEXT NOT NULL)';
 const ensureSnap = (env) => ensureOnce(env.DB, SNAP_SQL);
 
@@ -101,7 +104,7 @@ async function insightsOneByOne(env, page, ids, budget, noIns, st) {
     } catch (e) {
       if (e instanceof GraphError && isRateLimit(e)) { st.error = 'throttled'; break; }
       if (e instanceof GraphError && e.code === 100) noIns.add(id);
-      else st.error = st.error || 'insights:' + page.id + ':' + (e instanceof GraphError ? e.code : String(e && e.message || e).slice(0, 40));
+      else st.error = st.error || 'insights:' + page.id + ':' + errTag(e, 40);
     }
   }
   return m;
@@ -177,7 +180,7 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
         try { ins = insightsOf(await graph(env, 'GET', '/', { ids: ids.join(','), fields: 'insights.metric(post_media_view,post_clicks)' }, page.token)); } catch (e) {
           if (e instanceof GraphError && isRateLimit(e)) st.error = 'throttled';
           else if (e instanceof GraphError && e.code === 100) ins = await insightsOneByOne(env, page, ids, budget, noIns, st);   // 有一篇不支援就整批失敗 → 逐篇
-          else st.error = st.error || 'insights:' + page.id + ':' + (e instanceof GraphError ? e.code : String(e && e.message || e).slice(0, 40));
+          else st.error = st.error || 'insights:' + page.id + ':' + errTag(e, 40);
         }
       }
       posts = mergeSnap(prevPosts, list, ins, now);
@@ -193,7 +196,7 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
       st.posts += posts.length;
       await save([page.id, 'base:' + page.id]);
     } catch (e) {
-      st.error = st.error || 'page:' + page.id + ':' + (e instanceof GraphError ? e.code : String(e && e.message || e).slice(0, 60));
+      st.error = st.error || 'page:' + page.id + ':' + errTag(e, 60);
     }
     if (st.error === 'throttled') break;
   }
