@@ -50,11 +50,19 @@ async function readList(env, path, fields, after, token, lean = '') {
       if (!e || e.code !== 1) throw e;
       if (i < LIST_LIMITS.length - 1) continue;
       if (!lean) throw e;
-      const d = await graph(env, 'GET', path, { limit: LIST_LIMITS[LIST_LIMITS.length - 1], after: after || undefined, fields: lean }, token);
-      return { ...d, lean: true };
+      // 2026-12-14：新聞粉專 lean 10 則仍碼 1（D1 沒有 fb_list_lean 紀錄＝lean 也失敗）→ lean 再逐級縮小 10 → 5 → 2 → 1
+      for (let j = 0; ; j++) {
+        try {
+          const d = await graph(env, 'GET', path, { limit: LEAN_LIMITS[j], after: after || undefined, fields: lean }, token);
+          return { ...d, lean: true };
+        } catch (e2) {
+          if (!e2 || e2.code !== 1 || j >= LEAN_LIMITS.length - 1) throw e2;
+        }
+      }
     }
   }
 }
+export const LEAN_LIMITS = [10, 5, 2, 1];
 const LEAN_GROUP = 10;
 // 補 lean 列表缺的欄位：10 則一批，碼 1 拆成單則，單則仍失敗就留空
 async function enrichPosts(env, token, posts) {

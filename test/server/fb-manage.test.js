@@ -363,7 +363,7 @@ test('已排程列表：每批 25 則，臉書碼 1 改 10 則重讀，都失敗
   okAt = 0;
   const bad = await call('/fb/scheduled?page=111&v=2&fresh=1');
   assert.equal(bad.body.code, 'fb_error', '按刷新：照實回錯誤，不拿舊快照');
-  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10', '10'], '25、10 都碼 1 後還會再試一次精簡欄位');
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').slice(2).map((c) => String(c.query.limit)), ['25', '10', '10', '5', '2', '1'], '25、10 都碼 1 後精簡欄位再逐級縮小 10→5→2→1');
   const row = env.DB.raw.prepare("SELECT detail FROM logs WHERE code = 'fb_code_1'").get();
   assert.match(row.detail, /reduce the amount of data.*@ \/fb\/scheduled page=111/, '錯誤紀錄帶粉專編號');
 });
@@ -385,6 +385,19 @@ test('已排程列表：25、10 都碼 1 → 改只讀 id＋排程時間，再�
   assert.equal(a.id, '111_1'); assert.equal(a.message, '內容一'); assert.equal(a.picture, 'https://cdn/a.jpg');
   assert.equal(b.id, '111_2'); assert.equal(b.message, '', '單則仍碼 1：只留空，不整份失敗');
   assert.ok(env.DB.raw.prepare("SELECT 1 FROM logs WHERE code = 'fb_list_lean'").get(), '記一筆 fb_list_lean 方便回頭查');
+});
+
+test('已排程列表：精簡欄位 10 則仍碼 1 → 再縮小到 5、2 則直到讀得出來', async (t) => {
+  const { gErr } = require('../helpers/fake-fb.js');
+  const { f, call } = await setup(t, {
+    'GET /111/scheduled_posts': (c) => (String(c.query.fields).includes('message') || Number(c.query.limit) > 2 ? gErr(1, 500, 'reduce')
+      : { data: [{ id: '111_1', scheduled_publish_time: 1900000000 }] }),
+    'GET /': (c) => Object.fromEntries(c.query.ids.split(',').map((id) => [id, { id, message: '內容', created_time: '2026-12-13T01:00:00+0000' }]))
+  });
+  const r = await call('/fb/scheduled?page=111&v=2');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.items[0].message, '內容');
+  assert.deepEqual(f.calls.filter((c) => c.path === '/111/scheduled_posts').map((c) => String(c.query.limit)), ['25', '10', '10', '5', '2']);
 });
 
 test('共享快照：60 秒內共用、刷新（fresh）重讀、過期搶不到鎖先給舊的、臉書失敗先給舊的、刪除後清掉', async (t) => {
