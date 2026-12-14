@@ -280,7 +280,7 @@ test('登入後依分類切換，按鈕打到後端 API 並帶 token', async () 
 
   // 預設在臉書發文
   assert.equal(await page.getAttribute('#tab-post', 'aria-selected'), 'true');
-  assert.ok(page.url().endsWith('#post/pages'));
+  assert.ok(page.url().endsWith('#post/all'), '預設進「全部」總覽');
   assert.equal(await page.isVisible('#logout'), true);
   assert.ok(!calls.some((c) => c.key === 'GET /admin/assets'), '沒進素材分類前不讀素材');
   // 5 個分類；沒有後端 API 的卡片（預設文字、嘗試次數）不出現
@@ -1428,7 +1428,7 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#pgCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['粉專設定', 'Threads 帳號', '活動留言', '警語', '文字背景', '影片設定', 'LINE 推播', '趨勢設定']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['全部', '粉專設定', 'Threads 帳號', '活動留言', '警語', '文字背景', '影片設定', 'LINE 推播', '趨勢設定']);
   // 依功能分群：換群組的第一個前面有分隔線（帳號｜留言｜素材）
   assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['活動留言', '文字背景']);
   // 目前分類一直展開，標出目前功能
@@ -1439,7 +1439,7 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   const advY = (await page.locator('#tab-adv').boundingBox()).y;
   await page.hover('#tab-rec');
   await page.waitForSelector('#side-rec:not([hidden])');
-  assert.deepEqual(await page.$$eval('#side-rec button', (b) => b.map((x) => x.textContent)), ['操作紀錄', '錯誤紀錄']);
+  assert.deepEqual(await page.$$eval('#side-rec button', (b) => b.map((x) => x.textContent)), ['全部', '操作紀錄', '錯誤紀錄']);
   assert.ok((await page.locator('#tab-adv').boundingBox()).y > advY + 40, '往下推');
   // 游標往上移到別的分類：已展開的不收（游標底下不會換掉）
   const recY = (await page.locator('#tab-rec').boundingBox()).y;
@@ -1475,11 +1475,11 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   await page.focus('#side-guard button'); await page.keyboard.press('Escape');
   assert.equal(await page.isVisible('#side-guard'), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'tab-guard');
-  // 舊網址只寫分類：開第一個功能
+  // 舊網址只寫分類：進「全部」總覽，兩張卡片都在
   await page.evaluate(() => { location.hash = '#guard'; });
-  await page.waitForFunction(() => location.hash === '#guard/set');
+  await page.waitForFunction(() => location.hash === '#guard/all');
   assert.equal(await page.isVisible('#gdCard'), true);
-  assert.equal(await page.isVisible('#gdLogCard'), false);
+  assert.equal(await page.isVisible('#gdLogCard'), true);
   // 手機：左側不展開，功能分頁在
   await page.setViewportSize({ width: 390, height: 800 });
   assert.equal(await page.isVisible('#side-guard'), false);
@@ -1707,4 +1707,54 @@ test('Threads 兩張卡片：連線（回呼網址、App 設定、連結 Threads
   assert.equal(saved[0].rd, '');
   if (SHOT) await page.locator('#thCard').screenshot({ path: path.join(SHOT, 'threads-admin-accounts.png') });
   assert.ok(!calls.some((c) => typeof c === 'string'), '沒有頁面錯誤');
+});
+
+test('「全部」總覽：卡片排進便當盒、單張檢視回整列；瀑布流與版面重排存在各人瀏覽器並可還原', async () => {
+  const { page } = await open({ width: 1280, height: 900 }, '#conn', { token: 'FT', me: SYS });
+  await page.waitForSelector('#app:not([hidden])');
+  assert.ok(page.url().endsWith('#conn/all'), '預設進「全部」');
+  assert.equal(await page.getAttribute('#sub-conn-all', 'aria-selected'), 'true');
+  const box = (id) => page.locator(id).boundingBox();
+  // 便當盒：fs、us 各半列並排，rd 整列在下面
+  const fs = await box('#fsCard'), us = await box('#usCard'), rd = await box('#rdCard'), gr = await box('#grid-conn');
+  assert.ok(Math.abs(fs.y - us.y) < 2 && us.x > fs.x + fs.width - 2, '前兩張並排');
+  assert.ok(Math.abs(fs.width - us.width) < 4 && fs.width < gr.width * 0.55);
+  assert.ok(rd.y > fs.y + 40 && rd.width > gr.width - 2, '整列卡片在下面');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-all-bento.png') });
+  // 單張檢視：其他卡片藏起來、工具列收起、卡片回整列
+  await page.click('#sub-conn-rd');
+  assert.equal(await page.isVisible('#fsCard'), false);
+  assert.equal(await page.isVisible('#grid-conn ~ .bx-tools, #subs-conn ~ .bx-tools'), false);
+  assert.ok((await box('#rdCard')).width > gr.width - 2);
+  await page.click('#sub-conn-all');
+  // 瀑布流：切換後存下來，重新整理還在
+  await page.click('#subs-conn ~ .bx-tools [data-mode=masonry]');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-all-masonry.png') });
+  assert.equal(await page.evaluate(() => document.getElementById('grid-conn').classList.contains('is-masonry')), true);
+  await page.reload(); await page.waitForSelector('#app:not([hidden])');
+  assert.equal(await page.evaluate(() => document.getElementById('grid-conn').classList.contains('is-masonry')), true);
+  await page.click('#subs-conn ~ .bx-tools [data-mode=bento]');
+  // 版面重排：平常看不到把手；按下後出現，▲ 把速率限制往前移一格（原順序：連線狀態、Rundown、速率限制）
+  assert.equal(await page.isVisible('#usCard .bx-strip'), false);
+  await page.click('#subs-conn ~ .bx-tools .bx-edit');
+  assert.equal(await page.isVisible('#usCard .bx-strip'), true);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-all-edit.png') });
+  await page.click('#usCard .bx-strip [data-move="-1"]');
+  const order = () => page.$$eval('#grid-conn > .card', (l) => l.map((c) => c.id));
+  assert.deepEqual(await order(), ['fsCard', 'usCard', 'rdCard']);
+  assert.match(await page.textContent('.bx-live'), /速率限制.*第 2 個/);
+  await page.click('#subs-conn ~ .bx-tools .bx-edit');
+  assert.equal(await page.isVisible('#usCard .bx-strip'), false);
+  await page.reload(); await page.waitForSelector('#app:not([hidden])');
+  assert.deepEqual(await order(), ['fsCard', 'usCard', 'rdCard'], '重新整理後順序還在');
+  // 還原預設
+  await page.click('#subs-conn ~ .bx-tools .bx-edit');
+  await page.click('#subs-conn ~ .bx-tools .bx-reset');
+  assert.deepEqual(await order(), ['fsCard', 'rdCard', 'usCard']);
+  // 手機：單欄、不橫向捲動
+  await page.setViewportSize({ width: 390, height: 800 });
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(over <= 0, '橫向捲動 ' + over);
+  const f2 = await box('#fsCard'), r2 = await box('#rdCard');
+  assert.ok(Math.abs(f2.x - r2.x) < 2 && r2.y > f2.y, '手機一張一列');
 });

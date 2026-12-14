@@ -7,6 +7,7 @@ import { askConfirm } from '../ui/confirm.js';
 import { enhanceTime } from '../ui/datetime.js';
 enhanceTime(document.getElementById('rdFrom')); enhanceTime(document.getElementById('rdTo'));   // RD 檢查時段：打 4 碼自動補冒號
 import { fbPostUrl } from '../shell/notices.js';
+import { createLayout } from './layout.js';
 
 // 不讓別的網站把後台嵌進框架（GitHub Pages 不能設 x-frame-options）
 if (window.top !== window.self) {
@@ -111,7 +112,7 @@ if (window.top !== window.self) {
         if (res.code === 'unauthorized') return false;
         say(msgEl, res.error || '讀取身分失敗。', 'err'); return false;
       }
-      me = res.data; resetLoaded();
+      me = res.data; resetLoaded(); layout.setUser();
       $('login').hidden = true; $('app').hidden = false; say($('loginMsg'), '');
       applyMe(); showHash();
       return true;
@@ -2225,11 +2226,16 @@ if (window.top !== window.self) {
       ['profiles', '權杖組別', 'tpCard', 2], ['fbconn', '臉書連線', 'fbCard', 2], ['threads', 'Threads 連線', 'tcCard', 2], ['iglogin', 'Instagram 登入連線', 'ilCard', 2], ['ga4', 'GA4 連線', 'gaCard', 2], ['webhook', 'Webhook', 'whCard', 2],
       ['groups', '權限組', 'sgCard', 3], ['labs', '實驗功能', 'labCard', 4]]
   };
-  var curSub = {};   // 每個分類目前的功能
+  var curSub = {};   // 每個分類目前的功能（'all'＝全部總覽：這個分類看得到的卡片一次排在格網裡）
+  // 版面偏好（便當盒／瀑布流、卡片順序）依登入者存在自己的瀏覽器
+  var layout = createLayout({ who: function () { return me ? String(me.id || me.name || '') : ''; } });
   var assetsLoaded = false;
   function visTabs() { return TABS.filter(function (t) { return !$('tab-' + t).hidden; }); }
   // 分類內看得到的功能（卡片沒被權限隱藏）
   function visSubs(t) { return (SUBS[t] || []).filter(function (s) { return !$(s[2]).hidden; }); }
+  // 有兩個以上功能才有「全部」
+  function hasAll(t) { return visSubs(t).length > 1; }
+  function subKeys(t) { return (hasAll(t) ? ['all'] : []).concat(visSubs(t).map(function (x) { return x[0]; })); }
   function parseHash() {
     var h = decodeURIComponent(location.hash.slice(1)).split('/'), t = OLD_TABS[h[0]] || h[0], v = visTabs();
     if (v.indexOf(t) < 0) return { tab: v[0], sub: '' };
@@ -2240,30 +2246,40 @@ if (window.top !== window.self) {
   Object.keys(SUBS).forEach(function (t) {
     var bar = document.createElement('div');
     bar.className = 'sub-tabs'; bar.id = 'subs-' + t; bar.setAttribute('role', 'tablist'); bar.setAttribute('aria-label', $('tab-' + t).textContent + '的功能');
-    SUBS[t].forEach(function (s) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.setAttribute('role', 'tab'); b.id = 'sub-' + t + '-' + s[0]; b.setAttribute('data-sub', s[0]);
-      b.setAttribute('aria-controls', s[2]); b.textContent = s[1];
-      b.onclick = function () { showTab(t, false, s[0]); };
-      b.onkeydown = function (e) {
-        var v = visSubs(t).map(function (x) { return x[0]; }), i = v.indexOf(s[0]);
+    function subKey(s0) {
+      return function (e) {
+        var v = subKeys(t), i = v.indexOf(s0);
         var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
         if (e.key === 'Home') d = -i; else if (e.key === 'End') d = v.length - 1 - i;
         if (d === undefined) return;
         e.preventDefault();
         showTab(t, false, v[(i + d + v.length) % v.length]); $('sub-' + t + '-' + v[(i + d + v.length) % v.length]).focus();
       };
+    }
+    // 「全部」放第一個：這個分類看得到的卡片排成便當盒／瀑布流（只有一張卡片時不出現）
+    var ab = document.createElement('button');
+    ab.type = 'button'; ab.setAttribute('role', 'tab'); ab.id = 'sub-' + t + '-all'; ab.setAttribute('data-sub', 'all'); ab.setAttribute('aria-controls', 'grid-' + t); ab.textContent = '全部';
+    ab.onclick = function () { showTab(t, false, 'all'); }; ab.onkeydown = subKey('all');
+    bar.appendChild(ab);
+    SUBS[t].forEach(function (s) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'tab'); b.id = 'sub-' + t + '-' + s[0]; b.setAttribute('data-sub', s[0]);
+      b.setAttribute('aria-controls', s[2]); b.textContent = s[1];
+      b.onclick = function () { showTab(t, false, s[0]); };
+      b.onkeydown = subKey(s[0]);
       bar.appendChild(b);
     });
     // 功能分頁列放在這個分類 DOM 裡最前面那張卡片之前（SUBS 順序不一定等於 DOM 順序）
     var first = SUBS[t].map(function (s) { return $(s[2]); }).reduce(function (a, c) { return a.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_PRECEDING ? c : a; });
     first.parentNode.insertBefore(bar, first);
+    layout.mount(t, SUBS[t].map(function (s) { return s[2]; }), bar);
   });
   // 權限變了（登入、解鎖）：重算每排看得到的功能
   function subApply() {
     Object.keys(SUBS).forEach(function (t) {
       var v = visSubs(t);
       SUBS[t].forEach(function (s) { $('sub-' + t + '-' + s[0]).hidden = v.indexOf(s) < 0; });
+      $('sub-' + t + '-all').hidden = v.length < 2;
       // 看得到的功能裡，換群組的第一個前面畫分隔線（功能分頁列＋左側手風琴）
       v.forEach(function (s, i) {
         var g = i > 0 && v[i - 1][3] !== s[3];
@@ -2277,13 +2293,17 @@ if (window.top !== window.self) {
   // 只顯示 t 分類的 k 功能（其他卡片加 sub-off 隱藏，內容保留）
   function markSub(t, k) {
     var v = visSubs(t);
-    if (!v.some(function (s) { return s[0] === k; })) k = v.length ? v[0][0] : '';
+    if (k === 'all' && v.length < 2) k = '';
+    if (k !== 'all' && !v.some(function (s) { return s[0] === k; })) k = v.length > 1 ? 'all' : v.length ? v[0][0] : '';
     curSub[t] = k;
+    var all = k === 'all', ab = $('sub-' + t + '-all');
+    ab.setAttribute('aria-selected', all ? 'true' : 'false'); ab.tabIndex = all ? 0 : -1;
     SUBS[t].forEach(function (s) {
       var on = s[0] === k, b = $('sub-' + t + '-' + s[0]);
       b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
-      $(s[2]).classList.toggle('sub-off', !on);
+      $(s[2]).classList.toggle('sub-off', !on && !all);
     });
+    layout.show(t, all);
     return k;
   }
   function showTab(id, focus, sub) {
@@ -2320,6 +2340,10 @@ if (window.top !== window.self) {
   Object.keys(SUBS).forEach(function (t) {
     var g = document.createElement('div');
     g.className = 'side-sub'; g.id = 'side-' + t; g.hidden = true; g.setAttribute('role', 'group'); g.setAttribute('aria-label', $('tab-' + t).textContent + '的功能');
+    var sa = document.createElement('button');
+    sa.type = 'button'; sa.textContent = '全部'; sa.setAttribute('data-sub', 'all'); sa.id = 'side-' + t + '-all';
+    sa.onclick = function () { showTab(t, false, 'all'); };
+    g.appendChild(sa);
     SUBS[t].forEach(function (s) {
       var b = document.createElement('button');
       b.type = 'button'; b.textContent = s[1]; b.setAttribute('data-sub', s[0]); b.id = 'side-' + t + '-' + s[0];
@@ -2336,6 +2360,9 @@ if (window.top !== window.self) {
       g.hidden = !on;
       if (t === cur) $('tab-' + t).removeAttribute('aria-expanded'); else $('tab-' + t).setAttribute('aria-expanded', on ? 'true' : 'false');
       if (v.length < 2 || !wide.matches) $('tab-' + t).removeAttribute('aria-expanded');
+      var sall = $('side-' + t + '-all');
+      sall.hidden = v.length < 2;
+      if (t === cur && curSub[t] === 'all') sall.setAttribute('aria-current', 'true'); else sall.removeAttribute('aria-current');
       SUBS[t].forEach(function (s) {
         var b = $('side-' + t + '-' + s[0]);
         b.hidden = v.indexOf(s) < 0;
