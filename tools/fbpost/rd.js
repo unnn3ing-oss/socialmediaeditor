@@ -39,7 +39,7 @@ export function createRd({ tb }) {
       const p = pageOf(r.page);
       if (!r.ok || r.dup || !p || !p.rd) continue;   // dup＝先前已送出（RD 當時已寫過）
       const ms = r.scheduled && r.at ? r.at * 1000 : sentAt;
-      entries.push({ page: p.rd, date: dateStr(ms), time: timeStr(ms), text: rdText(id, slug, mode, kind), ...(kind === 'hot' || kind === 'ad' ? { style: kind } : {}) });
+      entries.push({ page: p.rd, date: dateStr(ms), time: timeStr(ms), text: rdText(id, slug, mode, kind), ...(kind === 'hot' || kind === 'ad' ? { style: kind } : {}), ...(kind === 'hot' && id ? { aid: id } : {}) });
     }
     if (!entries.length) return out([results.some((r) => r.ok && r.dup) && !results.some((r) => r.ok && !r.dup) ? 'RD：先前已送出，這次未重寫' : 'RD：成功的粉專都沒有設定 RD 區段，未寫入']);
     const lines = [], where = [];

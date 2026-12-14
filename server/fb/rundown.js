@@ -28,6 +28,8 @@ export function rundownBody(body) {
     if (typeof e.text !== 'string' || !e.text.trim() || e.text.length > 100 || /[\r\n]/.test(e.text)) return null;
     // style 'hot'／'ad'：排程發布的發文類型（熱文黑 #000000、業配洋紅 #ff00ff，都粗體 Arial；見 docs/rundown-gs-video-style.md）
     if (e.style !== undefined && !['video', 'hot', 'ad'].includes(e.style)) return null;
+    // aid：只有熱文可帶（6～9 碼文章 ID），Apps Script 寫進該格備註「熱文ID:…」，方便辨識這篇熱文發過沒
+    if (e.aid !== undefined && (e.style !== 'hot' || !/^\d{6,9}$/.test(String(e.aid)))) return null;
     // style 'video'：影片發布（純影／Reels）→ Apps Script 套綠色 #38761d、粗體；所有 RD 寫入都置中（見 docs/rundown-gs-video-style.md）
     // slot：影片草稿（'draft'）／被多文的粉專（'cross'）→ 不照時間插入，改填今天欄右邊的預留格（見 docs/rundown-gs-draft-slot.md）
     //   'q2359'＝放待排 2359（直式；今天欄右邊第 3～10 欄藍色粗體 2359 下的 reels/）
@@ -35,7 +37,7 @@ export function rundownBody(body) {
     if (e.slot !== undefined) {
       if (!['draft', 'cross', 'q2359'].includes(e.slot) || e.style !== 'video' || !['video', 'reel'].includes(e.kind) || (e.slot === 'cross' && e.kind !== 'video') || (e.slot === 'q2359' && e.kind !== 'reel')) return null;
     } else if (e.kind !== undefined) return null;
-    entries.push({ page: e.page, date: e.date, time: e.time, text: e.text, ...(e.style ? { style: e.style } : {}), ...(e.slot ? { slot: e.slot, kind: e.kind } : {}) });
+    entries.push({ page: e.page, date: e.date, time: e.time, text: e.text, ...(e.style ? { style: e.style } : {}), ...(e.aid !== undefined ? { aid: String(e.aid) } : {}), ...(e.slot ? { slot: e.slot, kind: e.kind } : {}) });
   }
   return { action: 'add', entries };
 }
@@ -113,7 +115,7 @@ async function saveRange(env, b) {
 // 只留格式正確的列（最多 800、t＝HH:MM、text 截 100 字）
 const cleanRows = (rows) => (Array.isArray(rows) ? rows : []).slice(0, 800)
   .filter((r) => r && typeof r.t === 'string' && HHMM.test(r.t) && typeof r.text === 'string')
-  .map((r) => ({ t: r.t, text: r.text.slice(0, 100) }));
+  .map((r) => ({ t: r.t, text: r.text.slice(0, 100), ...(typeof r.aid === 'string' && /^\d{6,9}$/.test(r.aid) ? { aid: r.aid } : {}) }));
 const NOREAD = 'RD 讀取尚未設定：請貼上 docs/rundown-gs-read.md 的補丁並重新部署';
 
 // 讀某天某區段的 RD 稿子：快取 60 秒（fresh 略過讀取、仍寫入）；回 { rows } 或 { code, error }

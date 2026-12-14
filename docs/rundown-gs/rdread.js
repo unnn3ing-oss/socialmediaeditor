@@ -16,6 +16,23 @@ function rdrNoteTime(note) {
   return -1;
 }
 
+// 熱文文章 ID 備註：格子備註裡的「熱文ID:4042359」（可和 HHMM 時間碼並存，各佔一行）
+function rdrNoteAid(note) {
+  var m = /熱文ID[:：]\s*(\d{6,9})/.exec(rdStr(note));
+  return m ? m[1] : '';
+}
+// 純函式：原備註 + 文章 ID → 新備註（已有同一個 ID 就不重複；原本的 HHMM 等內容保留）
+function rdAidNoteText(existing, aid) {
+  var s = rdStr(existing);
+  if (rdrNoteAid(s) === aid) return s;
+  return s ? s + '\n熱文ID:' + aid : '熱文ID:' + aid;
+}
+// 寫完稿子與時間碼之後呼叫（row、x 0 起算＝稿子那格）；en.style 'hot' 且帶 aid 才寫
+function rdWriteAidNote(sh, row, x, aid) {
+  var c = sh.getRange(row + 1, x + 1);
+  c.setNote(rdAidNoteText(c.getNote(), rdStr(aid)));
+}
+
 // V：getDisplayValues()；N：getNotes()（同大小，可為 undefined）；x：日期欄（0 起算）；page：news｜ent｜shaokang｜intl｜threads
 // 回 { rows: [{ t:'HH:MM', text }] }（x 欄有字的列，依列順序）或 { error }
 function rdDayPlan(V, N, x, page) {
@@ -28,7 +45,10 @@ function rdDayPlan(V, N, x, page) {
       var text = rdStr(V[r][x]);
       if (!text) continue;
       var mark = N && N[r] ? rdrNoteTime(N[r][x]) : -1;
-      rows.push({ t: rdFmt(mark >= 0 ? mark : times[r - blk.start]), text: text });
+      var aid = N && N[r] ? rdrNoteAid(N[r][x]) : '';
+      var item = { t: rdFmt(mark >= 0 ? mark : times[r - blk.start]), text: text };
+      if (aid) item.aid = aid;
+      rows.push(item);
     }
   });
   return { rows: rows };
@@ -70,4 +90,4 @@ function rdTimeMark(sh, row, x, hhmm) {
   return 'note';
 }
 
-if (typeof module !== 'undefined') module.exports = { rdrNoteTime: rdrNoteTime, rdDayPlan: rdDayPlan, rdDay: rdDay, rdTimeMarkPlan: rdTimeMarkPlan, rdTimeMark: rdTimeMark };
+if (typeof module !== 'undefined') module.exports = { rdrNoteAid: rdrNoteAid, rdAidNoteText: rdAidNoteText, rdWriteAidNote: rdWriteAidNote, rdrNoteTime: rdrNoteTime, rdDayPlan: rdDayPlan, rdDay: rdDay, rdTimeMarkPlan: rdTimeMarkPlan, rdTimeMark: rdTimeMark };

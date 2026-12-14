@@ -64,6 +64,17 @@ test('rdDayPlan：只取該區段；N 可為 undefined；區段不存在回 erro
   assert.match(plan(V, undefined, 1, 'ent').error, /娛樂粉/);
 });
 
+test('熱文ID備註：可和時間碼並存、不重複，且不影響時間判讀', () => {
+  assert.equal(ctx.rdrNoteAid('熱文ID:4042359'), '4042359');
+  assert.equal(ctx.rdrNoteAid('0811\n熱文ID：4042359'), '4042359');
+  assert.equal(ctx.rdrNoteAid('1755'), '');
+  assert.equal(ctx.rdAidNoteText('', '4042359'), '熱文ID:4042359');
+  assert.equal(ctx.rdAidNoteText('0811', '4042359'), '0811\n熱文ID:4042359');
+  assert.equal(ctx.rdAidNoteText('熱文ID:4042359', '4042359'), '熱文ID:4042359');
+  assert.equal(ctx.rdrNoteTime('熱文ID:4042359'), -1);
+  assert.equal(ctx.rdrNoteTime('0811\n熱文ID:4042359'), 8 * 60 + 11);
+});
+
 test('rdrNoteTime：備註可寫 1755、16:31、全形冒號，也可夾在其他字裡；不合法回 -1', () => {
   const f = (v) => ctx.rdrNoteTime(v);
   assert.equal(f('1755'), 17 * 60 + 55);

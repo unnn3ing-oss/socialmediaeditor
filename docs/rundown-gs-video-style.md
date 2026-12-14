@@ -47,6 +47,17 @@ if (e.style === 'ad') {
 
 存檔後「部署」→「管理部署作業」→ 編輯 → 新版本 → 部署。注意：「排程發布改時間自動搬 RD」（`rdMove`）重寫稿子時不帶 style，搬過的熱文會回到紫色（待另行處理）。
 
+## 2026-12-14 追加：熱文文章 ID 寫進備註
+排程發布選「熱文」且網址有文章 ID 時，entry 多帶 `aid`（6～9 碼）。Apps Script 要把它寫進該格備註「熱文ID:4042359」（和 HHMM 時間碼備註各佔一行、不覆蓋）。
+1. 整份重貼 `docs/rundown-gs/rdread.js`（新增 `rdrNoteAid`、`rdAidNoteText`、`rdWriteAidNote`；`rdDay` 回傳的列在有備註 ID 時多一個 `aid`）。
+2. `rdAddOne` 裡 `var mark = rdTimeMark(...)` 那行**下面**加一行（必須在 `rdTimeMark` 之後，否則會被時間碼備註蓋掉）：
+
+```js
+  if (en.style === 'hot' && en.aid) rdWriteAidNote(sh, p.row, x, en.aid);
+```
+
+3. 重新部署新版本。沒貼之前：熱文照常寫入，只是沒有備註。網址沒有文章 ID 就不寫備註。
+
 ## 確認
 - 用排程發布送一則（圖文或純文字）並勾「排入 RD」，到試算表看那一格是否置中。
 - 用影片發布送一支測試影片並勾「排入 RD」，看那一格是否綠色粗體置中。

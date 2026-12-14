@@ -196,3 +196,14 @@ test('發文類型：style hot（熱文）、ad（業配）原樣轉送；其他
   assert.deepEqual(f.calls[0].body.entries.map((e) => e.style), ['hot', 'ad']);
   assert.equal((await call('/rundown', H, { entries: [E({ style: 'red' })] })).status, 400);
 });
+
+test('熱文文章 ID（aid）：只有 hot 可帶 6～9 碼數字，原樣轉送；其他情況擋掉', async (t) => {
+  const { f, h, call } = await setup(t, () => ({ ok: true, results: [] }));
+  const H = await h('company', true);
+  const r = await call('/rundown', H, { entries: [E({ text: '熱文/某某', style: 'hot', aid: '4042359' })] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(f.calls[0].body.entries[0].aid, '4042359');
+  assert.equal((await call('/rundown', H, { entries: [E({ text: '業配/某', style: 'ad', aid: '4042359' })] })).status, 400);
+  assert.equal((await call('/rundown', H, { entries: [E({ text: '熱文/某某', style: 'hot', aid: '12ab' })] })).status, 400);
+  assert.equal((await call('/rundown', H, { entries: [E({ text: '熱文/某某', aid: '4042359' })] })).status, 400);
+});
