@@ -2367,8 +2367,8 @@ if (window.top !== window.self) {
     renderSide();
     // 標題跟著目前位置（瀏覽器分頁與歷史紀錄看得出在哪）
     document.title = $('tab-' + id).textContent + (k && visSubs(id).length > 1 ? '・' + $('sub-' + id + '-' + k).textContent : '') + '｜小編工具箱後台';
-    // 解鎖列：還沒解鎖的系統管理者，在有敏感卡片的分類最上方看到
-    $('unlockBar').hidden = !(me && me.role === 'sys' && !me.unlocked && ['people', 'conn', 'adv'].indexOf(id) >= 0);
+    // 解鎖列：還沒解鎖的系統管理者，只在「進階設定」看到（敏感設定都集中在那裡）
+    $('unlockBar').hidden = !(me && me.role === 'sys' && !me.unlocked && id === 'adv');
     if (focus) $('tab-' + id).focus();
     // 手機版分類列會橫向捲動：把目前分類捲進畫面
     var tb = $('tab-' + id); if (tb.scrollIntoView && window.matchMedia && window.matchMedia('(max-width:820px)').matches) tb.scrollIntoView({ block: 'nearest', inline: 'nearest' });

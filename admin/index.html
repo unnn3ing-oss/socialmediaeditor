@@ -53,16 +53,6 @@
 
   <main>
     <div class="adm-bar"><button type="button" id="searchBtn" aria-keyshortcuts="Control+K Meta+K">搜尋設定<kbd>Ctrl K</kbd></button></div>
-    <section class="card unlock" id="unlockBar" hidden>
-        <h2>需要解鎖</h2>
-        <p>臉書工具開放／關閉、權杖組別、臉書連線、Threads／Instagram／GA4 連線、Webhook、權限組、自行註冊、未登入隱藏工具、實驗功能，要輸入管理員密碼才能看和改。解鎖只在這個分頁有效，關掉就要重新解鎖。</p>
-        <form id="unlockForm" class="sf-add">
-          <label class="sf-f">管理員密碼<input id="unlockPw" type="password" autocomplete="current-password" required></label>
-          <button class="primary" type="submit" id="unlockBtn">解鎖</button>
-        </form>
-        <p class="msg" id="unlockMsg" role="status"></p>
-      </section>
-
     <!-- 首頁儀表板（GET /admin/dash；進頁查一次，手動重新整理） -->
     <div class="panel" id="panel-home" role="tabpanel" aria-labelledby="tab-home" hidden>
       <div class="dash-head">
@@ -365,6 +355,16 @@
     <div class="panel" id="panel-adv" role="tabpanel" aria-labelledby="tab-adv" hidden>
       <h1>進階設定</h1>
       <p class="adv-warn" role="note"><b>這裡的改動會影響所有人，或可能讓功能失效。</b></p>
+
+      <section class="card unlock" id="unlockBar" hidden>
+        <h2>需要解鎖</h2>
+        <p>開關、權杖、連線、權限組等敏感設定，要先輸入管理員密碼才看得到。只在這個分頁有效。</p>
+        <form id="unlockForm" class="sf-add">
+          <label class="sf-f">管理員密碼<input id="unlockPw" type="password" autocomplete="current-password" required></label>
+          <button class="primary" type="submit" id="unlockBtn">解鎖</button>
+        </form>
+        <p class="msg" id="unlockMsg" role="status"></p>
+      </section>
 
       <section class="card" id="acCard" data-card="access">
         <h2>臉書工具開放／關閉</h2>

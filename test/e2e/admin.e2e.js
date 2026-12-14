@@ -1037,7 +1037,8 @@ test('首頁管理員登入（未解鎖）：敏感卡片隱藏、顯示解鎖�
   await show(page, 'pgCard');
   assert.equal(await page.isVisible('#pgCard'), true, '粉專設定不是敏感卡片，未解鎖也看得到');
   assert.equal(await page.isVisible('#tpCard'), false); assert.equal(await page.isVisible('#acCard'), false);
-  await page.click('#tab-conn'); assert.equal(await page.isVisible('#unlockBar'), true, '連線狀態分類也有解鎖區');
+  await page.click('#tab-conn'); assert.equal(await page.isVisible('#unlockBar'), false, '解鎖區只在進階設定，連線狀態沒有');
+  await page.click('#tab-people'); assert.equal(await page.isVisible('#unlockBar'), false, '人員與權限也沒有');
   await page.click('#tab-adv');
   assert.match(await page.textContent('#whoTag'), /系統管理者（敏感設定已鎖）/);
   await page.fill('#unlockPw', 'wrong'); await page.click('#unlockBtn');
