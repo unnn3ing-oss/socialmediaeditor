@@ -4,6 +4,11 @@
 
 ## 目前進度
 
+- **後台「全部」總覽／版面重排、碼 1 精簡讀取逐級縮小、SLUG 欄位不記歷史已併入 main（網站與後端有改，新站要重新部署；外掛 `extension/` 不動、不升版）**。
+  - **後台**：每個分類新增「全部」分頁（預設），便當盒／瀑布流以圖示切換，「版面重排」可拖曳或用 ▲▼ 調順序、「還原預設」；偏好存在瀏覽器、依人分開（`admin/layout.js`、`admin/admin.js`、`admin/admin.css`）。文字層級與頁面寬度同步調整。膠囊／狀態列／「需要處理」區塊尚未做。
+  - **排程列表**：`server/fb/manage.js` 精簡讀取（只讀 id＋排程時間）再逐級縮小 10→5→2→1（`LEAN_LIMITS`）。原因：新站 D1 `logs` 在 12/14 新聞粉專（`page=220050085932`）一直 `fb_code_1` 卻沒有 `fb_list_lean`，代表 10 則精簡讀取也失敗。只驗單元測試，尚未打真實 Meta；若仍失敗，下一步改 `since/until` 時間窗。
+  - **SLUG**：`tools/fbpost/index.html` 的 `#rdSlug` 加 `autocomplete="off"`，不再跳出曾輸入的內容。
+  - 驗證：`node --test` 相關單元測試、admin e2e（唯一失敗為既有的趨勢設定項）、`node build-dist.js --check` 通過；`npm test` 另有 3 個既有失敗。
 - **排程列表碼 1 精簡讀取＋限流診斷已併入 main（後端有改，新站與舊後端都要重新部署才生效；外掛、網站畫面不動、外掛不升版）**。
   - **排程列表**：`server/fb/manage.js` 的 `readList` 在 limit 25、10 都回碼 1 時，第三次只讀 `id,scheduled_publish_time`（回傳 `lean:true`、記 `fb_list_lean`），再用 `?ids=` 十筆一組補內容，仍失敗的留空；`fbFail` 的 `fb_code_1` 紀錄附粉專編號。只驗單元測試，沒打真實 Meta。
   - **限流診斷（B+）**：`server/fb/graph.js` 匯出 `pathOf()`，限流時把呼叫路徑與權杖種類（粉專／使用者）交給 `noteThrottle`，`usage.js` 寫入並每 5 分鐘最多記一筆 `fb_throttle`；管理頁速率限制卡顯示路徑與權杖種類；`sweep.js` 的 `errTag` 讓巡檢錯誤標籤帶 HTTP 狀態與訊息。目的：找出 12/14 08:00 限流來源，尚未實測。
