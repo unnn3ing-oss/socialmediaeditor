@@ -30,7 +30,7 @@
 
 <section id="login" class="card login">
   <h1>管理登入</h1>
-  <p class="hint" id="loginHint">這裡只給系統管理者用管理密碼登入。其他人請回<a href="../">工具箱首頁</a>用員工編號登入，再從右上角帳號選單按「管理頁」。</p>
+  <p class="hint" id="loginHint">系統管理者用管理密碼登入；其他人請從<a href="../">工具箱首頁</a>登入。</p>
   <form id="loginForm">
     <label for="pw">管理密碼</label>
     <input id="pw" type="password" autocomplete="current-password" required>
@@ -84,11 +84,10 @@
     <!-- 發文設定 -->
     <div class="panel" id="panel-post" role="tabpanel" aria-labelledby="tab-post" hidden>
       <h1>發文設定</h1>
-      <p>警語、活動留言、文字背景與影片設定。粉專與 Threads 帳號設定在「進階設定」。</p>
 
       <section class="card" id="psCard" data-card="presets">
       <h2>活動留言</h2>
-      <p>發文時第 2、3 則留言可以選這裡的內容帶入（例如活動宣傳），帶入後還能再改。最多 20 則。</p>
+      <p>發文時第 2、3 則留言可帶入的內容，最多 20 則。</p>
       <p class="msg" id="psMsg" role="status"></p>
       <div id="psRows"></div>
       <div class="row"><button id="psAdd" type="button">＋ 新增一則</button><button id="psSave" class="primary" type="button">儲存</button></div>
@@ -96,7 +95,7 @@
 
       <section class="card" id="wnCard" data-card="presets">
         <h2>警語</h2>
-        <p>這份清單供排程發布與影片發布選用。新增或刪除後，按「儲存」生效。</p>
+        <p>排程發布與影片發布共用的警語清單。</p>
         <p class="msg" id="wnMsg" role="status"></p>
         <fieldset id="wnEditor" disabled>
           <div id="wnRows"></div>
@@ -115,7 +114,7 @@
 
       <section class="card" id="bgCard" data-card="bg">
         <h2>文字背景（排程發布純文字）</h2>
-        <p>在粉專「建立貼文」點 Aa 彩色方塊、顯示所有背景並捲到底，按下面「複製擷取腳本」，到 DevTools Console 貼上執行，再把結果貼到下面。圖樣的網址幾天後會過期，貼上後請<b>當天</b>按「下載圖樣」。還沒匯入時，排程發布用內建的純色＋漸層。</p>
+        <p>排程發布純文字用的背景。在粉專「建立貼文」展開背景後，執行複製的腳本並貼回結果；圖樣網址幾天後過期，請當天下載。</p>
         <div class="row"><button id="bgScript" type="button">複製擷取腳本</button></div>
         <p class="msg" id="bgMsg" role="status"></p>
         <label for="bgPaste">擷取結果（JSON）</label>
@@ -137,7 +136,7 @@
 
       <section class="card" id="vsCard" data-card="video">
         <h2>影片設定（影片發布）</h2>
-        <p>影片檔名轉標題時要去掉的前綴／後綴（<code>Reels_</code>、<code>Shorts_</code> 一定會去掉，不用填），檔名開頭是 <code>Reels_</code> 時自動加的 hashtag，以及發文時可以按的 hashtag 按鈕。每行一個，各最多 20 個。</p>
+        <p>影片標題的前後綴清理、Reels 自動 hashtag 與 hashtag 按鈕。</p>
         <p class="msg" id="vsMsg" role="status"></p>
         <label>要去掉的前綴（例：<code>1118_</code>）<textarea id="vsPre" rows="3"></textarea></label>
         <label>要去掉的後綴（例：<code>_v2</code>）<textarea id="vsSuf" rows="3"></textarea></label>
@@ -145,7 +144,7 @@
         <label>hashtag 按鈕（每行一個，例：<code>#國際</code>）<textarea id="vsTags" rows="4"></textarea></label>
         <section class="vs-sources" aria-labelledby="vsYoutubeHeading">
           <h3 id="vsYoutubeHeading">YouTube 影片來源</h3>
-          <p class="fb-hint">勾選顯示的頻道或播放清單，會出現在「YouTube 影片」分頁。</p>
+          <p class="fb-hint">勾選的頻道會出現在「YouTube 影片」分頁。</p>
           <div class="vs-source-line vs-source-head" id="vsYoutubeHead" aria-hidden="true" hidden>
             <span>顯示</span><span>顯示名稱</span><span>頻道或播放清單網址</span>
           </div>
@@ -179,7 +178,7 @@
 
       <section class="card" id="gdLogCard" data-card="guard">
         <h2>紀錄</h2>
-        <p>命中條件的留言，保存 30 天。點一列看全文、標註帳號與留言者 ID。</p>
+        <p>命中規則的留言，保存 30 天。</p>
         <div class="row">
           <select id="gdFAct" aria-label="篩選動作"><option value="">全部動作</option><option value="observe">觀察（若開啟會隱藏）</option><option value="hidden">已隱藏</option><option value="failed">隱藏失敗</option><option value="manual">手動隱藏</option><option value="unhidden">已取消隱藏</option></select>
           <select id="gdFPage" aria-label="篩選粉專"><option value="">全部粉專</option></select>
@@ -197,18 +196,17 @@
     <!-- 人員與權限 -->
     <div class="panel" id="panel-people" role="tabpanel" aria-labelledby="tab-people" hidden>
       <h1>人員與權限</h1>
-      <p>誰能登入、目前在線、發送通知。權限組、自行註冊與未登入隱藏工具在「進階設定」。</p>
 
       <section class="card" id="olCard" data-card="staff" hidden>
         <div class="ol-head"><h2>目前在線 <span id="olCount" class="ol-count">0 人</span></h2><span class="ol-at" id="olAt"></span><button id="olRefresh" type="button">刷新</button></div>
-        <p>5 分鐘內有用過工具或管理頁的員工（用員工編號登入的人才算）。只有系統管理者看得到。</p>
+        <p>5 分鐘內有操作的員工。</p>
         <ul id="olList" class="ol-list" hidden></ul>
         <p id="olEmpty" class="ol-empty">目前沒有人在線。</p>
       </section>
 
       <section class="card" id="msCard" hidden>
         <h2>發送通知</h2>
-        <p>手動發一則文字通知給員工。收件人下次開啟首頁或管理頁時，帳號框會黃色閃爍，在帳號彈窗按「知道了」就算已讀。只有系統管理者看得到；通知保存 30 天。</p>
+        <p>發一則文字通知給員工，保存 30 天。</p>
         <div class="sf-add">
           <label class="sf-f">收件方式
             <select id="msMode">
@@ -239,7 +237,7 @@
 
       <section class="card" id="sfCard" data-card="staff">
         <h2>授權名單</h2>
-        <p>只有名單內的人能用員工編號＋自己的密碼登入。新增或按「重置密碼」後會顯示一組 6 碼設定碼（24 小時內有效），請私下交給本人，他第一次登入時用它自己設密碼。停用、移除或重置後，對方下一次操作就會被擋。</p>
+        <p>能登入的員工名單。停用、移除或重置後，對方下次操作即被擋。</p>
         <form id="sfForm" class="sf-add">
           <label class="sf-f">員工編號<input id="sfId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
           <label class="sf-f">姓名<input id="sfName" type="text" autocomplete="off" maxlength="20" required></label>
@@ -257,9 +255,9 @@
         <p class="msg" id="sfMsg" role="status"></p>
         <dialog class="sf-code" id="sfCode" aria-labelledby="sfCodeTitle">
           <h2 id="sfCodeTitle"></h2>
-          <p>請私下把設定碼給本人，24 小時內有效。</p>
+          <p>請私下交給本人，24 小時內有效。</p>
           <div class="sf-code-box"><b id="sfCodeVal"></b><button type="button" id="sfCodeCopy">複製</button></div>
-          <p class="sf-code-note">本人登入時輸入員工編號，按「下一步」後輸入設定碼並自己設新密碼。這個碼關掉後不會再顯示。</p>
+          <p class="sf-code-note">本人首次登入輸入員工編號與此碼設定密碼；關閉後不再顯示。</p>
           <div class="row"><button class="primary" type="button" id="sfCodeOk">完成</button></div>
         </dialog>
       </section>
@@ -268,7 +266,6 @@
     <!-- 連接狀態 -->
     <div class="panel" id="panel-conn" role="tabpanel" aria-labelledby="tab-conn" hidden>
       <h1>連線狀態</h1>
-      <p>臉書粉專與用量現在通不通（唯讀狀態）。憑證、Rundown 與 Webhook 的設定在「進階設定」。</p>
 
       <section class="card" id="fsCard" data-card="fbstate">
         <h2>臉書粉專連線狀態</h2>
@@ -280,11 +277,11 @@
 
       <section class="card" id="usCard" data-card="usage">
         <h2>速率限制</h2>
-        <p>臉書沒有查用量的 API，這裡顯示工具最近一次呼叫臉書時，回應附帶的用量（%）。App＝用使用者權杖的呼叫（1 小時內 200 × 使用者數）；粉專＝用粉專權杖的呼叫（24 小時內 4800 × 互動人數）。任一項到 100% 就會被臉書暫停一段時間。</p>
+        <p>最近一次呼叫臉書回傳的用量。任一項到 100% 會被暫停一段時間。</p>
         <p class="fb-state" id="usThrottle" hidden></p>
         <ul class="us-list" id="usList"></ul>
         <div class="row"><button id="usReload" type="button">重新整理</button><button id="usAsk" type="button">立即查詢</button></div>
-        <p class="fb-hint">「立即查詢」會對使用中組別的每個粉專各打一次最輕的查詢，會用掉一點額度。</p>
+        <p class="fb-hint">「立即查詢」會用掉少量額度。</p>
         <p class="msg" id="usMsg" role="status"></p>
       </section>
     </div>
@@ -292,10 +289,10 @@
     <!-- 素材 -->
     <div class="panel" id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
       <h1>素材設定</h1>
-      <p>小編工具箱的公開與公司素材都在這裡上傳、替換、刪除。</p>
+      
       <section class="card" id="upCard" data-card="assets">
         <h2>上傳或替換素材</h2>
-        <p>素材名稱相同就會替換掉舊的。只接受 PNG、JPEG、WebP、SVG、WOFF2，每個最大 10 MB。</p>
+        <p>同名會覆蓋。限 PNG、JPEG、WebP、SVG、WOFF2，單檔 10 MB。</p>
         <form id="upForm">
           <label for="tier">等級</label>
           <select id="tier">
@@ -330,7 +327,7 @@
       <h1>使用紀錄</h1>
       <section class="card" id="auCard" data-card="audit">
         <h2>操作紀錄</h2>
-        <p>誰在什麼時候從工具發布、排程、改時間或刪除了哪一則貼文、用了哪些工具（下載、載入 Super8、進入工具頁），以及在後台做了哪些操作，保存 90 天。</p>
+        <p>發布、排程、改時間、刪除與後台操作，保存 90 天。</p>
         <div class="sf-add">
           <label class="sf-f">期間<select id="auDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select></label>
           <label class="sf-f">員工編號或姓名（選填）<input id="auUid" type="text" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -350,7 +347,7 @@
 
       <section class="card" id="lgCard" data-card="logs">
         <h2>錯誤紀錄</h2>
-        <p>工具回報的錯誤只記工具名稱、錯誤代碼、版本；留言失敗另記粉專、貼文 ID 與摘要、類型、發布時間，保留 30 天。按「完成」＝結案，首頁的留言失敗通知也一起收掉。</p>
+        <p>工具與留言失敗的錯誤，保存 30 天。按「完成」會一併收掉首頁通知。</p>
         <div class="sf-add">
           <label class="sf-f">期間<select id="lgDays"><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></label>
           <label class="sf-f">狀態<select id="lgSt"><option value="">全部</option><option value="open">未處理</option><option value="handled">發文者已處理</option><option value="closed">已結案</option></select></label>
@@ -367,11 +364,11 @@
     <!-- 進階設定（只有系統管理者；要解鎖） -->
     <div class="panel" id="panel-adv" role="tabpanel" aria-labelledby="tab-adv" hidden>
       <h1>進階設定</h1>
-      <p class="adv-warn" role="note"><b>這裡的改動會影響所有人，或可能讓功能失效。</b>確定要改再改；改完請先小範圍確認。權杖、連線、權限、全站開關與共用設定都集中在這裡。</p>
+      <p class="adv-warn" role="note"><b>這裡的改動會影響所有人，或可能讓功能失效。</b></p>
 
       <section class="card" id="acCard" data-card="access">
         <h2>臉書工具開放／關閉</h2>
-        <p>同時管排程發布、影片發布、數據報表。開放時，授權名單內的人依權限組使用；關閉時，只有系統管理者與權限組勾了「關閉時仍可使用」的人能用，其他人會看到「功能停用」和下面填的原因。切換後馬上生效，已排定的貼文與留言不受影響。</p>
+        <p>開放或關閉排程發布、影片發布、數據報表，<b>立即影響所有人</b>；已排定的貼文不受影響。</p>
         <p class="fb-state" id="acState">狀態：尚未讀取</p>
         <div class="row ac-row"><button id="acOpen" type="button" aria-pressed="false">開放</button><button id="acClose" type="button" aria-pressed="false">關閉</button></div>
         <label for="acReason">關閉原因（選填，最多 100 字；公司帳號會看到）</label>
@@ -382,7 +379,7 @@
 
       <section class="card" id="sgCard" data-card="groups">
         <h2>權限組</h2>
-        <p>每個人屬於一個權限組，權限組決定能做哪些事（排程發布、影片發布、數據報表，以及管理頁的哪些卡片）。管理頁的敏感卡片（權杖、Webhook、權限組等）只有系統管理者能用，不能勾給員工。改完按該組的「儲存」才會生效，對方下一次操作就套用。</p>
+        <p>決定每個人能用的功能與管理頁卡片。儲存後對方下次操作即套用。</p>
         <div id="sgRows"></div>
         <div class="row"><button id="sgNew" type="button">＋ 新增權限組</button></div>
         <p class="msg" id="sgMsg" role="status"></p>
@@ -391,9 +388,9 @@
 
       <section class="card" id="srCard" data-card="selfreg">
         <h2>自行註冊</h2>
-        <p>開放後，登入時查不到員工編號會出現「註冊」：填員工編號與姓名（送出前再輸入一次編號），拿到 10 分鐘一次性密碼後馬上設定自己的密碼。註冊的人在授權名單標示「自行註冊」、沒有權限組；指派權限組後就和一般員工一樣。<b>指派前請核對姓名與本人</b>（任何人都能用沒在名單內的編號註冊；有疑慮就重置密碼，把設定碼交給本人）。待指派最多 50 位。</p>
+        <p>開放後，名單外的員工編號可自行註冊；<b>指派權限組前沒有任何權限，指派前請核對本人</b>。</p>
         <label class="check"><input type="checkbox" id="srOn"> 開放註冊</label>
-        <p class="hint">註冊的人可以使用這些工具的公司素材（排程發布、影片發布、數據報表一律不開放）：</p>
+        <p class="hint">註冊者可用公司素材的工具：</p>
         <div class="dc-list" id="srList"></div>
         <div class="row"><button class="primary" id="srSave" type="button" disabled>儲存</button></div>
         <p class="msg" id="srMsg" role="status"></p>
@@ -402,7 +399,7 @@
 
       <section class="card" id="tvCard" data-card="toolvis">
         <h2>未登入時隱藏的工具</h2>
-        <p>啟用後，勾選的工具在<b>沒登入</b>時不會出現在網站首頁與上方選單；登入後立即出現。直接開工具網址時照樣打開並跳出登入框。只影響顯示，工具的權限仍由後端檢查。</p>
+        <p>勾選的工具在未登入時不顯示於首頁與選單。只影響顯示，權限仍由後端檢查。</p>
         <label class="check"><input type="checkbox" id="tvOn"> 啟用（關閉＝所有人都看得到全部工具）</label>
         <p class="hint">沒登入時隱藏：</p>
         <div class="dc-list" id="tvList"></div>
@@ -413,8 +410,8 @@
 
       <section class="card" id="gdCard" data-card="guard">
         <h2>設定</h2>
-        <p>每 4 分鐘巡一次打開粉專的新留言，檢查是否為洗版（例：標註「雙寶爸的理財週刊」這類假理財帳號）。先用「觀察」確認沒有誤判，再切「自動隱藏」。被隱藏的留言只有留言者和他的朋友看得到。</p>
-        <p class="fb-hint">只巡「發文使用中組別」顯示中、且下方有打開的粉專。巡檢看不到「留言發出後才編輯成詐騙內容」，除非那篇貼文剛好還在巡檢範圍內。</p>
+        <p>每 4 分鐘巡新留言抓洗版。先用「觀察」確認沒誤判，再切「自動隱藏」。</p>
+        <p class="fb-hint">只巡「發文使用中組別」下有打開的粉專。</p>
         <div class="gd-grid">
           <label for="gdMode">模式</label>
           <select id="gdMode"><option value="off">關閉</option><option value="observe">觀察（只記錄，不隱藏）</option><option value="hide">自動隱藏</option></select>
@@ -423,7 +420,7 @@
           <label for="gdPollOn">排程巡檢</label>
           <label class="tr-on"><input type="checkbox" id="gdPollOn"> 開啟（每 4 分鐘）</label>
         </div>
-        <p class="fb-hint">守門用組別要能隱藏留言（<code>pages_manage_engagement</code>）；換組別後粉專開關會清空，要重新打開。</p>
+        <p class="fb-hint">守門組別需有 pages_manage_engagement；換組別後粉專開關要重新打開。</p>
         <fieldset class="gd-auto">
           <legend>巡哪些貼文</legend>
           <div class="tr-grid">
@@ -436,7 +433,7 @@
             <label for="gdViral">爆文列入幾小時後移出</label><input id="gdViral" type="number" min="1" max="24">
             <label for="gdHideMax">每輪最多自動隱藏幾則</label><input id="gdHideMax" type="number" min="1" max="50">
           </div>
-          <p class="fb-hint">規則 2 也包含趨勢標為「飆升」的貼文。留言數和上次巡時一樣的貼文不讀。</p>
+          <p class="fb-hint">規則 2 含趨勢「飆升」的貼文。</p>
         </fieldset>
         <fieldset class="gd-auto">
           <legend>自動隱藏時，哪些條件要真的隱藏</legend>
@@ -464,7 +461,7 @@
 
       <section class="card" id="pgCard" data-card="pages">
         <h2>粉專設定</h2>
-        <p>簡稱只影響網頁上的顯示；UTM 只影響第 1 則留言裡的文章連結：「圖文」用在照片套圖、純文字圖、原圖，「文字」用在純文字貼文（空白就不加 UTM，發文時會提醒）。RD 區段決定排入 Rundown 寫到哪一區（選「不寫入」就不寫）。順序由上到下，用「上移」「下移」調整，按「儲存」才會生效。</p>
+        <p>簡稱、UTM、RD 區段與順序；<b>儲存後所有人的發文選單立即套用</b>。</p>
         <p class="msg" id="pgMsg" role="status"></p>
         <div id="pgWrap" hidden>
           <div id="pgRows" class="pg-list"></div>
@@ -475,7 +472,7 @@
 
       <section class="card" id="thCard" data-card="thacct">
         <h2>Threads 帳號</h2>
-        <p>排程發布新增發文的「〇〇 Threads」膠囊用。簡稱只影響顯示；UTM 加在第 1 則回覆的文章連結。帳號要先在進階設定「Threads 連線」連結。順序由上到下，按「儲存」才會生效。</p>
+        <p>Threads 發文帳號的簡稱、UTM 與順序。帳號需先在「Threads 連線」連結。</p>
         <p class="msg" id="thMsg" role="status"></p>
         <div id="thRows" class="pg-list"></div>
         <div class="row"><button id="thSave" class="primary" type="button" hidden>儲存</button></div>
@@ -484,7 +481,7 @@
 
       <section class="card" id="tpCard" data-card="profiles">
         <h2>權杖組別</h2>
-        <p>可以存好幾組臉書權杖（例如主管的、自己的），各自命名，選一組「使用中」給排程發布與影片發布用；切換後粉專清單換成那一組的粉專。已排程的留言、影片封面、改時間與刪除，使用中那組沒有該粉專時會改用其他組的權杖。最多 5 組。</p>
+        <p>管理多組臉書權杖（最多 5 組）。<b>切換「使用中」後，所有人的發文與影片都改用該組。</b></p>
         <ul class="tp-list" id="tpList"></ul>
         <label for="tpName">新增一組（名稱最多 20 字）</label>
         <div class="row tp-add"><input id="tpName" type="text" maxlength="20" placeholder="例如：主管權杖、鈞評測試"><button id="tpAdd" type="button">新增組別</button></div>
@@ -496,7 +493,7 @@
         <h2>臉書連線</h2>
         <label for="tpPick">設定中的組別（下面的權杖與 App 密鑰都存在這一組）</label>
         <select id="tpPick"></select>
-        <p>後端用「使用者權杖」換好各粉專權杖並存起來（存在上方選的組別），之後發文都用粉專權杖（不會過期）；沒換過就用 Secret <code>FB_USER_TOKEN</code>。這裡看連線狀態、期限、App、權杖實際拿到的權限與缺少的權限（不會顯示權杖本身）。</p>
+        <p>用使用者權杖換取各粉專權杖並保存。這裡看狀態、期限與缺少的權限。</p>
         <p class="fb-state" id="fbState">狀態：尚未讀取</p>
         <p class="fb-warn" id="fbWarn" role="alert" hidden></p>
         <ul class="fb-detail" id="fbDetail" hidden></ul>
@@ -519,7 +516,7 @@
           <p class="msg" id="fbTokMsg" role="status"></p>
         </div>
         <div class="fb-tok fb-app">
-          <p class="fb-sub">App 密鑰（由 App 管理員輸入一次，存了之後不再顯示；用來把剛產生的權杖自動延長）</p>
+          <p class="fb-sub">App 密鑰（只輸入一次，用於延長權杖）</p>
           <p class="fb-state" id="appState">狀態：尚未讀取</p>
           <label for="appId">App ID</label>
           <input id="appId" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="20" placeholder="應用程式設定 &gt; 基本資料 的「應用程式編號」">
@@ -533,7 +530,7 @@
 
       <section class="card" id="tcCard" data-card="thconn">
         <h2>Threads 連線</h2>
-        <p>Threads 是另一套授權，和臉書粉專權杖無關。先在 Meta 後台的 Threads 用途填入下方回呼網址，再輸入 Threads App ID 與密鑰，按「連結 Threads」登入要發文的帳號（該帳號要先是 Threads 測試者）。權杖 60 天，後端每天自動續期。</p>
+        <p>Threads 另有授權，與臉書權杖無關。依序填回呼網址、App ID、密鑰後連結帳號；權杖 60 天，每天自動續期。</p>
         <dl class="wh-list">
           <dt>回呼網址</dt><dd><code id="tcUrl">尚未讀取</code><button id="tcUrlCopy" type="button">複製</button></dd>
           <dt>解除安裝回呼網址</dt><dd><code id="tcUninst">尚未讀取</code></dd>
@@ -553,9 +550,9 @@
 
       <section class="card" id="ilCard" data-card="thconn">
         <h2>Instagram 登入連線</h2>
-        <p>讓<strong>沒有臉書粉專</strong>的 Instagram 專業帳號也能發 Reels（影片發布）。和臉書粉專權杖無關，有兩種做法，依 Meta 後台「Instagram」頁左側有哪個選項決定：</p>
-        <p class="fb-hint"><strong>統一登入（較新的 App，只有「API setup with Unified login」）</strong>：到「API setup with Unified login」，把下方回呼網址設為該設定的「重新導向網址」；把設定的<strong>配置編號（config_id）</strong>填到下方「設定編號」。App ID 與密鑰<strong>留空</strong>＝沿用「臉書連線」存的主 App；也可自行填主 App 的 ID 與密鑰。登入視窗要勾選分享的 Instagram 帳號，一次授權可帶回多個帳號。權杖到期方式看 Meta 設定頁預覽，後端不自動續期，到期要重新連結。<br><strong>Instagram 登入（較舊的 App，有「API setup with Instagram login」）</strong>：設定編號留空，把回呼網址加進「商家登入設定」的 OAuth 重新導向 URI，再填<strong>那裡的 Instagram App ID 與密鑰</strong>（不是主 App 的）；權杖 60 天，後端每天自動續期。</p>
-        <p>連結的帳號要先加為 Instagram 測試人員並接受邀請。</p>
+        <p>讓<strong>沒有臉書粉專</strong>的 Instagram 專業帳號發 Reels。依 Meta 後台「Instagram」頁有哪個選項選擇做法：</p>
+        <p class="fb-hint"><strong>統一登入（較新 App）</strong>：把回呼網址設為「重新導向網址」，填設定編號（config_id）；App ID／密鑰留空＝沿用主 App；權杖到期後需重新連結。<br><strong>Instagram 登入（較舊 App）</strong>：設定編號留空，把回呼網址加進 OAuth 重新導向 URI，填 Instagram 的 App ID 與密鑰；權杖 60 天，自動續期。</p>
+        <p>帳號需先加為 Instagram 測試人員並接受邀請。</p>
         <dl class="wh-list">
           <dt>回呼網址</dt><dd><code id="ilUrl">尚未讀取</code><button id="ilUrlCopy" type="button">複製</button></dd>
           <dt>App ID</dt><dd id="ilAppId">尚未讀取</dd>
@@ -575,8 +572,8 @@
 
       <section class="card" id="gaCard" data-card="ga4conn">
         <h2>GA4 連線（數據報表「總站流量」）</h2>
-        <p>用你自己的 Google 帳號授權一次，後端以你的身分唯讀網站的 GA4（帳號在 GA4 要有檢視權限）。先在 Google Cloud 建 OAuth 用戶端（網頁應用程式），把下方回呼網址加進「已授權的重新導向 URI」，再填用戶端 ID、密鑰與 GA4 資源 ID。</p>
-        <p class="fb-hint">OAuth 同意畫面優先選「內部」（公司帳號，不用 Google 驗證、不會過期）；選不到才用「外部」並維持測試狀態，這時每 7 天要回來按一次「連結 Google 帳號」。</p>
+        <p>用 Google 帳號授權後，後端唯讀 GA4，供數據報表「總站流量」使用。</p>
+        <p class="fb-hint">同意畫面優先選「內部」；選「外部」要維持測試狀態，每 7 天需重新連結。</p>
         <dl class="wh-list">
           <dt>回呼網址</dt><dd><code id="gaUrl">尚未讀取</code><button id="gaUrlCopy" type="button">複製</button></dd>
           <dt>狀態</dt><dd id="gaState">尚未讀取</dd>
@@ -596,7 +593,7 @@
 
         <h2>Webhook</h2>
 
-        <p>給 Meta 後台「Webhooks」用的回呼網址與驗證權杖。這裡只記錄最後收到的時間與事件種類；留言內容只有「留言管理」命中規則時才保存（30 天）。</p>
+        <p>Meta Webhooks 的回呼網址與驗證權杖。只記錄最後收到的時間與事件種類。</p>
 
         <dl class="wh-list">
 
@@ -619,12 +616,12 @@
 
       <section class="card" id="rdCard" data-card="rundown">
         <h2>Rundown 連線</h2>
-        <p>Apps Script 網址與金鑰放在後端 Secrets（<code>RUNDOWN_URL</code>、<code>RUNDOWN_TOKEN</code>）。這裡只檢查有沒有設定與連不連得上，不顯示網址與金鑰。</p>
+        <p>Apps Script 網址與金鑰在後端 Secrets，這裡只檢查連線。</p>
         <p class="fb-state" id="rdState">狀態：尚未讀取</p>
         <div class="row"><button id="rdPing" type="button">測試連線</button></div>
         <p class="msg" id="rdMsg" role="status"></p>
         <h3>檢查時段</h3>
-        <p class="fb-hint">排程發布左欄每 5 分鐘檢查一次是否有稿的時段（範圍外的時段照列、不標空檔）。</p>
+        <p class="fb-hint">左欄 RD 狀態檢查的時段範圍。</p>
         <div class="row">
           <label>開始 <input type="time" id="rdFrom" value="08:00"></label>
           <label>結束 <input type="time" id="rdTo" value="23:59"></label>
@@ -635,7 +632,7 @@
 
       <section class="card" id="dcCard" data-card="dashcfg">
         <h2>儀表板顯示項目</h2>
-        <p>勾選的項目才會出現在「首頁」。其他人還要在權限組勾了對應的「管理頁：首頁儀表板」項目才看得到。</p>
+        <p>勾選的項目才顯示在「首頁」，其他人還需權限組授權。</p>
         <div class="dc-list" id="dcList"></div>
         <div class="row"><button class="primary" id="dcSave" type="button" disabled>儲存</button></div>
         <p class="msg" id="dcMsg" role="status"></p>
@@ -643,10 +640,10 @@
 
       <section class="card" id="labCard" data-card="labs">
         <h2>實驗功能</h2>
-        <p>還沒確認有效的功能，可以只開給指定的員工試用。</p>
+        <p>尚未確認有效的功能，可只開給指定員工。</p>
         <div class="lab-item">
           <h3>第一則留言發出後再編輯一次（試著拿掉連結預覽）</h3>
-          <p class="hint">臉書 API 沒有「關閉連結預覽」的參數，這是替代做法，<b>不一定有效</b>。只對「看更多新聞內容＋連結」那則有效；編輯失敗不影響留言。對象看的是<b>發文的人</b>。</p>
+          <p class="hint">替代做法，<b>不一定有效</b>；只對「看更多新聞內容＋連結」那則。對象為<b>發文的人</b>。</p>
           <label class="check"><input type="checkbox" id="labOn"> 啟用</label>
           <fieldset class="lab-who" id="labWhoBox">
             <legend>對象</legend>
@@ -659,7 +656,7 @@
         </div>
         <div class="lab-item">
           <h3>影片串流上傳（影片分段邊收邊轉給臉書）</h3>
-          <p class="hint">現行做法是後端先收完整段（最多 32MB）再轉給臉書；這個做法收到多少就轉多少，<b>不一定比較快或比較穩</b>。多個粉專要的分段長度不同時，自動改回現行做法。串流不能在後端重送，失敗時由影片發布工具每段自動重送 2 次。對象看的是<b>上傳影片的人</b>，約 1 分鐘內生效。</p>
+          <p class="hint">影片分段邊收邊轉給臉書，<b>不一定更快或更穩</b>；多粉專分段不同時自動改回現行做法。對象為<b>上傳的人</b>，約 1 分鐘生效。</p>
           <label class="check"><input type="checkbox" id="labVOn"> 啟用</label>
           <fieldset class="lab-who" id="labVWhoBox">
             <legend>對象</legend>
@@ -672,7 +669,7 @@
         </div>
         <div class="lab-item">
           <h3>第一則留言移除連結預覽</h3>
-          <p class="hint">啟用後，適用的人在排程發布「留言內容」右側會多一個「移除預覽」勾選，<b>只對那一次送出有效</b>。臉書 API 沒有移除預覽的參數，下面兩種方法都是<b>推測、不一定有效</b>，臉書回成功也不代表預覽消失，請到粉專確認。對象看的是<b>發文的人</b>，約 1 分鐘內生效。</p>
+          <p class="hint">排程發布多一個「移除預覽」勾選，<b>只對該次送出有效</b>；屬推測做法，臉書回成功也不代表預覽消失，請到粉專確認。對象為<b>發文的人</b>，約 1 分鐘生效。</p>
           <label class="check"><input type="checkbox" id="labPOn"> 啟用</label>
           <fieldset class="lab-who" id="labPMethodBox">
             <legend>方法</legend>
@@ -692,19 +689,19 @@
 
       <section class="card" id="lpCard" data-card="linepush">
         <h2>LINE 推播設定（Super8）</h2>
-        <p>LINE 推播「帶入 S8 建立草稿」會依選擇的版面，開啟對應粉專的 Super8 群發列表，複製最近一則已發送的多則訊息當範本，只儲存草稿。</p>
+        <p>「帶入 S8 建立草稿」用的 Super8 群發列表網址與組織名稱，只儲存草稿。</p>
         <label>新聞：目標粉專的 Super8 群發列表網址<input type="url" id="lpNews" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
         <label>新聞：Super8 組織名稱<input type="text" id="lpNewsOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
         <label>娛樂：目標粉專的 Super8 群發列表網址<input type="url" id="lpEnt" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
         <label>娛樂：Super8 組織名稱<input type="text" id="lpEntOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
-        <p class="fb-hint">網址：在 Super8 打開該粉專的「群發訊息」列表，複製網址列貼上；留空＝這個版面不能建立草稿。組織名稱：Super8 停在別的組織時，外掛會用右上角選單切到這個名稱；留空就只能在 Super8 已經停在正確組織時建立草稿。</p>
+        <p class="fb-hint">網址留空＝該版面不能建立草稿；組織名稱留空＝需 Super8 已停在正確組織。</p>
         <div class="row"><button id="lpSave" class="primary" type="button">儲存</button></div>
         <p class="msg" id="lpMsg" role="status"></p>
       </section>
 
       <section class="card" id="trCard" data-card="trend">
         <h2>趨勢設定（數據報表）</h2>
-        <p>開啟後，後端每 4 分鐘讀一次各粉專近 24 小時的貼文與互動，算出哪些貼文正在衝（數據報表「趨勢」）。剛發的貼文瀏覽數還沒入帳時先看互動（心情＋留言＋分享），入帳後改看瀏覽。</p>
+        <p>開啟後每 4 分鐘讀各粉專近 24 小時的貼文，判斷數據報表「趨勢」（會用到臉書 API）。</p>
         <label class="tr-on"><input type="checkbox" id="trOn"> 開啟背景採樣</label>
         <div class="tr-grid">
           <label for="trSurge">飆升：每分鐘速度達基準的幾倍</label><input type="number" id="trSurge" min="1.2" max="20" step="0.1">
