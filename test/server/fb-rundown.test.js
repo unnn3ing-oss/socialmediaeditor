@@ -211,7 +211,7 @@ test('熱文文章 ID（aid）：只有 hot 可帶 6～9 碼數字，原樣轉�
 // ---- 2359 Reels 清單（/rundown/q2359）----
 test('rundown/q2359：轉送 action q2359、清洗 blocks、KV 快取 60 秒、fresh 略過', async (t) => {
   let n = 0;
-  const blocks = () => [{ t: '18:00', items: [{ text: 'Reels/v' + ++n }, { text: 'x'.repeat(150) }, { text: 5 }] }, { t: '8:5', items: [] }, { t: '19:00' }, { t: '20:00', items: [] }];
+  const blocks = () => [{ t: '18:00', items: [{ text: 'Reels/v' + ++n }, { text: 'Reels/' + 'x'.repeat(150) }, { text: 5 }] }, { t: '8:5', items: [] }, { t: '19:00' }, { t: '20:00', items: [] }];
   const { f, env, h, call } = await setup(t, () => ({ ok: true, blocks: blocks() }));
   const H = await h('company', true);
   const r = await call('/rundown/q2359', H, D());
@@ -232,4 +232,10 @@ test('rundown/q2359：參數驗證；Apps Script 還沒貼補丁 → rundown_nor
   const a = await setup(t, () => ({ ok: false, error: '不支援的動作：q2359' }));
   const r = await a.call('/rundown/q2359', await a.h('company', true), D());
   assert.equal(r.status, 502); assert.equal(r.body.code, 'rundown_noread'); assert.match(r.body.error, /2359 清單尚未啟用/);
+});
+
+test('rundown/q2359：舊版 Apps Script 回的預留格與標記（reels/、網新/、網新已上傳）也被濾掉', async (t) => {
+  const { h, call } = await setup(t, () => ({ ok: true, blocks: [{ t: '22:00', items: [{ text: 'reels/' }, { text: '網新已上傳' }, { text: '網新/' }, { text: '網新/長片' }] }, { t: '23:00', items: [{ text: 'reels/' }] }] }));
+  const r = await call('/rundown/q2359', await h('company', true), D());
+  assert.deepEqual(r.body.data.blocks, [{ t: '22:00', items: [{ text: '網新/長片' }] }]);
 });

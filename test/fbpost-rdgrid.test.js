@@ -113,3 +113,10 @@ test('pickQ2359：挑現在前後 2 小時的區塊，依時間排序並標狀�
   assert.equal(pickQ2359(blocks, null).groups[0].state, '');
   assert.deepEqual(pickQ2359(null, 100), { groups: [], count: 0 });
 });
+
+test('pickQ2359：標記與預留格（舊版後端回傳）也不列', async () => {
+  const { pickQ2359 } = await load();
+  const r = pickQ2359([{ t: '22:00', items: [{ text: 'reels/' }, { text: '網新已上傳' }, { text: '網新/' }, { text: 'Reels/甲' }] }, { t: '23:00', items: [{ text: '網新/' }] }], 22 * 60);
+  assert.deepEqual(r.groups.map((g) => g.items.map((i) => i.text)), [['Reels/甲']]);
+  assert.equal(r.count, 1);
+});

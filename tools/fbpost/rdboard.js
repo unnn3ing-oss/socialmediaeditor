@@ -44,10 +44,36 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   list.setAttribute('aria-live', 'polite');
   // 2359／網新 清單（左欄底部）：試算表藍色粗體「2359」、「網新已上傳」標記下已填 SLUG 的格子，現在前後 2 小時
   const q = el('section', 'rdq'); q.setAttribute('aria-label', '2359／網新 清單');
+  // 上緣把手：往上拖變高、往下拖變矮（上下方向鍵 24px、雙擊恢復），高度記在 localStorage tbx.fbpost.rdqh
+  const grip = el('button', 'rdq-grip'); grip.type = 'button'; grip.setAttribute('role', 'separator'); grip.setAttribute('aria-orientation', 'horizontal');
+  grip.setAttribute('aria-label', '調整 2359／網新 清單高度（上下方向鍵，雙擊恢復）');
+  const QH_KEY = 'tbx.fbpost.rdqh', QH_MIN = 72;
+  const qMax = () => Math.max(QH_MIN, Math.floor(root.getBoundingClientRect().height * 0.7));
+  const setQH = (h, save) => {
+    if (h == null) { q.style.height = ''; q.style.maxHeight = ''; grip.removeAttribute('aria-valuenow'); if (save) { try { localStorage.removeItem(QH_KEY); } catch { /* 忽略 */ } } return; }
+    const v = Math.round(Math.min(qMax(), Math.max(QH_MIN, h)));
+    q.style.height = v + 'px'; q.style.maxHeight = 'none'; grip.setAttribute('aria-valuenow', String(v));
+    if (save) { try { localStorage.setItem(QH_KEY, String(v)); } catch { /* 存不了也照用 */ } }
+  };
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const y0 = e.clientY, h0 = q.getBoundingClientRect().height;
+    grip.setPointerCapture(e.pointerId); grip.classList.add('dragging');
+    const move = (ev) => setQH(h0 + (y0 - ev.clientY), false);
+    const up = () => { grip.classList.remove('dragging'); grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); setQH(q.getBoundingClientRect().height, true); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+  grip.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    setQH(q.getBoundingClientRect().height + (e.key === 'ArrowUp' ? 24 : -24), true);
+  });
+  grip.addEventListener('dblclick', () => setQH(null, true));
   const qHead = el('div', 'rdq-h'), qTitle = el('h3', '', '2359／網新 清單'), qCount = el('span', 'rdq-n');
   qHead.append(qTitle, qCount);
   const qBody = el('div', 'rdq-body'); qBody.setAttribute('aria-live', 'polite');
-  q.append(qHead, qBody);
+  q.append(grip, qHead, qBody);
+  { let saved = NaN; try { saved = parseInt(localStorage.getItem(QH_KEY), 10); } catch { /* 忽略 */ } if (Number.isFinite(saved)) requestAnimationFrame(() => setQH(saved, false)); }
   root.append(head, list, q);
 
   const today = () => dateStr(Date.now());

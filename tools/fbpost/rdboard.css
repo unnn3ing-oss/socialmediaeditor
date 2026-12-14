@@ -92,3 +92,10 @@ html.wide-b .rdb-row, html.wide-b .rdb-hour, html.wide-b .rdb-now, html.wide-b .
 #rdBoard .rdq-msg{margin:0;padding:var(--space-tight) var(--rd-inset);font-size:var(--fs-sm);color:var(--muted)}
 #rdBoard .rdq-msg.err{color:var(--text)}
 #rdBoard .rdq-retry{margin-left:var(--space-2,8px);height:26px;min-height:26px;padding-inline:10px}
+
+/* 清單上緣把手：拖曳調高度 */
+#rdBoard .rdq{position:relative}
+#rdBoard .rdq-grip{display:block;position:absolute;top:-6px;left:0;right:0;height:12px;z-index:2;cursor:row-resize;touch-action:none;background:none;border:0;padding:0;margin:0;min-height:0;border-radius:0}
+#rdBoard .rdq-grip::after{content:"";position:absolute;left:50%;top:5px;width:36px;height:3px;margin-left:-18px;border-radius:3px;background:var(--line-strong,#c4ccd8);transition:background .15s}
+#rdBoard .rdq-grip:hover::after,#rdBoard .rdq-grip:focus-visible::after,#rdBoard .rdq-grip.dragging::after{background:var(--accent)}
+#rdBoard .rdq-grip:focus-visible{outline:none}

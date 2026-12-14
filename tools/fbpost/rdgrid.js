@@ -72,10 +72,11 @@ export function pickQ2359(blocks, nowMin, spanMin = 120) {
   const groups = [];
   for (const b of Array.isArray(blocks) ? blocks : []) {
     const m = mins(b.t);
-    if (!b.items || !b.items.length) continue;
+    const items = (b.items || []).filter((i) => i && typeof i.text === 'string' && /\/\s*\S/.test(i.text) && i.text.indexOf('/') > 0);   // 只留已填 SLUG（標記、預留格濾掉）
+    if (!items.length) continue;
     if (nowMin != null && (m + 59 < nowMin - spanMin || m > nowMin + spanMin)) continue;
     const state = nowMin == null ? '' : m <= nowMin && nowMin < m + 60 ? 'now' : m > nowMin ? 'next' : 'past';
-    groups.push({ t: b.t, m, state, items: b.items || [] });
+    groups.push({ t: b.t, m, state, items });
   }
   groups.sort((a, b) => a.m - b.m);
   return { groups, count: groups.reduce((n, g) => n + g.items.length, 0) };

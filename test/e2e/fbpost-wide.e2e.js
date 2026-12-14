@@ -275,6 +275,18 @@ test('左欄 2359／網新 清單：只列已填 SLUG、現在前後 2 小時、
   assert.equal(await page.textContent('#rdBoardBody .rdq-n'), '4 則');
   assert.equal(await page.$eval('#rdBoardBody .rdq-body', (e) => getComputedStyle(e).scrollbarWidth), 'none', '捲軸隱藏，同上方時間軸');
   assert.equal(await page.locator('#rdBoardBody .rdb-stat').count(), 0);
+  // 上緣把手：拖曳／方向鍵調高度、記住、雙擊恢復
+  const h0 = (await box(page, '#rdBoardBody .rdq')).h, g = await box(page, '#rdBoardBody .rdq-grip');
+  await page.mouse.move(g.x + g.w / 2, g.y + g.h / 2); await page.mouse.down();
+  await page.mouse.move(g.x + g.w / 2, g.y + g.h / 2 - 120, { steps: 5 }); await page.mouse.up();
+  const h1 = (await box(page, '#rdBoardBody .rdq')).h;
+  assert.ok(h1 > h0 + 100, `往上拖變高：${h0} → ${h1}`);
+  assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbpost.rdqh')), String(h1), '高度記住');
+  await page.focus('#rdBoardBody .rdq-grip'); await page.keyboard.press('ArrowDown');
+  assert.equal((await box(page, '#rdBoardBody .rdq')).h, h1 - 24, '方向鍵 ↓ 矮 24px');
+  await page.dblclick('#rdBoardBody .rdq-grip');
+  assert.equal((await box(page, '#rdBoardBody .rdq')).h, h0, '雙擊恢復預設');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbpost.rdqh')), null);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-q2359.png') });
   await page.click('#rdBoardBody .rdb-reload');
   await page.waitForFunction(() => document.querySelector('#rdBoardBody .rdb-reload')?.textContent.includes('重讀'));

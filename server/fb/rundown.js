@@ -159,9 +159,11 @@ export async function rundownDay(request, env, body, ctx) {
 
 // ---- 2359／網新 清單（左欄 RD 狀態下方；Apps Script 唯讀 action q2359，docs/rundown-gs/rdslot.js）----
 // 回整天所有「藍色粗體 2359」標記區塊（不分現在時間，快取好共用）；前端再挑現在前後 2 小時。快取 60 秒（記憶體＋KV），fresh 略過讀取
+// 只留已填 SLUG 的格子（「/」後面有字）：標記（網新已上傳）與預留格（reels/、網新/）一律濾掉，舊版 Apps Script 回傳也一樣
+const qFilled = (t) => { const i = t.indexOf('/'); return i > 0 && t.slice(i + 1).trim() !== ''; };
 const cleanQ = (blocks) => (Array.isArray(blocks) ? blocks : []).slice(0, 48)
   .filter((b) => b && typeof b.t === 'string' && HHMM.test(b.t) && Array.isArray(b.items))
-  .map((b) => ({ t: b.t, items: b.items.slice(0, 60).filter((i) => i && typeof i.text === 'string').map((i) => ({ text: i.text.slice(0, 100) })) }))
+  .map((b) => ({ t: b.t, items: b.items.slice(0, 60).filter((i) => i && typeof i.text === 'string' && qFilled(i.text)).map((i) => ({ text: i.text.slice(0, 100) })) }))
   .filter((b) => b.items.length);
 export async function readRdQ2359(env, date, page, fresh = false) {
   const key = `rd:q2359:${date}:${page}`, mem = rdMemOf(env);
