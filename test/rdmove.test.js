@@ -95,3 +95,17 @@ test('rdMove：找不到 → notFound、不寫；資料不完整擋下', () => {
   assert.equal(ctx.rdMove(ss, { ...BODY, aid: 'abc' }).error, '資料不完整');
   assert.equal(ctx.rdMove(ss, { ...BODY, to: { date: '2026-12-01', time: '9:10' } }).error, '資料不完整');
 });
+
+test('rdMovePlan：熱文靠備註「熱文ID:」認；rdMove 搬稿帶 style hot 與 aid', () => {
+  const V = sheet(); V[3][1] = '熱文/颱風假';
+  const N = notes(V, { '3,1': '0805\n熱文ID:4050009' });
+  assert.deepEqual(plan(V, N, 1, 'news', '4050009', '08:05'), { row: 3, text: '熱文/颱風假', hot: true });
+  assert.equal(plan(V, N, 1, 'news', '4050008', '08:05').notFound, true);   // 備註 ID 不同不算
+  const { ss } = fakeSs(V, N);
+  let added = null;
+  ctx.rdAddOne = (s, names, en) => { added = en; return { ok: true, page: en.page, status: 'insert', cell: '2026/12!B12', time: en.time, addedRow: false }; };
+  const r = ctx.rdMove(ss, { ...BODY, aid: '4050009', from: { date: '2026-12-01', time: '08:05' } });
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(added)), { page: 'news', date: '2026-12-01', time: '09:10', text: '熱文/颱風假', style: 'hot', aid: '4050009' });
+  assert.equal(V[3][1], ''); assert.equal(N[3][1], '');
+});

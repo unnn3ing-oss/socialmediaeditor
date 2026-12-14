@@ -5,6 +5,7 @@
 // 規則：
 //   1. 舊日期欄、該粉專區段裡，找文字以「文章ID/」開頭的格子；有好幾格時取時間＝舊時間的那格（時間算法同 rdDay），
 //      沒有時間相符的就失敗（不亂搬）；一格都沒有回 notFound（多半是當初沒排入 RD）。
+//   1b. 熱文（文字「熱文/SLUG」、備註有「熱文ID:文章ID」）也認得；搬過去仍是黑色粗體 Arial，備註 ID 一併帶走。
 //   2. 清掉那格的文字與註記（HHMM）；格式、右邊的分鐘碼（時間格線）都不動。
 //   3. 用原文字照一般排入（rdAddOne）寫到新日期、新時間；寫入失敗就把舊格子的文字與註記還原。
 
@@ -18,15 +19,17 @@ function rdMovePlan(V, N, x, page, aid, hhmm) {
     var times = rdRowTimes(V, blk, x);
     for (var r = blk.start; r < blk.end; r++) {
       var text = rdStr(V[r][x]);
-      if (text.indexOf(aid + '/') !== 0) continue;
+      // 一般稿：文字以「文章ID/」開頭；熱文：文字是「熱文/SLUG」，靠備註「熱文ID:文章ID」認（需要 rdread.js 的 rdrNoteAid）
+      var hot = text.indexOf('熱文/') === 0 && N && N[r] && rdrNoteAid(N[r][x]) === aid;
+      if (text.indexOf(aid + '/') !== 0 && !hot) continue;
       var mark = N && N[r] ? rdrNoteTime(N[r][x]) : -1;
-      hits.push({ row: r, text: text, min: mark >= 0 ? mark : times[r - blk.start] });
+      hits.push({ row: r, text: text, hot: hot, min: mark >= 0 ? mark : times[r - blk.start] });
     }
   });
   if (!hits.length) return { error: 'RD 這天沒有這篇', notFound: true };
   var same = hits.filter(function (h) { return h.min === want; });
-  if (same.length) return { row: same[0].row, text: same[0].text };
-  if (hits.length === 1) return { row: hits[0].row, text: hits[0].text };
+  var pick = same.length ? same[0] : hits.length === 1 ? hits[0] : null;
+  if (pick) return pick.hot ? { row: pick.row, text: pick.text, hot: true } : { row: pick.row, text: pick.text };
   return { error: 'RD 這天有 ' + hits.length + ' 格這篇，時間都對不上 ' + hhmm + '，請手動搬' };
 }
 
@@ -52,7 +55,9 @@ function rdMove(ss, body) {
   var cell = sh.getRange(p.row + 1, x + 1), note = N[p.row] ? N[p.row][x] : '';
   cell.clearContent(); cell.clearNote();
   var res;
-  try { res = rdAddOne(ss, names, { page: b.page, date: rdStr(t.date), time: rdStr(t.time), text: p.text }); }
+  try { var en = { page: b.page, date: rdStr(t.date), time: rdStr(t.time), text: p.text };
+    if (p.hot) { en.style = 'hot'; en.aid = rdStr(b.aid); }   // 熱文：保留黑色粗體與備註裡的文章 ID（清舊格時備註一起清掉，由 rdAddOne 重寫）
+    res = rdAddOne(ss, names, en); }
   catch (e) { res = { ok: false, error: String(e && e.message || e) }; }
   if (!res || !res.ok) {
     cell.setValue(p.text); if (note) cell.setNote(note);   // 還原舊格子
