@@ -70,11 +70,11 @@ async function readText(res) {
 }
 
 // 手動跟隨轉址，每一跳都重新檢查白名單；回 { res, u } 或 { error }
-async function follow(u, env, accept) {
+async function follow(u, env, accept, extraHeaders) {
   for (let hop = 0; ; hop++) {
     let res;
     try {
-      res = await fetch(u.href, { redirect: 'manual', headers: { accept, 'user-agent': 'toolbox-api/1.0' } });
+      res = await fetch(u.href, { redirect: 'manual', headers: { accept, 'user-agent': 'toolbox-api/1.0', ...extraHeaders } });
     } catch (e) { return { error: '讀取失敗。' }; }
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
       if (hop >= MAX_REDIRECTS) return { error: '轉址次數太多。' };
@@ -126,6 +126,58 @@ async function handleImage(request, env) {
   return new Response(buf, { status: 200, headers: { ...corsHeaders(request, env), 'content-type': type, 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff' } });
 }
 
+// GET /fetch/article-image?url=：給文章網址，回文章首圖的圖片檔（取代舊 og-image-proxy Worker；同源呼叫，不需 CORS 白名單）
+//   首圖順序：og:image:secure_url → og:image → twitter:image → 內文第一張非 svg／gif 的 <img>
+export function extractFirstImage(html, baseUrl) {
+  const metas = html.match(/<meta\b[^>]*>/gi) || [];
+  const attr = (tag, name) => {
+    const m = tag.match(new RegExp('\\b' + name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\')', 'i'));
+    return m ? decodeEntities(m[2] !== undefined ? m[2] : m[3]) : '';
+  };
+  const abs = (v) => { try { return new URL(v, baseUrl).href; } catch (e) { return ''; } };
+  for (const key of ['og:image:secure_url', 'og:image', 'twitter:image', 'twitter:image:src']) {
+    for (const tag of metas) {
+      const k = (attr(tag, 'property') || attr(tag, 'name')).toLowerCase();
+      const v = attr(tag, 'content');
+      if (k === key && v) { const u = abs(v); if (u) return u; }
+    }
+  }
+  for (const tag of html.match(/<img\b[^>]*>/gi) || []) {
+    const src = attr(tag, 'data-src') || attr(tag, 'src');
+    if (src && !src.startsWith('data:') && !/\.(svg|gif)(\?|$)/i.test(src)) { const u = abs(src); if (u) return u; }
+  }
+  return '';
+}
+
+// 抓文章、圖片時帶一般瀏覽器標頭（跟舊 og-image-proxy 一樣，避免被來源站當機器人擋）
+const BROWSER_HEADERS = {
+  'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+  'accept-language': 'zh-TW,zh;q=0.9'
+};
+async function handleArticleImage(request, env) {
+  const raw = new URL(request.url).searchParams.get('url') || '';
+  if (raw.length > 1000) return fail(request, env, 'bad_request');
+  const start = parseAllowed(raw, env);
+  if (!start) return fail(request, env, 'bad_request', '文章網址不在允許名單（只收白名單網域的 https 網址）。');
+  const a = await follow(start, env, 'text/html,application/xhtml+xml', BROWSER_HEADERS);
+  if (a.error) return fail(request, env, 'bad_request', '抓不到文章網頁：' + a.error);
+  if (!a.res.ok) return fail(request, env, 'bad_request', '文章網頁回應 ' + a.res.status + '。');
+  let imageUrl = '';
+  try { imageUrl = extractFirstImage(await readText(a.res), a.u.href); } catch (e) { imageUrl = ''; }
+  if (!imageUrl) return fail(request, env, 'not_found', '文章裡找不到圖片。');
+  const img = parseAllowed(imageUrl, env);
+  if (!img) return fail(request, env, 'bad_request', '圖片網址不在允許名單。');
+  const r = await follow(img, env, 'image/jpeg,image/png,image/gif,image/webp', { ...BROWSER_HEADERS, referer: a.u.href });
+  if (r.error) return fail(request, env, 'bad_request', '抓不到圖片：' + r.error);
+  if (!r.res.ok) return fail(request, env, 'bad_request', '圖片回應 ' + r.res.status + '。');
+  const type = (r.res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!IMAGE_TYPES.includes(type)) return fail(request, env, 'bad_request', '抓到的不是 JPG、PNG、GIF、WebP 圖片。');
+  if (Number(r.res.headers.get('content-length')) > MAX_IMAGE_BYTES) return fail(request, env, 'too_large');
+  const buf = await readCapped(r.res, MAX_IMAGE_BYTES);
+  if (!buf) return fail(request, env, 'too_large');
+  return new Response(buf, { status: 200, headers: { ...corsHeaders(request, env), 'content-type': type, 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff', 'x-image-url': r.u.href } });
+}
+
 // GET /fetch/article?url=：白名單網域的文章 HTML（只收 text/html、≤2 MB；給前端自己解析標題與內文）
 async function handleArticle(request, env) {
   const raw = new URL(request.url).searchParams.get('url') || '';
@@ -146,6 +198,7 @@ async function handleArticle(request, env) {
 export async function handleFetch(request, env, path) {
   if (path === '/fetch/article' && request.method === 'GET') return handleArticle(request, env);
   if (path === '/fetch/image' && request.method === 'GET') return handleImage(request, env);
+  if (path === '/fetch/article-image' && request.method === 'GET') return handleArticleImage(request, env);
   if (path !== '/fetch' || request.method !== 'GET') return null;
   const raw = new URL(request.url).searchParams.get('url') || '';
   if (raw.length > 500) return fail(request, env, 'bad_request');

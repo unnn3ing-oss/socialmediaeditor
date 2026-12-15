@@ -182,7 +182,7 @@ async function useClipboard(t, { fail = false, fallback = false } = {}) {
   }, { fail, fallback });
 }
 async function fillLink(t, url, title = '第一則標題') {
-  await t.page.route('https://og-image-proxy.19jpz-3.workers.dev/**', r => r.fulfill({
+  await t.page.route('https://toolbox-api.19jpz-3.workers.dev/fetch/article-image**', r => r.fulfill({
     contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: RED,
   }));
   await t.frame.fill('#quickfillText', '★' + title + '\n' + url);
@@ -483,7 +483,7 @@ test('格子網址：修改後同步替換快速填入的網址，空白移除�
   const t = await open();
   const f = t.frame;
   const fetched = [];
-  await t.page.route('https://og-image-proxy.19jpz-3.workers.dev/**', (r) => {
+  await t.page.route('https://toolbox-api.19jpz-3.workers.dev/fetch/article-image**', (r) => {
     fetched.push(new URL(r.request().url()).searchParams.get('url'));
     return r.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: RED });
   });

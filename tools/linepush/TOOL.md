@@ -5,7 +5,7 @@
   - 有密碼：「新聞」（黃色標題條）、「娛樂」（拍立得四格）（不提供「四格 A」）。
 - **資料存哪**：只在記憶體；切換版面、頁面、步驟時保留，重新整理會清除。
 - **素材**：`line.header`、`line.grid4`、`sticker.*`、`font.line` 走 `tb.assets.get`；沒密碼時不加標題條、四格改畫「四格 A」、字型用 Noto Sans TC 900（Google Fonts）；有密碼時用台北黑體粗體（同舊工具）。
-- **呼叫後端**：快速填入的文章首圖仍呼叫舊 Worker `og-image-proxy.19jpz-3.workers.dev`（P1 不搬 worker）。
+- **呼叫後端**：快速填入的文章首圖走自家後端 `GET /fetch/article-image?url=`（`server/core/fetch.js`，白名單 `FETCH_HOSTS`，預設 `tvbs.com.tw`）；2026-12-15 起不再呼叫舊 Worker `og-image-proxy`（它的 CORS 白名單沒有新站網域，導致全部抓不到圖）。
 - **沒搬（P1）**：LINE／S8 推播、排程、訊息中心、試驗功能密碼、拼圖（另有拼圖工具）、操作提示與範例圖。
 - **注意事項**：版面切換一律用 `hidden`，每個版面的格子編輯面板只建一次。
 

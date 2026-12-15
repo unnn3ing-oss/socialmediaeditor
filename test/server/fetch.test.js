@@ -181,3 +181,56 @@ test('article：不在白名單不打上游；非 HTML 與超過 2 MB 拒絕', a
   assert.equal(big.res.status, 413);
   assert.equal(big.body.code, 'too_large');
 });
+
+// ---- 文章首圖：GET /fetch/article-image（取代舊 og-image-proxy Worker） ----
+async function getArtImg(env, target) {
+  const w = await load();
+  return w.fetch(new Request('https://api.test/fetch/article-image?url=' + encodeURIComponent(target), { headers: { origin: ORIGIN } }), env, { waitUntil() {} });
+}
+const articleThen = (html, img) => (url) => (/\/img\//.test(url) ? img() : new Response(html, { headers: { 'content-type': 'text/html' } }));
+
+test('文章首圖：取 og:image 抓成圖片回傳，帶 CORS，圖片請求帶 Referer', async () => {
+  handler = articleThen('<meta property="og:image" content="https://news-images.tvbs.com.tw/img/a.png?w=1200&amp;h=675">', () => new Response(PNG, { headers: { 'content-type': 'image/png' } }));
+  const res = await getArtImg(mkEnv(), 'https://news.tvbs.com.tw/life/4065543');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/png');
+  assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
+  assert.equal(res.headers.get('x-image-url'), 'https://news-images.tvbs.com.tw/img/a.png?w=1200&h=675');
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), PNG);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].init.headers.referer, 'https://news.tvbs.com.tw/life/4065543');
+});
+
+test('文章首圖：沒有 og:image 時退而取 twitter:image，再退內文第一張（跳過 svg、gif、data:）', async () => {
+  const run = async (html) => {
+    calls.length = 0;
+    handler = articleThen(html, () => new Response(PNG, { headers: { 'content-type': 'image/png' } }));
+    const res = await getArtImg(mkEnv(), 'https://news.tvbs.com.tw/x');
+    return res.status === 200 ? calls[1].url : res.status;
+  };
+  assert.equal(await run('<meta name="twitter:image" content="/img/t.png">'), 'https://news.tvbs.com.tw/img/t.png');
+  assert.equal(await run('<img src="data:image/png;base64,AA"><img src="/img/a.svg"><img src="/img/b.gif"><img data-src="/img/c.png" src="/img/lazy.png">'), 'https://news.tvbs.com.tw/img/c.png');
+  assert.equal(await run('<p>沒有圖</p>'), 404);
+});
+
+test('文章首圖：文章或圖片網域不在白名單、轉址出白名單、不是圖片都拒絕', async () => {
+  const env = mkEnv();
+  for (const u of ['https://evil.com/a', 'https://tvbs.com.tw.evil.com/a', 'http://news.tvbs.com.tw/a', '']) {
+    assert.equal((await getArtImg(env, u)).status, 400, u);
+  }
+  assert.equal(calls.length, 0);
+  handler = articleThen('<meta property="og:image" content="https://evil.com/img/a.png">', () => new Response(PNG, { headers: { 'content-type': 'image/png' } }));
+  assert.equal((await getArtImg(env, 'https://news.tvbs.com.tw/a')).status, 400);
+  assert.equal(calls.length, 1);   // 圖片沒被打
+  handler = articleThen('<meta property="og:image" content="https://cc.tvbs.com.tw/img/a.png">', () => new Response('<html>', { headers: { 'content-type': 'text/html' } }));
+  const res = await getArtImg(env, 'https://news.tvbs.com.tw/a');
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).code, 'bad_request');
+});
+
+test('文章首圖：文章回 404／5xx → bad_request，訊息帶上游狀態', async () => {
+  handler = () => new Response('x', { status: 404 });
+  const res = await getArtImg(mkEnv(), 'https://news.tvbs.com.tw/a');
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error, /404/);
+});

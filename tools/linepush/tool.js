@@ -2476,9 +2476,7 @@ function parseQuickFillText(text) {
 }
 
 // >>> 原檔 4526-4659
-// 文章首圖：照舊 Worker 的原網址呼叫（P1 不搬後端程式）。
-const IMAGE_PROXY = 'https://og-image-proxy.19jpz-3.workers.dev';
-const imageProxyUrl = () => IMAGE_PROXY;
+// 文章首圖：走自家後端 GET /fetch/article-image（同源，不再呼叫舊 og-image-proxy Worker）。
 let imageFetchRun = 0;
 function blobToImage(blob) {
   return new Promise((resolve, reject) => {
@@ -2494,8 +2492,6 @@ function blobToImage(blob) {
 async function autoFetchImages(entries, baseMsg) {
   const withUrl = entries.map((entry, idx) => ({ entry, idx })).filter(j => j.entry.url);
   if (!withUrl.length) return;
-  const proxy = imageProxyUrl();
-  if (!proxy) return;
   const run = ++imageFetchRun;
   const startMode = mode, startPages = pages;
   const failed = [];
@@ -2507,8 +2503,7 @@ async function autoFetchImages(entries, baseMsg) {
     const card = startPages[p].cards[c];
     try {
       if (card.img && card.imgSource === 'manual') { kept++; return; }
-      const res = await fetch(`${proxy}?url=${encodeURIComponent(entry.url)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await tb.api.call('/fetch/article-image?url=' + encodeURIComponent(entry.url), { raw: true });
       const image = await blobToImage(await res.blob());
       if (run !== imageFetchRun || mode !== startMode || pages !== startPages) return;   // superseded
       setCardImageAt(p, c, image, '文章首圖', 'auto');
