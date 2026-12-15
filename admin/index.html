@@ -557,6 +557,9 @@
           <dt>回呼網址</dt><dd><code id="ilUrl">尚未讀取</code><button id="ilUrlCopy" type="button">複製</button></dd>
           <dt>App ID</dt><dd id="ilAppId">尚未讀取</dd>
         </dl>
+        <label for="ilLoginUrl">登入網址（Meta 後台「登入網址」整串貼上，自動帶入 App ID 與設定編號；可留空）</label>
+        <input id="ilLoginUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://www.facebook.com/dialog/oauth?client_id=…&config_id=…">
+        <p class="msg" id="ilLoginMsg" role="status"></p>
         <label for="ilCfg">設定編號（config_id，統一登入才填）</label>
         <input id="ilCfg" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="25" placeholder="例如 1165391892744429；舊的 Instagram 登入留空">
         <label for="ilId">App ID（統一登入＝主 App，可留空沿用臉書連線；Instagram 登入＝Instagram App ID）</label>

@@ -870,6 +870,19 @@ if (window.top !== window.self) {
     if (!navigator.clipboard) return say($('ilMsg'), '這個瀏覽器不能自動複製，請手動選取。', 'err');
     navigator.clipboard.writeText($('ilUrl').textContent).then(function () { say($('ilMsg'), '已複製回呼網址。', 'good'); }, function () { say($('ilMsg'), '複製失敗，請手動選取。', 'err'); });
   };
+  // 貼上 Meta 後台的「登入網址」→ 解析 client_id／config_id 帶入欄位，並檢查 redirect_uri 是否為本站回呼網址
+  function ilParseLoginUrl() {
+    var raw = $('ilLoginUrl').value.trim(), m = $('ilLoginMsg');
+    if (!raw) return say(m, '');
+    var u; try { u = new URL(raw); } catch (e) { return say(m, '這不是有效的網址。', 'err'); }
+    var cid = u.searchParams.get('client_id') || '', cfg = u.searchParams.get('config_id') || '', ru = u.searchParams.get('redirect_uri') || '';
+    if (!/^\d{5,25}$/.test(cid)) return say(m, '網址裡找不到 client_id，請確認貼的是 Meta 後台的「登入網址」。', 'err');
+    $('ilId').value = cid;
+    $('ilCfg').value = /^\d{5,25}$/.test(cfg) ? cfg : '';
+    var cb = $('ilUrl').textContent.trim(), warn = ru && cb && ru !== cb;
+    say(m, '已帶入 App ID ' + cid + (cfg ? '、設定編號 ' + cfg : '（沒有 config_id，視為舊的 Instagram 登入）') + '；密鑰請另外填，再按「儲存 App 設定」。' + (warn ? ' 注意：網址的 redirect_uri 與本站回呼網址不同，授權會失敗。' : ''), warn ? 'err' : 'good');
+  }
+  $('ilLoginUrl').oninput = ilParseLoginUrl;
   $('ilSave').onclick = function () {
     fxStart($('ilSave'), '儲存中');
     api('/admin/iglogin/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ configId: $('ilCfg').value.trim(), appId: $('ilId').value.trim(), secret: $('ilSecret').value.trim() }) }).then(function (res) {

@@ -1706,6 +1706,14 @@ test('Instagram 登入連線卡片：回呼網址、App 設定、連結 Instagra
   await page.waitForFunction(() => !document.getElementById('ilAuth').disabled);
   assert.deepEqual(IL.posts[0], { k: 'app', b: { configId: '', appId: '12345678', secret: 'abcdef0123456789abcdef' } });
   assert.ok(await page.isVisible('#ilCfg'), '有統一登入的設定編號欄');
+  assert.ok(await page.isVisible('#ilLoginUrl'), '有登入網址欄');
+  await page.fill('#ilLoginUrl', 'https://www.facebook.com/dialog/oauth?client_id=1144604654786048&config_id=1165391892744429&display=popup&override_default_response_type=true&redirect_uri=https%3A%2F%2Fapi.example%2Fig-login%2Fcallback&response_type=code');
+  assert.equal(await page.inputValue('#ilId'), '1144604654786048', '登入網址帶入 App ID');
+  assert.equal(await page.inputValue('#ilCfg'), '1165391892744429', '登入網址帶入 config_id');
+  assert.match(await page.textContent('#ilLoginMsg'), /已帶入/);
+  await page.fill('#ilLoginUrl', 'https://www.facebook.com/dialog/oauth?foo=1');
+  assert.match(await page.textContent('#ilLoginMsg'), /找不到 client_id/);
+  await page.fill('#ilLoginUrl', ''); await page.fill('#ilId', '12345678'); await page.fill('#ilCfg', '');
   assert.equal(await page.inputValue('#ilSecret'), '', '密鑰送出後清空');
   let opened = '';
   await page.context().route('https://www.instagram.com/**', (r) => { opened = r.request().url(); r.fulfill({ status: 200, body: 'ok' }); });
