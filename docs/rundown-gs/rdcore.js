@@ -18,6 +18,7 @@
 // 填入的稿子一律用和現有「/圖文/」相同的樣式：字級 12、粗體、紫色；所有寫入都文字置中
 var RD_STYLE = { size: 12, bold: true, color: '#9900ff' };
 var RD_SECTIONS = { news: ['主粉'], ent: ['娛樂粉'], shaokang: ['少康粉'], intl: ['國際＋粉', '國際+粉'], threads: ['新聞脆']};
+var RD_VERSION = '2026-12-15.2';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
 var RD_DEFAULT_SHEET = '';   // 試算表 ID 不進 repo：請在 Apps Script「專案設定 → 指令碼屬性」設 SHEET_ID（doPost 優先讀它）
 
 function rdStr(v) { return String(v == null ? '' : v).trim(); }
@@ -195,7 +196,7 @@ function rdPlanBlock(V, row) {
 // ---- 以下只在 Apps Script 執行 ----
 function rdJson(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-function doGet() { return rdJson({ ok: true, app: 'newsnet-rundown' }); }
+function doGet() { return rdJson({ ok: true, app: 'newsnet-rundown', version: RD_VERSION }); }
 
 function doPost(e) {
   var body;
@@ -207,7 +208,7 @@ function doPost(e) {
   var sheetId = props.getProperty('SHEET_ID') || RD_DEFAULT_SHEET;
   if (!sheetId) return rdJson({ ok: false, error: 'Apps Script 尚未設定 SHEET_ID（專案設定 → 指令碼屬性）' });
   var ss = SpreadsheetApp.openById(sheetId);
-  if (body.action === 'ping') return rdJson({ ok: true, title: ss.getName(), sheets: ss.getSheets().map(function (s) { return s.getName(); }).slice(0, 6) });
+  if (body.action === 'ping') return rdJson({ ok: true, version: RD_VERSION, title: ss.getName(), sheets: ss.getSheets().map(function (s) { return s.getName(); }).slice(0, 6) });
   if (body.action === 'day') return rdJson(rdDay(ss, body));
   if (body.action === 'move') return rdJson({ ok: true, result: rdMove(ss, body) });
   if (body.action === 'q2359') return rdJson(rdQ2359List(ss, body));

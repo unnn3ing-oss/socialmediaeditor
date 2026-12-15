@@ -87,3 +87,15 @@ test('rdAddOne：時間不合法（25:00、08:75）直接回資料不完整', ()
   const ss = { getSheetByName: () => null };
   for (const t of ['25:00', '08:75', '8:10']) assert.equal(ctx.rdAddOne(ss, ['2026/12'], { page: 'shaokang', date: '2026-12-16', time: t, text: 'x' }).error, '資料不完整');
 });
+
+test('0730 區塊（使用者案例）：右側只有 :50 一個碼，07:40 要插在 :50 那筆上面，不是排到它下面', () => {
+  const V = [row(''), row('少康粉'), row('0730', { [P]: '少康5', [Q]: '少康5' }),
+    row('', { [P]: '4065244/圖文/女生養生', [Q]: '4065811/文字/內湖陳屍', [R]: '5' }),
+    row('', { [P]: '4065158/文字/天生互補' }), row(''), row('0800', { [P]: '少康6', [Q]: '少康6' })];
+  const p = plan(V, Q, 'shaokang', '07:40', 'x');
+  assert.deepEqual([p.status, p.row, p.shiftTo, p.code], ['insert', 3, 4, '4']);
+});
+
+test('doGet 回報版本，用來確認部署的是新版', () => {
+  assert.match(String(ctx.RD_VERSION), /^\d{4}-\d{2}-\d{2}/);
+});
