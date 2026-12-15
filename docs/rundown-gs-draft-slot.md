@@ -50,7 +50,7 @@ Apps Script 不認得 `slot`（或還是舊版補丁、不認得 `q2359`），�
 - 一個粉專選「多文發佈」並勾目標粉專 → 目標粉專區段的「多文／多文內」欄下的 `純影/` 變成 `純影/SLUG`；原粉專照一般方式照時間排入。
 
 ## 測試
-規則在 `docs/rundown-gs/rdslot.js`，`test/rdslot.test.js` 用 `test/fixtures/rundown-gs-base.js`（從 `rundown.gs` 複製的 helper）在 Node 跑。`rundown.gs` 那幾個 helper 改了要同步這個 fixture。
+規則在 `docs/rundown-gs/rdslot.js`，`test/rdslot.test.js` 直接載入 `docs/rundown-gs/rdcore.js`（rundown.gs 核心）＋ `rdslot.js` 在 Node 跑，不再有複製的 fixture。
 
 ## 2026-12-14 追加：欄滿自動換欄、時段間至少留一列
 - 每個標記欄（純影已上傳／草稿內／多文／排2359／2359…）往下**內容最多 15 格**（標題不算）。

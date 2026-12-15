@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const ctx = vm.createContext({});
-for (const f of ['fixtures/rundown-gs-base.js', '../docs/rundown-gs/rdslot.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx);
+for (const f of ['../docs/rundown-gs/rdcore.js', '../docs/rundown-gs/rdslot.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx);
 const plan = (...a) => ctx.rdSlotPlan(...a);
 
 // 欄：0＝A，1＝今天（1119），2～9＝右邊；10＝超過 8 欄
@@ -201,7 +201,7 @@ test('rdSlotAdd（假試算表）：欄滿換欄的寫入順序＝插整列 → 
     getRange: rng, getMaxColumns: () => 20, insertRowsAfter: (a, n) => ops.push(['insRows', a, n]), insertColumnsAfter: () => ops.push(['insCols'])
   };
   const ctx = vm.createContext({});
-  for (const f of ['fixtures/rundown-gs-full.js', '../docs/rundown-gs/rdslot.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx);
+  for (const f of ['../docs/rundown-gs/rdcore.js', '../docs/rundown-gs/rdslot.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx);
   ctx.SpreadsheetApp = { Dimension: { COLUMNS: 'COLUMNS' }, CopyPasteType: { PASTE_FORMAT: 'F' } };
   V[1][0] = '主粉'; V[0][1] = '1214';
   const res = ctx.rdSlotAdd({ getSheetByName: () => sh }, ['2026/12'], { page: 'news', date: '2026-12-14', time: '08:15', text: '純影/新片', slot: 'draft', kind: 'video' });

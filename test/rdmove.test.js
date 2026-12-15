@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const ctx = vm.createContext({});
-for (const f of ['fixtures/rundown-gs-full.js', '../docs/rundown-gs/rdread.js', '../docs/rundown-gs/rdmove.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx);
+for (const f of ['../docs/rundown-gs/rdcore.js', '../docs/rundown-gs/rdread.js', '../docs/rundown-gs/rdmove.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx);
 const plan = (...a) => JSON.parse(JSON.stringify(ctx.rdMovePlan(...a)));
 
 const row = (a, b = '', c = '') => [a, b, c];

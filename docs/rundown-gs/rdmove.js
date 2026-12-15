@@ -16,7 +16,7 @@ function rdMovePlan(V, N, x, page, aid, hhmm) {
   if (!sec) return { error: '找不到「' + (RD_SECTIONS[page] || [page])[0] + '」區段' };
   var want = +hhmm.slice(0, 2) * 60 + +hhmm.slice(3, 5), hits = [];
   rdBlocks(V, sec).forEach(function (blk) {
-    var times = rdRowTimes(V, blk, x);
+    var times = rdRowTimes(V, blk, x, N);
     for (var r = blk.start; r < blk.end; r++) {
       var text = rdStr(V[r][x]);
       // 一般稿：文字以「文章ID/」開頭；熱文：文字是「熱文/SLUG」，靠備註「熱文ID:文章ID」認（需要 rdread.js 的 rdrNoteAid）

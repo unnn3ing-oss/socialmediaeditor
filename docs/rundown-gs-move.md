@@ -52,7 +52,7 @@
 
 ## 介面與測試
 - 後端：`POST /rundown/move { page, aid, from:{date,time}, to:{date,time} }`，權限同改時間（`edit`）；成功後清新舊兩天的左欄讀取快取。Apps Script 沒貼補丁回 `rundown_nomove`。
-- 規則測試：`test/rdmove.test.js`（用 `test/fixtures/rundown-gs-full.js`）；後端 `test/server/fb-rundown.test.js`；畫面 `test/e2e/fbpost.e2e.js`。
+- 規則測試：`test/rdmove.test.js`（載入 `docs/rundown-gs/rdcore.js`＋補丁）；後端 `test/server/fb-rundown.test.js`；畫面 `test/e2e/fbpost.e2e.js`。
 
 ## 2026-12-14 追加：熱文也能搬（保留黑色粗體與文章 ID）
 - 熱文格子的文字是「熱文/SLUG」，沒有文章 ID 開頭；現在改靠格子備註「熱文ID:文章ID」認（需先貼好新版 `rdread.js`，備註才會寫進去；舊的熱文格沒有備註，仍搬不到）。

@@ -40,7 +40,7 @@ function rdDayPlan(V, N, x, page) {
   if (!sec) return { error: '找不到「' + (RD_SECTIONS[page] || [page])[0] + '」區段' };
   var blocks = rdBlocks(V, sec), rows = [];
   blocks.forEach(function (blk) {
-    var times = rdRowTimes(V, blk, x);
+    var times = rdRowTimes(V, blk, x, N);
     for (var r = blk.start; r < blk.end; r++) {
       var text = rdStr(V[r][x]);
       if (!text) continue;
