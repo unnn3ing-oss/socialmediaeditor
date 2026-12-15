@@ -179,6 +179,7 @@ test('統一登入：設定編號格式；App 留空＝沿用臉書連線的 App
   assert.equal(u.searchParams.get('client_id'), '1144604654786048');
   assert.equal(u.searchParams.get('config_id'), CFG);
   assert.equal(u.searchParams.get('response_type'), 'code');
+  assert.equal(u.searchParams.get('override_default_response_type'), 'true', '系統用戶權杖設定必須帶，response_type 才會生效');
   assert.equal(u.searchParams.get('redirect_uri'), 'https://api.test/ig-login/callback');
   assert.equal(u.searchParams.get('scope'), null, '統一登入的權限在設定裡，不帶 scope');
   // 自己填 Meta App ID／密鑰也行（不沿用）

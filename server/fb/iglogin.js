@@ -252,7 +252,7 @@ export async function adminIgLogin(request, env, path, who) {
     const uni = !!app.configId;
     const u = new URL(uni ? UNI_DIALOG : IGL_AUTH);
     const q = uni
-      ? { client_id: app.appId, config_id: app.configId, redirect_uri: callbackUrl(request), response_type: 'code', display: 'popup', prompt: 'login', state: await makeState(env) }
+      ? { client_id: app.appId, config_id: app.configId, redirect_uri: callbackUrl(request), response_type: 'code', override_default_response_type: 'true', display: 'popup', prompt: 'login', state: await makeState(env) }
       : { client_id: app.appId, redirect_uri: callbackUrl(request), scope: IGL_SCOPE, response_type: 'code', state: await makeState(env), enable_fb_login: 'false', force_reauth: 'true' };
     for (const [k, v] of Object.entries(q)) u.searchParams.set(k, v);
     return ok(request, env, { url: u.toString() });
