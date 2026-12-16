@@ -107,7 +107,7 @@ test('rundown/day：參數驗證（日期、page、fresh 型別、舊憑證 401�
   assert.equal((await call('/rundown/day', await h('company', false), D())).status, 401);
 });
 
-test('rundown/day：KV 快取 60 秒命中不再打 Apps Script；fresh 略過讀取但會更新', async (t) => {
+test('rundown/day：記憶體快取 60 秒命中不再打 Apps Script、不碰 KV；fresh 略過讀取但會更新', async (t) => {
   let n = 0;
   const { f, env, h, call } = await setup(t, () => ({ ok: true, rows: [{ t: '08:00', text: 'v' + ++n }] }));
   const H = await h('company', true);
@@ -117,7 +117,7 @@ test('rundown/day：KV 快取 60 秒命中不再打 Apps Script；fresh 略過�
   assert.equal((await call('/rundown/day', H, D({ page: 'ent' }))).body.data.rows[0].text, 'v2');   // 不同粉專各自快取
   assert.equal((await call('/rundown/day', H, D({ fresh: true }))).body.data.rows[0].text, 'v3');
   assert.equal((await call('/rundown/day', H, D())).body.data.rows[0].text, 'v3');
-  assert.ok(await env.CACHE.get('rd:day:2026-12-04:news'));
+  assert.equal(await env.CACHE.get('rd:day:2026-12-04:news'), null, '不寫 KV');
 });
 
 test('rundown/day：沒綁 KV 也能用；未設定 → rundown_off', async (t) => {
@@ -155,16 +155,12 @@ test('管理頁 rd-grid：預設、存取、驗證（from<to、HH:MM）、只給
 // ---- 改時間後搬移 RD（/rundown/move）----
 const M = (o = {}) => ({ page: 'news', aid: '4050001', from: { date: '2026-12-04', time: '15:00' }, to: { date: '2026-12-05', time: '09:30' }, ...o });
 
-test('rundown/move：轉送 action move（只帶需要的欄位）、回 result、清新舊兩天的讀取快取', async (t) => {
+test('rundown/move：轉送 action move（只帶需要的欄位）、回 result、清新舊兩天的記憶體讀取快取、不碰 KV', async (t) => {
   const { f, env, h, call } = await setup(t, () => ({ ok: true, result: { ok: true, page: 'news', from: '2026/12!B10', cell: '2026/12!C20', time: '09:30', status: 'insert', addedRow: false, junk: 1 } }));
-  await env.CACHE.put('rd:day:2026-12-04:news', '{"rows":[]}'); await env.CACHE.put('rd:day:2026-12-05:news', '{"rows":[]}'); await env.CACHE.put('rd:day:2026-12-04:ent', '{"rows":[]}');
   const r = await call('/rundown/move', await h('company', true), M({ extra: 'x', from: { date: '2026-12-04', time: '15:00', x: 1 } }));
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body.data.result, { ok: true, page: 'news', from: '2026/12!B10', cell: '2026/12!C20', time: '09:30', status: 'insert', addedRow: false });
   assert.deepEqual(f.calls[0].body, { token: 'rd-token-123456', action: 'move', ...M() });
-  assert.equal(await env.CACHE.get('rd:day:2026-12-04:news'), null);
-  assert.equal(await env.CACHE.get('rd:day:2026-12-05:news'), null);
-  assert.ok(await env.CACHE.get('rd:day:2026-12-04:ent'), '別的粉專不動');
 });
 
 test('rundown/move：RD 沒有這篇 → 200 notFound；找到但失敗 → 200 ok:false 帶原因', async (t) => {
@@ -209,7 +205,7 @@ test('熱文文章 ID（aid）：只有 hot 可帶 6～9 碼數字，原樣轉�
 });
 
 // ---- 2359 Reels 清單（/rundown/q2359）----
-test('rundown/q2359：轉送 action q2359、清洗 blocks、KV 快取 60 秒、fresh 略過', async (t) => {
+test('rundown/q2359：轉送 action q2359、清洗 blocks、記憶體快取 60 秒（不寫 KV）、fresh 略過', async (t) => {
   let n = 0;
   const blocks = () => [{ t: '18:00', items: [{ text: 'Reels/v' + ++n }, { text: 'Reels/' + 'x'.repeat(150) }, { text: 5 }] }, { t: '8:5', items: [] }, { t: '19:00' }, { t: '20:00', items: [] }];
   const { f, env, h, call } = await setup(t, () => ({ ok: true, blocks: blocks() }));
@@ -222,7 +218,7 @@ test('rundown/q2359：轉送 action q2359、清洗 blocks、KV 快取 60 秒、f
   await call('/rundown/q2359', H, D());
   assert.equal(f.calls.length, 1, '60 秒內不重讀');
   assert.equal((await call('/rundown/q2359', H, D({ fresh: true }))).body.data.blocks[0].items[0].text, 'Reels/v2');
-  assert.ok(await env.CACHE.get('rd:q2359:2026-12-04:news'));
+  assert.equal(await env.CACHE.get('rd:q2359:2026-12-04:news'), null, '不寫 KV');
 });
 
 test('rundown/q2359：參數驗證；Apps Script 還沒貼補丁 → rundown_noread', async (t) => {

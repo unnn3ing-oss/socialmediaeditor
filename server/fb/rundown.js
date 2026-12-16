@@ -78,9 +78,9 @@ export async function rundownMove(request, env, body) {
   const r = await forward(env, { action: 'move', page: b.page, aid: b.aid, from, to });
   if (!r.ok) return fail(request, env, r.code === 'rundown_noread' ? 'rundown_nomove' : r.code, r.code === 'rundown_noread' ? NOMOVE : r.error);
   const x = r.data.result && typeof r.data.result === 'object' ? r.data.result : { ok: false, error: 'Apps Script 沒有回搬移結果（補丁版本不對？）' };
-  // 寫過就讓左欄 RD 讀取快取失效（新舊兩天）
-  for (const d of new Set([from.date, to.date])) rdMemOf(env).delete(`rd:day:${d}:${b.page}`);   // 同一執行個體的記憶體快取也清
-  if (env.CACHE) for (const d of new Set([from.date, to.date])) { try { await env.CACHE.delete(`rd:day:${d}:${b.page}`); } catch { /* 刪不掉等 60 秒自然過期 */ } }
+  // 寫過就讓左欄 RD 讀取快取失效（新舊兩天）。RD 讀取只用執行個體記憶體快取（2026-12-16 起不寫 KV，省 KV 額度），這裡不再刪 KV；
+  // 其他執行個體的快取最多 60 秒自然過期，前端改完會用 fresh 重讀
+  for (const d of new Set([from.date, to.date])) rdMemOf(env).delete(`rd:day:${d}:${b.page}`);
   const result = x.ok
     ? { ok: true, page: b.page, from: String(x.from || ''), cell: String(x.cell || ''), time: String(x.time || to.time), status: String(x.status || ''), addedRow: !!x.addedRow }
     : { ok: false, page: b.page, notFound: !!x.notFound, error: String(x.error || '失敗').slice(0, 200) };
@@ -152,25 +152,26 @@ export async function rundownDay(request, env, body, ctx) {
   const b = body || {};
   if (!PAGES.includes(b.page) || typeof b.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || (b.fresh !== undefined && typeof b.fresh !== 'boolean')) return fail(request, env, 'bad_request');
   if (!rundownReady(env)) return fail(request, env, 'rundown_off');
-  const r = await readRdDay(env, b.date, b.page, !!b.fresh);
+  const r = await readRdDay(env, b.date, b.page, !!b.fresh, { kv: false });   // 看板每 5 分鐘自動重讀、TTL 只有 60 秒，寫 KV 幾乎每次 miss 都吃一次寫入額度，只用記憶體快取
   if (!r.rows) return fail(request, env, r.code, r.code === 'rundown_noread' ? NOREAD : r.error);
   return ok(request, env, { rows: r.rows, range: await readRange(env) }, { 'cache-control': 'no-store' });
 }
 
 // ---- 2359／網新 清單（左欄 RD 狀態下方；Apps Script 唯讀 action q2359，docs/rundown-gs/rdslot.js）----
-// 回整天所有「藍色粗體 2359」標記區塊（不分現在時間，快取好共用）；前端再挑現在前後 2 小時。快取 60 秒（記憶體＋KV），fresh 略過讀取
+// 回整天所有「藍色粗體 2359」標記區塊（不分現在時間，快取好共用）；前端再挑現在前後 2 小時。快取 60 秒（只用記憶體、不寫 KV），fresh 略過讀取
 // 只留已填 SLUG 的格子（「/」後面有字）：標記（網新已上傳）與預留格（reels/、網新/）一律濾掉，舊版 Apps Script 回傳也一樣
 const qFilled = (t) => { const i = t.indexOf('/'); return i > 0 && t.slice(i + 1).trim() !== ''; };
 const cleanQ = (blocks) => (Array.isArray(blocks) ? blocks : []).slice(0, 48)
   .filter((b) => b && typeof b.t === 'string' && HHMM.test(b.t) && Array.isArray(b.items))
   .map((b) => ({ t: b.t, items: b.items.slice(0, 60).filter((i) => i && typeof i.text === 'string' && qFilled(i.text)).map((i) => ({ text: i.text.slice(0, 100) })) }))
   .filter((b) => b.items.length);
-export async function readRdQ2359(env, date, page, fresh = false) {
+export async function readRdQ2359(env, date, page, fresh = false, opts = {}) {
   const key = `rd:q2359:${date}:${page}`, mem = rdMemOf(env);
+  const useKv = opts.kv !== false && !!env.CACHE;
   if (!fresh) {
     const m = mem.get(key);
     if (m && Date.now() - m.at < RD_MEM_MS) return { blocks: m.rows };
-    if (env.CACHE) {
+    if (useKv) {
       try { const hit = await env.CACHE.get(key); if (hit) { const c = JSON.parse(hit); if (c && Array.isArray(c.blocks)) { mem.set(key, { at: Date.now(), rows: c.blocks }); return { blocks: c.blocks }; } } } catch { /* 快取壞掉就重讀 */ }
     }
   }
@@ -178,7 +179,7 @@ export async function readRdQ2359(env, date, page, fresh = false) {
   if (!r.ok) return r;
   const blocks = cleanQ(r.data.blocks);
   mem.set(key, { at: Date.now(), rows: blocks });
-  if (env.CACHE) { try { await env.CACHE.put(key, JSON.stringify({ blocks }), { expirationTtl: 60 }); } catch { /* 寫不進去不影響 */ } }
+  if (useKv) { try { await env.CACHE.put(key, JSON.stringify({ blocks }), { expirationTtl: 60 }); } catch { /* 寫不進去不影響 */ } }
   return { blocks };
 }
 // body：{ date, page, fresh? }
@@ -186,7 +187,7 @@ export async function rundownQ2359(request, env, body) {
   const b = body || {};
   if (!PAGES.includes(b.page) || typeof b.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.date) || (b.fresh !== undefined && typeof b.fresh !== 'boolean')) return fail(request, env, 'bad_request');
   if (!rundownReady(env)) return fail(request, env, 'rundown_off');
-  const r = await readRdQ2359(env, b.date, b.page, !!b.fresh);
+  const r = await readRdQ2359(env, b.date, b.page, !!b.fresh, { kv: false });
   if (!r.blocks) return fail(request, env, r.code, r.code === 'rundown_noread' ? NOQ : r.error);
   return ok(request, env, { blocks: r.blocks }, { 'cache-control': 'no-store' });
 }
