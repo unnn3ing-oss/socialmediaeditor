@@ -1,4 +1,4 @@
-// 舊站搬家彈窗：用 route 把 github.io 網址導到本機檔案，驗證只在舊站跳、可關、重整再跳、連結換成新站同一頁、減少動態不播動畫
+// 舊站搬家彈窗：用 route 把 github.io 網址導到本機檔案，驗證只在舊站跳、不可關閉（無 ✕／先繼續、Esc 與點背景都不關）、換頁與上一頁仍跳、連結換成新站同一頁、減少動態不播動畫
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -27,41 +27,38 @@ async function newPage(opts = {}) {
   return { ctx, page, errors };
 }
 
-test('舊站首頁：跳彈窗、連結是新站、✕／先繼續／Esc 可關、重整再跳', async () => {
+test('舊站首頁：跳彈窗、連結是新站、沒有任何關閉按鈕，Esc／點背景都關不掉', async () => {
   const { ctx, page, errors } = await newPage();
   await page.goto(OLD);
   const dlg = page.locator('dialog.mvn');
   await dlg.waitFor({ state: 'visible' });
-  assert.match(await dlg.locator('h2').innerText(), /請切換到新站/);
+  assert.match(await dlg.locator('h2').innerText(), /舊站已停用，請切換到新站/);
   assert.equal(await dlg.locator('[data-mvn-go]').getAttribute('href'), 'https://toolbox-site.19jpz-3.workers.dev/');
   assert.match(await dlg.innerText(), /最新版/);
   assert.match(await dlg.locator('.mvn-tip').innerText(), /^提醒/);
   assert.equal(await dlg.locator('.mvn-steps li').count(), 3, '三個步驟，被停用那件事放在「提醒」');
-  await page.keyboard.press('Escape');
-  await dlg.waitFor({ state: 'detached' });   // Esc 關閉
+  assert.equal(await dlg.locator('.mvn-x, [data-mvn-close]').count(), 0, '沒有 ✕、沒有「先繼續使用舊站」');
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  await page.mouse.click(5, 5);   // 點背景
+  await page.waitForTimeout(300);
+  assert.equal(await dlg.count(), 1, 'Esc、點背景都不關');
+  assert.equal(await dlg.evaluate((d) => d.open), true);
   await page.reload();
-  await page.locator('dialog.mvn').waitFor({ state: 'visible' });
-  await page.locator('dialog.mvn [data-mvn-close]').last().click();
-  await page.locator('dialog.mvn').waitFor({ state: 'detached' });   // 「先繼續使用舊站」關閉
-  await page.reload();
-  await page.locator('dialog.mvn').waitFor({ state: 'visible' });
-  await page.locator('dialog.mvn .mvn-x').click();
-  await page.locator('dialog.mvn').waitFor({ state: 'detached' });   // ✕ 關閉
+  await page.locator('dialog.mvn').waitFor({ state: 'visible' });   // 重整再跳
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-test('舊站工具頁：連結換成新站同一頁；站內點連結換頁不再跳', async () => {
+test('舊站工具頁：連結換成新站同一頁；站內換頁、上一頁仍會跳', async () => {
   const { ctx, page } = await newPage();
   await page.goto(OLD + 'tools/fbpost/');
   await page.locator('dialog.mvn').waitFor({ state: 'visible' });
   assert.equal(await page.locator('[data-mvn-go]').getAttribute('href'), 'https://toolbox-site.19jpz-3.workers.dev/tools/fbpost/');
-  await page.keyboard.press('Escape');
-  await page.evaluate(() => { const a = document.createElement('a'); a.href = '../fbreports/'; a.id = 'go'; a.textContent = 'x'; document.body.append(a); });
-  await page.click('#go');
-  await page.waitForURL(/tools\/fbreports/);
-  await page.waitForTimeout(400);
-  assert.equal(await page.locator('dialog.mvn').count(), 0, '站內換頁不跳');
+  await page.goto(OLD + 'tools/fbreports/');   // 換頁
+  await page.locator('dialog.mvn').waitFor({ state: 'visible' });
+  await page.goBack();   // 上一頁
+  await page.waitForURL(/tools\/fbpost/);
+  await page.locator('dialog.mvn').waitFor({ state: 'visible' });
   await ctx.close();
 });
 

@@ -1,7 +1,6 @@
 // 舊站（GitHub Pages）搬家提醒：進舊站時跳出置中彈窗，請切到新站，並說明外掛要更新到最新版。
 //   只在舊站（*.github.io）、最上層頁面顯示；新站、本機、側邊欄／iframe 內都不跳。
-//   重新整理、從外面（書籤、網址）進來都會再跳；站內點連結換頁、上一頁下一頁不跳，避免每換一頁就被擋。
-//   可關閉（✕、「先繼續使用舊站」、Esc、點背景），不記住。舊站要撐到最後一篇排程貼文送完，所以不強制。
+//   2026-12-17 起舊站停用：不可關閉（沒有 ✕、沒有「先繼續使用舊站」，Esc 與點背景都不關），每一頁、每次載入（含上一頁）都跳，只能按「前往新站」。
 //   純函式 shouldShow、newUrlFor 供 Node 單元測試（module.exports）。
 (function () {
   var NEW_ORIGIN = 'https://toolbox-site.19jpz-3.workers.dev';
@@ -10,9 +9,7 @@
   function shouldShow(c) {
     if (!c || !/\.github\.io$/i.test(c.hostname || '')) return false;
     if (!c.top) return false;
-    if (c.navType === 'back_forward') return false;
-    if (c.navType === 'navigate' && c.referrerOrigin && c.referrerOrigin === c.origin) return false;   // 站內換頁
-    return true;
+    return true;   // 不可關閉，所以不再排除上一頁、站內換頁（navType／referrerOrigin 保留在參數裡但不看）
   }
   // 舊站網址換成新站同一頁（/socialmediaeditor/tools/fbpost/ → /tools/fbpost/）；只保留路徑，不帶查詢與 hash
   function newUrlFor(pathname) {
@@ -40,9 +37,6 @@
     '.mvn h2{margin:0;font-size:18px;line-height:1.4}',
     '.mvn h3{margin:0;font-size:15px}',
     '.mvn p{margin:4px 0 0;color:var(--muted,#526175)}',
-    '.mvn-x{margin-inline-start:auto;flex:none;inline-size:36px;block-size:36px;border:0;border-radius:12px;background:transparent;color:var(--muted,#526175);cursor:pointer;display:grid;place-items:center;padding:0}',
-    '.mvn-x:hover{background:var(--fill,#eef2f6);color:var(--text,#182230)}',
-    '.mvn-x svg{inline-size:16px;block-size:16px}',
     '.mvn-url{display:flex;gap:8px;align-items:center;padding:8px 12px;border:1px solid var(--line,#dce2ea);border-radius:12px;background:var(--stage,#f5f7fa);font-size:13px;color:var(--muted,#526175);word-break:break-all}',
     '.mvn-url b{color:var(--text,#182230);font-weight:600}',
     '.mvn-act{display:flex;flex-wrap:wrap;gap:8px}',
@@ -50,7 +44,7 @@
     '.mvn-btn.pri{background:var(--accent,#155eef);border-color:var(--accent,#155eef);color:#fff}',
     '.mvn-btn.pri:hover{background:var(--accent-strong,#004eeb)}',
     '.mvn-btn:not(.pri):hover{border-color:var(--accent,#155eef);color:var(--accent,#155eef)}',
-    '.mvn-btn:focus-visible,.mvn-x:focus-visible{outline:2px solid var(--accent,#155eef);outline-offset:2px}',
+    '.mvn-btn:focus-visible{outline:2px solid var(--accent,#155eef);outline-offset:2px}',
     '.mvn hr{border:0;border-block-start:1px solid var(--line,#dce2ea);margin:0}',
     '.mvn-ext{display:grid;grid-template-columns:200px 1fr;gap:16px;align-items:center}',
     '.mvn-sp{position:relative;inline-size:200px;block-size:216px;border:1px solid var(--line-strong,#7d8da3);border-radius:14px;background:var(--surface,#fff);overflow:hidden;font-size:12px}',
@@ -90,10 +84,9 @@
 
   var HTML = '<div class="mvn-body">' +
     '<div class="mvn-top"><span class="mvn-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>' +
-    '<div><h2 id="mvnT">請切換到新站</h2><p id="mvnD">小編工具箱已搬到新網址。舊站只保留到排程貼文送完為止，之後會關閉，請改用新站。</p></div>' +
-    '<button type="button" class="mvn-x" aria-label="先繼續使用舊站" data-mvn-close><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></button></div>' +
+    '<div><h2 id="mvnT">舊站已停用，請切換到新站</h2><p id="mvnD">小編工具箱已搬到新網址，舊站不再提供使用，請改用新站。</p></div></div>' +
     '<div class="mvn-url"><span>新網址</span><b>toolbox-site.19jpz-3.workers.dev</b></div>' +
-    '<div class="mvn-act"><a class="mvn-btn pri" data-mvn-go href="' + NEW_ORIGIN + '/">前往新站</a><button type="button" class="mvn-btn" data-mvn-close>先繼續使用舊站</button></div>' +
+    '<div class="mvn-act"><a class="mvn-btn pri" data-mvn-go href="' + NEW_ORIGIN + '/">前往新站</a></div>' +
     '<hr><div><h3>有裝 Chrome 外掛的人，請先把外掛更新到最新版</h3><p>新站要搭配最新版外掛。照下面三步做一次就好（動畫會循環播放）。</p></div>' +
     '<div class="mvn-ext"><div class="mvn-sp" aria-hidden="true">' +
     '<div class="mvn-tabs"><span>發文</span><span>YT 下載</span><span class="t3">狀態與更新</span></div>' +
@@ -113,9 +106,8 @@
     d.innerHTML = HTML;
     d.querySelector('[data-mvn-go]').href = newUrlFor(location.pathname);
     document.body.appendChild(d);
-    var close = function () { if (d.open) d.close(); };
-    d.addEventListener('click', function (e) { if (e.target === d || (e.target.closest && e.target.closest('[data-mvn-close]'))) close(); });
-    d.addEventListener('close', function () { d.remove(); style.remove(); });
+    d.addEventListener('cancel', function (e) { e.preventDefault(); });   // Esc 不關
+    d.addEventListener('close', function () { if (d.isConnected && typeof d.showModal === 'function') d.showModal(); });   // Chrome 連按兩次 Esc 會略過 cancel 的攔截而關掉，關掉就立刻重開
     if (typeof d.showModal === 'function') { d.showModal(); d.querySelector('[data-mvn-go]').focus(); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', open); else open();
