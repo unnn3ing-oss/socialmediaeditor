@@ -14,6 +14,9 @@ import { renderContent, initContent } from './analytics-content.js';
 import { initDuty, setDutyActive, loadDuty } from './duty.js';
 import { baseline, briefData, cuesHtml } from './analytics-brief.js';
 import { isShown, onShownChange } from '../../ui/paneactive.js';
+import { createTabShare, tokenScope } from '../../ui/tabshare.js';
+import { createIdle, backoffMs, isRateLimited, BREAKER, RATE_COOLDOWN_MS } from '../../ui/pollguard.js';
+import { COMPANY_KEY } from '../../sdk/api.js';
 import { TYPE_NAME } from './calc.js';
 
 const $ = (id) => document.getElementById(id);
@@ -46,8 +49,24 @@ const T = {
   fb: null, rt: null, today: null, loadedAt: { fb: 0, realtime: 0, today: 0 },
   lab: '', page: '', onlyTodo: true, sort: '',
   off: new Map(),        // 列 key → 取消勾選的粉專 id
-  timer: 0, pending: {}, siteErrors: {}, rtMinute: 1, rtMax: 1, rtRows: ''
+  timer: 0, pending: {}, siteErrors: {}, rtMinute: 1, rtMax: 1, rtRows: '',
+  fails: {},             // 檢視 → 連續失敗次數（成功歸零；用來退避與熔斷）
+  cool: {},              // 檢視 → 429 冷卻到什麼時候（毫秒時間戳）
+  paused: false          // 久未操作而停止自動更新
 };
+
+// 多分頁共用：同一個瀏覽器開好幾個分頁時，同一份資料只由一個分頁去抓（ui/tabshare.js，只放記憶體）。
+//   maxAge＝別的分頁在這麼久內抓過就直接用；手動重新整理（force）一定重抓。
+const SHARE_AGE = { fb: 60000, realtime: 40000, today: 120000 };
+const share = createTabShare();
+const scopeKey = (path) => {
+  let who = '';
+  try { who = tokenScope(JSON.parse(localStorage.getItem(COMPANY_KEY))?.token); } catch { /* 沒憑證就不分人 */ }
+  return who + '|' + path;
+};
+const sget = (path, maxAge, force) => share.get(scopeKey(path), () => tb.api.call(path), { maxAge: force ? 0 : maxAge });
+// 久未操作：停止自動更新，操作後立刻補抓（見 ui/pollguard.js）
+const idle = createIdle({ onWake: () => { T.paused = false; schedule(); } });
 
 function ago(ms) {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
@@ -618,7 +637,7 @@ function renderDrill(view) {
   entry.renderedLimit = entry.limit;
 }
 
-async function loadDrill(view, refresh = false) {
+async function loadDrill(view, refresh = false, force = false) {
   if (!drill.channel || (view === 'realtime' && liveCards())) return;
   const key = drillKey(view);
   const entry = drill.entries.get(key) || { limit: 20 };
@@ -629,7 +648,7 @@ async function loadDrill(view, refresh = false) {
   const path = '/fb/trends/site?view=' + view + '&ch=' + drill.channel + (view === 'realtime' ? '&r=' + drill.range : '');
   renderDrill(view);
   try {
-    entry.data = await tb.api.call(path);
+    entry.data = await sget(path, SHARE_AGE[view], force);
     entry.at = Date.now();
   } catch (error) {
     entry.error = (entry.data ? '更新失敗，顯示上次結果。' : '') + errMsg(error);
@@ -766,12 +785,12 @@ function renderSite() {
   renderDrill(s);
 }
 
-async function readTrend(key) {
+async function readTrend(key, force = false) {
   // 即時：文章排行與總站流量互不相依，同時送出（原本要等總站回來才送第二個，載入多一趟往返）
-  const livePromise = key === 'realtime' ? tb.api.call('/fb/trends/live-articles') : null;
+  const livePromise = key === 'realtime' ? sget('/fb/trends/live-articles', SHARE_AGE.realtime, force) : null;
   livePromise?.catch(() => {});   // 先掛上處理，避免總站失敗提早 return 時變成未處理的拒絕
   try {
-    const d = key === 'fb' ? await tb.api.call('/fb/trends/fb') : await tb.api.call('/fb/trends/site?view=' + key);
+    const d = key === 'fb' ? await sget('/fb/trends/fb', SHARE_AGE.fb, force) : await sget('/fb/trends/site?view=' + key, SHARE_AGE[key], force);
     if (key === 'fb') T.fb = d;
     else {
       if (key === 'realtime') {
@@ -782,7 +801,10 @@ async function readTrend(key) {
       else T.today = d;
       delete T.siteErrors[key];
     }
+    T.fails[key] = 0; delete T.cool[key];
   } catch (e) {
+    T.fails[key] = (T.fails[key] || 0) + 1;
+    if (isRateLimited(e)) T.cool[key] = Date.now() + RATE_COOLDOWN_MS;
     if (key !== 'fb') T.siteErrors[key] = errMsg(e);
     else if (T.on && curKey() === key) {
       $('trFbMsg').textContent = errMsg(e);
@@ -793,13 +815,14 @@ async function readTrend(key) {
   return true;
 }
 
-function load() {
+function load(force = false) {
   const key = curKey();
+  if (force === true) { T.fails[key] = 0; delete T.cool[key]; T.paused = false; }   // 手動重新整理：清掉退避與熔斷，也不用別的分頁的結果
   if (key === 'history') return loadHistory(true);
   if (key === 'duty') return loadDuty().finally(schedule);
   if (T.pending[key]) return T.pending[key];
-  const detail = key !== 'fb' && loadDrill(key, true);
-  T.pending[key] = readTrend(key).then((ok) => {
+  const detail = key !== 'fb' && loadDrill(key, true, force === true);
+  T.pending[key] = readTrend(key, force === true).then((ok) => {
     delete T.pending[key];
     T.loadedAt[key] = Date.now();
     if (!T.on || curKey() !== key) return;
@@ -813,7 +836,9 @@ function load() {
 function schedule() {
   clearTimeout(T.timer); T.timer = 0;
   if (!T.on || !isShown()) return;
+  if (idle.isIdle()) { T.paused = true; $('trAt').textContent = '已暫停自動更新（久未操作），動一下滑鼠或按任意鍵就會繼續'; return; }
   const key = curKey();
+  if ((T.fails[key] || 0) >= BREAKER) return;   // 連續失敗太多次：不再自動重試，等使用者按「重新整理」
   if (key === 'duty') { T.timer = setTimeout(load, POLL_MS.duty); return; }
   if (key === 'history') {
     const query = historyParams();
@@ -834,6 +859,8 @@ function schedule() {
   if (key === 'realtime' && meta?.nextRefreshAt) wait = Math.min(Math.max(dueIn, 5000), POLL_MS.realtime);
   else if (dueIn > wait) wait = dueIn;
   if (meta?.stale || T.siteErrors[key]) wait = Math.max(wait, 30000);
+  if (T.fails[key]) wait = Math.max(wait, backoffMs(T.fails[key]));
+  if (T.cool[key] > Date.now()) wait = Math.max(wait, T.cool[key] - Date.now());
   if (wait <= 0) { load(); return; }
   T.timer = setTimeout(load, wait);
 }
@@ -994,8 +1021,9 @@ export function initTrends({ canPost, admin = false }) {
   $('siteToday').addEventListener('click', onChip);
   $('trReload').addEventListener('click', async () => {
     const b = $('trReload'); fx.busy(b, '讀取中');
-    try { await load(); } finally { fx.idle(b, '重新整理'); }
+    try { await load(true); } finally { fx.idle(b, '重新整理'); }
   });
   onShownChange(schedule);
-  window.tbxTrends = { refresh: load, state: T };
+  window.addEventListener('storage', (e) => { if (e.key === null || e.key === COMPANY_KEY) share.clear(); });   // 登出或換帳號：清掉共用快取
+  window.tbxTrends = { refresh: () => load(true), state: T };   // 對外的 refresh＝手動重新整理（略過分頁共用快取與退避）
 }

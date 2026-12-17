@@ -860,3 +860,32 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('多分頁：同一個瀏覽器同時開三個數據報表分頁，總站即時與文章排行各只打一次後端，三個都顯示資料；手動重新整理不用共用結果', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const hits = { site: 0, live: 0 };
+  const site = siteFixture();
+  const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+  await ctx.route(API_BASE + '/**', async (r) => {
+    const req = r.request(), p = new URL(req.url()).pathname, view = new URL(req.url()).searchParams.get('view');
+    if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    const json = (d) => r.fulfill({ status: 200, headers: CORS, json: { ok: true, data: d } });
+    if (p === '/auth/status') return json({ company: true });
+    if (p === '/fb/pages') return json(PAGES);
+    if (p === '/fb/me') return json({ admin: true, perms: [] });
+    if (p === '/fb/access') return json({ mode: 'admin' });
+    if (p === '/fb/trends/site' && view === 'realtime') { hits.site++; await delay(400); return json(site.realtime); }
+    if (p === '/fb/trends/live-articles') { hits.live++; await delay(400); return json({ at: Date.now(), items: [], pages: PG3 }); }
+    return json({});
+  });
+  const pages = await Promise.all([0, 1, 2].map(() => ctx.newPage()));
+  await Promise.all(pages.map((p) => p.goto(srv.url + 'tools/fbreports/index.html')));
+  await Promise.all(pages.map((p) => p.waitForSelector('#siteRt:not([hidden])', { timeout: 15000 })));
+  assert.equal(hits.site, 1, '三個分頁只有一個去抓總站即時');
+  assert.equal(hits.live, 1, '三個分頁只有一個去抓文章排行');
+  // 手動重新整理＝一定重抓，不用別的分頁剛抓到的
+  await pages[1].click('#trReload');
+  await pages[1].waitForFunction(() => !document.querySelector('#trReload').getAttribute('aria-busy') || document.querySelector('#trReload').getAttribute('aria-busy') === 'false');
+  assert.equal(hits.site, 2);
+  await ctx.close();
+});
