@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預覽：圖片套版新版面＋全站捲動提示（模擬資料）</title>
+<style>
+
+:root {
+  /* 藍白 C：白／淺灰／#155EEF、圓角 控制項 12／卡片 18／選單 14／對話框 20、細線少陰影。只做淺色。
+     間距與字級 Token 依 docs/design/UI_UX_DESIGN_RULES.md（SPACE-01、RESP-01）；新寫的樣式一律用 Token。 */
+  color-scheme: light;
+  --surface: #ffffff;
+  --stage: #f5f7fa;
+  --stage-glow: none;
+  --fill: #eef2f6;
+  --line: #dce2ea;
+  --line-strong: #7d8da3;
+  --text: #182230;
+  --muted: #526175;
+  --btn-text: #182230;
+  --accent: #155eef;
+  --accent-strong: #004eeb;
+  --accent-soft: #eaf1ff;
+  --accent-tint: rgba(21, 94, 239, .06);
+  --placeholder: #637083;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  --shadow-btn: none;
+  --shadow-menu: 0 8px 24px rgba(16, 24, 40, .14), 0 2px 6px rgba(16, 24, 40, .06);
+  --radius-control: 12px;
+  --radius-card: 18px;
+  --radius-menu: 14px;
+  --radius-dialog: 20px;
+  --ok-bg: #ecfdf3; --ok-line: #abefc6; --ok-text: #067647;
+  --warn-bg: #fffaeb; --warn-line: #fedf89; --warn-text: #93370d;
+  --bad-bg: #fef3f2; --bad-line: #fecdca; --bad-text: #b42318;
+  /* 流量來源配色（數據報表圖表與圖例） */
+  --src-fb: #155eef; --src-threads: #101828; --src-ig: #c11574; --src-other: #98a2b3;
+  --src-google: #dc6803; --src-yahoo: #f79009; --src-bing: #fdb022; --src-search-other: #fec84b;
+  --src-line: #079455; --src-line-ent: #73e2a3; --src-direct: #667085;
+  /* 間距（SPACE-01）：群組內用 tight、一般 default、區塊之間 section */
+  --space-micro: 4px;
+  --space-tight: 8px;
+  --space-snug: 12px; /* 例外（AI-01，C2 定案）：卡片／列表內距，8 太擠、16 太鬆 */
+  --space-default: 16px;
+  --space-comfortable: 24px;
+  --space-section: 32px;
+  --space-large-section: 48px;
+  /* 字級 */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 15px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 22px;
+  --danger: #d92d20; --danger-strong: #b42318;
+  --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(--text); background: var(--stage); }
+[hidden] { display: none !important; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* 按鈕 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 44px; min-width: 44px; padding-block: 0; padding-inline: var(--space-default);
+  font: 500 15px/1 var(--font); border-radius: var(--radius-control); border: 1px solid var(--line-strong);
+  cursor: pointer; text-decoration: none;
+  transition: background-color .1s ease, color .1s ease, border-color .1s ease;
+}
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: var(--shadow-btn); }
+.btn-secondary { background: var(--surface); border-color: var(--line-strong); color: var(--btn-text); }
+.btn-sm { height: 36px; padding-inline: 14px; font-size: 14px; }
+/* 按鈕變體（BUTTON-02／03）：圖示那一側內距較小，文字側維持；方向用 logical properties */
+.btn-lead { padding-inline-start: 12px; }
+.btn-trail { padding-inline-end: 12px; }
+.btn-sm.btn-lead { padding-inline-start: 10px; }
+.btn-sm.btn-trail { padding-inline-end: 10px; }
+.btn-icon { padding-inline: 0; width: 44px; }
+.btn-sm.btn-icon { width: 36px; }
+.btn > svg, .btn > .btn-ico { flex: none; inline-size: 1.15em; block-size: 1.15em; }
+.btn-primary:hover { background: var(--accent-strong); }
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+.btn-primary:active { background: var(--accent-strong); }
+.btn-secondary:active { background: var(--accent-soft); }
+.btn:focus-visible, .switch:focus-visible, .pill:focus-visible, .card:focus-visible,
+a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.btn[disabled], .btn[disabled]:hover, .btn[disabled]:active {
+  background: var(--fill); color: #6b7280; border-color: var(--line);
+  cursor: not-allowed; transform: none; box-shadow: none;
+}
+
+/* 開關：二選一，兩側文字 */
+.switch-wrap { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; color: var(--muted); }
+.switch-wrap .is-on { color: var(--accent); font-weight: 500; }
+.switch {
+  width: 48px; height: 28px; padding: 3px; border-radius: 999px; flex: none;
+  background: var(--fill); border: 1px solid var(--line-strong);
+  display: inline-flex; align-items: center; cursor: pointer; position: relative;
+}
+.switch::after {
+  content: ''; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  border: 1px solid var(--line-strong); transition: transform .15s ease;
+}
+.switch[aria-checked='true'] { background: var(--accent); border-color: var(--accent-strong); }
+.switch[aria-checked='true']::after { transform: translateX(20px); border-color: var(--accent-strong); }
+/* 觸控目標 44px：以透明延伸區補足 */
+.switch::before { content: ''; position: absolute; inset: -8px -4px; }
+
+/* 狀態膠囊 */
+.pill {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 29px; padding: 5px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface);
+  font: 500 13px/1.2 var(--font); font-variant-numeric: tabular-nums; color: var(--text);
+}
+button.pill { cursor: pointer; position: relative; }
+button.pill::after { content: ''; position: absolute; inset: -8px 0; }
+.pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.pill-ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-text); }
+.pill-warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
+
+/* 骨架 */
+@keyframes sk-shimmer { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
+.sk {
+  display: inline-block; border-radius: 4px;
+  background: linear-gradient(90deg, var(--fill) 25%, #fff 50%, var(--fill) 75%);
+  background-size: 200% 100%;
+  animation: sk-shimmer 1.5s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; }
+  .btn, .switch::after { transition: none; }
+}
+
+/* 對話框 */
+.dialog {
+  border: 1px solid var(--line); border-radius: var(--radius-dialog); padding: 24px; box-shadow: var(--shadow-menu);
+  width: min(440px, calc(100vw - 32px)); background: var(--surface); color: var(--text);
+}
+.dialog::backdrop { background: rgba(16, 24, 40, .45); }
+.dialog h2 { margin: 0 0 16px; font-size: 18px; font-weight: 700; }
+.dialog .actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 20px; }
+
+/* 卡片 */
+.card {
+  display: flex; flex-direction: column; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius-card); overflow: hidden; box-shadow: var(--shadow);
+  color: var(--text); text-decoration: none; cursor: pointer; text-align: left; padding: 0; font: inherit;
+}
+.card { transition: border-color .15s ease, background-color .15s ease; }
+.card:hover { border-color: var(--accent); background: #fbfcff; }
+@media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+
+/* 欄位：標籤在上 */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+.field input, .field textarea, .field select {
+  font: 400 15px/1.5 var(--font); color: var(--text); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control); padding: 10px 12px; min-height: 44px;
+  min-width: 0; max-width: 100%; /* iPhone 輸入框預設較寬，放在窄欄裡要能縮 */
+}
+.field input::placeholder, .field textarea::placeholder { color: var(--placeholder); }
+/* 手機輸入字至少 16px，避免 iOS 點進去自動放大 */
+@media (max-width: 820px) { .field input, .field textarea, .field select { font-size: 16px; } }
+
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;color:var(--text);background:var(--stage,#F5F7FA);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+[hidden]{display:none!important}
+button{font:inherit;cursor:pointer;border:1px solid var(--line-strong);background:var(--surface,#fff);color:var(--text);border-radius:var(--radius-control,12px);min-height:44px;padding:0 var(--space-default,16px)}
+button.primary{background:var(--accent);border:0;color:#fff}
+button.sm{min-height:36px;padding:0 var(--space-snug)}
+:root{--gap-bottom:0px;--sf-size:40px}
+
+/* ===== 共用：捲動提示（正式版會放 ui/scrollfade.css／.js）===== */
+.sf-wrap{position:relative;min-width:0;min-height:0}
+.sf{overflow:auto;scrollbar-width:none;overscroll-behavior:contain;
+  --sf-t:0px;--sf-b:0px;--sf-l:0px;--sf-r:0px;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--sf-t),#000 calc(100% - var(--sf-b)),transparent 100%),linear-gradient(to right,transparent 0,#000 var(--sf-l),#000 calc(100% - var(--sf-r)),transparent 100%);
+  mask-image:linear-gradient(to bottom,transparent 0,#000 var(--sf-t),#000 calc(100% - var(--sf-b)),transparent 100%),linear-gradient(to right,transparent 0,#000 var(--sf-l),#000 calc(100% - var(--sf-r)),transparent 100%);
+  -webkit-mask-composite:source-in;mask-composite:intersect}
+.sf::-webkit-scrollbar{display:none}
+.sf:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* 沒有更多內容：框底一條中間深、兩端淡出的灰線 */
+.sf-wrap::after{content:"";position:absolute;left:var(--space-comfortable);right:var(--space-comfortable);bottom:0;height:2px;border-radius:2px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,var(--line-strong),transparent);opacity:0;transition:opacity .2s}
+.sf-wrap[data-end]::after{opacity:1}
+@media (prefers-reduced-motion:reduce){.sf-wrap::after{transition:none}}
+
+/* ===== 預覽框架 ===== */
+.pv-top{flex:none;display:flex;gap:var(--space-tight);align-items:center;padding:var(--space-tight) var(--space-default);background:var(--surface,#fff);border-bottom:1px solid var(--line)}
+.pv-top b{margin-right:var(--space-default)}
+.pv-tab[aria-selected="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-strong);font-weight:700}
+.pv-note{margin-left:auto;font-size:var(--fs-xs);color:var(--muted)}
+.pv-banner{flex:none;background:var(--warn-bg);border-bottom:1px solid var(--warn-line);padding:var(--space-tight) var(--space-default);font-size:var(--fs-sm)}
+.pv-body{flex:1;min-height:0;display:flex;flex-direction:column}
+
+/* ===== 分頁 1：新版面 ===== */
+.app-head{flex:none;display:flex;gap:var(--space-comfortable);align-items:center;height:48px;padding:0 var(--space-default);background:var(--surface,#fff);border-bottom:1px solid var(--line);font-size:var(--fs-sm)}
+.app-head .logo{font-weight:700;color:var(--accent)}
+.page{flex:1;min-height:0;display:flex;flex-direction:column;padding:var(--space-snug) var(--space-default) 0}
+.page h1{margin:0 0 var(--space-tight);font-size:var(--fs-lg)}
+.layout{flex:1;min-height:0;display:grid;grid-template-columns:340px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);column-gap:var(--space-default);row-gap:var(--space-snug)}
+/* 左欄：跨兩列，從標題下方一路延伸到視窗底（不再扣掉底部工具列高度） */
+.settings{grid-column:1;grid-row:1/span 2;min-height:0;margin-bottom:var(--gap-bottom);background:var(--surface,#fff);border:1px solid var(--line);border-bottom:0;border-radius:var(--radius-card) var(--radius-card) 0 0;display:flex;flex-direction:column}
+.settings[data-gap]{border-bottom:1px solid var(--line);border-radius:var(--radius-card)}
+.settings .sf-wrap{flex:1}
+.settings .sf{height:100%;padding:var(--space-default) var(--space-default) 96px}   /* 底部留白讓最後一組不被浮動工具列蓋住 */
+.shelf{grid-column:2;grid-row:1;display:flex;align-items:center;gap:var(--space-tight);padding:var(--space-tight);background:var(--surface,#fff);border:1px solid var(--line);border-radius:var(--radius-card)}
+.shelf-nav{flex:0 0 36px;width:36px;min-height:36px;padding:0}
+.shelf .sf-wrap{flex:1}
+.thumbs{display:flex;gap:var(--space-tight);padding:var(--space-micro)}
+.thumb{flex:0 0 auto;width:88px;height:88px;border:2px solid var(--line);border-radius:var(--radius-control);background:var(--fill);position:relative;overflow:hidden;padding:0}
+.thumb.on{border-color:var(--accent)}
+.thumb.add{border-style:dashed;display:grid;place-items:center;font-size:24px;color:var(--muted)}
+.thumb i{position:absolute;left:4px;bottom:4px;font-style:normal;font-size:var(--fs-xs);font-weight:600;line-height:1;padding:3px 6px;border-radius:4px;background:rgba(24,34,48,.82);color:#fff}
+.thumb.on i{background:var(--accent)}
+.thumb .px{position:absolute;inset:0;background:repeating-conic-gradient(#ccc 0 25%,#ddd 0 50%) 50%/16px 16px}
+.stage{grid-column:2;grid-row:2;margin-bottom:88px;min-height:0;display:grid;place-items:center;background:var(--fill);border:1px solid var(--line);border-radius:var(--radius-card);padding:var(--space-default);position:relative}
+.canvas{height:100%;max-height:100%;aspect-ratio:1;max-width:100%;background:repeating-conic-gradient(#ccc 0 25%,#ddd 0 50%) 50%/24px 24px;border-radius:4px;position:relative}
+.canvas span{position:absolute;left:5%;right:5%;bottom:10%;border:1px dashed #fff;border-radius:4px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);font-size:clamp(18px,3.2vw,40px);font-weight:700;text-align:center;padding:6px}
+.dock{position:fixed;left:calc(50% + 170px);bottom:16px;transform:translateX(-50%);display:flex;gap:var(--space-tight);padding:var(--space-snug) 14px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:var(--radius-card);box-shadow:0 4px 16px rgba(16,24,40,.08);z-index:5}
+.field{margin-bottom:var(--space-default)}
+.field label{display:block;font-size:var(--fs-sm);font-weight:700;margin-bottom:6px}
+.field input,.field textarea{width:100%;font:inherit;padding:var(--space-tight) var(--space-snug);border:1px solid var(--line-strong);border-radius:var(--radius-control);background:var(--surface,#fff)}
+.field textarea{height:92px;resize:none}
+.hint{font-size:var(--fs-xs);color:var(--muted);margin-top:6px}
+.seg{display:flex;gap:4px;padding:4px;background:var(--fill);border-radius:var(--radius-card);margin-bottom:var(--space-tight)}
+.seg span{flex:1;text-align:center;padding:var(--space-tight) 0;border-radius:var(--radius-control);font-size:var(--fs-sm);color:var(--muted)}
+.seg span.on{background:#fff;color:var(--accent);font-weight:700;box-shadow:0 0 0 1px var(--line),0 1px 3px rgba(16,24,40,.14)}
+.drop{border:2px dashed var(--line-strong);background:var(--fill);border-radius:var(--radius-control);padding:var(--space-default) var(--space-tight);text-align:center;color:var(--muted);font-size:var(--fs-sm);margin-bottom:var(--space-tight)}
+.group + .group{border-top:1px solid var(--line);padding-top:var(--space-default);margin-top:var(--space-default)}
+#groups > :first-child{margin-top:var(--space-default);border-top:1px solid var(--line);padding-top:var(--space-default)}
+.settings h3{margin:0 0 var(--space-snug);font-size:var(--fs-base);display:flex;justify-content:space-between;align-items:center}
+.x{width:32px;min-height:32px;height:32px;padding:0;border-radius:50%;background:var(--bad-text,#b42318);color:#fff;border:0}
+.ctl{display:flex;gap:var(--space-tight);margin-bottom:var(--space-tight)}
+.ctl b{flex:1;display:grid;place-items:center;border:1px solid var(--line-strong);border-radius:var(--radius-control);min-height:44px}
+.ctl button{width:44px;padding:0}
+.tools{display:flex;gap:var(--space-tight);margin:var(--space-snug) 0 0;flex-wrap:wrap}
+
+/* ===== 分頁 2：捲動提示規格 ===== */
+.spec{flex:1;min-height:0;overflow:auto;padding:var(--space-default) var(--space-comfortable) var(--space-large-section)}
+.spec h2{font-size:var(--fs-lg);margin:var(--space-comfortable) 0 var(--space-tight)}
+.spec h2:first-child{margin-top:0}
+.demo{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:var(--space-default);margin-top:var(--space-snug)}
+.card{background:var(--surface,#fff);border:1px solid var(--line);border-radius:var(--radius-card);padding:var(--space-snug)}
+.card h4{margin:0 0 var(--space-tight);font-size:var(--fs-sm)}
+.card .sf-wrap{border:1px solid var(--line);border-radius:var(--radius-control);background:#fff}
+.card .sf{height:150px;padding:var(--space-snug)}
+.card .sf.h{height:auto;padding:var(--space-tight)}
+.card p{margin:0 0 var(--space-tight);font-size:var(--fs-sm)}
+.row{display:flex;gap:var(--space-tight);padding:var(--space-micro)}
+.chip{flex:none;padding:var(--space-tight) var(--space-snug);border:1px solid var(--line-strong);border-radius:999px;font-size:var(--fs-sm);background:#fff}
+.state{font-size:var(--fs-xs);color:var(--muted);margin-top:var(--space-tight)}
+.spec ul{margin:var(--space-micro) 0 0;padding-inline-start:1.3em;font-size:var(--fs-sm)}
+.spec li{margin:4px 0}
+table{border-collapse:collapse;font-size:var(--fs-sm);margin-top:var(--space-tight);width:100%;background:#fff}
+td,th{border:1px solid var(--line);padding:var(--space-tight) var(--space-snug);text-align:left;vertical-align:top}
+th{background:var(--fill)}
+</style></head>
+<body>
+<div class="pv-top" role="tablist" aria-label="預覽內容">
+  <b>預覽（模擬資料）</b>
+  <button class="pv-tab sm" role="tab" id="t1" aria-selected="true">① 圖片套版新版面</button>
+  <button class="pv-tab sm" role="tab" id="t2" aria-selected="false">② 捲動提示規格與全站範圍</button>
+  <span class="pv-note">按 ① 內的按鈕可增減左欄內容，看「還有內容」與「已到底」兩種狀態</span>
+</div>
+<div class="pv-banner" role="note">這份只是確認畫面與流程用：資料都是假的，沒有接任何功能；確認後才會改正式程式。</div>
+
+<div class="pv-body" id="p1">
+  <div class="app-head"><span class="logo">小編工具箱</span><span>工具首頁</span><span style="color:var(--accent);font-weight:700">做圖</span><span>發文與素材</span></div>
+  <div class="page">
+    <h1>圖片套版</h1>
+    <div class="layout">
+      <section class="settings" id="settings" aria-label="設定">
+        <div class="sf-wrap" id="wrapL"><div class="sf" id="sfL" tabindex="0" role="region" aria-label="設定（可捲動）">
+          <div class="field"><label>文章網址（貼上自動帶入標題與主圖）</label><div style="display:flex;gap:8px"><input placeholder="https://news.tvbs.com.tw/…"><button style="flex:none;white-space:nowrap">帶入</button></div><div class="hint">帶入到目前這一張；已有內容會先問要不要覆蓋。</div></div>
+          <div id="groups"></div>
+          <div class="tools"><button class="sm" style="margin-left:auto;border:0;color:var(--accent)">使用說明</button></div>
+        </div></div>
+      </section>
+      <div class="shelf">
+        <button class="shelf-nav" aria-label="往左看">‹</button>
+        <div class="sf-wrap" id="wrapT"><div class="sf" id="sfT" tabindex="0" role="region" aria-label="本次圖片（可橫向捲動）"><div class="thumbs" id="thumbs"></div></div></div>
+        <button class="shelf-nav" aria-label="往右看">›</button>
+      </div>
+      <div class="stage"><div class="canvas"><span>黑人心梗主因曝！醫示警「1行為」悄悄埋下未爆彈</span></div></div>
+    </div>
+  </div>
+  <div class="dock"><button>全部清除</button><button>全部下載</button><button class="primary">下載這張</button></div>
+  <div style="position:fixed;right:16px;bottom:16px;z-index:6;background:#fff;border:1px solid var(--line);border-radius:var(--radius-card);padding:var(--space-snug);display:grid;gap:var(--space-tight);font-size:var(--fs-sm);box-shadow:0 4px 16px rgba(16,24,40,.08)">
+    <b>預覽控制</b>
+    <div style="display:flex;gap:6px"><button class="sm" id="more">＋圖片組</button><button class="sm" id="less">－圖片組</button></div>
+    <div style="display:flex;gap:6px"><button class="sm" id="moreT">＋縮圖</button><button class="sm" id="lessT">－縮圖</button></div>
+    <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="gap"> 左欄底部留 16px 間距</label>
+  </div>
+</div>
+
+<div class="pv-body spec" id="p2" hidden>
+  <h2>捲軸怎麼改</h2>
+  <ul>
+    <li><b>一律不顯示捲軸</b>（仍可用滾輪、觸控、鍵盤、拖曳捲動）。</li>
+    <li><b>還有內容沒顯示</b>：該方向的邊緣用淡出（內容逐漸變透明）提示，可往那個方向捲。</li>
+    <li><b>已經沒有更多內容</b>（捲到底，或內容本來就放得下）：框底出現一條中間深、兩端淡出的灰線。</li>
+    <li>橫向（縮圖列）左右各自淡出；上下左右都到底才出現底線。</li>
+  </ul>
+  <h2>四種狀態示範（都可以實際捲）</h2>
+  <div class="demo">
+    <div class="card"><h4>A．直向、還有內容（底部淡出）</h4><div class="sf-wrap"><div class="sf" tabindex="0" data-demo="down"></div></div><div class="state">往下捲到底會變成 B</div></div>
+    <div class="card"><h4>B．直向、已到底（框底灰線）</h4><div class="sf-wrap"><div class="sf" tabindex="0" data-demo="end"></div></div><div class="state">已預先捲到底</div></div>
+    <div class="card"><h4>C．橫向、兩側都還有內容（左右淡出）</h4><div class="sf-wrap"><div class="sf h" tabindex="0" data-demo="mid"><div class="row" id="rowC"></div></div></div><div class="state">Shift＋滾輪、觸控或拖曳可橫向捲動</div></div>
+    <div class="card"><h4>D．內容放得下（框底灰線）</h4><div class="sf-wrap"><div class="sf" style="height:auto" tabindex="-1"><p>這裡內容很少，沒有可捲的地方。</p><p>所以直接顯示框底灰線。</p></div></div><div class="state">不可捲時不給 tabindex</div></div>
+  </div>
+  <h2>全站範圍（目前盤點）</h2>
+  <p style="font-size:var(--fs-sm)">CSS 裡有 <b>70 處</b> overflow:auto／scroll 宣告，分布在 20 個檔案（後台、發文、數據報表、做圖共用、外殼面板、外掛側邊欄…）。</p>
+  <table><tr><th>要處理</th><th>不處理（建議保留原樣）</th></tr>
+  <tr><td><ul><li>工具內的設定欄、清單、彈窗內文、縮圖列、表格橫向捲動</li><li>外殼面板、通知清單、下拉選單的長清單</li><li>後台管理頁各列表</li></ul></td>
+  <td><ul><li>整個網頁本身的捲動（window／body）：保留原生捲軸，不然長頁面沒有位置感</li><li>輸入框與 textarea 內部（改不了、也不該改）</li><li>瀏覽器原生下拉選單、日期選擇器</li><li>外掛側邊欄的整頁捲動（同上）</li></ul></td></tr></table>
+  <h2>做法比較</h2>
+  <table><tr><th>方案</th><th>優點</th><th>缺點</th></tr>
+  <tr><td><b>A．共用 ui/scrollfade.css＋.js，逐一把 70 處改成共用 class</b>（建議，分批）</td><td>行為可控，每處都能驗收；先做圖片套版，再依工具分批</td><td>改動點多，要分批驗收</td></tr>
+  <tr><td><b>B．全站自動掃描</b>：載入後找所有 overflow:auto 的元素自動包上提示</td><td>一次全站生效</td><td>多一層 MutationObserver 的效能成本；容易誤傷 textarea、canvas、拖曳元件；偵錯困難</td></tr>
+  <tr><td><b>C．只做 CSS 隱藏捲軸，不做提示</b></td><td>最簡單</td><td>沒提示就看不出還有內容，違反你要的淡出／底線</td></tr></table>
+  <h2>實作前想請你確認</h2>
+  <ul>
+    <li>套版左欄是否<b>貼齊視窗底部</b>（預設，像側欄），還是保留 16px 底距？（① 右側有切換）</li>
+    <li>全站範圍是否同意「網頁本身的捲動、輸入框內部、原生下拉不處理」？</li>
+    <li>做法選 A（分批）嗎？第一批：圖片套版＋做圖共用（<code>ui/imgtool</code>）。</li>
+    <li>手機版（≤820px）維持現在的「編輯／預覽」切換，只套用捲動提示；這份預覽只示範桌面。</li>
+  </ul>
+</div>
+
+<script>
+const $=(id)=>document.getElementById(id);
+/* ===== 共用：捲動提示（正式版 ui/scrollfade.js）===== */
+function sfUpdate(sf){
+  const wrap=sf.parentElement, S=40, e=1;
+  const v=sf.scrollHeight>sf.clientHeight+e, h=sf.scrollWidth>sf.clientWidth+e;
+  const up=v&&sf.scrollTop>e, down=v&&sf.scrollTop+sf.clientHeight<sf.scrollHeight-e;
+  const left=h&&sf.scrollLeft>e, right=h&&sf.scrollLeft+sf.clientWidth<sf.scrollWidth-e;
+  sf.style.setProperty('--sf-t',up?S+'px':'0px');sf.style.setProperty('--sf-b',down?S+'px':'0px');
+  sf.style.setProperty('--sf-l',left?S+'px':'0px');sf.style.setProperty('--sf-r',right?S+'px':'0px');
+  wrap.toggleAttribute('data-end',!(down||right));
+  if(v||h) sf.tabIndex=0; else if(sf.getAttribute('tabindex')==='0') sf.tabIndex=0;
+}
+function sfAttach(sf){
+  sf.addEventListener('scroll',()=>sfUpdate(sf),{passive:true});
+  new ResizeObserver(()=>sfUpdate(sf)).observe(sf);
+  new MutationObserver(()=>sfUpdate(sf)).observe(sf,{childList:true,subtree:true});
+  sfUpdate(sf);
+}
+/* 滑鼠在橫向列上用一般滾輪也能橫向捲（沒有捲軸的補償） */
+function wheelX(sf){sf.addEventListener('wheel',(e)=>{if(sf.scrollWidth>sf.clientWidth&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){sf.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});}
+
+/* ===== 預覽資料 ===== */
+let nG=2,nT=2;
+const group=(i)=>`<div class="group"><h3>圖片 #${i}<button class="x" aria-label="刪除">×</button></h3>
+<div class="seg"><span class="on">圖片背景</span><span>純色背景</span></div><div class="drop">點擊選擇圖片<br>或拖曳／貼上（Ctrl+V）圖片到此處</div>
+<div class="seg"><span class="on">新聞（藍框）</span><span>娛樂（粉框）</span><span>通用框</span></div>
+<div class="field"><label>標題（Enter 換行，最多 4 行）</label><textarea>黑人心梗主因曝！\n醫示警「1行為」\n悄悄埋下未爆彈</textarea></div>
+<div class="field"><label>字級（對照 Canva 字級）</label><div class="ctl"><button>−</button><b>50</b><button>+</button></div><div class="hint">圖片背景固定使用字級 50，無法調整</div></div></div>`;
+function renderG(){$('groups').innerHTML=Array.from({length:nG},(_,i)=>group(i+1)).join('');}
+function renderT(){$('thumbs').innerHTML=Array.from({length:nT},(_,i)=>`<button class="thumb${i===0?' on':''}" aria-label="第 ${i+1} 張"><span class="px"></span><i>#${i+1}</i></button>`).join('')+'<button class="thumb add" aria-label="新增">+</button>';}
+renderG();renderT();
+$('more').onclick=()=>{nG++;renderG();};$('less').onclick=()=>{nG=Math.max(1,nG-1);renderG();};
+$('moreT').onclick=()=>{nT++;renderT();};$('lessT').onclick=()=>{nT=Math.max(1,nT-1);renderT();};
+$('gap').onchange=(e)=>{const s=$('settings');document.documentElement.style.setProperty('--gap-bottom',e.target.checked?'16px':'0px');s.toggleAttribute('data-gap',e.target.checked);};
+sfAttach($('sfL'));sfAttach($('sfT'));wheelX($('sfT'));
+
+/* ===== 分頁 2 示範 ===== */
+const lines=Array.from({length:14},(_,i)=>`<p>第 ${i+1} 行示範文字：這一區可以用滾輪捲動，但看不到捲軸。</p>`).join('');
+document.querySelectorAll('[data-demo]').forEach((el)=>{
+  if(el.dataset.demo==='mid'){ $('rowC').innerHTML=Array.from({length:14},(_,i)=>`<span class="chip">項目 ${i+1}</span>`).join(''); wheelX(el); }
+  else el.innerHTML=lines;
+});
+function tab(n){ $('p1').hidden=n!==1; $('p2').hidden=n!==2; $('t1').setAttribute('aria-selected',n===1); $('t2').setAttribute('aria-selected',n===2);
+  if(n===2){ document.querySelectorAll('#p2 .sf').forEach((el)=>{ if(!el.dataset.sfOn){el.dataset.sfOn=1;sfAttach(el);} });
+    const b=document.querySelector('[data-demo="end"]'); b.scrollTop=b.scrollHeight; const m=document.querySelector('[data-demo="mid"]'); m.scrollLeft=120; sfUpdate(b); sfUpdate(m);} }
+$('t1').onclick=()=>tab(1);$('t2').onclick=()=>tab(2);
+</script></body></html>
