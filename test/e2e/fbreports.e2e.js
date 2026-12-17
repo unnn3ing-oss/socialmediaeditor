@@ -825,6 +825,8 @@ test('即時文章：社群管道膠囊只看單一粉專，文章卡展開該�
     st.live = { at, items, pages: PG3 };
   } });
   await page.waitForSelector('#rtTop .al-card');
+  const lay = await page.evaluate(() => { const d = document.getElementById('siteRt').getBoundingClientRect(), b = document.querySelector('#siteRt > .box').getBoundingClientRect(); return { dl: d.left, dr: d.right, bl: b.left, br: b.right }; });
+  assert.ok(lay.bl - lay.dl < 2 && lay.dr - lay.br < 2, `即時頁內容撐滿，不留空的左欄：${JSON.stringify(lay)}`);
   assert.equal(await page.locator('#rtChips .al-chip').count(), 0, '全站時不顯示膠囊');
   await page.locator('#rtSrc [data-channel="social"]').click();
   assert.deepEqual(await page.locator('#rtChips .al-chip').evaluateAll((els) => els.map((e) => e.dataset.chip)), ['', '111', '222', 'threads', 'ig'], '全部社群＋粉專（依估計 PV）＋Threads、IG');
