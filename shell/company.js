@@ -201,7 +201,7 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
   function done(data) {
     storage.setItem(COMPANY_KEY, JSON.stringify({ token: data.token, exp: data.exp, ...(data.staff ? { staff: data.staff } : {}) }));
     setId(data.staff ? data.staff.id : staffId);
-    unlocked(data.exp, data.staff || null, !!data.manage);
+    unlocked(data.exp, data.staff || null, !!data.manage, false, data.hide || []);
     dlg.close();
   }
 
@@ -329,7 +329,7 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
     try {
       const data = await api.call('/staff/me/password', { method: 'POST', body: { password: cOld.input.value, newPassword: cNew.input.value } });
       storage.setItem(COMPANY_KEY, JSON.stringify({ token: data.token, exp: data.exp, ...(data.staff ? { staff: data.staff } : {}) }));
-      unlocked(data.exp, data.staff || null, !!data.manage);
+      unlocked(data.exp, data.staff || null, !!data.manage, false, data.hide || []);
       cp.close();
       showToast('密碼已變更，其他裝置已登出');
     } catch (ex) {
@@ -497,9 +497,9 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
 
   // staff：員工資料 { id, name, group, level }；admin：舊版首頁管理員憑證（已不再發出，到期前仍可用）
   let notesLoaded = false;
-  function unlocked(exp, staff = null, mg = false, admin = false) {
+  function unlocked(exp, staff = null, mg = false, admin = false, hide = []) {
     if (!notesLoaded && staff && staff.id) { notesLoaded = true; setTimeout(loadNotes, 0); }
-    internal.setCompany({ unlocked: true, exp, admin: Boolean(admin || (staff && staff.level === 'sys')), staff: staff || null });
+    internal.setCompany({ unlocked: true, exp, admin: Boolean(admin || (staff && staff.level === 'sys')), staff: staff || null, hide: Array.isArray(hide) ? hide : [] });
     manage = mg;
     shell.setStatus('company', { state: 'hidden', text: '' });
     renderButton();
@@ -510,7 +510,7 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
   function locked() {
     notesLoaded = false;
     noticeBox.clear();
-    internal.setCompany({ unlocked: false, exp: null, admin: false, staff: null });
+    internal.setCompany({ unlocked: false, exp: null, admin: false, staff: null, hide: [] });
     manage = false;
     shell.setStatus('company', { state: 'hidden', text: '' });
     closePop(false);
@@ -550,7 +550,7 @@ export function initCompany({ shell, button, storage = window.localStorage, api 
       if (current.exp * 1000 <= Date.now()) { expire(); return; }
       const staff = data.staff || null;
       if (staff) { try { storage.setItem(COMPANY_KEY, JSON.stringify({ ...current, staff })); } catch { /* 靜默 */ } }
-      unlocked(current.exp, staff, !!data.manage, !!data.admin);
+      unlocked(current.exp, staff, !!data.manage, !!data.admin, data.hide || []);
       if (!account && dlg.open) dlg.close();
     } catch (e) {
       if (readCompany(storage, checkedAt)?.token !== cred.token) return;

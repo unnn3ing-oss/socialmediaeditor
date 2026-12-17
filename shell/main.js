@@ -1,5 +1,6 @@
 // 外殼進入點：載入工具目錄，串起版面狀態機、櫥窗、工具列、窗格與拖曳。
 import * as L from './layout.js';
+import { toolShown } from './visible.js';
 import { renderSkeleton, renderShowcase } from './showcase.js';
 import { createToolbar } from './toolbar.js';
 import { createPanes } from './panes.js';
@@ -21,7 +22,7 @@ let loaded = false;
 const statuses = new Map();
 const statusSubs = new Set();
 // ---- 公司模式資料（Task 10 的 company.js 會更新） ----
-let companyState = { unlocked: false, exp: null, admin: false, staff: null };
+let companyState = { unlocked: false, exp: null, admin: false, staff: null, hide: [] };
 const companySubs = new Set();
 
 // 安裝教學（程式與樣式約 74KB）按了才載入，首頁不先下載。
@@ -47,7 +48,7 @@ let guestHide = new Set();
 let authPending = true;
 const hasCred = () => { try { return Boolean(readCompany(window.localStorage)); } catch { return false; } };
 const guestHidden = (id) => guestHide.has(id) && !companyState.unlocked && !authPending;
-const shownTools = () => catalog.filter((t) => (t.tier === 'public' || companyState.unlocked) && !guestHidden(t.id));
+const shownTools = () => catalog.filter((t) => toolShown(t, { unlocked: companyState.unlocked, hide: companyState.hide, guestHide, authPending }));
 // 直接開被隱藏的工具網址（沒登入）：照開該工具頁面，並跳出登入框
 function promptIfHidden() {
   if (!loaded || state.view !== 'work' || !guestHidden(state.tool)) return;
