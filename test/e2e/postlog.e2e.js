@@ -38,19 +38,33 @@ function frozen() {
 }
 
 // st.reply(body) → { status, json } ；st.hold 為 Promise 時先等
-async function open({ company = true, viewport, reply } = {}) {
-  const st = { calls: [], reply: reply || (() => ({ json: { rows: ROWS, truncated: false } })), hold: null };
+async function open({ company = true, viewport, reply, cfg } = {}) {
+  const st = { calls: [], posts: [], gets: 0, cfg: cfg || { posters: {}, pages: {}, canEdit: false }, cfgFail: false, postReply: null, reply: reply || (() => ({ json: { rows: ROWS, truncated: false } })), hold: null };
   const { page, frame } = await openTool(frozen(), srv.url, 'postlog', {
     company, staff: 'X1', viewport,
     api: (route) => {
       const req = route.request();
+      if (req.method() === 'OPTIONS' && /\/fb\/postlog\/(search|config)/.test(req.url())) { route.fulfill({ status: 204, headers: CORS }); return true; }
+      if (req.url().includes('/fb/postlog/config')) {
+        const send = (status, json) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(json) });
+        if (req.method() === 'GET') {
+          st.gets++;
+          if (st.cfgFail) send(500, { ok: false, code: 'http_500', error: 'x' }); else send(200, { ok: true, data: st.cfg });
+        } else {
+          const b = JSON.parse(req.postData() || '{}');
+          st.posts.push(b);
+          const r = st.postReply ? st.postReply(b) : null;
+          if (r) send(r.status, r.json);
+          else { st.cfg = { ...st.cfg, posters: b.posters, pages: b.pages }; send(200, { ok: true, data: st.cfg }); }
+        }
+        return true;
+      }
       if (!req.url().includes('/fb/postlog/search')) return false;
-      if (req.method() === 'OPTIONS') { route.fulfill({ status: 204, headers: CORS }); return true; }
       const body = JSON.parse(req.postData() || '{}');
       st.calls.push(body);
       (async () => {
         if (st.hold) await st.hold;
-        const r = st.reply(body);
+        const r = st.reply(body, st);
         await route.fulfill({ status: r.status || 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(r.status >= 400 ? r.json : { ok: true, data: r.json }) });
       })();
       return true;
@@ -193,5 +207,161 @@ test('390 寬沒有橫向溢位，時間與 RD 位置都顯示', async () => {
   assert.equal(await frame.locator('.c-t').first().isVisible(), true);
   assert.equal(await frame.locator('.c-rd').first().isVisible(), true);
   assert.match(await frame.locator('.c-rd').first().innerText(), /RD/);
+  await page.close();
+});
+
+// ---- 設定頁籤 ----
+const CFG = { posters: { ab12345: '陳大文' }, pages: { 主粉: '新聞' }, canEdit: true, staff: { 10823: '王小明', 10977: '林佳穎' } };
+// 回應依目前設定換顯示名，模擬後端 shapeRows
+const shaped = (b, st) => ({ json: { rows: ROWS.map((r) => ({ ...r, pageName: st.cfg.pages[r.page] || r.page, byName: st.cfg.posters[r.by] || r.by })), truncated: false } });
+async function openSet(o = {}) {
+  const cfg = JSON.parse(JSON.stringify(o.cfg || CFG));
+  const r = await open({ ...o, cfg, reply: shaped });
+  await r.frame.waitForSelector('.art');
+  return r;
+}
+const gotoSet = async (frame) => { await frame.click('#tabS'); await frame.waitForSelector('#paneS:not([hidden])'); };
+
+test('canEdit:false 沒有設定頁籤，查詢照常', async () => {
+  const { page, frame } = await open();
+  await frame.waitForSelector('.art');
+  assert.equal(await frame.locator('#tabS').isVisible(), false);
+  assert.equal(await frame.locator('#tabQ').isVisible(), false);
+  assert.equal(await frame.locator('#paneQ').isVisible(), true);
+  await page.close();
+});
+
+test('設定讀取失敗：不影響查詢頁、沒有設定頁籤', async () => {
+  const r = await open({ cfg: CFG, reply: shaped });
+  r.st.cfgFail = true;
+  await r.page.reload();
+  const f = await (await r.page.waitForSelector('iframe[name=tool]')).contentFrame();
+  await f.waitForSelector('.art');
+  await sleep(300);
+  assert.ok(r.st.gets >= 2);
+  assert.equal(await f.locator('#tabS').isVisible(), false);
+  await r.page.close();
+});
+
+test('canEdit:true 顯示頁籤；設定頁列出別名、粉專對照與唯讀授權名單', async () => {
+  const { page, frame } = await openSet();
+  await frame.waitForSelector('#tabS', { state: 'visible' });
+  assert.equal(await frame.locator('#paneS').isVisible(), false);
+  await gotoSet(frame);
+  assert.equal(await frame.locator('#paneQ').isVisible(), false);
+  assert.equal(await frame.getAttribute('#tabS', 'aria-selected'), 'true');
+  assert.match(await frame.locator('#tblBy').innerText(), /ab12345\s+陳大文/);
+  assert.match(await frame.locator('#tblPg').innerText(), /主粉\s+新聞/);
+  const ro = frame.locator('#tblBy tr.ro');
+  assert.equal(await ro.count(), 2);
+  assert.match(await ro.first().innerText(), /10823.*王小明（授權名單）/);
+  assert.equal(await ro.first().locator('button').count(), 0);
+  await page.close();
+});
+
+test('新增與移除發文者對照：POST 完整 {posters,pages}，並更新已顯示的名稱', async () => {
+  const { page, frame, st } = await openSet();
+  await gotoSet(frame);
+  await frame.fill('#addCode', 'cd999'); await frame.fill('#addName', '小華');
+  await frame.click('#addBy');
+  await frame.waitForFunction(() => /cd999/.test(document.getElementById('tblBy').innerText));
+  assert.deepEqual(st.posts[0], { posters: { ab12345: '陳大文', cd999: '小華' }, pages: { 主粉: '新聞' } });
+  assert.equal(await frame.inputValue('#addCode'), '');
+  await frame.locator('#tblBy button[data-by="ab12345"]').click();
+  await frame.waitForFunction(() => !/ab12345/.test(document.getElementById('tblBy').innerText));
+  assert.deepEqual(st.posts[1], { posters: { cd999: '小華' }, pages: { 主粉: '新聞' } });
+  // 切回查詢：結果的發文者顯示名已重查更新（陳大文 → 原值 ab12345）
+  await frame.click('#tabQ');
+  await frame.waitForFunction(() => !/陳大文/.test(document.getElementById('out').innerText));
+  assert.match(await frame.locator('#out').innerText(), /ab12345/);
+  await page.close();
+});
+
+test('新增與移除粉專對照：POST 完整 {posters,pages}，顯示名即時更新', async () => {
+  const { page, frame, st } = await openSet();
+  await gotoSet(frame);
+  await frame.fill('#addFrom', '國際＋'); await frame.fill('#addTo', '國際');
+  await frame.click('#addPg');
+  await frame.waitForFunction(() => /國際＋/.test(document.getElementById('tblPg').innerText));
+  assert.deepEqual(st.posts[0], { posters: { ab12345: '陳大文' }, pages: { 主粉: '新聞', '國際＋': '國際' } });
+  await frame.click('#tabQ');
+  await frame.waitForFunction(() => /國際/.test(document.getElementById('out').innerText) && !/國際＋/.test(document.getElementById('out').innerText.split('試算表')[0]));
+  await gotoSet(frame);
+  await frame.locator('#tblPg button[data-pg="主粉"]').click();
+  await frame.waitForFunction(() => !/主粉/.test(document.getElementById('tblPg').innerText));
+  assert.deepEqual(st.posts[1], { posters: { ab12345: '陳大文' }, pages: { '國際＋': '國際' } });
+  await page.close();
+});
+
+test('空白欄位不送出並提示', async () => {
+  const { page, frame, st } = await openSet();
+  await gotoSet(frame);
+  await frame.fill('#addCode', 'zz1');
+  await frame.click('#addBy');
+  assert.match(await frame.locator('#toast').innerText(), /代碼與名稱都要填/);
+  await frame.fill('#addFrom', 'x');
+  await frame.click('#addPg');
+  assert.match(await frame.locator('#toast').innerText(), /兩邊都要填/);
+  await sleep(150);
+  assert.equal(st.posts.length, 0);
+  await page.close();
+});
+
+test('儲存失敗：顯示後端訊息、本地表格還原', async () => {
+  const { page, frame, st } = await openSet();
+  st.postReply = () => ({ status: 400, json: { ok: false, code: 'bad_request', error: '代碼格式不對' } });
+  await gotoSet(frame);
+  await frame.fill('#addCode', 'cd999'); await frame.fill('#addName', '小華');
+  await frame.click('#addBy');
+  await frame.waitForFunction(() => /代碼格式不對/.test(document.getElementById('toast').innerText));
+  assert.doesNotMatch(await frame.locator('#tblBy').innerText(), /cd999/);
+  assert.equal(await frame.inputValue('#addCode'), 'cd999');   // 保留輸入方便修正
+  await frame.locator('#tblBy button[data-by="ab12345"]').click();
+  await frame.waitForFunction(() => /代碼格式不對/.test(document.getElementById('toast').innerText));
+  assert.match(await frame.locator('#tblBy').innerText(), /ab12345/);
+  await page.close();
+});
+
+test('切換頁籤保留搜尋條件與結果（不重建、不重查）', async () => {
+  const { page, frame, st } = await openSet();
+  await frame.fill('#kw', '寒流');
+  const n = st.calls.length;
+  await gotoSet(frame);
+  await frame.click('#tabQ');
+  assert.equal(await frame.inputValue('#kw'), '寒流');
+  assert.equal(await frame.locator('.art').count(), 2);
+  await sleep(150);
+  assert.equal(st.calls.length, n);
+  await page.close();
+});
+
+test('清除（全空）不送請求、提示請先選擇日期，aria-busy 不殘留', async () => {
+  const { page, frame, st } = await open();
+  await frame.waitForSelector('.art');
+  let release; st.hold = new Promise((r) => { release = r; });
+  await frame.click('#prevHour');
+  await frame.waitForSelector('#out[aria-busy=true]');
+  const n = st.calls.length;
+  await frame.click('#reset');
+  assert.match(await frame.locator('#sum').innerText(), /請先選擇日期/);
+  assert.equal(await frame.locator('#out').getAttribute('aria-busy'), null);
+  await sleep(100);
+  assert.equal(st.calls.length, n);
+  release();
+  await sleep(200);
+  assert.match(await frame.locator('#sum').innerText(), /請先選擇日期/);
+  await page.close();
+});
+
+test('網路失敗（沒有錯誤碼）顯示中文提示而不是原始訊息', async () => {
+  const { page, frame } = await open();
+  await frame.waitForSelector('.art');
+  await page.unroute('https://toolbox-api.19jpz-3.workers.dev/**');
+  await page.route('https://toolbox-api.19jpz-3.workers.dev/**', (route) => route.abort('failed'));
+  await frame.click('#f button[type=submit]');
+  await frame.waitForSelector('#retry');
+  const t = await frame.locator('#out .state.bad').innerText();
+  assert.match(t, /連不上伺服器/);
+  assert.doesNotMatch(t, /Failed to fetch/);
   await page.close();
 });

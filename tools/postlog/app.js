@@ -2,6 +2,7 @@
 //   POST /fb/postlog/search；請求序號 seq：換條件後舊回應一律丟掉；狀態只在記憶體
 //   所有伺服器文字一律 textContent；貼文連結一律經 safePostUrl
 import { tb } from '../../sdk/toolbox.js';
+import { initSettings } from './settings.js';
 import { prevHourRange, groupRows, fmtTime, rangeLabel, safePostUrl } from './calc.js';
 
 tb.init('postlog');
@@ -12,6 +13,7 @@ const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls)
 const FIELDS = { d1: 'dayFrom', d2: 'dayTo', t1: 'timeFrom', t2: 'timeTo', by: 'poster', aid: 'articleId', url: 'url', kw: 'kw' };
 const BLOCKED = new Set(['fb_no_perm', 'postlog_closed', 'postlog_off']);
 let seq = 0;
+let lastQ = null;   // 最近一次送出的條件；設定儲存後用它重查
 
 const defaultRange = () => prevHourRange(Date.now());
 function fillDefault() {
@@ -118,19 +120,21 @@ function renderError(e) {
   $('sum').replaceChildren();
   const s = el('div', 'state bad'); s.setAttribute('role', 'alert');
   s.appendChild(el('h3', null, '讀不到發文紀錄'));
-  s.appendChild(document.createTextNode((e && e.message) || '發文紀錄暫時讀取失敗，請稍後再試。')); s.appendChild(el('br'));
+  // 沒有錯誤碼＝連線層錯誤（瀏覽器的 Failed to fetch 之類），不顯示原始英文訊息
+  s.appendChild(document.createTextNode(e && e.code && e.message ? e.message : '連不上伺服器，請稍後再試')); s.appendChild(el('br'));
   const b = el('button', 'btn btn-secondary btn-sm', '重試'); b.type = 'button'; b.id = 'retry'; b.onclick = () => run();
   s.appendChild(b);
   out.replaceChildren(s);
 }
 
-async function run() {
+async function run(retry) {
   const my = ++seq;
-  const q = criteria();
-  if (!q.dayFrom) { $('out').replaceChildren(); $('sum').replaceChildren(el('span', 'chip warn', '請先選擇日期')); return; }
+  const q = retry || criteria();
+  if (!q.dayFrom) { $('out').removeAttribute('aria-busy'); $('out').replaceChildren(); $('sum').replaceChildren(el('span', 'chip warn', '請先選擇日期')); return; }
+  lastQ = q;
   skeleton();
   try {
-    const res = await tb.api.call('/fb/postlog/search', { method: 'POST', body: q });
+    const res = await tb.api.call('/fb/postlog/search', { method: 'POST', body: retry ? { ...q, fresh: true } : q });
     if (my !== seq) return;
     renderResult(q, res || {});
   } catch (e) {
@@ -150,3 +154,7 @@ $('prevHour').onclick = () => { fillDefault(); run(); };
 fillDefault();
 $('slotChip').textContent = '開啟時範圍：' + rangeLabel(defaultRange());
 run();
+
+// 設定頁籤：有改設定權限才出現；讀不到設定不影響查詢。
+//   儲存成功後以「最近一次條件＋fresh」重查，卡片上的粉專／發文者顯示名即時更新（比逐張改字簡單）
+initSettings({ api: tb.api, onChange: () => { if (lastQ) run(lastQ); } });

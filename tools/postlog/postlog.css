@@ -10,7 +10,30 @@
 .form .actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-tight); align-items: center; }
 .field { font-size: var(--fs-base); min-width: 0; }
 .field input { min-width: 0; max-width: 100%; }
-@media (max-width: 820px) { .field input { font-size: 16px; } }
+/* 設定頁籤（抄自預覽） */
+.tabs { display: inline-flex; background: var(--fill); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 3px; margin-inline-start: auto; }
+.tabs[hidden] { display: none; }
+.tabs button { height: 36px; padding-inline: var(--space-default); border: 0; background: transparent; border-radius: 9px; font: 500 var(--fs-base)/1 var(--font); color: var(--muted); cursor: pointer; }
+.tabs button[aria-selected='true'] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+.set { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-default); }
+.set h2 { margin: 0 0 var(--space-tight); font-size: var(--fs-lg); }
+.set p { margin: 0 0 var(--space-snug); }
+.set-foot { margin-top: var(--space-snug); }
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-base); }
+.tbl th { text-align: left; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; padding: var(--space-tight); border-bottom: 1px solid var(--line); }
+.tbl td { padding: var(--space-tight); border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
+.tbl .ro { color: var(--muted); }
+.add { display: flex; gap: var(--space-tight); margin-top: var(--space-snug); flex-wrap: wrap; }
+.add input { flex: 1 1 120px; min-height: 36px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 4px 10px; font: inherit; min-width: 0; }
+.note { background: var(--accent-soft); border-radius: var(--radius-control); padding: var(--space-snug); font-size: var(--fs-sm); color: var(--text); margin-bottom: var(--space-snug); }
+.note b { margin-inline-end: var(--space-micro); }
+.toast { position: fixed; inset-inline: 0; bottom: var(--space-default); margin-inline: auto; width: max-content; max-width: calc(100vw - 32px); background: #101828; color: #fff; padding: var(--space-tight) var(--space-default); border-radius: var(--radius-control); font-size: var(--fs-sm); z-index: 30; }
+.toast[hidden] { display: none; }
+
+@media (max-width: 820px) {
+  .set { grid-template-columns: 1fr; }
+  .tabs { margin-inline-start: 0; }
+  .add input { font-size: 16px; } .field input { font-size: 16px; } }
 .hint { color: var(--muted); font-size: var(--fs-sm); }
 
 .sum { display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-default); align-items: center; margin: var(--space-default) 0 var(--space-snug); }
