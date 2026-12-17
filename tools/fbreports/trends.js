@@ -12,7 +12,7 @@ import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps, chi
 import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderContent, initContent } from './analytics-content.js';
 import { initDuty, setDutyActive, loadDuty } from './duty.js';
-import { baseline, briefData, cuesHtml } from './analytics-brief.js';
+import { baseline, cuesHtml } from './analytics-brief.js';
 import { isShown, onShownChange } from '../../ui/paneactive.js';
 import { createTabShare, tokenScope } from '../../ui/tabshare.js';
 import { createIdle, backoffMs, isRateLimited, BREAKER, RATE_COOLDOWN_MS } from '../../ui/pollguard.js';
@@ -428,10 +428,6 @@ function renderRt() {
   const selection = drill.channel || $('analyticsSource').value;
   const share = sourceShare(d.groups, selection);
   const selected = selection !== 'all';
-  const b = briefData(d, analytics.live?.items);
-  const side = cuesHtml(b, { canPost: T.canPost });
-  if (side !== T.side) { $('rtSide').innerHTML = side; T.side = side; }
-  $('rtSide').hidden = !side;
   const estimate = (n) => n == null || share == null ? null : Math.round(n * share);
   T.rtPlotData = selected ? { ...d, base: null, series: s.map((x) => ({ ...x, views: estimate(x.views), users: null, base: null })) } : d;
   $('rtPv').textContent = selected && estimate(k.pv) != null ? '約 ' + num(estimate(k.pv)) : num(estimate(k.pv));
@@ -1045,7 +1041,6 @@ export function initTrends({ canPost, admin = false }) {
   $('analyticsCustom').addEventListener('input', () => $('analyticsEnd').setCustomValidity(''));
   $('rtSearch').addEventListener('input', renderRtTop);
   $('rtSort').addEventListener('change', renderRtTop);
-  $('rtSide').addEventListener('click', onBrief);
   $('rtTop').addEventListener('click', onBrief);   // 文章卡的「立即發文」
   $('rtTop').addEventListener('click', onPosts);   // 粉專膠囊展開／收合貼文
   $('rtChips').addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (b) chooseChip(b.dataset.chip); });

@@ -191,7 +191,7 @@
 .al-post .l { min-width:0; }
 .al-post .t { display:flex; gap:var(--space-tight); align-items:center; flex-wrap:wrap; font-size:var(--fs-xs); color:var(--muted); }
 .al-post .t .kind { background:var(--accent-soft); color:var(--accent-strong); font-weight:700; padding:var(--space-micro) var(--space-tight); border-radius:6px; }
-.al-post p { margin:var(--space-micro) 0 0; font-size:var(--fs-sm); overflow-wrap:anywhere; }
+.al-post p { margin:var(--space-micro) 0 0; font-size:var(--fs-sm); overflow-wrap:anywhere; white-space:pre-line; }   /* 保留貼文原本的換行 */
 .al-post .m { display:flex; gap:var(--space-tight); align-items:center; flex-wrap:wrap; justify-content:flex-end; font-size:var(--fs-xs); }
 .al-pill { display:inline-block; padding:var(--space-micro) var(--space-tight); border-radius:999px; background:var(--accent-soft); color:var(--accent-strong); font-weight:700; font-variant-numeric:tabular-nums; }
 .al-pill.up { background:var(--bad-bg); color:var(--bad-text); }   /* 台股習慣：升＝紅，同 .p-pos */

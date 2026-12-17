@@ -87,3 +87,20 @@ test('已發但 GA4 還沒有導流的粉專也出膠囊（標「已發」），
   assert.match(html, /少康 <b>已發<\/b>/);
   assert.doesNotMatch(html, /<script>/);
 });
+
+test('貼文展開優先顯示完整內文（保留換行），沒有才退回標題', () => {
+  const o = item('6', { pages: [{ name: '新聞', page: '111', share: 0.2 }], posts: { 111: [{ ...post, title: '新／', text: '新／\n新竹男遭槍殺棄屍海邊' }] } });
+  const open = new Map([['6|111', true]]);
+  const html = liveRanking([o], { source: 'all', sort: 'speed', query: '', pages: live.pages, open });
+  assert.match(html, /<p>新／\n新竹男遭槍殺棄屍海邊<\/p>/);
+  const old = item('7', { pages: [{ name: '新聞', page: '111', share: 0.2 }], posts: { 111: [{ ...post, title: '舊快照標題' }] } });
+  assert.match(liveRanking([old], { source: 'all', sort: 'speed', query: '', pages: live.pages, open: new Map([['7|111', true]]) }), /<p>舊快照標題<\/p>/);
+});
+
+test('RD 排的時間已過仍沒偵測到貼文：不寫「排程待發」，改標時間已過；時間還沒到才是待發', () => {
+  const o = (t) => item('8', { pages: [{ name: '少康', page: '222', share: 0.1 }], planned: [{ id: '222', t }] });
+  const run = (t) => liveRanking([o(t)], { source: 'all', sort: 'speed', query: '', pages: live.pages, open: new Map([['8|222', true]]) });
+  assert.match(run('00:01'), /時間已過・未偵測到/);
+  assert.doesNotMatch(run('00:01'), /排程待發/);
+  assert.match(run('23:59'), /排程待發/);
+});

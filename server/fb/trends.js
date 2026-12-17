@@ -343,7 +343,7 @@ function snapshotArticles(pages, snaps, now) {
     if (!article.pic && post.pic) article.pic = post.pic;
     if (!article.posts.has(page.id)) article.posts.set(page.id, []);
     article.posts.get(page.id).push({
-      id: post.id, title: post.title, views: post.views, type: post.type || '', created: post.created,
+      id: post.id, title: post.title, text: post.text || '', views: post.views, type: post.type || '', created: post.created,
       eng: post.eng ?? null, comments: post.ccount ?? null, speed: post.speed ?? null,
       href: /^\d+_\d+$/.test(post.id) ? 'https://www.facebook.com/' + post.id.replace('_', '/posts/') : ''
     });

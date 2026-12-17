@@ -452,15 +452,8 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.match(await page.locator('#rtState .st-p').getAttribute('title'), /2,704 PV／分/);
   // 現在狀態快報暫時移除；上一分鐘改成浮在圖左側的懸浮卡
   assert.equal(await page.locator('#rtHero').isVisible(), true);
-  assert.match(await page.locator('#rtSide .sb-cue.t-warn').innerText(), /低於常態.*−15%.*主力 社群 69%/s);
-  // 寬螢幕三分割：建議先看在左側 1／3，主內容在右側
-  const side = await page.locator('#rtSide').boundingBox(), main = await page.locator('#rtOverview').boundingBox();
-  assert.ok(side.x + side.width <= main.x, '側欄在主內容左邊');
-  assert.ok(side.width < main.width, '側欄比主內容窄');
+  assert.equal(await page.locator('#rtSide').count(), 0, '即時頁已移除左側「建議先看」');
   assert.match(await page.textContent('#rtSrc .c-all'), /2,299.*近 30 分鐘/s);
-  await page.locator('#rtSide [data-brief-tab="fb"]').click();
-  assert.equal(await page.locator('#tv-fb').getAttribute('aria-selected'), 'true');
-  await page.click('#tv-site');
   assert.equal(await page.locator('#rtSrc .c-social svg').count(), 0, '估算來源不顯示微型圖');
   assert.equal(await page.locator('#rtGraph .st-base-line').count(), 1);
   assert.equal(await page.locator('#rtBars .st-pv-bar:not(.is-zero)').count(), 29, '未回傳的分鐘不畫柱');
@@ -756,10 +749,6 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   if (SHOT) await page.locator('#rtTop .al-card').first().screenshot({ path: path.join(SHOT, 'rt-card-todo.png') });
   assert.match(await page.locator('#rtTop').innerText(), /升溫 \+110%/);
   assert.equal(await page.locator('#rtTop a').getAttribute('href'), article.href);
-  assert.match(await page.locator('#rtSide .sb-cue.t-hot').innerText(), /升溫.*\+110%.*台北耶誕季開跑.*42 PV／分・第 1 名/s);
-  assert.equal(await page.locator('#rtSide [data-brief-sync]').first().innerText(), '立即發文（1）');
-  await page.locator('#rtSide [data-brief-goto="4046330"]').click();
-  await page.waitForSelector('#rtTop li[data-id="4046330"].is-flash');
   // 來源卡切到社群：同樣是文章卡＋右側趨勢指標（依來源占比推估），不另開明細
   await page.locator('#rtSrc [data-channel="social"]').click();
   assert.equal(await page.locator('#rtRankH').innerText(), '社群帶來的即時文章（推估）');
@@ -800,7 +789,7 @@ test('分析分頁：即時文章卡、近 8 小時與 Facebook 平台排行沿�
   await page.selectOption('#siteTabs', 'realtime');
   await page.evaluate(() => { sessionStorage.removeItem('tbx.fbpost.sync'); });
   await page.route('**/tools/fbpost/index.html', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>排程發布</title>' }));
-  await page.locator('#rtSide [data-brief-sync]').first().click();
+  await page.locator('#rtTop [data-brief-sync]').first().click();
   await page.waitForURL(/\/tools\/fbpost\/index\.html/, { waitUntil: 'commit' });
   const handoff = JSON.parse(await page.evaluate(() => sessionStorage.getItem('tbx.fbpost.sync')));
   assert.equal(handoff.url, article.href);

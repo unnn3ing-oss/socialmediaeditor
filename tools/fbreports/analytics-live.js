@@ -96,11 +96,16 @@ function postsPanel(item, page, pageName) {
   const rows = posts.map((post) => {
     const href = url(post.href);
     return `<div class="al-post"><div class="l"><div class="t"><span class="kind">${esc(TYPE_NAME[post.type] || '貼文')}</span><span>${post.created ? at(post.created) : ''}</span></div>`
-      + `<p>${esc(post.title || '（沒有文字）')}</p></div><div class="m"><span class="al-pill">瀏覽 ${num(post.views)}</span>`
+      + `<p>${esc(post.text || post.title || '（沒有文字）')}</p></div><div class="m"><span class="al-pill">瀏覽 ${num(post.views)}</span>`
       + `${post.speed != null && post.speed > 0 ? `<span class="al-pill up">${num(post.speed)}／分</span>` : ''}`
       + `${post.comments != null ? `<span>留言 ${num(post.comments)}</span>` : ''}`
       + `${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">查看貼文${EXT}</a>` : ''}</div></div>`;
-  }).join('') + plans.map((x) => `<div class="al-post"><div class="l"><div class="t"><span class="kind">排程</span><span>${esc(x.t)}</span></div><p>RD 已排，還沒發出</p></div><div class="m"><span class="al-pill wait">排程待發</span></div></div>`).join('');
+  }).join('') + plans.map((x) => {
+    const late = /^\d{1,2}:\d{2}$/.test(String(x.t)) && String(x.t).padStart(5, '0') < at(Date.now());   // RD 時間已過（台北時間，同一天比較）
+    return `<div class="al-post"><div class="l"><div class="t"><span class="kind">排程</span><span>${esc(x.t)}</span></div>`
+      + `<p>${late ? 'RD 排的時間已過，但巡檢沒找到這個粉專發過這篇（可能沒發，也可能發了但連結沒比對到）' : 'RD 已排，還沒發出'}</p></div>`
+      + `<div class="m"><span class="al-pill wait">${late ? '時間已過・未偵測到' : '排程待發'}</span></div></div>`;
+  }).join('');
   return `<div class="al-posts" role="region" aria-label="${esc(pageName)} 貼文"><div class="al-posts-h"><strong>${esc(pageName)} 貼文</strong>`
     + `<span>共 ${posts.length} 則</span><span class="grow"></span><span class="note">只顯示各貼文瀏覽（GA4 無法拆到單篇貼文）</span>`
     + `<button type="button" class="btn btn-secondary btn-sm" data-posts-close="${esc(item.id)}|${esc(page)}">收合</button></div>${rows || '<p class="hint">近 24 小時沒有可比對的貼文。</p>'}</div>`;

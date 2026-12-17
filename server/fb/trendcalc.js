@@ -57,6 +57,12 @@ export function titleOf(message) {
   const t = (m ? m[1] : s.split('\n').find((x) => x.trim()) || '').trim();
   return [...t].slice(0, 40).join('');
 }
+// 完整內文（給即時文章卡展開貼文用）：去掉頭尾空白、連續空行收成一行，最多 200 字，超過加「…」
+export function textOf(message) {
+  const s = String(message || '').replace(/\r/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const chars = [...s];
+  return chars.length > 200 ? chars.slice(0, 200).join('') + '…' : s;
+}
 function safePic(u) {
   try { const x = new URL(String(u || '')); return x.protocol === 'https:' && /(^|\.)fbcdn\.net$/.test(x.hostname) ? x.toString() : ''; } catch { return ''; }
 }
@@ -83,7 +89,7 @@ export function mergeSnap(prev, list, ins, now) {
     const speed = vspeed != null ? vspeed : espeed;
     const early = now - created <= EARLY;
     const p = {
-      id: g.id, created, title: titleOf(g.message), type: classify(g), pic: safePic(g.full_picture),
+      id: g.id, created, title: titleOf(g.message), text: textOf(g.message), type: classify(g), pic: safePic(g.full_picture),
       eng, views, clicks, ccount: commentsOf(g), at: now, vat,
       prevEng: o ? o.eng : null, prevViews: o ? o.views : null, prevAt: o ? o.at : null,
       espeed, vspeed, speed, prevSpeed: o ? o.speed : null, basis: vspeed != null ? 'view' : 'eng',
