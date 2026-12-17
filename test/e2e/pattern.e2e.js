@@ -331,9 +331,42 @@ test('桌面 1280：設定欄與預覽左右並列，沒有編輯／預覽切換
   assert.ok(Math.abs(r.settingsW - 340) < 2, `設定欄 340px，實際 ${r.settingsW}`);
   assert.equal(r.fixed, 'fixed');
   assert.deepEqual(r.order, ['batchResetBtn', 'batchDownloadAllBtn', 'dlBtn']);
-  assert.ok(Math.abs((r.act.left + r.act.right) / 2 - r.vw / 2) < 2, '工具列水平置中');
-  assert.ok(r.act.bottom <= r.vh && r.act.top >= Math.max(r.edit.bottom, r.preview.bottom) - 1, '工具列在底部、不蓋到設定欄與預覽');
+  assert.ok(Math.abs((r.act.left + r.act.right) / 2 - (r.preview.left + r.preview.right) / 2) < 2, '工具列置中在右欄（預覽）下方');
+  assert.ok(r.act.left >= r.edit.right, '工具列不蓋到左設定欄');
+  assert.ok(r.act.bottom <= r.vh && r.act.top >= r.preview.bottom - 1, '工具列在底部、不蓋到預覽');
+  assert.ok(Math.abs(r.edit.bottom - (r.vh - 16)) <= 2, `左設定欄一路延伸到視窗底（留 16px）：${r.edit.bottom} / ${r.vh}`);
   assert.equal(r.overflow, 0);
+  await page.close();
+});
+
+test('桌面新版面：本次圖片列在預覽上方；左欄與縮圖列沒有捲軸，還有內容用淡出、到底改框底灰線', async () => {
+  const { page, frame } = await openTool(browser, srv.url, 'pattern', mobile(1280, 800));
+  await frame.waitForSelector('.batch-item-block');
+  await page.setViewportSize({ width: 1280, height: 640 });   // 左欄一次只顯示一組，矮一點的視窗內容才放不下
+  const geo = await frame.evaluate(() => {
+    const r = (q) => document.querySelector(q).getBoundingClientRect();
+    const sc = document.getElementById('settingsScroll'), th = document.getElementById('batchThumbs');
+    return { shelfBottom: r('#batchThumbsShelf').bottom, canvasTop: r('.canvas-wrap').top, shelfTop: r('#batchThumbsShelf').top,
+      scrollbarY: sc.offsetWidth - sc.clientWidth, scrollbarX: th.offsetHeight - th.clientHeight,
+      canScroll: sc.scrollHeight > sc.clientHeight, hasMore: sc.style.getPropertyValue('--sf-b'), end: sc.hasAttribute('data-sf-end'), mask: getComputedStyle(sc).maskImage || getComputedStyle(sc).webkitMaskImage };
+  });
+  assert.ok(geo.shelfBottom <= geo.canvasTop + 1, '縮圖列在預覽圖上方');
+  assert.equal(geo.scrollbarY, 0, '左欄沒有捲軸');
+  assert.equal(geo.scrollbarX, 0, '縮圖列沒有捲軸');
+  assert.ok(geo.canScroll, '內容超出視窗時左欄可捲');
+  assert.equal(geo.hasMore, '40px', '還有內容：底部淡出');
+  assert.equal(geo.end, false);
+  assert.notEqual(geo.mask, 'none');
+  const bottom = await frame.evaluate(async () => {
+    const sc = document.getElementById('settingsScroll');
+    sc.scrollTop = sc.scrollHeight;
+    await new Promise((ok) => setTimeout(ok, 150));
+    return { b: sc.style.getPropertyValue('--sf-b'), t: sc.style.getPropertyValue('--sf-t'), end: sc.hasAttribute('data-sf-end'), line: getComputedStyle(sc).backgroundImage };
+  });
+  assert.equal(bottom.b, '0px', '到底不再淡出');
+  assert.equal(bottom.t, '40px', '上方還有內容：頂部淡出');
+  assert.equal(bottom.end, true);
+  assert.match(bottom.line, /linear-gradient/, '到底：框底灰線');
   await page.close();
 });
 

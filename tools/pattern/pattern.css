@@ -30,6 +30,7 @@
   --accent-dark: var(--accent-strong);
   --ui-font: var(--font);
   --pad: 16px;
+  --col: 340px;   /* 桌面左設定欄寬（底部浮動工具列置中在右欄用） */
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -93,26 +94,27 @@ textarea { min-height: 88px; resize: vertical; }
 /* ---- 桌面：左設定欄＋右預覽（單頁，左欄自己捲動） ---- */
 .layout {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: var(--col) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   column-gap: 16px;
-  /* 扣掉標題（16px×1.4＋下距 12px）與底部浮動工具列（約 88px）才不會整頁多出捲軸 */
-  height: calc(100vh - 2 * var(--pad) - 35px - 88px);
-  height: calc(100dvh - 2 * var(--pad) - 35px - 88px);
+  /* 只扣掉標題（16px×1.4＋下距 12px）與上下頁邊：左設定欄一路延伸到視窗底（底部留 --pad）。
+     底部浮動工具列只在右欄，右欄自己留出它的高度（見 .preview-col 的 margin-bottom） */
+  height: calc(100vh - 2 * var(--pad) - 35px);
+  height: calc(100dvh - 2 * var(--pad) - 35px);
   min-height: 560px;
 }
 .settings {
   grid-column: 1; grid-row: 1;
   min-height: 0; min-width: 0;
-  overflow-y: auto;
-  padding: 16px;
+  display: flex; flex-direction: column; overflow: hidden;   /* 邊框、圓角在這層；捲動在裡面的 .sf（mask 才不會把邊框一起淡出） */
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
 }
+.settings > .sf { flex: 1 1 auto; min-height: 0; padding: 16px; }
 /* 電腦版：底部中央浮動工具列（樣式同 ui/dock.css）：全部清除｜全部下載｜下載這張；手機版見 ≤820px */
 .actions {
-  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 45;
+  position: fixed; left: calc(50% + (var(--col) + 16px) / 2); bottom: 16px; transform: translateX(-50%); z-index: 45;   /* 置中在右欄下方，不蓋到左設定欄 */
   width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box;
   padding: 10px 14px;
   background: var(--surface);
@@ -126,12 +128,16 @@ textarea { min-height: 88px; resize: vertical; }
   grid-column: 2; grid-row: 1 / span 2;
   min-width: 0; min-height: 0;
   display: flex; flex-direction: column; gap: 12px;
-  overflow-y: auto;
-  scrollbar-width: thin;
+  margin-bottom: 88px;   /* 讓出底部浮動工具列（約 64px＋底距 16px）；左欄不用讓 */
+  overflow-y: auto; scrollbar-width: none;   /* 沒有框的欄位只需隱藏捲軸（極矮視窗才會捲） */
 }
+.preview-col::-webkit-scrollbar { display: none; }
 #batchPreview { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 821px) {
+  #batchPreview > .thumbs-shelf { order: -1; }   /* 本次圖片列在預覽上方 */
+}
 @media (min-width: 821px) and (max-width: 1199px) {
-  .layout { grid-template-columns: 320px minmax(0, 1fr); }
+  :root { --col: 320px; }
 }
 .m-tabs { display: none; }
 .tool-h1 { margin: 0 0 12px; font-size: 16px; font-weight: 700; line-height: 1.4; }
@@ -276,7 +282,7 @@ canvas.pannable.panning { cursor: grabbing; }
 .fx-fab[aria-expanded="true"] svg .dot { fill: var(--accent-strong); }
 .fx-pop {
   position: absolute; right: 12px; bottom: 56px; z-index: 7;
-  width: min(380px, calc(100% - 24px)); max-height: calc(100% - 68px); overflow-y: auto;
+  width: min(380px, calc(100% - 24px)); max-height: calc(100% - 68px);
   padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-menu, 14px); box-shadow: var(--shadow-menu);
 }
 /* 彈窗裡貼圖換行排列（最多 14 張），不橫向捲動 */
@@ -313,9 +319,8 @@ canvas.pannable.panning { cursor: grabbing; }
 .batch-thumbs {
   position: relative; flex: 1; min-width: 0;
   display: flex; gap: 8px;
-  overflow-x: auto; overflow-y: hidden;
   scroll-snap-type: x proximity; scroll-behavior: smooth;
-  padding: 2px; scrollbar-width: thin;
+  padding: 2px;   /* 橫向捲動、隱藏捲軸與淡出由 .sf .sf-x 提供（ui/scrollfade.css） */
 }
 .batch-thumbs > * { flex: 0 0 auto; scroll-snap-align: center; }
 .thumb-item {
@@ -354,7 +359,7 @@ canvas.pannable.panning { cursor: grabbing; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid var(--line); }
 .modal-head h2 { font-size: 18px; margin: 0; }
 .modal-close { min-width: 44px; padding: 0; font-size: 16px; line-height: 1; }
-.modal-body { padding: 16px 24px 24px; overflow-y: auto; font-size: 14px; line-height: 1.6; }
+.modal-body { padding: 16px 24px 24px; font-size: 14px; line-height: 1.6; }
 .modal-body h3 { font-size: 15px; margin: 16px 0 6px; }
 .modal-body h3:first-child { margin-top: 0; }
 .modal-body ul { margin: 0; padding-left: 20px; }
@@ -385,11 +390,13 @@ canvas.pannable.panning { cursor: grabbing; }
 
   .layout { display: flex; flex-direction: column; flex: 1 1 auto; height: auto; min-height: 0; }
   .settings {
-    flex: 1 0 auto; overflow: visible;
+    flex: 1 0 auto; display: block; overflow: visible;
     border: 0; border-radius: 0;
-    padding: var(--pad);
   }
-  .preview-col { flex: 1 0 auto; display: block; overflow: visible; padding: var(--pad); }
+  /* 手機整頁一起捲：這些 .sf 不當捲動容器，也不顯示框底灰線 */
+  .settings > .sf { overflow: visible; padding: var(--pad); mask-image: none; -webkit-mask-image: none; }
+  .settings > .sf[data-sf-end] { background-image: none; }
+  .preview-col { flex: 1 0 auto; display: block; margin-bottom: 0; overflow: visible; }
   #batchPreview { display: flex; flex-direction: column; gap: 12px; }
   .canvas-wrap { flex: none; min-height: 0; display: block; padding: 0; background: none; container-type: normal; }
   canvas { display: block; width: 100%; max-width: 560px; margin: 0 auto; }

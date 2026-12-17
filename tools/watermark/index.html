@@ -11,6 +11,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;800;900&display=swap">
 <link rel="stylesheet" href="../../ui/imgtool/base.css">
+<link rel="stylesheet" href="../../ui/scrollfade.css">
+<script type="module" src="../../ui/scrollfade.js"></script>
 <link rel="stylesheet" href="../../ui/imgtool/segmented.css">
 <link rel="stylesheet" href="watermark.css">
 <link rel="stylesheet" href="../../ui/fx.css">
@@ -88,7 +90,7 @@
       <!-- 展示窗：跟「圖片套版」的批次一樣，多張照片排成一列，點一張就在上面預覽 -->
       <div class="thumbs-shelf" id="wmShelf" hidden>
         <button type="button" class="shelf-nav" id="wmShelfPrev" aria-label="往左看"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 3l-3 3 3 3"/></svg></button>
-        <div class="batch-thumbs" id="wmThumbs"></div>
+        <div class="batch-thumbs sf sf-x" id="wmThumbs"></div>
         <button type="button" class="shelf-nav" id="wmShelfNext" aria-label="往右看"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3l3 3-3 3"/></svg></button>
       </div>
       <div class="hint preview-hint">拖曳浮水印只移動這一張<span class="hint-desk">，滾輪可放大縮小</span>。</div>

@@ -281,7 +281,7 @@ export function createFxKit({ stickerUrls = {} } = {}) {
   // 一排「馬賽克＋7 張貼圖」的按鈕；dis() 回傳現在要不要停用（網頁版還沒有背景時）
   function buildRow(editor) {
     const row = document.createElement('div');
-    row.className = 'fx-row';
+    row.className = 'fx-row sf sf-x';   // 橫向捲動：隱藏捲軸、邊緣淡出（頁面要載入 ui/scrollfade.css／.js，沒載入也照常捲）
     const tiles = [];
     const tile = (cls, title) => {
       const b = document.createElement('button');
