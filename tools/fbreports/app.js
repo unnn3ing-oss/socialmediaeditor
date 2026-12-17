@@ -7,7 +7,7 @@ import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
 import { enhanceDate } from '../../ui/datetime.js';
 import { attachRangeCalendar } from '../../ui/rangecal.js';
-import { COMPANY_KEY } from '../../sdk/api.js';
+import { readCompany } from '../../sdk/api.js';
 import {
   TYPES, TYPE_NAME, METRICS, METRIC_NAME, METRIC_NOTE, summarize, byDate, groupBy, typeRows, sortItems, mergeItems,
   metricValue, fmtAgg, aggParts, fmtCell, fmtNum, fmtRate, presetRange, dayCount, taipeiDate
@@ -72,7 +72,7 @@ async function loadPages(early) {
   //   提早送出的請求若沒被用到（例如沒登入），先掛上空的錯誤處理，不留未處理的拒絕。
   let earlyPages = null, earlyMe = null;
   try {
-    if (localStorage.getItem(COMPANY_KEY)) {
+    if (readCompany(localStorage)) {   // 憑證存在且沒過期才提早送，過期的會白白 401
       earlyPages = tb.api.call('/fb/pages'); earlyPages.catch(() => {});
       earlyMe = tb.api.call('/fb/me'); earlyMe.catch(() => {});
     }

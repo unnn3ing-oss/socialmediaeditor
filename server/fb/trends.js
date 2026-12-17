@@ -464,7 +464,7 @@ export async function pageStatus(env, now = Date.now(), snaps) {
 }
 
 // 這篇文章各粉專近 24 小時的貼文（來自巡檢快照，不另外打臉書）：{ 粉專 id: [{ 形式、時間、內文標題、瀏覽、互動、留言、速度、連結 }] }，每粉專最多 6 則、新的在前
-const POSTS_PER_PAGE = 6;
+const POSTS_PER_PAGE = 6, POSTS_ITEMS = 40;
 function postsOf(article) {
   const out = {};
   for (const [page, list] of article?.posts || []) out[page] = [...list].sort((a, b) => b.created - a.created).slice(0, POSTS_PER_PAGE);
@@ -515,7 +515,7 @@ export async function realtimeArticles(env, now = Date.now()) {
     items.push({
       title, href, id, category: CATEGORY[article?.path.split('/')[1]] || '',
       pic: pictures.get(id)?.pic || '', views, recent, previous, shares: article ? shares : null, ...statusOf(id),
-      posts: postsOf(shownPosts.get(id)),
+      posts: items.length < POSTS_ITEMS ? postsOf(shownPosts.get(id)) : {},   // 前端最多列 30 篇，只替排行前段的文章附貼文，回應不隨文章數膨脹
       pages: (article?.fbPages || []).map((page) => ({
         name: page.name, page: page.page, share: article.total > 0 ? page.views / article.total : null
       }))

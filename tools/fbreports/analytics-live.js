@@ -186,7 +186,10 @@ function articleCard(item, index, peers, estimated, pages, canPost, ctx = {}) {
       list.push({ page: pageId, name: names.get(pageId) || pages.find((p) => p.id === pageId)?.name || pageId, share: null });
     }
   }
-  const pageChips = list.slice(0, 7).map((page) => {
+  const visible = list.slice(0, 7);
+  const pick = list.find((page) => page.page === ctx.page);
+  if (ctx.page && pick && !visible.includes(pick)) visible[visible.length - 1] = pick;   // 選中的粉專一定排進膠囊，面板才有對應的膠囊
+  const pageChips = visible.map((page) => {
     const pic = url(pages.find((p) => p.id === page.page)?.pic || '');
     const first = esc(Array.from(page.name)[0] || '');
     const face = pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer" data-initial="${first}">` : `<i aria-hidden="true">${first}</i>`;
@@ -195,7 +198,7 @@ function articleCard(item, index, peers, estimated, pages, canPost, ctx = {}) {
     const open = isOpen(page.page);
     return `<button type="button" class="al-share-pill is-btn" data-posts="${esc(id)}|${esc(page.page)}" aria-expanded="${open}">${text}<svg class="al-caret" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg></button>`;
   }).join('');
-  const panels = list.filter((page) => hasPosts(page.page) && isOpen(page.page))
+  const panels = visible.filter((page) => hasPosts(page.page) && isOpen(page.page))
     .map((page) => `<div class="al-posts-wrap">${postsPanel(item, page.page, page.name)}</div>`).join('');
   return cardHtml({
     id, dir: direction, level, pic: url(item.pic), rank: index + 1, tag: category, meta: id ? '文章 ID ' + id : '', title,

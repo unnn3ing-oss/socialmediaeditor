@@ -177,14 +177,14 @@ export function createApi({
     call(path, opts = {}) {
       const { method = 'GET', body, raw = false, binary = false } = opts;
       if (!isGet(method) || body !== undefined || raw || binary) return run(path, opts);
-      const key = path + '\n' + (readCompany(storage, now())?.token || '');
+      const key = [path, readCompany(storage, now())?.token || '', opts.timeout ?? '', opts.retry ?? ''].join('\n');
       const pending = inflight.get(key);
-      if (pending) return pending.then(clone);
+      if (pending) return pending.then(clone);   // 每個呼叫端都拿自己的複本（含第一個），互相改動不影響
       const p = run(path, opts);
       inflight.set(key, p);
       const done = () => { if (inflight.get(key) === p) inflight.delete(key); };
       p.then(done, done);
-      return p;
+      return p.then(clone);
     },
   };
 }

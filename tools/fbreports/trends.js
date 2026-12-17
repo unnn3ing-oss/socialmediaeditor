@@ -700,6 +700,7 @@ function initDrill(view, prefix) {
 const chipCategory = () => drill.channel || PARENT[$('analyticsSource').value] || '';
 const activeChip = () => drill.page || (PARENT[$('analyticsSource').value] ? $('analyticsSource').value : '');
 function saveChip() {
+  if (curKey() !== 'realtime') return;   // 歷史／分析分頁的來源下拉不是即時頁的管道，不記
   const key = activeChip();
   if (key) localStorage.setItem(CHIP_KEY, key); else localStorage.removeItem(CHIP_KEY);
 }
@@ -718,8 +719,12 @@ function renderChips() {
   const slot = $('rtChips'), box = $('rtFocus');
   const category = chipCategory();
   const list = category === 'social' || category === 'line' ? chipList(category, analytics.live, T.rt) : [];
-  // 選到的粉專已經不在清單（這陣子沒導流、頁面設定改了）就退回全部社群，避免畫面卡在空的排行
-  if (drill.page && !list.some((c) => c.key === drill.page) && analytics.live) { drill.page = ''; saveChip(); }
+  // 選到的粉專這一輪沒導流（或 GA4 視窗暫時缺資料）：保留選擇，膠囊列用 0 顯示；粉專已不在顯示清單才退回全部社群
+  if (drill.page && !list.some((c) => c.key === drill.page) && analytics.live) {
+    const info = (analytics.live.pages || []).find((p) => p.id === drill.page);
+    if (info) list.push({ key: info.id, kind: 'page', name: info.name, pic: safeHttps(info.pic || ''), perMin: 0, share: null });
+    else { drill.page = ''; saveChip(); }
+  }
   const active = activeChip();
   slot.innerHTML = chipsHtml(category, list, active);
   const row = slot.querySelector('.al-chips'), on = row?.querySelector('.al-chip[aria-pressed="true"]');
@@ -1078,7 +1083,7 @@ export function initTrends({ canPost, admin = false }) {
     const b = $('trReload'); fx.busy(b, '讀取中');
     try { await load(true); } finally { fx.idle(b, '重新整理'); }
   });
-  onShownChange(schedule);
+  onShownChange(() => { if (isShown()) idle.touch(); schedule(); });   // 重新顯示（切回窗格／分頁）算一次操作：外殼的切換不會觸發 iframe 內的輸入事件
   window.addEventListener('storage', (e) => { if (e.key === null || e.key === COMPANY_KEY) share.clear(); });   // 登出或換帳號：清掉共用快取
   window.tbxTrends = { refresh: () => load(true), state: T };   // 對外的 refresh＝手動重新整理（略過分頁共用快取與退避）
 }

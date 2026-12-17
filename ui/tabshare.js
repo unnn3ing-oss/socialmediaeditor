@@ -73,6 +73,7 @@ export function createTabShare({
     });
     if (got !== NONE) return clone(got.data);
     const msg = await waitShared(key, since);   // 別的分頁正在抓
+    if (!(maxAge > 0)) return fetcher();   // 手動重新整理：對方的請求可能比按下去更早送出，等它結束後自己再抓一次
     if (msg && msg.t === 'res') return clone(msg.data);
     if (msg && msg.t === 'err') throw Object.assign(new Error(msg.message || '讀取失敗'), { code: msg.code, kind: msg.kind, status: msg.status, shared: true });
     return fetcher();
