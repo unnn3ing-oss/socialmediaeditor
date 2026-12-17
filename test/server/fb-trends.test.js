@@ -228,6 +228,13 @@ test('即時文章：用完成的兩個 5 分鐘區間，並用同名 GA4 資料
   assert.equal(article.shares.fb, 0.5);
   assert.equal(article.pages.reduce((sum, p) => sum + p.share, 0), 0.5);
   assert.deepEqual(article.todo, ['222', '333'], '新聞已發，其餘顯示中的粉專列為還沒發');
+  assert.deepEqual(Object.keys(article.posts), ['111'], '各粉專近 24 小時發過這篇的貼文（來自巡檢快照）');
+  const [post] = article.posts['111'];
+  assert.equal(post.id, '111_1');
+  assert.equal(post.type, 'image');
+  assert.equal(typeof post.created, 'number');
+  assert.equal(post.href, 'https://www.facebook.com/111/posts/1');
+  assert.ok('views' in post && 'eng' in post && 'speed' in post && 'comments' in post);
   assert.deepEqual(res.body.data.pages.map((p) => p.id), ['111', '222', '333']);
   assert.equal(res.body.data.pages[0].pic, 'https://scontent.example/111.jpg', '粉專頭貼網址');
   assert.equal(res.body.data.pages[1].pic, '', '讀不到頭貼回空字串，前端退回首字');

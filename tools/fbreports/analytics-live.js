@@ -1,4 +1,5 @@
 // 編輯台文章卡使用同一批即時排行與 GA4 已處理的 UTM 來源占比。
+import { TYPE_NAME } from './calc.js';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const num = (v) => v == null ? '—' : v.toLocaleString('zh-TW', { maximumFractionDigits: 1 });
 // 外連箭頭（不用 ↗ 字元：屬於圖示字元，各平台會畫成表情符號）
@@ -20,6 +21,89 @@ export function sourceShare(groups, source) {
     if (sub) return sub.share;
   }
   return null;
+}
+
+// 這篇文章某粉專的導流占比（占整篇今天 PV）；沒有資料回 null
+export function pageShare(item, pageId) {
+  const found = (item.pages || []).find((page) => page.page === pageId);
+  return found && found.share != null ? found.share : null;
+}
+
+const at = (ms) => new Date(ms).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false, hour: '2-digit', minute: '2-digit' });
+
+// 即時排行上方的管道膠囊：社群＝各粉專＋Threads／IG，LINE＝新聞／娛樂；每個回 { key, kind: 'page'|'src', name, pic, perMin, share }
+//   粉專的 PV／分＝各文章「近 5 分平均 × 該粉專導流占比」加總（只含排行內可辨識的文章，估算）；來源子類＝上一分鐘全站 PV × 今天占比
+export function chipList(category, live, rt) {
+  const total = rt?.kpi?.pv ?? null;
+  const subs = (rt?.groups || []).find((g) => g.key === category)?.subs || [];
+  const out = [];
+  if (category === 'social') {
+    const sum = new Map();
+    for (const item of live?.items || []) {
+      if (item.recent == null) continue;
+      for (const page of item.pages || []) {
+        if (!page.page || !(page.share > 0)) continue;
+        sum.set(page.page, (sum.get(page.page) || 0) + item.recent / 5 * page.share);
+      }
+    }
+    for (const [id, perMin] of sum) {
+      const info = (live.pages || []).find((p) => p.id === id);
+      const name = info?.name || (live.items.flatMap((i) => i.pages || []).find((p) => p.page === id)?.name) || id;
+      out.push({ key: id, kind: 'page', name, pic: url(info?.pic || ''), perMin, share: total > 0 ? perMin / total : null });
+    }
+    out.sort((a, b) => b.perMin - a.perMin);
+    for (const key of ['threads', 'ig']) {
+      const sub = subs.find((x) => x.key === key);
+      if (sub?.share > 0) out.push({ key, kind: 'src', name: sub.name, pic: '', perMin: total == null ? null : sub.share * total, share: sub.share });
+    }
+  } else if (category === 'line') {
+    for (const key of ['line_news', 'line_ent']) {
+      const sub = subs.find((x) => x.key === key);
+      if (sub?.share > 0) out.push({ key, kind: 'src', name: sub.name, pic: '', perMin: total == null ? null : sub.share * total, share: sub.share });
+    }
+  }
+  return out;
+}
+
+const faceOf = (pic, name) => {
+  const first = esc(Array.from(name || '')[0] || '');
+  return pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer" data-initial="${first}">` : `<i aria-hidden="true">${first}</i>`;
+};
+const pctText = (v) => v == null ? '' : num(Math.round(v * (v < 0.01 ? 1000 : 100)) / (v < 0.01 ? 10 : 1)) + '%';
+
+// 膠囊列：all＝「全部社群／全部 LINE」；active＝目前選到的膠囊 key（空＝全部）
+export function chipsHtml(category, list, active) {
+  if (!list.length) return '';
+  const label = category === 'social' ? '全部社群' : '全部 LINE';
+  return `<div class="al-chips" role="group" aria-label="${category === 'social' ? '社群管道' : 'LINE 管道'}">`
+    + `<button type="button" class="al-chip is-all" data-chip="" aria-pressed="${!active}">${label}</button>`
+    + list.map((c) => `<button type="button" class="al-chip" data-chip="${esc(c.key)}" aria-pressed="${active === c.key}" title="${esc(c.name)}">${c.kind === 'page' ? faceOf(c.pic, c.name) : ''}${esc(c.name)}`
+      + `${c.share == null ? '' : ` <b>${pctText(c.share)}</b>`}${c.perMin == null ? '' : `<small>約 ${num(c.perMin)} PV／分</small>`}</button>`).join('')
+    + '</div>';
+}
+
+// 選到某個管道後，來源卡下方的重點框（估算）
+export function focusHtml(chip) {
+  if (!chip) return '';
+  return `<h3>${esc(chip.name)}</h3><span class="v">${chip.perMin == null ? '—' : '約 ' + num(chip.perMin)} <small>PV／分</small><span class="al-est">估</span></span>`
+    + `<span class="hint">${chip.share == null ? '' : '占全站 ' + pctText(chip.share) + '・'}依今日來源占比估算${chip.kind === 'page' ? '，只計排行內可辨識的文章' : ''}</span>`;
+}
+
+// 文章卡展開的貼文清單：該粉專近 24 小時發過這篇文章的貼文（瀏覽數來自背景巡檢，GA4 無法拆到單篇貼文）＋今天 RD 排的時間
+function postsPanel(item, page, pageName) {
+  const posts = item.posts?.[page] || [];
+  const plans = (item.planned || []).filter((x) => x.id === page);
+  const rows = posts.map((post) => {
+    const href = url(post.href);
+    return `<div class="al-post"><div class="l"><div class="t"><span class="kind">${esc(TYPE_NAME[post.type] || '貼文')}</span><span>${post.created ? at(post.created) : ''}</span></div>`
+      + `<p>${esc(post.title || '（沒有文字）')}</p></div><div class="m"><span class="al-pill">瀏覽 ${num(post.views)}</span>`
+      + `${post.speed != null && post.speed > 0 ? `<span class="al-pill up">${num(post.speed)}／分</span>` : ''}`
+      + `${post.comments != null ? `<span>留言 ${num(post.comments)}</span>` : ''}`
+      + `${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">查看貼文${EXT}</a>` : ''}</div></div>`;
+  }).join('') + plans.map((x) => `<div class="al-post"><div class="l"><div class="t"><span class="kind">排程</span><span>${esc(x.t)}</span></div><p>RD 已排，還沒發出</p></div><div class="m"><span class="al-pill wait">排程待發</span></div></div>`).join('');
+  return `<div class="al-posts" role="region" aria-label="${esc(pageName)} 貼文"><div class="al-posts-h"><strong>${esc(pageName)} 貼文</strong>`
+    + `<span>共 ${posts.length} 則</span><span class="grow"></span><span class="note">只顯示各貼文瀏覽（GA4 無法拆到單篇貼文）</span>`
+    + `<button type="button" class="btn btn-secondary btn-sm" data-posts-close="${esc(item.id)}|${esc(page)}">收合</button></div>${rows || '<p class="hint">近 24 小時沒有可比對的貼文。</p>'}</div>`;
 }
 
 export function heatLevel(value, peers) {
@@ -68,6 +152,7 @@ export function cardHtml(o) {
     </div>
     ${o.todo ? `<div class="al-footer"><div class="al-pages">${o.todo}</div></div>` : ''}
     ${o.act ? `<div class="al-act">${o.act}</div>` : ''}
+    ${o.panels || ''}
   </li>`;
 }
 
@@ -79,7 +164,7 @@ export function postBtn(canPost, href, id, todo) {
 export const linkBtn = (href, text = '原文', label = '開啟原文') => href
   ? `<a class="btn btn-secondary btn-sm" href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(label)}（新分頁）" title="${esc(label)}">${esc(text)}${EXT}</a>` : '';
 
-function articleCard(item, index, peers, estimated, pages, canPost) {
+function articleCard(item, index, peers, estimated, pages, canPost, ctx = {}) {
   const { title, id, category, recent, previous, views } = item;
   const level = heatLevel(recent, peers);
   const href = url(item.href);
@@ -87,13 +172,31 @@ function articleCard(item, index, peers, estimated, pages, canPost) {
   const change = previous > 0 && recent != null ? Math.round((recent - previous) / previous * 100) : null;
   const trend = { up: '升溫', down: '降溫', steady: '持平', unknown: '缺少比較資料' }[direction];
   // 粉專導流膠囊：過去一分鐘（近 5 分平均）× 今天這篇各粉專導流占比，皆為估算；頭貼讀不到退回首字
+  //   有貼文（或 RD 已排）的粉專膠囊可按，展開該粉專的貼文；選了某粉專時它一定顯示並預設展開
   const perMin = item.rawRecent == null ? null : item.rawRecent / 5;
-  const pageChips = (item.pages || []).filter((page) => page.share > 0).slice(0, 4).map((page) => {
+  const hasPosts = (pageId) => !!(item.posts?.[pageId]?.length || (item.planned || []).some((x) => x.id === pageId));
+  const isOpen = (pageId) => ctx.open?.has(id + '|' + pageId) ? ctx.open.get(id + '|' + pageId) : ctx.page === pageId;
+  const shown = (item.pages || []).filter((page) => page.share > 0);
+  const chosen = shown.slice(0, 4);
+  const extra = shown.slice(4).filter((page) => page.page === ctx.page);
+  const list = [...chosen, ...extra];
+  const names = new Map((item.pages || []).map((page) => [page.page, page.name]));
+  for (const pageId of Object.keys(item.posts || {})) {   // 已發但 GA4 還沒有導流的粉專也列出來，才看得出哪些粉專發過
+    if (item.posts[pageId]?.length && !list.some((page) => page.page === pageId)) {
+      list.push({ page: pageId, name: names.get(pageId) || pages.find((p) => p.id === pageId)?.name || pageId, share: null });
+    }
+  }
+  const pageChips = list.slice(0, 7).map((page) => {
     const pic = url(pages.find((p) => p.id === page.page)?.pic || '');
     const first = esc(Array.from(page.name)[0] || '');
     const face = pic ? `<img src="${esc(pic)}" alt="" referrerpolicy="no-referrer" data-initial="${first}">` : `<i aria-hidden="true">${first}</i>`;
-    return `<span class="al-share-pill">${face}${esc(page.name)} <b>${num(page.share * 100)}%</b>${perMin == null ? '' : `<small>約 ${num(perMin * page.share)} PV／分</small>`}</span>`;
+    const text = `${face}${esc(page.name)} ${page.share == null ? '<b>已發</b>' : `<b>${num(page.share * 100)}%</b>`}${perMin == null || page.share == null ? '' : `<small>約 ${num(perMin * page.share)} PV／分</small>`}${item.posts?.[page.page]?.length ? `<small>・${item.posts[page.page].length} 則</small>` : ''}`;
+    if (!hasPosts(page.page)) return `<span class="al-share-pill">${text}</span>`;
+    const open = isOpen(page.page);
+    return `<button type="button" class="al-share-pill is-btn" data-posts="${esc(id)}|${esc(page.page)}" aria-expanded="${open}">${text}<svg class="al-caret" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg></button>`;
   }).join('');
+  const panels = list.filter((page) => hasPosts(page.page) && isOpen(page.page))
+    .map((page) => `<div class="al-posts-wrap">${postsPanel(item, page.page, page.name)}</div>`).join('');
   return cardHtml({
     id, dir: direction, level, pic: url(item.pic), rank: index + 1, tag: category, meta: id ? '文章 ID ' + id : '', title,
     sub: `近 30 分鐘 ${estimated ? '約 ' : ''}${num(views)} PV`,
@@ -103,14 +206,15 @@ function articleCard(item, index, peers, estimated, pages, canPost) {
     trend: change == null ? trend : trend + ' ' + (change > 0 ? '+' : '') + change + '%', trendUnit: '較前 5 分',
     heatName: level ? heatNames[level - 1] + ' ' + level + '／5' : '熱度樣本不足',
     todo: todoHtml(item.todo, item.planned, pages),
-    act: postBtn(canPost, href, id, item.todo) + linkBtn(href)
+    act: postBtn(canPost, href, id, item.todo) + linkBtn(href),
+    panels
   });
 }
 
-export function liveRanking(items, { source, sort, query, pages = [], canPost = false }) {
-  const estimated = source !== 'all';
+export function liveRanking(items, { source, page = '', open, sort, query, pages = [], canPost = false }) {
+  const estimated = source !== 'all' || !!page;
   const data = items.map((item) => {
-    const share = estimated ? item.shares && (item.shares[source] ?? 0) : 1;
+    const share = page ? (pageShare(item, page) ?? 0) : estimated ? item.shares && (item.shares[source] ?? 0) : 1;
     const estimate = (v, divisor = 1) => v == null || share == null ? null : v * share / divisor;
     return { ...item, totalViews: item.views, rawRecent: item.recent, views: estimate(item.views), recent: estimate(item.recent, 5), previous: estimate(item.previous, 5), share };
   }).filter((item) => !estimated || item.share > 0);
@@ -119,5 +223,5 @@ export function liveRanking(items, { source, sort, query, pages = [], canPost = 
   const order = sort === 'asc' ? 1 : -1;
   return data.filter((item) => [item.title, item.category, item.id].some((v) => String(v ?? '').normalize('NFKC').toLowerCase().includes(query)))
     .sort((a, b) => (value(a) == null) - (value(b) == null) || order * ((value(a) || 0) - (value(b) || 0)) || b.views - a.views || a.title.localeCompare(b.title))
-    .slice(0, 30).map((item, index) => articleCard(item, index, peers, estimated, pages, canPost)).join('');
+    .slice(0, 30).map((item, index) => articleCard(item, index, peers, estimated, pages, canPost, { page, open })).join('');
 }

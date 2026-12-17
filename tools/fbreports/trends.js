@@ -8,7 +8,7 @@ import { replaceDateTime } from '../../ui/datetime.js';
 import { setRowsAnimated } from './flip.js';
 import { rollNumbers } from '../../ui/rollnum.js';
 import { attachRangeCalendar } from '../../ui/rangecal.js';
-import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps } from './analytics-live.js';
+import { liveRanking, sourceShare, cardHtml, linkBtn, EXT, url as safeHttps, chipList, chipsHtml, focusHtml } from './analytics-live.js';
 import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderContent, initContent } from './analytics-content.js';
 import { initDuty, setDutyActive, loadDuty } from './duty.js';
@@ -30,7 +30,8 @@ const CHANNELS = { social: '社群', search: '搜尋', line: 'LINE', direct: '�
 const PARENT = { fb: 'social', threads: 'social', ig: 'social', other_social: 'social', line_news: 'line', line_ent: 'line' };
 const RANGE_KEY = 'tbx.fbreports.siteRange';
 const CHANNEL_KEY = 'tbx.fbreports.siteChannel';
-const drill = { channel: '', range: '1', entries: new Map(), panels: {} };
+const CHIP_KEY = 'tbx.fbreports.siteChip';   // 只存管道代號（粉專 ID 或來源代碼），不存資料
+const drill = { channel: '', page: '', range: '1', entries: new Map(), panels: {}, open: new Map() };   // page＝選到的粉專膠囊；open＝文章卡貼文展開狀態（'文章|粉專' → 是否展開）
 
 const analytics = { data: new Map(), pending: new Map(), custom: null, error: '', live: null };
 const historyParams = () => {
@@ -379,14 +380,15 @@ function renderRtTop() {
   const all = T.rt?.top || [];
   const source = drill.channel || $('analyticsSource').value;
   if (analytics.live) {
-    const rows = liveRanking(analytics.live.items, { source, sort: $('rtSort').value, pages: analytics.live.pages || [], canPost: T.canPost,
+    const rows = liveRanking(analytics.live.items, { source, page: drill.page, open: drill.open, sort: $('rtSort').value, pages: analytics.live.pages || [], canPost: T.canPost,
       query: $('rtSearch').value.trim().normalize('NFKC').toLowerCase() });
     if (rows !== T.rtRows) { setRowsAnimated($('rtTop'), rows); T.rtRows = rows; rollNumbers($('rtTop')); }
     $('rtTopEmpty').hidden = !!rows;
     $('rtTopEmpty').textContent = '這個條件沒有可辨識的即時文章。';
-    const label = CHANNELS[source] || $('analyticsSource').selectedOptions[0]?.text || '';
-    $('rtRankH').textContent = source === 'all' ? '即時文章排行' : label + '帶來的即時文章（推估）';
-    $('rtRankNote').textContent = source === 'all' ? '前 100 個熱門標題內最多顯示 30 筆；熱度依這批可比較文章的速度分級，粉專 PV 為估算。'
+    const pageName = drill.page && (analytics.live.pages || []).find((p) => p.id === drill.page)?.name;
+    const label = pageName || CHANNELS[source] || $('analyticsSource').selectedOptions[0]?.text || '';
+    $('rtRankH').textContent = source === 'all' && !drill.page ? '即時文章排行' : label + '帶來的即時文章（推估）';
+    $('rtRankNote').textContent = source === 'all' && !drill.page ? '前 100 個熱門標題內最多顯示 30 筆；熱度依這批可比較文章的速度分級，粉專 PV 為估算。'
       : '依各篇今天的來源占比推估' + label + '的 PV 與速度；熱度在這批文章內分級。';
     return;
   }
@@ -453,6 +455,7 @@ function renderRt() {
   $('rtState').innerHTML = week ? `<span class="st-p ${wp > 0 ? 'p-pos' : wp < 0 ? 'p-neg' : 'p-ok'}" title="近 7 日此時均值 ${num(base)} PV／分（${h2(d.base.hour)}:00–${h2(d.base.hour)}:59）">${wp > 0 ? '▲ ' : wp < 0 ? '▼ ' : ''}近 7 日 ${sign(week.d)}</span>`
     : `<span class="st-p p-ok">${selected ? '近 7 日：無來源均值' : '近 7 日：尚無均值'}</span>`;
   renderRtChart(T.rtPlotData);
+  renderChips();
   renderRtTop();
   $('trAt').textContent = '資料時間 ' + hhmm(d.fetchedAt || d.at) + (d.stale ? '・資料略舊，稍後自動重查' : '・約每分鐘更新');
 }
@@ -669,7 +672,9 @@ function initDrill(view, prefix) {
     if (!button) return;
     const key = button.dataset.channel;
     drill.channel = key === 'all' || key === drill.channel ? '' : key;
+    drill.page = '';
     localStorage.setItem(CHANNEL_KEY, drill.channel);
+    saveChip();
     if (view === 'realtime') { $('analyticsSource').value = drill.channel || 'all'; renderRt(); }
     renderDrill(view);
     loadDrill(view);
@@ -691,15 +696,60 @@ function initDrill(view, prefix) {
   });
 }
 
+// ---- 管道膠囊（社群各粉專／Threads／IG、LINE 新聞／娛樂）----
+const chipCategory = () => drill.channel || PARENT[$('analyticsSource').value] || '';
+const activeChip = () => drill.page || (PARENT[$('analyticsSource').value] ? $('analyticsSource').value : '');
+function saveChip() {
+  const key = activeChip();
+  if (key) localStorage.setItem(CHIP_KEY, key); else localStorage.removeItem(CHIP_KEY);
+}
+function chooseChip(key) {
+  const category = chipCategory();
+  const list = chipList(category, analytics.live, T.rt);
+  const chip = list.find((c) => c.key === key);
+  if (!chip) { chooseSource(category || 'all'); return; }
+  if (chip.kind === 'src') { chooseSource(chip.key); return; }
+  chooseSource(category);
+  drill.page = chip.key;
+  saveChip();
+  renderAnalytics();
+}
+function renderChips() {
+  const slot = $('rtChips'), box = $('rtFocus');
+  const category = chipCategory();
+  const list = category === 'social' || category === 'line' ? chipList(category, analytics.live, T.rt) : [];
+  // 選到的粉專已經不在清單（這陣子沒導流、頁面設定改了）就退回全部社群，避免畫面卡在空的排行
+  if (drill.page && !list.some((c) => c.key === drill.page) && analytics.live) { drill.page = ''; saveChip(); }
+  const active = activeChip();
+  slot.innerHTML = chipsHtml(category, list, active);
+  const row = slot.querySelector('.al-chips'), on = row?.querySelector('.al-chip[aria-pressed="true"]');
+  if (on) row.scrollLeft = Math.max(0, on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2);   // 只捲膠囊列本身，輪詢重繪時不會拉動整頁
+  const chip = list.find((c) => c.key === active);
+  box.hidden = !chip;
+  box.innerHTML = focusHtml(chip);
+}
+function onPosts(e) {
+  const close = e.target.closest('[data-posts-close]');
+  const open = e.target.closest('[data-posts]');
+  const key = (close || open)?.dataset[close ? 'postsClose' : 'posts'];
+  if (!key) return;
+  drill.open.set(key, close ? false : open.getAttribute('aria-expanded') !== 'true');
+  if (drill.open.size > 200) drill.open.delete(drill.open.keys().next().value);
+  renderRtTop();
+  if (close) $('rtTop').querySelector(`[data-posts="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
 // ---- 讀取 ----
 const curKey = () => T.view === 'duty' ? 'duty' : T.view === 'fb' ? 'fb' : T.site === 'realtime' ? 'realtime' : 'history';
 const chooseSource = (source) => {
   const input = $('analyticsSource');
   if (![...input.options].some((option) => option.value === source)) return;
   input.value = source;
+  drill.page = '';
   // 下拉選大類（社群／搜尋／LINE／直接）＝按該來源卡；選子來源（FB、LINE 新聞…）時亮起所屬大類的卡
   drill.channel = curKey() === 'realtime' && Object.hasOwn(CHANNELS, source) ? source : '';
   if (drill.channel) localStorage.setItem(CHANNEL_KEY, drill.channel); else localStorage.removeItem(CHANNEL_KEY);
+  saveChip();
   if (curKey() === 'realtime') { renderAnalytics(); renderDrill('realtime'); loadDrill('realtime'); schedule(); }
   else updateFilters();
 };
@@ -960,6 +1010,9 @@ export function initTrends({ canPost, admin = false }) {
   const savedChannel = localStorage.getItem(CHANNEL_KEY);
   const savedRange = localStorage.getItem(RANGE_KEY);
   if (Object.hasOwn(CHANNELS, savedChannel)) drill.channel = savedChannel;
+  const savedChip = localStorage.getItem(CHIP_KEY);
+  if (savedChip && PARENT[savedChip] && [...$('analyticsSource').options].some((o) => o.value === savedChip)) { $('analyticsSource').value = savedChip; drill.channel = ''; }
+  else if (savedChip && /^\d{1,30}$/.test(savedChip) && drill.channel === 'social') drill.page = savedChip;
   if (['1', '5', '30'].includes(savedRange)) drill.range = savedRange;
   initDrill('realtime', 'rt');
   initDrill('today', 'td');
@@ -989,6 +1042,8 @@ export function initTrends({ canPost, admin = false }) {
   $('rtSort').addEventListener('change', renderRtTop);
   $('rtSide').addEventListener('click', onBrief);
   $('rtTop').addEventListener('click', onBrief);   // 文章卡的「立即發文」
+  $('rtTop').addEventListener('click', onPosts);   // 粉專膠囊展開／收合貼文
+  $('rtChips').addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (b) chooseChip(b.dataset.chip); });
   // 粉專頭貼網址會過期：載入失敗就換回首字圓點
   $('rtTop').addEventListener('error', (e) => {
     const img = e.target;

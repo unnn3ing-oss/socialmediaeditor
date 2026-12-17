@@ -343,7 +343,8 @@ function snapshotArticles(pages, snaps, now) {
     if (!article.pic && post.pic) article.pic = post.pic;
     if (!article.posts.has(page.id)) article.posts.set(page.id, []);
     article.posts.get(page.id).push({
-      title: post.title, views: post.views,
+      id: post.id, title: post.title, views: post.views, type: post.type || '', created: post.created,
+      eng: post.eng ?? null, comments: post.ccount ?? null, speed: post.speed ?? null,
       href: /^\d+_\d+$/.test(post.id) ? 'https://www.facebook.com/' + post.id.replace('_', '/posts/') : ''
     });
     articles.set(post.url, article);
@@ -403,7 +404,7 @@ export async function trendsChannel(env, view, channel, range, now = Date.now())
       category: Object.hasOwn(CATEGORY, category) ? CATEGORY[category] : '',
       views, articleShare: g?.share ?? null, channelShare: views != null && total > 0 ? views / total : null,
       sources: channel === 'social'
-        ? (article?.fbPages || []).map((p) => ({ ...p, posts: snap?.posts.get(p.page) || [] }))
+        ? (article?.fbPages || []).map((p) => ({ ...p, posts: (snap?.posts.get(p.page) || []).map(({ title, views, href }) => ({ title, views, href })) }))
         : (g?.subs || []).map((s) => ({ name: s.name, views: s.views, share: g.views ? s.views / g.views : 0 }))
     };
   };
@@ -462,6 +463,14 @@ export async function pageStatus(env, now = Date.now(), snaps) {
   return { statusOf, pages: (shown || []).map((page) => ({ id: page.id, name: page.short, pic: pics[page.id] || '' })) };
 }
 
+// 這篇文章各粉專近 24 小時的貼文（來自巡檢快照，不另外打臉書）：{ 粉專 id: [{ 形式、時間、內文標題、瀏覽、互動、留言、速度、連結 }] }，每粉專最多 6 則、新的在前
+const POSTS_PER_PAGE = 6;
+function postsOf(article) {
+  const out = {};
+  for (const [page, list] of article?.posts || []) out[page] = [...list].sort((a, b) => b.created - a.created).slice(0, POSTS_PER_PAGE);
+  return out;
+}
+
 export async function realtimeArticles(env, now = Date.now()) {
   const [top, windows, source, pages, snaps] = await Promise.all([
     topRealtime(env, now), soft(liveWindows(env, now)), soft(articleSources(env, now)),
@@ -474,6 +483,7 @@ export async function realtimeArticles(env, now = Date.now()) {
   )) : source;
   const articles = byTitle(articleShares(matched?.incomplete ? [] : matched?.rows || [], pages));
   const pictures = snapshotArticles(pages, snaps || new Map(), now);
+  const shownPosts = snapshotArticles(shownPages, snaps || new Map(), now);   // 貼文清單跟「已發／還沒發」用同一批顯示中的粉專
   const counts = new Map();
   const names = windows?.dimensionHeaders || [];
   const titleColumn = names.findIndex((h) => h.name === 'unifiedScreenName');
@@ -505,6 +515,7 @@ export async function realtimeArticles(env, now = Date.now()) {
     items.push({
       title, href, id, category: CATEGORY[article?.path.split('/')[1]] || '',
       pic: pictures.get(id)?.pic || '', views, recent, previous, shares: article ? shares : null, ...statusOf(id),
+      posts: postsOf(shownPosts.get(id)),
       pages: (article?.fbPages || []).map((page) => ({
         name: page.name, page: page.page, share: article.total > 0 ? page.views / article.total : null
       }))

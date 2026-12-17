@@ -413,9 +413,9 @@ function siteFixture() {
   const RT = [34, 33, 34, 34, 33, 31, 31, 32, 32, 36, 32, 34, 31, 30, 32, 36, 32, 29, 29, 31, 30, 30, 32, 29, 28, 26, 27, 27, 25, 8];
   const series = RT.map((x, i) => ({ min: 29 - i, views: i === 10 ? null : i === 28 ? 2299 : x * 80, users: i === 10 ? null : 1500 }));
   const groups = [
-    { key: 'social', name: '社群', share: 0.69, subs: [{ name: 'FB', share: 0.61 }, { name: 'Threads', share: 0.07 }, { name: 'IG', share: 0.003 }] },
+    { key: 'social', name: '社群', share: 0.69, subs: [{ key: 'fb', name: 'FB', share: 0.61 }, { key: 'threads', name: 'Threads', share: 0.07 }, { key: 'ig', name: 'IG', share: 0.003 }] },
     { key: 'search', name: '搜尋', share: 0.06, subs: [{ name: 'Google', share: 0.05 }, { name: 'Yahoo', share: 0.01 }] },
-    { key: 'line', name: 'LINE', share: 0.1, subs: [{ name: '新聞', share: 0.08 }, { name: '娛樂', share: 0.02 }] },
+    { key: 'line', name: 'LINE', share: 0.1, subs: [{ key: 'line_news', name: '新聞', share: 0.08 }, { key: 'line_ent', name: '娛樂', share: 0.02 }] },
     { key: 'direct', name: '直接／其他', share: 0.15, subs: [] }
   ];
   const H = [52, 30, 18, 12, 10, 14, 35, 78, 120, 140, 150, 158, 166, 160, 72].map((x) => x * 600);
@@ -820,6 +820,95 @@ function dutyFixture(day, sheet) {
       slot('12:00', { fbViews: null, active: null, fbActive: null, error: 'FB 招攬：GA4 回應錯誤' })],
     sheet: sheet ? { url: 'https://docs.google.com/spreadsheets/d/' + sheet + '/edit' } : null };
 }
+
+test('即時文章：社群管道膠囊只看單一粉專，文章卡展開該粉專貼文；記住上次的管道，LINE 子類走來源篩選', async () => {
+  const at = Date.now();
+  const post = { id: '111_1', title: '驗票結果出爐，重點整理', type: 'image', created: at - 25 * 60e3, views: 511, eng: 40, comments: 4, speed: 12.5, href: 'https://www.facebook.com/111/posts/1' };
+  const art = (id, title, recent, o = {}) => ({ id, href: 'https://news.tvbs.com.tw/politics/' + id, title, category: '政治', views: 1000, recent, previous: 100, rawRecent: recent,
+    shares: { social: 0.7, fb: 0.6, threads: 0.07, line: 0.1, line_news: 0.08 }, todo: [], planned: [], posts: {}, ...o });
+  const items = [
+    art('4046330', '雲林首起驗票結果出爐', 420, { pages: [{ name: '新聞', page: '111', share: 0.5 }, { name: '少康', page: '222', share: 0.1 }], posts: { 111: [post] }, planned: [{ id: '222', t: '21:30' }] }),
+    art('4046331', '東北季風增強', 300, { pages: [{ name: '少康', page: '222', share: 0.3 }] }),
+    art('4046332', '只有新聞發的文章', 200, { pages: [{ name: '新聞', page: '111', share: 0.2 }] })
+  ];
+  const { page, errors } = await newPage({ viewport: { width: 1280, height: 900 }, setup: (st) => {
+    st.site = siteFixture();
+    st.live = { at, items, pages: PG3 };
+  } });
+  await page.waitForSelector('#rtTop .al-card');
+  assert.equal(await page.locator('#rtChips .al-chip').count(), 0, '全站時不顯示膠囊');
+  await page.locator('#rtSrc [data-channel="social"]').click();
+  assert.deepEqual(await page.locator('#rtChips .al-chip').evaluateAll((els) => els.map((e) => e.dataset.chip)), ['', '111', '222', 'threads', 'ig'], '全部社群＋粉專（依估計 PV）＋Threads、IG');
+  assert.equal(await page.locator('#rtChips .al-chip[data-chip=""]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#rtFocus').isHidden(), true);
+  await page.locator('#rtChips [data-chip="222"]').click();
+  assert.equal(await page.locator('#rtChips [data-chip="222"]').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#rtFocus').innerText(), /少康[\s\S]*約 .* PV／分[\s\S]*估/);
+  assert.match(await page.locator('#rtRankH').innerText(), /少康帶來的即時文章（推估）/);
+  const titles = await page.locator('#rtTop .al-card h3').allInnerTexts();
+  assert.deepEqual(titles, ['東北季風增強', '雲林首起驗票結果出爐'], '只留少康有導流的文章，依少康估計 PV 由高到低');
+  assert.equal(await page.locator('#rtTop .al-posts').count(), 1, '少康只有一篇有內容（RD 排程），預設展開；另一篇沒有貼文不展開');
+  assert.equal(await page.locator('#rtTop [data-posts="4046330|222"]').getAttribute('aria-expanded'), 'true', '選了粉專，有內容的膠囊預設展開');
+  assert.match(await page.locator('#rtTop .al-posts').innerText(), /排程待發[\s\S]*21:30|21:30[\s\S]*排程待發/);
+  // 新聞：展開看貼文
+  await page.locator('#rtChips [data-chip="111"]').click();
+  await page.waitForSelector('#rtTop .al-posts');
+  const panel = page.locator('#rtTop .al-posts').first();
+  const text = await panel.innerText();
+  assert.match(text, /圖片/);
+  assert.match(text, /驗票結果出爐，重點整理/);
+  assert.match(text, /瀏覽 511/);
+  assert.match(text, /留言 4/);
+  assert.equal(await panel.locator('a').getAttribute('href'), 'https://www.facebook.com/111/posts/1');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'chips-desktop-news.png'), fullPage: true, animations: 'disabled' });
+  // 收合、再用膠囊展開
+  await panel.locator('[data-posts-close]').click();
+  assert.equal(await page.locator('#rtTop .al-posts').count(), 0);
+  await page.locator('#rtTop [data-posts="4046330|111"]').click();
+  assert.equal(await page.locator('#rtTop .al-posts').count(), 1);
+  // 重新整理頁面後記住管道（只存代號）
+  assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbreports.siteChip')), '111');
+  assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbreports.siteChannel')), 'social');
+  // Threads 是來源子類：沿用來源下拉，沒有貼文清單
+  await page.locator('#rtChips [data-chip="threads"]').click();
+  assert.equal(await page.locator('#analyticsSource').inputValue(), 'threads');
+  assert.equal(await page.locator('#rtSrc [data-channel="social"]').getAttribute('aria-pressed'), 'true', '所屬大類的卡仍亮著');
+  assert.equal(await page.locator('#rtChips [data-chip="threads"]').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#rtFocus').innerText(), /Threads/);
+  // 回全部社群
+  await page.locator('#rtChips [data-chip=""]').click();
+  assert.equal(await page.locator('#rtFocus').isHidden(), true);
+  assert.equal(await page.locator('#rtTop .al-card').count(), 3);
+  // LINE：新聞／娛樂
+  await page.locator('#rtSrc [data-channel="line"]').click();
+  assert.deepEqual(await page.locator('#rtChips .al-chip').evaluateAll((els) => els.map((e) => e.dataset.chip)), ['', 'line_news', 'line_ent']);
+  // 搜尋：沒有膠囊
+  await page.locator('#rtSrc [data-channel="search"]').click();
+  assert.equal(await page.locator('#rtChips .al-chip').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('管道膠囊手機：橫向捲動不撐破版面，選到的膠囊可見，貼文清單單欄', async () => {
+  const at = Date.now();
+  const post = { id: '111_1', title: '驗票結果出爐，重點整理', type: 'link', created: at - 25 * 60e3, views: 511, eng: 40, comments: 4, speed: 12.5, href: 'https://www.facebook.com/111/posts/1' };
+  const items = [{ id: '4046330', href: 'https://news.tvbs.com.tw/politics/4046330', title: '雲林首起驗票結果出爐', category: '政治', views: 1000, recent: 420, previous: 100, rawRecent: 420,
+    shares: { social: 0.7 }, todo: [], planned: [], posts: { 333: [post] }, pages: [{ name: '新聞', page: '111', share: 0.5 }, { name: '少康', page: '222', share: 0.1 }, { name: '娛樂', page: '333', share: 0.05 }] }];
+  const { page, errors } = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, setup: (st) => { st.site = siteFixture(); st.live = { at, items, pages: PG3 }; },
+    init: (p) => p.addInitScript(() => { localStorage.setItem('tbx.fbreports.siteChannel', 'social'); localStorage.setItem('tbx.fbreports.siteChip', '333'); }) });
+  await page.waitForSelector('#rtChips .al-chip[aria-pressed="true"]');
+  assert.equal(await page.locator('#rtChips [data-chip="333"]').getAttribute('aria-pressed'), 'true', '重開還原上次的管道');
+  const box = await page.locator('#rtChips [data-chip="333"]').boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 390 + 1, '選到的膠囊捲進可見範圍：' + JSON.stringify(box));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '頁面不橫向捲動');
+  await page.waitForSelector('#rtTop .al-posts');
+  const post0 = await page.locator('#rtTop .al-post').first().boundingBox();
+  assert.ok(post0.x >= 0 && post0.x + post0.width <= 391, '貼文列不超出螢幕');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'chips-mobile.png'), fullPage: true, animations: 'disabled' });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
 
 test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、換日、複製文字、管理者設定試算表', async () => {
   const { page, errors, st } = await newPage({ setup: (st) => { st.site = siteFixture(); } });
