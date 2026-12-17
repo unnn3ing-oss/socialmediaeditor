@@ -66,11 +66,17 @@ export function cleanCfg(raw) {
   return { posters, pages };
 }
 
+const defaultCfg = () => ({ posters: {}, pages: { ...DEF_PAGES } });
+// 查詢用：讀不到設定時退回預設顯示（不快取、不影響設定頁）
+async function readCfgOrDefault(env) {
+  try { return await readPostlogCfg(env); } catch { return defaultCfg(); }
+}
+// 讀 D1 失敗會丟出例外
 export async function readPostlogCfg(env) {
   if (!env.DB) return { posters: {}, pages: { ...DEF_PAGES } };
   return cached(env.DB, CFG_KEY, CFG_MS, async () => {
-    let v = null;
-    try { v = (await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(CFG_KEY).first() || {}).v; } catch { v = null; }
+    // D1 讀失敗直接丟出（cached 不會快取）：不能把預設值當成「真的沒設定」，否則設定頁會拿空表覆蓋掉真正的別名表
+    const v = ((await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(CFG_KEY).first()) || {}).v;
     if (v == null) return { posters: {}, pages: { ...DEF_PAGES } };   // 沒存過：粉專名稱用預設對照
     try { return cleanCfg(JSON.parse(v)) || { posters: {}, pages: { ...DEF_PAGES } }; } catch { return { posters: {}, pages: { ...DEF_PAGES } }; }
   });
@@ -91,7 +97,7 @@ export async function posterCodes(env, text) {
   const out = new Set();
   const rows = await all(env, "SELECT id FROM staff WHERE name LIKE ? ESCAPE '\\' LIMIT 500", '%' + escapeLike(s) + '%');
   for (const r of rows) if (r && r.id) out.add(String(r.id));
-  const cfg = await readPostlogCfg(env), low = s.toLowerCase();
+  const cfg = await readCfgOrDefault(env), low = s.toLowerCase();
   for (const [code, name] of Object.entries(cfg.posters)) if (String(name).toLowerCase().includes(low)) out.add(code);
   return [...out].filter((c) => c.trim());
 }
@@ -155,7 +161,7 @@ export async function postlogSearch(request, env, body, me) {
   const r = await forward(env, send);
   if (!r.ok) return fail(request, env, r.code, r.error);
   const list = Array.isArray(r.data.rows) ? r.data.rows : [];
-  const rows = await shapeRows(env, list.slice(0, ROW_CAP), await readPostlogCfg(env));
+  const rows = await shapeRows(env, list.slice(0, ROW_CAP), await readCfgOrDefault(env));
   const v = { rows, truncated: r.data.truncated === true || list.length > ROW_CAP };
   m.set(key, { at: Date.now(), v });
   if (m.size > MEM_MAX) { const now = Date.now(); for (const [k, e] of m) if (now - e.at >= MEM_MS) m.delete(k); if (m.size > MEM_MAX) m.delete(m.keys().next().value); }
@@ -178,12 +184,12 @@ async function cfgOut(env, me) {
 export async function postlogConfigGet(request, env, me) {
   const deny = await closed(request, env, me);
   if (deny) return deny;
-  return ok(request, env, await cfgOut(env, me));
+  try { return ok(request, env, await cfgOut(env, me)); } catch { return fail(request, env, 'postlog_cfg_failed'); }
 }
 // POST /fb/postlog/config { posters, pages }
 export async function postlogConfigSet(request, env, body, me) {
   const cfg = cleanCfg(body);
   if (!cfg) return fail(request, env, 'bad_request');
-  await savePostlogCfg(env, cfg);
-  return ok(request, env, await cfgOut(env, me));
+  await savePostlogCfg(env, cfg);   // 整份直接覆寫，不先讀舊值
+  try { return ok(request, env, await cfgOut(env, me)); } catch { return fail(request, env, 'postlog_cfg_failed'); }
 }

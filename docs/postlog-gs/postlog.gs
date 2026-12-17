@@ -97,7 +97,7 @@ function postlogSearch_(body) {
   var url = postlogNormUrl_(body.url);
   var urlId = url ? ((/(\d+)$/.exec(url) || [])[1] || '') : '';
   var kw = String(body.kw || '').trim().toLowerCase();
-  var limit = Math.min(200, Math.max(1, Math.floor(Number(body.limit)) || 200));
+  var limit = Math.min(201, Math.max(1, Math.floor(Number(body.limit)) || 200));
   var ss = postlogBook_(), months = postlogMonths_(dayFrom, dayTo), hits = [];
   for (var m = 0; m < months.length; m++) {
     var sh = ss.getSheetByName(months[m]);   // 只讀，缺的分頁不建立

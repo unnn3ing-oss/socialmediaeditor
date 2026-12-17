@@ -11,7 +11,7 @@ tb.log.use('open');   // 使用紀錄：進入工具頁
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 const FIELDS = { d1: 'dayFrom', d2: 'dayTo', t1: 'timeFrom', t2: 'timeTo', by: 'poster', aid: 'articleId', url: 'url', kw: 'kw' };
-const BLOCKED = new Set(['fb_no_perm', 'postlog_closed', 'postlog_off']);
+const BLOCKED = new Set(['fb_no_perm', 'fb_forbidden', 'fb_self_pending', 'postlog_closed', 'postlog_off']);
 let seq = 0;
 let lastQ = null;   // 最近一次送出的條件；設定儲存後用它重查
 
@@ -38,6 +38,12 @@ function showBlocked(code, e) {
     if (!$('noPerm').querySelector('button')) {
       const b = el('button', 'btn btn-primary', '登入'); b.type = 'button'; b.onclick = () => tb.company.login(); $('noPerm').appendChild(b);
     }
+  } else if (code === 'fb_self_pending') {
+    $('noPermTitle').textContent = '帳號尚未開通';
+    $('noPermDesc').textContent = '帳號還沒指派權限組，請聯絡管理者。';
+  } else if (code === 'fb_forbidden') {
+    $('noPermTitle').textContent = '沒有使用權限';
+    $('noPermDesc').textContent = '目前無法使用發文紀錄，請聯絡管理者。';
   } else if (code === 'fb_no_perm') {
     $('noPermTitle').textContent = '沒有使用權限';
     $('noPermDesc').textContent = '請聯絡管理者開通「發文紀錄」權限。';

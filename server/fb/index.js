@@ -53,7 +53,7 @@ export async function readJsonBody(request, max = 65536) {
 
 // [method, RegExp, handler(request, env, ctx, match, me), need]；need＝需要的權限（null＝名單內即可；陣列＝任一個即可），me＝fbAccess 的結果
 const routes = [];
-export function route(method, re, handler, need = null) { routes.push([method, re, handler, need]); }
+export function route(method, re, handler, need = null, opts = {}) { routes.push([method, re, handler, need, opts]); }
 
 // 自己是誰、能做什麼（前端依此隱藏按鈕）
 // tokenWarn＝臉書權杖快到期／失效的提醒（只給管理員；不呼叫臉書）
@@ -243,9 +243,9 @@ route('POST', /^\/rundown$/, async (request, env) => rundownAdd(request, env, aw
 // 發文紀錄試算表（postlog.js）：排程發布送出成功後寫入
 route('POST', /^\/fb\/postlog$/, async (request, env, ctx, m, me) => postlogAdd(request, env, await readJsonBody(request, 131072), me.who), 'post');
 // 發文紀錄查詢（postlog-search.js）：現查試算表，不碰 KV
-route('POST', /^\/fb\/postlog\/search$/, async (request, env, ctx, m, me) => postlogSearch(request, env, await readJsonBody(request, 4096), me), 'postlog');
-route('GET', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigGet(request, env, me), 'postlog');
-route('POST', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigSet(request, env, await readJsonBody(request, 65536), me), 'postlog_set');
+route('POST', /^\/fb\/postlog\/search$/, async (request, env, ctx, m, me) => postlogSearch(request, env, await readJsonBody(request, 4096), me), 'postlog', { ignoreMode: true });
+route('GET', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigGet(request, env, me), 'postlog', { ignoreMode: true });
+route('POST', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigSet(request, env, await readJsonBody(request, 65536), me), 'postlog_set', { ignoreMode: true });
 // 改時間後搬移 RD（rundown.js rundownMove）：跟改時間同權限
 route('POST', /^\/rundown\/move$/, async (request, env) => rundownMove(request, env, await readJsonBody(request, 1024)), 'edit');
 route('POST', /^\/rundown\/q2359$/, async (request, env) => rundownQ2359(request, env, await readJsonBody(request, 1024)), ['post', 'vpost']);
@@ -255,11 +255,11 @@ export async function handleFb(request, env, ctx, path) {
   if (!path.startsWith('/fb/') && path !== '/rundown' && path !== '/rundown/day' && path !== '/rundown/q2359' && path !== '/rundown/move') return null;
   // 首頁用（不需登入）：只回有沒有開放，不含關閉原因
   if (path === '/fb/open' && request.method === 'GET') return ok(request, env, { open: (await accessMode(env)) === 'company' }, { 'cache-control': 'no-store' });
-  for (const [method, re, handler, need] of routes) {
+  for (const [method, re, handler, need, opts] of routes) {
     const m = re.exec(path);
     if (!m) continue;
     if (request.method !== method) continue;
-    const me = await fbAccess(request, env, need);
+    const me = await fbAccess(request, env, need, opts);
     if (me.denied) return me.denied;
     try { return await handler(request, env, ctx, m, me); } catch (e) { return fbFail(request, env, e); }
   }

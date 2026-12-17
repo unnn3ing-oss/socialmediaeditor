@@ -184,6 +184,15 @@ test('search：超過 limit 回 truncated:true，只回 limit 列且保留最新
   assert.deepEqual(r.rows.map((x) => x.sn), ['工具箱-0003', '工具箱-0002']);
 });
 
+test('search：limit 上限 201（Worker 送 201 以判斷是否超過 200）；更大的值被壓成 201', () => {
+  const rows = Array.from({ length: 205 }, (_, i) => ['工具箱-' + String(i + 1).padStart(4, '0'), String(i), '少康', '2026/12/11 13:30', 'a', 'm', 'l', 'p', '', 'x']);
+  const { ctx } = load({ '2026.12': [HEAD, ...rows], '空白表單': [HEAD] });
+  const a = search(ctx, { limit: 201 });
+  assert.equal(a.rows.length, 201); assert.equal(a.truncated, true);
+  const b = search(ctx, { limit: 999 });
+  assert.equal(b.rows.length, 201); assert.equal(b.truncated, true);
+});
+
 test('search：金鑰不符回 ok:false；時間壞掉的列略過不丟錯', () => {
   const { ctx } = load({ '2026.12': [HEAD,
     ['工具箱-0001', '1', '少康', '不是時間', 'a', 'm', 'l', 'p', '', 'x'],

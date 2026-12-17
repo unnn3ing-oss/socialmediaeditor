@@ -40,7 +40,8 @@ export const ADMIN_WHO = { uid: 'ADMIN', name: '管理員' };
 
 // 目前登入者：{ who:{uid,name}, admin, staff, perms, mode, reason }；需要 need 權限（null＝名單內即可；陣列＝其中任一個即可）
 // 不通過回 { denied: Response }
-export async function fbAccess(request, env, need = null) {
+// opts.ignoreMode：不看排程發布的開放／關閉（發文紀錄有自己的開關），其餘檢查照舊
+export async function fbAccess(request, env, need = null, opts = {}) {
   const t = await bearer(request, env, 'company');
   if (!t) return { denied: fail(request, env, 'unauthorized') };
   const st = await accessState(env);
@@ -50,7 +51,7 @@ export async function fbAccess(request, env, need = null) {
   if (t.staff.level === 'sys') return { who: { uid: t.staff.id, name: t.staff.name }, admin: true, staff: t.staff, perms, mode: st.mode, reason: st.reason };
   // 自行註冊、還沒指派權限組：臉書功能一律不開放（連 need=null 的唯讀路由也擋）
   if (t.staff.self) return { denied: fail(request, env, 'fb_self_pending') };
-  if (st.mode !== 'company' && !perms.includes('bypass')) return { denied: fail(request, env, 'fb_forbidden', undefined, { reason: st.reason }) };
+  if (!opts.ignoreMode && st.mode !== 'company' && !perms.includes('bypass')) return { denied: fail(request, env, 'fb_forbidden', undefined, { reason: st.reason }) };
   if (need && !(Array.isArray(need) ? need : [need]).some((p) => perms.includes(p))) return { denied: fail(request, env, 'fb_no_perm') };
   return { who: { uid: t.staff.id, name: t.staff.name }, admin: false, staff: t.staff, perms, mode: st.mode, reason: st.reason };
 }

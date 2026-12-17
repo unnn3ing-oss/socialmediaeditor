@@ -123,11 +123,19 @@ test('search：沒存過設定時粉專預設主粉→新聞；授權名單對�
   assert.equal(r.pageName, '新聞'); assert.equal(r.page, '主粉'); assert.equal(r.byName, '王小明');
 });
 
-test('search：截斷與 200 列上限', async (t) => {
-  const many = Array.from({ length: 201 }, (_, i) => R({ sn: '工具箱-' + i }));
-  const { search } = await setup(t, okGas(many, { truncated: true }));
-  const r = (await search(Q())).body.data;
+// 仿真 Apps Script：依 limit 截斷，多於 limit 列時 truncated:true
+const gasLimit = (all) => (body) => ({ ok: true, rows: all.slice(0, body.limit), truncated: all.length > body.limit });
+test('search：截斷與 200 列上限（Apps Script 最多回 201 列）', async (t) => {
+  const mk = (n) => Array.from({ length: n }, (_, i) => R({ sn: '工具箱-' + i }));
+  const a = await setup(t, gasLimit(mk(250)));
+  const r = (await a.search(Q())).body.data;
   assert.equal(r.rows.length, 200); assert.equal(r.truncated, true);
+  const b = await setup(t, gasLimit(mk(201)));
+  const r2 = (await b.search(Q())).body.data;
+  assert.equal(r2.rows.length, 200); assert.equal(r2.truncated, true);
+  const c = await setup(t, gasLimit(mk(200)));
+  const r3 = (await c.search(Q())).body.data;
+  assert.equal(r3.rows.length, 200); assert.equal(r3.truncated, false);
 });
 
 test('search：同條件 60 秒內第二次不再呼叫 Apps Script；fresh:true 略過；不碰 KV', async (t) => {
@@ -217,4 +225,68 @@ test('管理頁開關：解鎖系統管理者可讀寫；關閉後一般使用�
 test('cardFor：/admin/postlog/switch → postlog', async () => {
   const { cardFor } = await import('../../server/core/adminperm.js');
   assert.equal(cardFor('/admin/postlog/switch'), 'postlog');
+});
+
+// ---- I-1：D1 讀設定失敗不可當成「沒設定」 ----
+function failCfgRead(env, on) {
+  const db = env.DB, orig = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    if (on.fail && /SELECT v FROM fb_settings/.test(sql)) return { bind: (k) => ({ first: async () => { if (k === 'postlog_cfg') throw new Error('D1 down'); return orig(sql).bind(k).first(); } }) };
+    return orig(sql);
+  };
+}
+test('config：D1 讀失敗 → GET 回 502、不快取；恢復後回真正的設定', async (t) => {
+  const s = await setup(t, okGas());
+  await s.setCfg({ posters: { ab1: '陳大文' }, pages: { 主粉: '新聞' } });
+  const on = { fail: true }; failCfgRead(s.env, on);
+  const g = await s.req('u1', 'GET', '/fb/postlog/config');
+  assert.equal(g.status, 502); assert.equal(g.body.code, 'postlog_cfg_failed');
+  on.fail = false;
+  const g2 = await s.req('sys', 'GET', '/fb/postlog/config');
+  assert.equal(g2.status, 200); assert.deepEqual(g2.body.data.posters, { ab1: '陳大文' });
+});
+
+test('search：D1 讀設定失敗仍可查（預設顯示），且不快取預設值', async (t) => {
+  const s = await setup(t, okGas([R({ by: 'ab1' })]));
+  await s.setCfg({ posters: { ab1: '陳大文' }, pages: {} });
+  const on = { fail: true }; failCfgRead(s.env, on);
+  const r = await s.search(Q({ fresh: true }));
+  assert.equal(r.status, 200); assert.equal(r.body.data.rows[0].byName, 'ab1');
+  on.fail = false;
+  const g = await s.req('sys', 'GET', '/fb/postlog/config');
+  assert.deepEqual(g.body.data.posters, { ab1: '陳大文' });
+});
+
+test('config：POST 整份覆寫、不先讀舊設定（讀失敗時仍寫入，回覆失敗不影響已存的值）', async (t) => {
+  const s = await setup(t, okGas());
+  const on = { fail: true }; failCfgRead(s.env, on);
+  const p = await s.req('sys', 'POST', '/fb/postlog/config', { posters: { x1: '甲' }, pages: {} });
+  assert.equal(p.status, 502);
+  on.fail = false;
+  const g = await s.req('sys', 'GET', '/fb/postlog/config');
+  assert.deepEqual(g.body.data.posters, { x1: '甲' });
+});
+
+// ---- I-2：發文紀錄不看排程發布的開放／關閉 ----
+test('排程發布關閉時：有 postlog 權限仍可查／讀設定；沒權限 403；自行註冊待審 403；發文紀錄開關關閉 403', async (t) => {
+  const s = await setup(t, okGas());
+  const { setAccessState } = await acl();
+  await setAccessState(s.env, { mode: 'admin', reason: '維護' });
+  assert.equal((await s.search(Q())).status, 200);
+  assert.equal((await s.req('u1', 'GET', '/fb/postlog/config')).status, 200);
+  assert.equal((await s.search(Q(), 'u2')).body.code, 'fb_no_perm');
+  // 其他排程發布路由仍受開關限制
+  assert.equal((await s.req('u1', 'GET', '/fb/pages')).body.code, 'fb_forbidden');
+  // 自行註冊、尚未指派權限組（grp=0）
+  await s.env.DB.prepare("UPDATE staff SET grp = 0 WHERE id = 'U1'").run();
+  const self = await s.search(Q());
+  assert.equal(self.status, 403); assert.equal(self.body.code, 'fb_self_pending');
+});
+
+test('發文紀錄開關關閉（排程發布關閉時亦同）→ postlog_closed', async (t) => {
+  const s = await setup(t, okGas());
+  const { setAccessState } = await acl();
+  await setAccessState(s.env, { mode: 'admin', reason: '' });
+  await s.env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?)').bind('postlog_on', '0', 1).run();
+  assert.equal((await s.search(Q())).body.code, 'postlog_closed');
 });
