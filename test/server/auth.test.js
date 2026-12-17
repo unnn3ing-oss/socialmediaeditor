@@ -228,3 +228,40 @@ test('新增員工：不能用系統管理者編號；新增與重置寫操作�
   assert.deepEqual(log, [{ action: 'add', detail: 'T1' }, { action: 'reset', detail: 'T1' }]);
   assert.ok(!JSON.stringify(log).includes(rr.data.setup.code));
 });
+
+// ---- 發文紀錄：hide 清單（工具顯示層）----
+test('hiddenToolsFor：系統管理者／有權限且開／有權限但全站關／沒權限', async () => {
+  const { hiddenToolsFor } = await import('../../server/core/toolperm.js');
+  const env = mkEnv();
+  assert.deepEqual(await hiddenToolsFor(env, { level: 'sys', perms: [] }), []);
+  assert.deepEqual(await hiddenToolsFor(env, { level: 'user', perms: ['postlog'] }), []);
+  assert.deepEqual(await hiddenToolsFor(env, { level: 'user', perms: ['view'] }), ['postlog']);
+  assert.deepEqual(await hiddenToolsFor(env, undefined), ['postlog']);
+  const off = mkEnv();
+  await off.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?)').bind('postlog_on', '0', 1).run();
+  assert.deepEqual(await hiddenToolsFor(off, { level: 'user', perms: ['postlog'] }), ['postlog']);
+  assert.deepEqual(await hiddenToolsFor(off, { level: 'sys', perms: [] }), []);
+});
+
+test('登入回應與 /auth/status 帶 hide：有 postlog 權限的員工為空、沒有的含 postlog', async () => {
+  const env = mkEnv();
+  const a = await addStaff(env, 'T1');
+  const d = await j(call('/admin/staff', { headers: a.h }, env));
+  const mgr = d.data.groups.find((x) => x.name === '管理').id;
+  const b = await addStaff(env, 'T2', { group: mgr });
+  const r1 = await j(auth({ staffId: 'T1', code: a.code, newPassword: 'password-1' }, env));
+  const r2 = await j(auth({ staffId: 'T2', code: b.code, newPassword: 'password-1' }, env));
+  assert.deepEqual(r1.data.hide, ['postlog']);
+  assert.deepEqual(r2.data.hide, []);
+  const st = (r) => j(call('/auth/status', { headers: { authorization: 'Bearer ' + r.data.token } }, env));
+  assert.deepEqual((await st(r1)).data.hide, ['postlog']);
+  assert.deepEqual((await st(r2)).data.hide, []);
+});
+
+test('發文紀錄權限：PERM_LABELS 有兩項；預設只有「管理」組持有', async () => {
+  const { PERM_LABELS, DEFAULT_GROUPS } = await import('../../server/core/staff.js');
+  assert.ok(PERM_LABELS.postlog && PERM_LABELS.postlog_set);
+  const has = (n) => DEFAULT_GROUPS.find((x) => x.name === n).perms;
+  assert.ok(has('管理').includes('postlog') && has('管理').includes('postlog_set'));
+  for (const n of ['發文', '檢視']) assert.ok(!has(n).includes('postlog') && !has(n).includes('postlog_set'));
+});

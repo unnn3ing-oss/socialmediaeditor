@@ -15,3 +15,13 @@ export async function postlogOn(env) {
     });
   } catch { return true; }
 }
+
+// 這個人在首頁／選單要隱藏的工具 id 清單（顯示層用；真正擋人的是各路由自己的權限檢查）
+//   系統管理者永遠看得到；其餘需「有 postlog 權限」且全站開關為開
+export async function hiddenToolsFor(env, staff) {
+  const s = staff || {};
+  if (s.level === 'sys') return [];
+  const has = Array.isArray(s.perms) && s.perms.includes('postlog');
+  if (has && await postlogOn(env)) return [];
+  return ['postlog'];
+}

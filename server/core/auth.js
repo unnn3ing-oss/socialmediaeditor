@@ -4,6 +4,7 @@ import { findStaff, touchSeen, cardsOf, dashOf, normId, touchLogin, registerStaf
 import { listNotices, readNotice } from '../fb/notices.js';
 import { myMsgs, readMyMsg } from './msgs.js';
 import { readSelfReg, takeRegSlot } from './selfreg.js';
+import { hiddenToolsFor } from './toolperm.js';
 import { pwProblem, hashPassword, verifyPassword, codeHash, safeEqual, MAX_FAILS, LOCK_MS } from './password.js';
 
 export const MIN_SECRET = 32;
@@ -77,7 +78,7 @@ async function issue(request, env, id, ver) {
   await touchLogin(env, staff.id);
   const exp = nowSec() + sessionTtl(env);
   const manage = staff.level === 'sys' || cardsOf(staff.perms).length > 0 || dashOf(staff.perms).length > 0;
-  return ok(request, env, { token: await signToken(env.SESSION_SECRET, 'company', exp, false, staff.id, ver), exp, staff: staffInfo(staff), manage });
+  return ok(request, env, { token: await signToken(env.SESSION_SECRET, 'company', exp, false, staff.id, ver), exp, staff: staffInfo(staff), manage, hide: await hiddenToolsFor(env, staff) });
 }
 const lockedRes = (request, env, row) => fail(request, env, 'locked', '連續輸入錯誤太多次，請 ' + Math.max(1, Math.ceil((row.lockUntil - Date.now()) / 60000)) + ' 分鐘後再試，或請管理者重置密碼。', { until: row.lockUntil });
 async function wrong(request, env, row, msg, clearSetup = false) {
@@ -226,6 +227,8 @@ export async function handleAuth(request, env, path) {
     const data = { company: true, exp: t.exp, ...(t.staff ? { staff: staffInfo(t.staff) } : {}) };
     // manage：首頁要不要顯示「管理頁」按鈕（管理員密碼登入，或員工層級至少有一張卡片）
     data.manage = !!t.staff && (t.staff.level === 'sys' || cardsOf(t.staff.perms).length > 0 || dashOf(t.staff.perms).length > 0);
+    // hide：首頁卡片與上方選單要隱藏的工具 id（無員工身分者視同沒有權限）
+    data.hide = await hiddenToolsFor(env, t.staff);
     // 剩不到一半效期就續一張；舊的到期前仍有效。管理員憑證不續（續了會變成普通憑證，到期請重新輸入）
     if (t.exp - nowSec() < sessionTtl(env) / 2) {
       const exp = nowSec() + sessionTtl(env);
