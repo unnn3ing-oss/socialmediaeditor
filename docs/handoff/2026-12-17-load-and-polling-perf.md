@@ -51,6 +51,7 @@
 - **#2 開頁**：`tools/fbreports/app.js` 本機有登入憑證時，`/fb/pages` 與 `/fb/me` 和 `/auth/status` 同時送出（原本三趟串行）；判斷順序不變（仍先看 status、再看 pages、最後看 me）；沒憑證不多送。開頁後第二次 `/fb/me` 改用已有結果，不再重送。`sdk/api.js`：同一路徑、同一憑證、同時進行中的 GET 只送一次（結果不留存，後面的呼叫拿 `structuredClone` 複本；POST、raw、binary 不合併）。
 - **量測**（模擬 Slow 4G＋每個 API 120 ms，發布包，5 輪中位數）：第一個總站請求 2810 → 2054 ms（−756），內容出現 2997 → 2482 ms（−515）；開頁 API 從 7 個（`/fb/me` 兩次）降到 6 個，且 status／pages／me 同時送出。
 - **測試**：`test/sdk-singleflight.test.js` 5 項、`test/build-dist-preload.test.js` 增 2 項；fbreports e2e 20 通過；`npm test` 1246 項，失敗 4：3 項既有（robots、ig 列表、updater）＋`analytics-history`「跨午夜」測試偶發（單獨重跑第一次失敗、第二次通過，疑與時間有關，本輪沒動後端）。
+- **全部 e2e**（`node --test test/e2e/*.e2e.js`，248 項）：失敗 3＝admin「趨勢設定」（改前就失敗）、fbpost-compose「標題…4 行」（改前就失敗）、fbpost-wide「左欄 RD」（整批並跑時失敗，單獨跑改前改後都通過，判為並跑偶發）。
 - **未驗證**：正式站實測；字型換字在真實資料頁的 CLS；其他工具共用 `sdk/api.js` 的合併行為只靠單元與 e2e 覆蓋。
 
 ## 未驗證／下一步
