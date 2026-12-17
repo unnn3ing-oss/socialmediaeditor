@@ -42,3 +42,6 @@
 | `tools/design`、`tools/pattern`、`tools/linepush`、`tools/fbvideo`、`tools/ytdl`、`tools/livereq`、`tools/collage`、`tools/resize`、`tools/watermark`、`ui/imgtool/base.css`、`shell/*.css` | ⬜ 未換（C3） |
 
 做完一批就更新這張表。
+
+## 工具驗收紀錄（AI-01／REVIEW-01）
+- **發文紀錄 `tools/postlog/`（2026-12-17）**：可操作預覽 `docs/design/previews/2026-12-17-postlog.html` 於 2026-12-17 經使用者確認後實作；實作後以 Playwright（`test/e2e/postlog.e2e.js`）看實際渲染與操作，寬度 1280 與 390，390 無橫向溢位。沿用 `ui/tokens.css` 的間距與字級 Token。**例外**：`tools/postlog/postlog.css` 的 `.toast` 底色 `#101828` 為寫死色碼（未用 Token）；站內其他工具的 toast 也各自寫死（`tools/fbreports/fbreports.css`、`tools/fbvideo/fbvideo.css` 用 `#1f2328`），沒有共用 toast Token，屬既有慣例，待日後統一 toast 時一併換。未做：頁籤方向鍵操作（a11y）。
