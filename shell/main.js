@@ -7,6 +7,7 @@ import { initStatus } from './status.js';
 import { initCompany } from './company.js';
 import { initApiEnv } from './apienv.js';
 import { API_BASE } from './config.js';
+import { HANDOFF_ORIGIN, HANDOFF_TOOL, NONCE_TTL_MS, acceptHandoff, newNonce } from './handoff.js';
 import { readCompany } from '../sdk/api.js';
 
 const $ = (id) => document.getElementById(id);
@@ -69,6 +70,51 @@ const toolbar = createToolbar($('toolbar'), {
   statusEl: $('status'),
 });
 const panes = createPanes(workEl);
+
+// ---- 外部帶入（熱門新聞庫「直接產圖」）：只收熱門新聞庫 origin 的 postMessage，驗證見 shell/handoff.js ----
+let hnNonce = '';            // 目前有效的一次性碼（空＝不收）
+let hnPending = null;        // 驗證過、等套版 iframe 準備好就送進去的 { url, title }
+let patternReady = false;    // 套版 iframe 已回報 qf-ready
+function flushHandoff() {
+  const p = panes.get(HANDOFF_TOOL);
+  if (!hnPending || !patternReady || !p || !p.frame.contentWindow) return;
+  const data = { source: 'tbx-shell', type: 'qf-handoff', url: hnPending.url, title: hnPending.title };
+  hnPending = null;
+  p.frame.contentWindow.postMessage(data, location.origin);
+}
+function applyHandoff() {
+  const tool = byId(HANDOFF_TOOL);
+  if (!hnPending || !loaded || !tool) return;
+  panes.ensure(tool);
+  set(L.open(state, tool.id));
+  flushHandoff();
+}
+window.addEventListener('message', (e) => {
+  // 套版 iframe（同源）載好後回報；每次重新載入都會再報一次
+  const p = panes.get(HANDOFF_TOOL);
+  if (p && e.source === p.frame.contentWindow && e.origin === location.origin && e.data && e.data.source === 'tbx-pattern' && e.data.type === 'qf-ready') {
+    patternReady = true;
+    flushHandoff();
+    return;
+  }
+  let opener = null;
+  try { opener = window.opener; } catch { opener = null; }
+  const got = acceptHandoff(e, { opener, nonce: hnNonce });
+  if (!got) return;
+  hnNonce = '';              // 一次性：用過就作廢
+  hnPending = got;
+  applyHandoff();
+});
+(function announceToOpener() {
+  let opener = null;
+  try { opener = window.opener; } catch { opener = null; }
+  if (!opener || opener === window) return;
+  hnNonce = newNonce();
+  const mine = hnNonce;
+  setTimeout(() => { if (hnNonce === mine) hnNonce = ''; }, NONCE_TTL_MS);
+  // targetOrigin 指定熱門新聞庫：其他網站就算開了本站當 opener，也收不到這則（瀏覽器直接丟掉）
+  try { opener.postMessage({ source: 'tbx-shell', type: 'handoff-ready', v: 1, nonce: hnNonce }, HANDOFF_ORIGIN); } catch { /* opener 已關 */ }
+})();
 
 function set(next) { state = next; render(); syncHash(); }
 
@@ -176,7 +222,7 @@ async function start() {
   if (!hasCred()) await Promise.race([vis, new Promise((r) => setTimeout(r, 1500))]);
   loaded = true;
   renderCatalog();
-  applyHash();
+  if (hnPending) applyHandoff(); else applyHash();
   render();
   promptIfHidden();
 }
