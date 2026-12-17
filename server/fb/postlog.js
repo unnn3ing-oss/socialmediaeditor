@@ -47,7 +47,7 @@ export function postlogBody(body) {
   return rows;
 }
 
-async function forward(env, body) {
+export async function forward(env, body) {
   let j = null;
   try {
     // Apps Script 會 302 到 googleusercontent 再回 JSON

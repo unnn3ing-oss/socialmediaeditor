@@ -10,6 +10,7 @@ import { logEvent } from '../core/logs.js';
 import { parsePostForm, createPosts, MAX_IMAGES_TOTAL } from './post.js';
 import { rundownAdd, rundownDay, rundownQ2359, rundownMove, adminRundown } from './rundown.js';
 import { postlogAdd } from './postlog.js';
+import { postlogSearch, postlogConfigGet, postlogConfigSet } from './postlog-search.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
 import { commentOpts, saveCommentOpts, validOpts, npOpts, saveNpOpts, validNpOpts, npApplies } from './comment.js';
 import { keepChunk } from '../core/pubvideo.js';
@@ -241,6 +242,10 @@ registerIg(route);
 route('POST', /^\/rundown$/, async (request, env) => rundownAdd(request, env, await readJsonBody(request, 16384)), ['post', 'vpost']);
 // 發文紀錄試算表（postlog.js）：排程發布送出成功後寫入
 route('POST', /^\/fb\/postlog$/, async (request, env, ctx, m, me) => postlogAdd(request, env, await readJsonBody(request, 131072), me.who), 'post');
+// 發文紀錄查詢（postlog-search.js）：現查試算表，不碰 KV
+route('POST', /^\/fb\/postlog\/search$/, async (request, env, ctx, m, me) => postlogSearch(request, env, await readJsonBody(request, 4096), me), 'postlog');
+route('GET', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigGet(request, env, me), 'postlog');
+route('POST', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigSet(request, env, await readJsonBody(request, 65536), me), 'postlog_set');
 // 改時間後搬移 RD（rundown.js rundownMove）：跟改時間同權限
 route('POST', /^\/rundown\/move$/, async (request, env) => rundownMove(request, env, await readJsonBody(request, 1024)), 'edit');
 route('POST', /^\/rundown\/q2359$/, async (request, env) => rundownQ2359(request, env, await readJsonBody(request, 1024)), ['post', 'vpost']);
