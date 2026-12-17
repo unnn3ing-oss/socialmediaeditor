@@ -78,6 +78,9 @@ test('1920：三欄都在，新增發文不用按就看得到，網址欄可輸�
   await page.fill('#link', 'https://news.tvbs.com.tw/x/1');
   assert.equal(await page.inputValue('#link'), 'https://news.tvbs.com.tw/x/1');
   // 頁面本身不捲、列表在欄內
+  // 欄內不顯示原生捲軸（改用 ui/scrollfade 淡出提示），且元件已掛上
+  const sb = await page.evaluate(() => ['.compose > .left', '.compose > .right', '#tab-sched'].map((q) => { const e = document.querySelector(q); return { q, bar: e.offsetWidth - e.clientWidth, on: e.style.getPropertyValue('--sf-b') !== '' }; }));
+  for (const b of sb) { assert.equal(b.bar, 0, b.q + ' 沒有捲軸'); assert.equal(b.on, true, b.q + ' 已掛 scrollfade'); }
   assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), true);
   await page.waitForSelector('#schedList li');
   // Esc 不關閉；body 沒鎖捲動、背景沒 inert

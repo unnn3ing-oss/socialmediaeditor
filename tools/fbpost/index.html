@@ -12,9 +12,10 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;800;900&display=swap">
 <link rel="stylesheet" href="../../ui/tokens.css">
 <link rel="stylesheet" href="../../ui/fx.css">
+<link rel="stylesheet" href="../../ui/scrollfade.css">
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
-<link rel="stylesheet" href="fbpost.css?v=wide5">
+<link rel="stylesheet" href="fbpost.css?v=wide6">
 <link rel="stylesheet" href="rdboard.css?v=6">
 <link rel="stylesheet" href="../../ui/compose/fx.css">
 <script>
@@ -30,6 +31,7 @@
 </style>
 <link rel="stylesheet" href="../../ui/segslide.css">
 <script src="../../ui/segslide.js" defer></script>
+<script type="module" src="../../ui/scrollfade.js"></script>
 </head>
 <body>
 <!-- 開啟時先顯示骨架；確定能用換成列表，不能用才顯示停用卡片（app.js） -->
@@ -107,7 +109,7 @@
       </div>
     </div>
 
-    <div id="tab-sched">
+    <div id="tab-sched" class="sf sf-y">
       <p class="hint" id="schedHint" role="status"></p>
       <ul class="list" id="schedList"></ul>
       <nav class="pager" id="schedPager" aria-label="已排程分頁" hidden><button type="button" class="btn btn-secondary btn-sm" id="schedPrev">‹ 上一頁</button><span id="schedNo" aria-live="polite"></span><button type="button" class="btn btn-secondary btn-sm" id="schedNext">下一頁 ›</button></nav>
@@ -115,7 +117,7 @@
       <p class="list-end" id="schedEnd" hidden>已經到底了</p>
     </div>
 
-    <div id="tab-pub" hidden>
+    <div id="tab-pub" class="sf sf-y" hidden>
       <p class="hint" id="pubHint" role="status"></p>
       <ul class="list" id="pubList"></ul>
       <nav class="pager" id="pubPager" aria-label="已發佈分頁" hidden><button type="button" class="btn btn-secondary btn-sm" id="pubPrev">‹ 上一頁</button><span id="pubNo" aria-live="polite"></span><button type="button" class="btn btn-secondary btn-sm" id="pubNext">下一頁 ›</button></nav>
@@ -153,9 +155,9 @@
       <button type="button" class="xbtn" id="dlgClose" aria-label="關閉">×</button>
     </header>
     <div class="restore-bar" id="restoreBar" role="status" hidden><p id="restoreMsg"></p><p class="restore-late" id="restoreLate" hidden></p></div>
-    <div class="post-body">
+    <div class="post-body sf sf-y">
       <div class="compose">
-        <div class="left">
+        <div class="left sf sf-y">
           <div id="imgArea">
             <div id="sideImageBar" hidden><strong>圖片預覽</strong><span class="grow"></span><button type="button" id="sideAddPhoto" class="soft-btn" hidden>＋ 加照片</button></div>
             <div class="canvas-wrap" id="cvWrap" tabindex="0">
@@ -174,7 +176,7 @@
               <p class="hint" id="sideWatermarkError" role="status" hidden>無法載入新版浮水印，可取消勾選後送出。</p>
             </div>
             <p class="hint bad" id="fontWarn" hidden></p>
-            <div class="photo-strip" id="photoStrip" hidden><ul class="ps-list" id="psList" aria-label="照片（照順序發出）"></ul><p class="hint" id="psCount"></p></div>
+            <div class="photo-strip" id="photoStrip" hidden><ul class="ps-list sf sf-x" id="psList" aria-label="照片（照順序發出）"></ul><p class="hint" id="psCount"></p></div>
             <div class="frame-row" id="frameRow">
               <div class="seg wide" id="frameSeg" role="group" aria-label="套版">
                 <button type="button" data-frame="news">新聞（藍框）</button>
@@ -205,7 +207,7 @@
             </div>
           </div>
         </div>
-        <div class="right">
+        <div class="right sf sf-y">
           <div class="link-box">
             <label class="lbl" for="link">文章網址 <small class="req">必填</small><small>貼上就自動帶入</small></label>
             <input id="link" type="url" inputmode="url" required aria-required="true" placeholder="https://news.tvbs.com.tw/...">
@@ -238,7 +240,7 @@
           </div>
           <div id="extras" class="extras"></div>
           <button type="button" class="add-comment" id="addComment">＋ 再新增一則留言（最多 3 則）</button>
-          <ul class="results" id="results" aria-live="polite"></ul>
+          <ul class="results sf sf-y" id="results" aria-live="polite"></ul>
         </div>
       </div>
     </div>
