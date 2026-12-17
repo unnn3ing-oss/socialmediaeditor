@@ -357,7 +357,7 @@ test('桌面新版面：本次圖片列在預覽上方；左欄與縮圖列沒�
   assert.equal(geo.hasMore, '40px', '還有內容：底部淡出');
   assert.equal(geo.end, false);
   assert.notEqual(geo.mask, 'none');
-  // 滑到底：內陰影（8px）出現，約 3 秒後淡出；沒滑到時不顯示
+  // 滑到底：內陰影（12px）出現，約 3 秒後淡出；沒滑到時不顯示
   const shadow = (id) => frame.evaluate((i) => {
     const el = document.getElementById(i), cs = getComputedStyle(el);
     return { b: el.hasAttribute('data-sf-b'), l: el.hasAttribute('data-sf-l'), r: el.hasAttribute('data-sf-r'),
@@ -367,7 +367,7 @@ test('桌面新版面：本次圖片列在預覽上方；左欄與縮圖列沒�
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   let st = await shadow('settingsScroll');
   assert.equal(st.b, false, '還沒滑到底：沒有內陰影');
-  assert.equal(st.h, '8px');
+  assert.equal(st.h, '12px');
   await frame.evaluate(() => { const sc = document.getElementById('settingsScroll'); sc.scrollTop = sc.scrollHeight; });
   await wait(600);
   st = await shadow('settingsScroll');
