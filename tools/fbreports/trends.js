@@ -772,6 +772,7 @@ function renderAnalytics() {
     return;
   }
   if (key === 'realtime') { renderSite(); return; }
+  $('siteSk').hidden = true;
   $('siteRt').hidden = true;
   $('siteToday').hidden = !(legacyToday() && !historical && T.today);
   $('analyticsHistory').hidden = !historical;
@@ -825,6 +826,7 @@ function renderSite() {
   const s = T.site;
   const data = s === 'realtime' ? T.rt : T.today;
   $('siteRt').hidden = s !== 'realtime' || !data;
+  $('siteSk').hidden = !!data || !!T.siteErrors[s];   // 還沒有資料也沒出錯：顯示骨架框架；出錯改顯示錯誤訊息
   $('siteToday').hidden = s !== 'today' || !data;
   const msg = $('trSiteMsg');
   const error = T.siteErrors[s];

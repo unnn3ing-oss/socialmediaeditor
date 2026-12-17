@@ -61,6 +61,7 @@ async function newPage({ viewport = { width: 1280, height: 900 }, hasTouch = fal
         return json(drillFixture(v, channel, range));
       }
       st.trend.push(v);
+      if (st.siteHold) await st.siteHold;
       if (!st.site) return json({ ok: false, code: 'ga4_off', error: 'GA4 還沒連結。' }, 503);
       if (st.siteError) return json({ ok: false, code: 'ga4_error', error: 'GA4 暫時無法讀取。' }, 503);
       return json(st.site[v]);
@@ -610,6 +611,25 @@ function drillFixture(view, channel, range) {
     }))
   };
 }
+
+test('初次進入：資料還沒回來先顯示和版面同形的骨架（不空一整片），資料回來換成內容；出錯則換成錯誤訊息', async () => {
+  let release; const siteHold = new Promise((ok) => { release = ok; });
+  const { page, st } = await newPage({ viewport: { width: 1280, height: 900 }, setup: (s) => { s.site = siteFixture(); s.siteHold = siteHold; } });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.waitForSelector('#siteSk:not([hidden])');
+  const r = await page.evaluate(() => { const q = (i) => document.getElementById(i), b = q('siteSk').getBoundingClientRect(); return { rt: q('siteRt').hidden, cards: q('siteSk').querySelectorAll('.sk-src .sk').length, h: b.height, w: b.width }; });
+  assert.equal(r.rt, true);
+  assert.equal(r.cards, 5, '五張來源卡的位置');
+  assert.ok(r.h > 400 && r.w > 600, `骨架有實際高度：${JSON.stringify(r)}`);
+  release();
+  await page.waitForSelector('#siteRt:not([hidden])');
+  assert.equal(await page.locator('#siteSk').isHidden(), true, '資料回來後骨架消失');
+  await page.close();
+  const e = await newPage({ viewport: { width: 1280, height: 900 }, setup: (s) => { s.site = siteFixture(); s.siteError = true; } });
+  await e.page.waitForSelector('#siteSk', { state: 'hidden' });
+  assert.match(await e.page.textContent('#trSiteMsg'), /GA4 暫時無法讀取/, '出錯：不留骨架，改顯示錯誤訊息');
+  await e.page.close();
+});
 
 test('總站流量渠道明細：鍵盤開啟、粉專貼文、載入更多、切時段及今天實數', async () => {
   const { page, st, errors } = await newPage({ viewport: { width: 1280, height: 1060 }, setup: (st) => { st.site = siteFixture(); } });
