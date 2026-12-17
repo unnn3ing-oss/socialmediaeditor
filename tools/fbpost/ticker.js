@@ -4,6 +4,7 @@
 //   數字依 nextRefreshAt 更新；文章清單每 ITEMS_EVERY（5 分鐘）才換一次；跑馬燈每 ROW_MS（5 秒）換下一篇，滑鼠或鍵盤停留時暫停。
 //   點一篇＝onPick(item)（開新增發文、帶入文章網址）。更新失敗保留上次畫面。
 import { $ } from './util.js';
+import { isShown, onShownChange } from '../../ui/paneactive.js';
 
 export const TICKER_PAGE = '新聞';     // 值班粉專的簡稱含這個才顯示
 export const ROW_MS = 5000;
@@ -73,7 +74,7 @@ export function createTicker({ tb, onPick, canPick = () => true }) {
     stopRoll();
     if (items.length < 2 || reduced()) return;   // 只有一篇不翻；減少動態的人不自動翻（仍可 Tab 進去按）
     rowTimer = setInterval(() => {
-      if (hold || document.hidden || !shown()) return;
+      if (hold || !isShown() || !shown()) return;
       idx++;
       roll.style.transform = `translateY(calc(-100cqh * ${idx}))`;   // 一列＝視窗高（cqh 跟著 .soc-t 的實際高度，不量像素，不會越翻越歪）
       current();
@@ -87,7 +88,7 @@ export function createTicker({ tb, onPick, canPick = () => true }) {
   async function poll() {
     clearTimeout(timer); timer = 0;
     if (!running || pending) return;
-    if (document.hidden) return;   // 回到前景再讀（visibilitychange）
+    if (!isShown()) return;   // 回到前景（或被切回這個工具）再讀
     pending = true;
     let wait = FAIL_WAIT;
     try {
@@ -121,7 +122,7 @@ export function createTicker({ tb, onPick, canPick = () => true }) {
   row.addEventListener('focus', () => { hold = true; });
   row.addEventListener('blur', () => { hold = false; });
   row.addEventListener('click', () => { const it = items[idx % Math.max(items.length, 1)]; if (it && canPick()) onPick(it); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && running && !timer && !pending) poll(); });
+  onShownChange(() => { if (isShown() && running && !timer && !pending) poll(); });
   setNum(null);
   rows();
 

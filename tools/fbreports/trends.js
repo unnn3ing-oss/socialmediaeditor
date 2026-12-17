@@ -13,6 +13,7 @@ import { renderAnalyticsHistory } from './analytics-history.js';
 import { renderContent, initContent } from './analytics-content.js';
 import { initDuty, setDutyActive, loadDuty } from './duty.js';
 import { baseline, briefData, cuesHtml } from './analytics-brief.js';
+import { isShown, onShownChange } from '../../ui/paneactive.js';
 import { TYPE_NAME } from './calc.js';
 
 const $ = (id) => document.getElementById(id);
@@ -766,13 +767,16 @@ function renderSite() {
 }
 
 async function readTrend(key) {
+  // 即時：文章排行與總站流量互不相依，同時送出（原本要等總站回來才送第二個，載入多一趟往返）
+  const livePromise = key === 'realtime' ? tb.api.call('/fb/trends/live-articles') : null;
+  livePromise?.catch(() => {});   // 先掛上處理，避免總站失敗提早 return 時變成未處理的拒絕
   try {
     const d = key === 'fb' ? await tb.api.call('/fb/trends/fb') : await tb.api.call('/fb/trends/site?view=' + key);
     if (key === 'fb') T.fb = d;
     else {
       if (key === 'realtime') {
         T.rt = d;
-        try { analytics.live = await tb.api.call('/fb/trends/live-articles'); }
+        try { analytics.live = await livePromise; }
         catch { if (analytics.live?.at && Date.now() - analytics.live.at > POLL_MS.realtime * 2) analytics.live = null; }
       }
       else T.today = d;
@@ -808,7 +812,7 @@ function load() {
 
 function schedule() {
   clearTimeout(T.timer); T.timer = 0;
-  if (!T.on || document.visibilityState !== 'visible') return;
+  if (!T.on || !isShown()) return;
   const key = curKey();
   if (key === 'duty') { T.timer = setTimeout(load, POLL_MS.duty); return; }
   if (key === 'history') {
@@ -992,6 +996,6 @@ export function initTrends({ canPost, admin = false }) {
     const b = $('trReload'); fx.busy(b, '讀取中');
     try { await load(); } finally { fx.idle(b, '重新整理'); }
   });
-  document.addEventListener('visibilitychange', schedule);
+  onShownChange(schedule);
   window.tbxTrends = { refresh: load, state: T };
 }

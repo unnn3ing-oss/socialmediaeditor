@@ -3,6 +3,7 @@
 //   資料：/staff/me/notices（只查 D1，不打臉書；權限組沒開「接收留言失敗通知」就隱藏）
 //   畫面開著時每 2 分鐘讀一次（分頁在背景不讀），新增發文打開／關閉時也讀一次
 import { $, alertLine, postWait } from './util.js';
+import { isShown, onShownChange } from '../../ui/paneactive.js';
 
 const POLL_MS = 2 * 60 * 1000;
 
@@ -107,10 +108,10 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
     if (items.length && onClick) onClick(items);
   });
   // 網頁與側邊欄都定時讀（分頁在背景不讀）；新增發文打開／關閉時也讀一次
-  const tick = () => { if (document.visibilityState === 'visible' && Date.now() - last >= POLL_MS) refresh(); };
+  const tick = () => { if (isShown() && Date.now() - last >= POLL_MS) refresh(); };
   refresh();
   setInterval(tick, 30 * 1000);
-  document.addEventListener('visibilitychange', tick);
+  onShownChange(tick);
   return { refresh, items: () => items,
     setQueue(c) { q = { active: c.active || 0, fail: c.fail || 0, ok: c.ok || 0, total: c.total || 0 }; paint(); },
     // 送出成功：綠底「✓ 送出成功」約 3 秒（有失敗時紅色優先）

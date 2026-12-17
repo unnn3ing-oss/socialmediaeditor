@@ -3,6 +3,7 @@ import { $, errText, commentState, say, confirmBox } from './util.js';
 import { typing, toMs, dateStr, timeStr, step, check, MAX_LEAD_MS } from './time.js';
 import { postKey } from './history.js';
 import * as fx from '../../ui/fx.js';
+import { isShown, onShownChange } from '../../ui/paneactive.js';
 import { enhanceDate } from '../../ui/datetime.js';
 import { fbPostUrl } from '../../shell/notices.js';
 
@@ -122,7 +123,7 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
   const cache = new Map(), gen = new Map(), loading = new Map();   // gen：晚到的舊回應丟掉；loading：粉專 → 'first'｜'more'
   const bgOn = new Set();   // 背景慢慢讀中的粉專
   const cur = () => $(ids.page).value;
-  const shown = () => !document.hidden && !$(ids.list).closest('[hidden]');   // 這個列表正在畫面上（目前的分頁）
+  const shown = () => isShown() && !$(ids.list).closest('[hidden]');   // 這個列表正在畫面上（目前的分頁）
   const hint = (t, bad) => say(ids.hint, t, bad);
   let idx = new Map();
   const L = {
@@ -243,7 +244,7 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
   }
   // 還沒顯示的少於 20 則、臉書還有下一批：背景讀一批（一次只讀一批；側邊欄看不到時不讀）
   function prefetch(page) {
-    if (!isSide() || document.hidden || pending.has(page) || loading.get(page)) return;
+    if (!isSide() || !isShown() || pending.has(page) || loading.get(page)) return;
     const e = cache.get(page);
     if (!e || !e.next || vis(e) - (e.shown || SIDE_STEP) >= SIDE_STEP) return;
     // 成功才接著判斷要不要再讀（失敗不連續重打，等使用者按「載入更多」）
@@ -268,7 +269,7 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
     if (cur() === page) L.render();
     prefetch(page);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { prefetch(cur()); L.resume(); } });
+  onShownChange(() => { if (isShown()) { prefetch(cur()); L.resume(); } });
   L.prefetch = () => prefetch(cur());
   $(ids.more).onclick = () => (isSide() ? sideMore() : L.more(cur()));
   return L;
@@ -519,11 +520,11 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     L.load(true, true);
   }
   function autoAll() {
-    if (document.visibilityState !== 'visible') return;
+    if (!isShown()) return;
     autoList(sched, 'schedList'); autoList(pub, 'pubList');
   }
   setInterval(autoAll, 60 * 1000);
-  document.addEventListener('visibilitychange', autoAll);
+  onShownChange(autoAll);
 
   const reloader = (id, L) => async () => {
     const b = $(id); fx.busy(b, '刷新中');

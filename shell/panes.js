@@ -54,6 +54,10 @@ export function createPanes(root) {
     sync(tool) {
       if (tool) ensure(tool);
       for (const [id, { pane }] of panes) pane.hidden = !tool || id !== tool.id;
+      // 通知工具「顯示狀態變了」：iframe 內的 document.hidden 不會因為外層窗格被藏起來而改變（見 ui/paneactive.js）
+      for (const { frame } of panes.values()) {
+        try { const w = frame.contentWindow; if (w) w.dispatchEvent(new w.Event('tbx:pane')); } catch { /* 跨網域或尚未載入就略過 */ }
+      }
     },
   };
 }

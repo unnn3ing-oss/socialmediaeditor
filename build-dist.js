@@ -135,6 +135,40 @@ function rewriteHtml(html, htmlPath, version, mirrorSet) {
     .replace(/<link\b[^>]*>/gi, (tag) => (/\srel\s*=\s*["']?[^"'>]*\b(stylesheet|modulepreload)\b/i.test(tag) ? fix(tag, 'href') : tag));
 }
 
+// 模組預載：<script type="module"> 的入口會一層一層往下找 import，瀏覽器每層都要等上一層下載完才知道下一層是誰（慢網路下
+// 一個工具的 JS 會排成 5 層才開始打第一個 API）。這裡沿著入口的靜態 import（import … from、export … from）把整張圖找出來，
+// 在 <head> 加 <link rel="modulepreload">，讓瀏覽器一開始就同時下載。只改發布包（dist）的 HTML，原始檔不動。
+//   不跟 import()（動態載入是刻意晚載）、不跟帶 ?查詢 的指定（預載網址對不上就白抓）、只預載副本裡有的檔案。
+const IMPORT_RE = /(?:^|[\n;}])\s*(?:import\s+(?:[^'"()]*?\s+from\s+)?|export\s+[^'"()]*?\s+from\s+)(['"])(\.{1,2}\/[^'"?#]+)\1/g;
+const PRELOAD_MAX = 60;
+function moduleGraph(entry, read, mirrorSet) {
+  const seen = new Set([entry]), order = [];
+  for (let i = 0, queue = [entry]; i < queue.length; i++) {
+    const text = read(queue[i]);
+    if (text == null) continue;
+    for (const m of text.matchAll(IMPORT_RE)) {
+      const target = path.posix.normalize(path.posix.join(path.posix.dirname(queue[i]), m[2]));
+      if (seen.has(target) || !mirrorSet.has(target) || !/\.m?js$/.test(target)) continue;
+      seen.add(target); order.push(target); queue.push(target);
+    }
+  }
+  return order.slice(0, PRELOAD_MAX);
+}
+// html：已經過 rewriteHtml 的內容；來源 HTML 的 module 入口從 srcHtml 找（rewriteHtml 已把路徑改到副本，不好解析）
+function addModulePreloads(html, srcHtml, htmlPath, version, mirrorSet, read) {
+  const dir = path.posix.dirname(htmlPath);
+  const entries = [...srcHtml.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0])
+    .filter((tag) => /\stype\s*=\s*["']?module\b/i.test(tag))
+    .map((tag) => /\ssrc\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1])
+    .filter((src) => src && !/^([a-z][a-z0-9+.-]*:|\/|#)/i.test(src))
+    .map((src) => path.posix.normalize(path.posix.join(dir, src.split(/[?#]/)[0])))
+    .filter((f) => mirrorSet.has(f));
+  const files = [...new Set(entries.flatMap((entry) => moduleGraph(entry, read, mirrorSet)))].filter((f) => !entries.includes(f));
+  if (!files.length || !/<\/head>/i.test(html)) return html;
+  const links = files.map((f) => `<link rel="modulepreload" href="${path.posix.relative(dir, MIRROR_DIR + '/' + version + '/' + f)}">`).join('\n');
+  return html.replace(/<\/head>/i, links + '\n</head>');
+}
+
 // ---- CSP ----
 // 行內 <script>（沒有 src）逐一算 sha256 放進 script-src，不用 'unsafe-inline'
 function inlineScriptHashes(htmls) {
@@ -221,7 +255,11 @@ function build({ root = ROOT, out = null } = {}) {
   const mirrorSet = new Set(mirror);
   const version = mirrorVersion(mirror, raw);
   const mirrorPath = (f) => MIRROR_DIR + '/' + version + '/' + f;
-  const htmlText = new Map(files.filter((f) => f.endsWith('.html')).map((f) => [f, rewriteHtml(raw(f).toString('utf8'), f, version, mirrorSet)]));
+  const readText = (f) => { try { return raw(f).toString('utf8'); } catch { return null; } };
+  const htmlText = new Map(files.filter((f) => f.endsWith('.html')).map((f) => {
+    const src = raw(f).toString('utf8');
+    return [f, addModulePreloads(rewriteHtml(src, f, version, mirrorSet), src, f, version, mirrorSet, readText)];
+  }));
   const csp = buildCsp({ root, scriptHashes: inlineScriptHashes([...htmlText.values()]) });
   const headers = buildHeaders(csp);
   const outFiles = [...files, ...mirror.map(mirrorPath), '_headers', '.assetsignore'];
@@ -239,7 +277,7 @@ function build({ root = ROOT, out = null } = {}) {
   return { files: outFiles, csp, headers, problems, mirrorVersion: version, mirrorFiles: mirror };
 }
 
-module.exports = { DIST_DEPLOY, EXTRA_FILES, MIRROR_DIR, MIRROR_CACHE, build, mirrorList, mirrorVersion, rewriteHtml, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
+module.exports = { DIST_DEPLOY, EXTRA_FILES, MIRROR_DIR, MIRROR_CACHE, build, mirrorList, mirrorVersion, rewriteHtml, addModulePreloads, moduleGraph, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
