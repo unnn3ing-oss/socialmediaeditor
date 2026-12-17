@@ -14,6 +14,7 @@ import { cleanupNotices } from './fb/notices.js';
 import { adminStaff, cleanupAudit, StaffDbError } from './core/staff.js';
 import { adminMsgs, cleanupMsgs } from './core/msgs.js';
 import { handleSiteVis, adminSiteVis } from './core/sitevis.js';
+import { adminPostlogSwitch } from './core/toolperm.js';
 import { adminSelfReg } from './core/selfreg.js';
 import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
@@ -38,7 +39,7 @@ async function dailyOnce(env, now) {
   } catch { return true; }   // 記不了就照跑（清理本身可重複執行）
 }
 
-adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminSelfReg, adminThreads, adminIgLogin, adminGa4, adminLinepush);
+adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminPostlogSwitch, adminSelfReg, adminThreads, adminIgLogin, adminGa4, adminLinepush);
 
 const TOOL_PREFIX = /^\/t\/([a-z][a-z0-9-]{1,30})(\/.*)?$/;
 

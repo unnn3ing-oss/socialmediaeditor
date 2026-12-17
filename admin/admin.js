@@ -103,7 +103,7 @@ if (window.top !== window.self) {
     $('logout').hidden = !!frontToken && token === frontToken;
     $('logout').textContent = frontToken ? '鎖定' : '登出';
   }
-  function resetLoaded() { msLoaded = false; fbLoaded = false; rdLoaded = false; staffLoaded = false; assetsLoaded = false; sfState = null; dashLoaded = false; dcLoaded = false; labLoaded = false; tvLoaded = false; srLoaded = false; }
+  function resetLoaded() { msLoaded = false; fbLoaded = false; rdLoaded = false; staffLoaded = false; assetsLoaded = false; sfState = null; dashLoaded = false; dcLoaded = false; labLoaded = false; tvLoaded = false; plLoaded = false; srLoaded = false; }
   // 用目前的 token 讀身分；成功就進入管理頁
   function enter(msgEl) {
     return api('/admin/me').then(function (res) {
@@ -2195,6 +2195,22 @@ if (window.top !== window.self) {
   var labLoads = [makeLab('lab', '/admin/fb/comment-opts', 'edit'), makeLab('labV', '/admin/fb/video-opts', 'stream'), makeLab('labP', '/admin/fb/preview-opts', 'on')];
   // 依序讀：權杖過期時只彈一次（第一個讀到 unauthorized 就停）
   function labLoad() { labLoaded = true; return labLoads.reduce(function (p, f) { return p.then(function () { if (labLoaded) return f(); }); }, Promise.resolve()); }
+  // ---- 進階設定「發文紀錄 開放／關閉」（GET／POST /admin/postlog/switch，只有已解鎖系統管理者）----
+  var plLoaded = false;
+  function plLoad() {
+    plLoaded = true; $('plSave').disabled = true; say($('plMsg'), '讀取中…');
+    api('/admin/postlog/switch').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error || ''); }
+      $('plOn').checked = !!res.data.on; $('plSave').disabled = false; say($('plMsg'), '');
+    }).catch(function (e) { plLoaded = false; say($('plMsg'), '讀取失敗' + (e && e.message ? '：' + e.message : '') + '，請切換分類再回來。', 'err'); });
+  }
+  $('plSave').onclick = function () {
+    fxStart($('plSave'), '儲存中'); say($('plMsg'), '儲存中…');
+    api('/admin/postlog/switch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: $('plOn').checked }) }).then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error || ''); }
+      say($('plMsg'), '已儲存，網站約 1 分鐘內生效（重新整理）。', 'good');
+    }).catch(function (e) { say($('plMsg'), '儲存失敗' + (e && e.message ? '：' + e.message : ''), 'err'); }).then(function () { fxEnd($('plSave'), $('plMsg'), '已儲存'); });
+  };
   // ---- 進階設定「未登入時隱藏的工具」（GET／POST /admin/site/vis，只有已解鎖系統管理者）；工具清單來自網站的 shell/catalog.json ----
   var tvLoaded = false;
   function tvLoad() {
@@ -2279,7 +2295,7 @@ if (window.top !== window.self) {
     people: [['staff', '授權名單', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
     conn: [['fb', '臉書粉專連線狀態', 'fsCard', 1], ['usage', '速率限制', 'usCard', 1]],
     // 進階設定：第 1 組＝改動會影響所有人／可能讓功能失效／最高層級（全站開關、權限、權杖與連線、共用設定）；第 2 組＝一般功能設定
-    adv: [['access', '臉書工具開關', 'acCard', 1], ['groups', '權限組', 'sgCard', 1], ['selfreg', '自行註冊', 'srCard', 1], ['toolvis', '未登入隱藏工具', 'tvCard', 1], ['set', '留言守門設定', 'gdCard', 1],
+    adv: [['access', '臉書工具開關', 'acCard', 1], ['groups', '權限組', 'sgCard', 1], ['selfreg', '自行註冊', 'srCard', 1], ['toolvis', '未登入隱藏工具', 'tvCard', 1], ['postlog', '發文紀錄開關', 'plCard', 1], ['set', '留言守門設定', 'gdCard', 1],
       ['pages', '粉專設定', 'pgCard', 2], ['thacct', 'Threads 帳號', 'thCard', 2],
       ['profiles', '權杖組別', 'tpCard', 3], ['fbconn', '臉書連線', 'fbCard', 3], ['threads', 'Threads 連線', 'tcCard', 3], ['iglogin', 'Instagram 登入連線', 'ilCard', 3], ['ga4', 'GA4 連線', 'gaCard', 3], ['webhook', 'Webhook', 'whCard', 3], ['rd', 'Rundown 連線', 'rdCard', 3],
       ['linepush', 'LINE 推播', 'lpCard', 4], ['trend', '趨勢設定', 'trCard', 4], ['dash', '首頁顯示項目', 'dcCard', 4], ['labs', '實驗功能', 'labCard', 4]],
@@ -2394,6 +2410,7 @@ if (window.top !== window.self) {
     if (id === 'home' && dashStale()) dashLoaded = false;   // 放太久或上次讀取失敗：切回首頁就重抓
     if (id === 'home' && !dashLoaded && token && me && me.dash && me.dash.length) dashLoad(false);
     if (id === 'adv' && !dcLoaded && token && can('dashcfg')) dcLoad();
+    if (id === 'adv' && !plLoaded && token && can('postlog')) plLoad();
     if (id === 'adv' && !tvLoaded && token && can('toolvis')) tvLoad();
     if (id === 'adv' && !srLoaded && token && can('selfreg')) srLoad();
     if (id === 'adv' && !labLoaded && token && can('labs')) labLoad();
@@ -2499,7 +2516,7 @@ if (window.top !== window.self) {
     'adv/profiles': 'token profile 權杖 組別 切換', 'adv/fbconn': 'facebook fb app token 權杖 密鑰 secret', 'adv/webhook': 'webhook 回呼 驗證 簽章', 'conn/usage': 'rate limit 限流 用量 速率',
     'adv/threads': 'threads 串文', 'adv/iglogin': 'instagram ig 登入 連線', 'adv/ga4': 'ga4 analytics 流量', 'adv/rd': 'rundown 播出表 試算表', 'conn/fb': '粉專 連線 狀態 權杖 到期',
     'post/warnings': 'warning 警語 提醒', 'post/presets': '活動 留言 預設', 'post/bg': '背景 文字 圖樣', 'adv/pages': '粉專 page 縮寫 utm', 'post/video': '影片 reels 上傳',
-    'people/staff': '員工 授權 名單 帳號 密碼', 'people/online': 'online 在線 誰在用', 'adv/groups': '權限 組 permission', 'adv/selfreg': '註冊 register', 'adv/toolvis': '未登入 隱藏 工具', 'people/msg': '通知 訊息 公告',
+    'people/staff': '員工 授權 名單 帳號 密碼', 'people/online': 'online 在線 誰在用', 'adv/groups': '權限 組 permission', 'adv/selfreg': '註冊 register', 'adv/toolvis': '未登入 隱藏 工具', 'adv/postlog': '發文紀錄 開關 關閉', 'people/msg': '通知 訊息 公告',
     'adv/access': '臉書工具 開關 開放 關閉 排程發布', 'adv/linepush': 'line 推播 super8', 'adv/trend': '趨勢 採樣 倍數 門檻', 'adv/dash': '首頁 儀表板 顯示', 'adv/thacct': 'threads 帳號 縮寫 utm 發文', 'adv/labs': '實驗 labs',
     'adv/set': '留言 巡檢 守門 規則', 'rec/audit': '操作 紀錄 audit', 'rec/logs': '錯誤 紀錄 log'
   };

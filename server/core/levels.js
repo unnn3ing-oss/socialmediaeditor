@@ -24,6 +24,7 @@ export const CARDS = [
   { key: 'dashcfg', name: '儀表板顯示項目', sensitive: true },
   { key: 'labs', name: '實驗功能', sensitive: true },
   { key: 'toolvis', name: '未登入時隱藏的工具', sensitive: true },
+  { key: 'postlog', name: '發文紀錄 開放／關閉', sensitive: true },
   { key: 'selfreg', name: '自行註冊', sensitive: true },
   { key: 'audit', name: '操作紀錄' },
   { key: 'rundown', name: 'Rundown 連線' },

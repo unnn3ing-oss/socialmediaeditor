@@ -1,7 +1,8 @@
 // 工具顯示權限與全站開關（2026-12-17）
 // 發文紀錄全站開關存 fb_settings k='postlog_on'（'0'＝關閉，其餘＝開，預設開）；
 // 讀取走 cached() 60 秒，不碰 KV；壞掉或讀不到＝開（不因設定壞掉把大家擋在外面）
-import { cached } from './once.js';
+import { ok, fail, readBody } from './http.js';
+import { ensureSettings, cached, forget } from './once.js';
 
 export const POSTLOG_ON_KEY = 'postlog_on';
 const ON_MS = 60000;
@@ -24,4 +25,20 @@ export async function hiddenToolsFor(env, staff) {
   const has = Array.isArray(s.perms) && s.perms.includes('postlog');
   if (has && await postlogOn(env)) return [];
   return ['postlog'];
+}
+
+// 管理頁：GET／POST /admin/postlog/switch（已通過 gate，卡片 postlog）；POST {on:boolean}
+export async function adminPostlogSwitch(request, env, path) {
+  if (path !== '/admin/postlog/switch') return null;
+  if (request.method === 'GET') return ok(request, env, { on: await postlogOn(env) });
+  if (request.method !== 'POST') return null;
+  const buf = await readBody(request, 1024);
+  let b = null;
+  try { b = buf ? JSON.parse(new TextDecoder().decode(buf)) : null; } catch { b = null; }
+  if (!b || typeof b.on !== 'boolean') return fail(request, env, 'bad_request');
+  await ensureSettings(env);
+  await env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated')
+    .bind(POSTLOG_ON_KEY, b.on ? '1' : '0', Date.now()).run();
+  forget(env.DB, POSTLOG_ON_KEY);   // 同一執行個體立即生效
+  return ok(request, env, { on: b.on });
 }

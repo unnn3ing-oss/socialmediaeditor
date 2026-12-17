@@ -191,3 +191,30 @@ test('config：存設定後搜尋結果的顯示名立即更新（清掉記憶�
   await s.req('sys', 'POST', '/fb/postlog/config', { posters: { AB1: '陳大文' }, pages: {} });
   assert.equal((await s.search(Q())).body.data.rows[0].byName, '陳大文');
 });
+
+test('管理頁開關：解鎖系統管理者可讀寫；關閉後一般使用者 postlog_closed、auth/status 隱藏', async (t) => {
+  const { env, H, search, req: rq } = await setup(t, okGas());
+  const { signToken } = await tok();
+  const sys = { authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'admin', nowSec() + 600)) };
+  const adm = H.sys;   // company 身分的 SYS1：未解鎖
+  const P = '/admin/postlog/switch';
+  assert.equal((await req(env, {}, 'GET', P)).status, 401);
+  assert.equal((await req(env, adm, 'GET', P)).status, 403);
+  assert.equal((await req(env, adm, 'POST', P, { on: false })).status, 403);
+  assert.deepEqual((await req(env, sys, 'GET', P)).body.data, { on: true });
+  for (const bad of [{ on: 'no' }, {}, null]) assert.equal((await req(env, sys, 'POST', P, bad)).status, 400);
+  assert.equal((await search(Q())).status, 200);
+  assert.deepEqual((await req(env, sys, 'POST', P, { on: false })).body.data, { on: false });
+  assert.deepEqual((await req(env, sys, 'GET', P)).body.data, { on: false });
+  const r = await search(Q());
+  assert.equal(r.status, 403); assert.equal(r.body.code, 'postlog_closed');
+  const st = await rq('u1', 'GET', '/auth/status');
+  assert.ok(JSON.stringify(st.body).includes('postlog'), 'hide 含 postlog');
+  await req(env, sys, 'POST', P, { on: true });
+  assert.equal((await search(Q())).status, 200);
+});
+
+test('cardFor：/admin/postlog/switch → postlog', async () => {
+  const { cardFor } = await import('../../server/core/adminperm.js');
+  assert.equal(cardFor('/admin/postlog/switch'), 'postlog');
+});
