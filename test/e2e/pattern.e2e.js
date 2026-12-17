@@ -224,19 +224,23 @@ test('快速填入：貼網址 → 標題斷行、主圖載入、通用框保留
   assert.deepEqual(errors, []);
 });
 
-// 外部帶入（熱門新聞庫「直接產圖」）：工具網址帶 ?qfurl=…&qftitle=… → 自動快速填入，標題改成帶來的那版
-async function openHandoff(query) {
+// 外部帶入（熱門新聞庫「直接產圖」）：外殼驗證寄件者後 postMessage 轉進來（單獨開工具頁時，同源自己送也算）。
+// 工具頁不讀網址參數：帶 ?qfurl=… 的連結不會有任何作用。
+async function openForHandoff(query = '') {
   const page = await browser.newPage();
   await page.route(API_BASE + '/assets/**', (r) => r.fulfill({ status: 401, body: '' }));
   await fakeBackend(page);
   await page.goto(srv.url + 'tools/pattern/index.html' + query);
+  await page.mainFrame().waitForSelector('.batch-item-block');
   return page;
 }
+const sendHandoff = (page, data) => page.evaluate((d) => window.postMessage(d, location.origin), data);
 
 test('外部帶入：自動帶入文章與主圖，標題換成帶來的改標（保留換行）', async () => {
-  const page = await openHandoff('?qfurl=' + encodeURIComponent('https://news.tvbs.com.tw/local/123456') + '&qftitle=' + encodeURIComponent('我的改標第一行\n第二行'));
+  const page = await openForHandoff();
   const frame = page.mainFrame();
   const errors = watchErrors(page);
+  await sendHandoff(page, { source: 'tbx-shell', type: 'qf-handoff', url: 'https://news.tvbs.com.tw/local/123456', title: '我的改標第一行\n第二行' });
   await frame.waitForFunction(() => /已帶入/.test(document.getElementById('qfHint').textContent), null, { timeout: 8000 });
   await frame.waitForFunction(() => document.querySelector('.batch-item-block textarea').value === '我的改標第一行\n第二行');
   assert.equal(await frame.inputValue('#qfUrl'), 'https://news.tvbs.com.tw/local/123456');
@@ -244,16 +248,23 @@ test('外部帶入：自動帶入文章與主圖，標題換成帶來的改標�
   assert.deepEqual(errors, []);
 });
 
-test('外部帶入：沒帶標題就維持文章原標題；網址不是 https 就不動作', async () => {
+test('外部帶入：沒帶標題就維持文章原標題', async () => {
   const { autoLines } = await import(path.join(ROOT, 'sdk', 'news-rules.js'));
-  const a = await openHandoff('?qfurl=' + encodeURIComponent('https://news.tvbs.com.tw/local/1'));
-  await a.mainFrame().waitForFunction(() => /已帶入/.test(document.getElementById('qfHint').textContent), null, { timeout: 8000 });
-  assert.equal(await a.mainFrame().inputValue('.batch-item-block textarea'), autoLines(ART_TITLE).join('\n'));
-  const b = await openHandoff('?qfurl=' + encodeURIComponent('http://news.tvbs.com.tw/local/1') + '&qftitle=x');
-  await b.mainFrame().waitForSelector('.batch-item-block');
-  await b.waitForTimeout(300);
-  assert.equal(await b.mainFrame().inputValue('#qfUrl'), '');
-  assert.equal(await b.mainFrame().inputValue('.batch-item-block textarea'), '');
+  const page = await openForHandoff();
+  await sendHandoff(page, { source: 'tbx-shell', type: 'qf-handoff', url: 'https://news.tvbs.com.tw/local/1' });
+  await page.mainFrame().waitForFunction(() => /已帶入/.test(document.getElementById('qfHint').textContent), null, { timeout: 8000 });
+  assert.equal(await page.mainFrame().inputValue('.batch-item-block textarea'), autoLines(ART_TITLE).join('\n'));
+});
+
+test('外部帶入：網址參數、格式不對、非 https 的訊息一律不動作', async () => {
+  const page = await openForHandoff('?qfurl=' + encodeURIComponent('https://news.tvbs.com.tw/local/1') + '&qftitle=x&url=https://news.tvbs.com.tw/local/1&title=x');
+  const frame = page.mainFrame();
+  await sendHandoff(page, { source: 'tbx-shell', type: 'qf-handoff', url: 'http://news.tvbs.com.tw/local/1', title: 'x' });
+  await sendHandoff(page, { source: 'hottopic', type: 'handoff', v: 1, url: 'https://news.tvbs.com.tw/local/1', title: 'x' });
+  await sendHandoff(page, { source: 'tbx-shell', type: 'qf-handoff', url: 5 });
+  await page.waitForTimeout(400);
+  assert.equal(await frame.inputValue('#qfUrl'), '');
+  assert.equal(await frame.inputValue('.batch-item-block textarea'), '');
 });
 
 test('快速填入：已有內容要確認；取消不動內容；確認才覆蓋', async () => {

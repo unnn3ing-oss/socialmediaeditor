@@ -146,13 +146,11 @@
 
   window.qfSync();
 
-  // 外部帶入（熱門新聞庫「直接產圖」經外殼轉來）：網址 ?qfurl=文章網址&qftitle=要用的標題。
-  // 自動走一次快速填入；完成後標題改成帶來的那版（沒帶就維持文章原標題）。網址不合法就當沒帶。
-  async function handoff() {
-    const q = new URLSearchParams(location.search);
-    const url = (q.get('qfurl') || '').trim();
-    if (!/^https:\/\//i.test(url)) return;
-    const title = (q.get('qftitle') || '').replace(/\r\n?/g, '\n').trim();
+  // 外部帶入（熱門新聞庫「直接產圖」）：外殼驗證過寄件者（shell/handoff.js）後，用 postMessage 把網址與標題轉進來。
+  // 這裡只收「父層外殼」（或單獨開工具頁時自己）同源送來的；不讀網址參數，所以不能靠做連結偽造。
+  // 自動走一次快速填入；完成後標題改成帶來的那版（沒帶就維持文章原標題）。
+  async function handoff(url, title) {
+    if (busy) return;
     input.value = url;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await run();
@@ -164,7 +162,14 @@
     ta.value = title;
     ta.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  handoff();
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || e.origin !== location.origin) return;
+    const d = e.data;
+    if (!d || d.source !== 'tbx-shell' || d.type !== 'qf-handoff' || typeof d.url !== 'string' || !/^https:\/\//i.test(d.url)) return;
+    handoff(d.url.trim(), typeof d.title === 'string' ? d.title.replace(/\r\n?/g, '\n').trim().slice(0, 500) : '');
+  });
+  // 通知外殼可以送了（單獨開工具頁時 parent 就是自己，不用通知）
+  if (window.parent !== window) { try { window.parent.postMessage({ source: 'tbx-pattern', type: 'qf-ready' }, location.origin); } catch { /* 略過 */ } }
 
   btn.addEventListener('click', run);
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
