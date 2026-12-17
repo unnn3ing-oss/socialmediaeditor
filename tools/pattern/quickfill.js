@@ -145,6 +145,27 @@
   }
 
   window.qfSync();
+
+  // 外部帶入（熱門新聞庫「直接產圖」經外殼轉來）：網址 ?qfurl=文章網址&qftitle=要用的標題。
+  // 自動走一次快速填入；完成後標題改成帶來的那版（沒帶就維持文章原標題）。網址不合法就當沒帶。
+  async function handoff() {
+    const q = new URLSearchParams(location.search);
+    const url = (q.get('qfurl') || '').trim();
+    if (!/^https:\/\//i.test(url)) return;
+    const title = (q.get('qftitle') || '').replace(/\r\n?/g, '\n').trim();
+    input.value = url;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await run();
+    if (!title) return;
+    const item = current();
+    const block = item && batchItemsList.querySelector(`[data-item-id="${item.id}"]`);
+    const ta = block && block.querySelector('textarea');
+    if (!ta) return;
+    ta.value = title;
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  handoff();
+
   btn.addEventListener('click', run);
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
   // 貼上後等值進來再自動讀取

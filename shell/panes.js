@@ -3,7 +3,8 @@
 export function createPanes(root) {
   const panes = new Map(); // id -> { pane, frame }
 
-  function ensure(tool) {
+  // extra：第一次建立時才附在工具網址後的查詢字串（不含 ?，例如外部帶入的 qfurl=…）；已建立的窗格不受影響
+  function ensure(tool, extra) {
     let p = panes.get(tool.id);
     if (p) return p;
     const pane = document.createElement('div');
@@ -13,7 +14,7 @@ export function createPanes(root) {
     const frame = document.createElement('iframe');
     frame.title = tool.name;
     frame.dataset.created = String(performance.now());
-    frame.src = tool.entry;
+    frame.src = extra ? tool.entry + (tool.entry.includes('?') ? '&' : '?') + extra : tool.entry;
     pane.append(frame);
     root.appendChild(pane);
     p = { pane, frame };

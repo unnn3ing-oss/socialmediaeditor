@@ -320,3 +320,29 @@ test('跳至主要內容：Tab 第一個出現，按下把焦點移到工具且�
   assert.equal(await page.evaluate(() => document.activeElement.tagName), 'IFRAME');
   assert.equal(await page.evaluate(() => location.hash), '#alpha');
 });
+
+// ---- 外部帶入（熱門新聞庫「直接產圖」）：?url=…&title=… ----
+test('外部帶入：?url&title 直接開套版、把參數轉成 qfurl／qftitle 給 iframe，並清掉網址列的 url／title', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+  const page = await ctx.newPage();
+  await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: { tools: [tool('alpha', '甲工具'), tool('pattern', '套版')] } }));
+  await page.goto(srv.url + 'index.html?url=' + encodeURIComponent('https://news.tvbs.com.tw/a/1') + '&title=' + encodeURIComponent('改標\n第二行'));
+  await page.waitForSelector('#work .pane[data-tool=pattern]:not([hidden])');
+  assert.deepEqual(await ids(page), ['pattern']);
+  const src = new URL(await page.getAttribute('#work .pane[data-tool=pattern] iframe', 'src'), srv.url);
+  assert.equal(src.searchParams.get('qfurl'), 'https://news.tvbs.com.tw/a/1');
+  assert.equal(src.searchParams.get('qftitle'), '改標\n第二行');
+  const u = new URL(page.url());
+  assert.equal(u.search, '');
+  assert.equal(u.hash, '#pattern');
+});
+
+test('外部帶入：網址不合法（非 https）時忽略，維持首頁', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+  const page = await ctx.newPage();
+  await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: { tools: [tool('pattern', '套版')] } }));
+  await page.goto(srv.url + 'index.html?url=' + encodeURIComponent('http://news.tvbs.com.tw/a/1'));
+  await page.waitForSelector('#showcase .card');
+  assert.equal(await page.isVisible('#showcase'), true);
+  assert.deepEqual(await ids(page), []);
+});

@@ -7,6 +7,7 @@ import { initStatus } from './status.js';
 import { initCompany } from './company.js';
 import { initApiEnv } from './apienv.js';
 import { API_BASE } from './config.js';
+import { HANDOFF_TOOL, parseHandoff, stripHandoff } from './handoff.js';
 import { readCompany } from '../sdk/api.js';
 
 const $ = (id) => document.getElementById(id);
@@ -69,6 +70,12 @@ const toolbar = createToolbar($('toolbar'), {
   statusEl: $('status'),
 });
 const panes = createPanes(workEl);
+
+// ---- 外部帶入（熱門新聞庫「直接產圖」）：?url=…&title=… → 開套版並自動快速填入，網址列立刻清掉這兩個參數 ----
+const handoff = parseHandoff(location.search);
+if (handoff !== null || new URLSearchParams(location.search).has('url')) {
+  try { history.replaceState(null, '', location.pathname + stripHandoff(location.search) + location.hash); } catch { /* 不支援就不清 */ }
+}
 
 function set(next) { state = next; render(); syncHash(); }
 
@@ -176,7 +183,11 @@ async function start() {
   if (!hasCred()) await Promise.race([vis, new Promise((r) => setTimeout(r, 1500))]);
   loaded = true;
   renderCatalog();
-  applyHash();
+  const hand = handoff !== null && byId(HANDOFF_TOOL);
+  if (hand) {
+    panes.ensure(hand, handoff);   // 第一次建立 iframe 就帶上參數；套版載好後自己讀
+    set(L.open(state, hand.id));
+  } else applyHash();
   render();
   promptIfHidden();
 }
