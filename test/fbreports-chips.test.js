@@ -8,7 +8,7 @@ const item = (id, o = {}) => ({ id, title: '文章' + id, href: 'https://news.tv
 const live = {
   pages: [{ id: '111', name: '主粉', pic: '' }, { id: '222', name: '少康', pic: '' }],
   items: [
-    item('1', { pages: [{ name: '主粉', page: '111', share: 0.4 }, { name: '少康', page: '222', share: 0.1 }], posts: { 111: [post] }, planned: [{ id: '222', t: '19:30' }] }),
+    item('1', { pages: [{ name: '主粉', page: '111', share: 0.4 }, { name: '少康', page: '222', share: 0.1 }], posts: { 111: [post] }, planned: [{ id: '222', t: '23:59' }] }),
     item('2', { pages: [{ name: '主粉', page: '111', share: 0.2 }] }),
     item('3', { pages: [{ name: '未標示粉專', page: '', share: 0.3 }] })
   ]
@@ -78,7 +78,7 @@ test('文章卡：有貼文的粉專膠囊可按；沒貼文不能按；使用�
 test('排程待發：RD 已排的粉專展開後列出時間；沒貼文的粉專也看得到', () => {
   const html = liveRanking([live.items[0]], { source: 'all', sort: 'speed', query: '', pages: live.pages, open: new Map([['1|222', true]]) });
   assert.match(html, /排程待發/);
-  assert.match(html, /19:30/);
+  assert.match(html, /23:59/);
 });
 
 test('已發但 GA4 還沒有導流的粉專也出膠囊（標「已發」），貼文文字跳脫', () => {

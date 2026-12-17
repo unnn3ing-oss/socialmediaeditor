@@ -1,11 +1,16 @@
 /* 捲動提示（取代原生捲軸）：加 class "sf"（再加 sf-x／sf-y 限定方向）到會捲動的元素。
    - 不顯示捲軸，滾輪、觸控、鍵盤、拖曳照常能捲。
    - 該方向還有內容沒顯示：邊緣用淡出（mask）提示。
-   - 沒有更多內容（捲到底，或內容放得下）：一條中間深、兩端淡出的灰線。直向在框底；橫向（sf-x）在「沒有更多的那一側」（左邊到頭＝左側、右邊到頭＝右側，內容放得下則兩側都有）。
-   狀態由 ui/scrollfade.js 寫到元素：--sf-t／-b／-l／-r（淡出寬度）與 data-sf-end（沒有更多）。
+   - 滑到盡頭：該側出現一條 8px 的內陰影，3 秒後淡出。直向只在框底；橫向在對應的左／右側。
+     內容放得下（不能捲）或還沒滑到盡頭＝不顯示。
+   狀態由 ui/scrollfade.js 寫到元素：--sf-t／-b／-l／-r（淡出寬度）與 data-sf-b／-l／-r（陰影顯示中，3 秒後自動拿掉）。
    注意：mask 會連邊框一起淡出，所以有邊框的卡片請把捲動層放在卡片裡面（卡片負責邊框、圓角、overflow:hidden）。 */
+@property --sf-ab { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --sf-al { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --sf-ar { syntax: '<number>'; inherits: false; initial-value: 0; }
 .sf {
   --sf-t: 0px; --sf-b: 0px; --sf-l: 0px; --sf-r: 0px;
+  --sf-shadow-h: 8px;   /* 陰影厚度 */
   overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
   -webkit-mask-image:
     linear-gradient(to bottom, transparent 0, #000 var(--sf-t), #000 calc(100% - var(--sf-b)), transparent 100%),
@@ -14,19 +19,22 @@
     linear-gradient(to bottom, transparent 0, #000 var(--sf-t), #000 calc(100% - var(--sf-b)), transparent 100%),
     linear-gradient(to right, transparent 0, #000 var(--sf-l), #000 calc(100% - var(--sf-r)), transparent 100%);
   -webkit-mask-composite: source-in; mask-composite: intersect;
+  /* 內陰影：三層（底、左、右），透明度由 --sf-a* 控制並做淡入淡出 */
+  background-image:
+    linear-gradient(to top, rgba(82, 97, 117, calc(.26 * var(--sf-ab))), transparent),
+    linear-gradient(to right, rgba(82, 97, 117, calc(.26 * var(--sf-al))), transparent),
+    linear-gradient(to left, rgba(82, 97, 117, calc(.26 * var(--sf-ar))), transparent);
+  background-repeat: no-repeat;
+  background-size: 100% var(--sf-shadow-h), var(--sf-shadow-h) 100%, var(--sf-shadow-h) 100%;
+  background-position: left bottom, left top, right top;
+  background-attachment: scroll;
+  transition: --sf-ab .35s ease, --sf-al .35s ease, --sf-ar .35s ease;
 }
+.sf[data-sf-b] { --sf-ab: 1; }
+.sf[data-sf-l] { --sf-al: 1; }
+.sf[data-sf-r] { --sf-ar: 1; }
 .sf::-webkit-scrollbar { display: none; }
 .sf-y { overflow: hidden auto; }
 .sf-x { overflow: auto hidden; overscroll-behavior-x: contain; }
 .sf:focus-visible { outline: 2px solid var(--accent, #155eef); outline-offset: -2px; }
-.sf[data-sf-end] {
-  background-image: linear-gradient(90deg, transparent, var(--line-strong, #7d8da3), transparent);
-  background-repeat: no-repeat; background-size: calc(100% - 48px) 2px; background-position: center bottom; background-attachment: scroll;
-}
-/* 橫向：改畫在左右兩側（垂直漸層線），不畫底線 */
-.sf-x[data-sf-end] { background-image: none; }
-.sf-x { --sf-line-v: linear-gradient(180deg, transparent, var(--line-strong, #7d8da3), transparent); }
-.sf-x[data-sf-l]:not([data-sf-r]) { background-image: var(--sf-line-v); background-position: left center; }
-.sf-x[data-sf-r]:not([data-sf-l]) { background-image: var(--sf-line-v); background-position: right center; }
-.sf-x[data-sf-l][data-sf-r] { background-image: var(--sf-line-v), var(--sf-line-v); background-position: left center, right center; }
-.sf-x[data-sf-l], .sf-x[data-sf-r] { background-repeat: no-repeat; background-size: 2px calc(100% - 16px); background-attachment: scroll; }
+@media (prefers-reduced-motion: reduce) { .sf { transition: none; } }

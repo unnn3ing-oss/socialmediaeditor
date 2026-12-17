@@ -339,7 +339,7 @@ test('桌面 1280：設定欄與預覽左右並列，沒有編輯／預覽切換
   await page.close();
 });
 
-test('桌面新版面：本次圖片列在預覽上方；左欄與縮圖列沒有捲軸，還有內容用淡出、到底改框底灰線', async () => {
+test('桌面新版面：本次圖片列在預覽上方；左欄與縮圖列沒有捲軸，還有內容用淡出、滑到底才出現 3 秒內陰影', async () => {
   const { page, frame } = await openTool(browser, srv.url, 'pattern', mobile(1280, 800));
   await frame.waitForSelector('.batch-item-block');
   await page.setViewportSize({ width: 1280, height: 640 });   // 左欄一次只顯示一組，矮一點的視窗內容才放不下
@@ -348,7 +348,7 @@ test('桌面新版面：本次圖片列在預覽上方；左欄與縮圖列沒�
     const sc = document.getElementById('settingsScroll'), th = document.getElementById('batchThumbs');
     return { shelfBottom: r('#batchThumbsShelf').bottom, canvasTop: r('.canvas-wrap').top, shelfTop: r('#batchThumbsShelf').top,
       scrollbarY: sc.offsetWidth - sc.clientWidth, scrollbarX: th.offsetHeight - th.clientHeight,
-      canScroll: sc.scrollHeight > sc.clientHeight, hasMore: sc.style.getPropertyValue('--sf-b'), end: sc.hasAttribute('data-sf-end'), mask: getComputedStyle(sc).maskImage || getComputedStyle(sc).webkitMaskImage };
+      canScroll: sc.scrollHeight > sc.clientHeight, hasMore: sc.style.getPropertyValue('--sf-b'), end: sc.hasAttribute('data-sf-b'), mask: getComputedStyle(sc).maskImage || getComputedStyle(sc).webkitMaskImage };
   });
   assert.ok(geo.shelfBottom <= geo.canvasTop + 1, '縮圖列在預覽圖上方');
   assert.equal(geo.scrollbarY, 0, '左欄沒有捲軸');
@@ -357,41 +357,55 @@ test('桌面新版面：本次圖片列在預覽上方；左欄與縮圖列沒�
   assert.equal(geo.hasMore, '40px', '還有內容：底部淡出');
   assert.equal(geo.end, false);
   assert.notEqual(geo.mask, 'none');
-  const bottom = await frame.evaluate(async () => {
-    const sc = document.getElementById('settingsScroll');
-    sc.scrollTop = sc.scrollHeight;
-    await new Promise((ok) => setTimeout(ok, 150));
-    return { b: sc.style.getPropertyValue('--sf-b'), t: sc.style.getPropertyValue('--sf-t'), end: sc.hasAttribute('data-sf-end'), line: getComputedStyle(sc).backgroundImage };
-  });
-  assert.equal(bottom.b, '0px', '到底不再淡出');
-  assert.equal(bottom.t, '40px', '上方還有內容：頂部淡出');
-  assert.equal(bottom.end, true);
-  assert.match(bottom.line, /linear-gradient/, '到底：框底灰線');
-  // 橫向縮圖列：灰線在沒有更多內容的那一側，不是底下
-  const side = async (setup) => frame.evaluate(async (code) => {
+  // 滑到底：內陰影（8px）出現，約 3 秒後淡出；沒滑到時不顯示
+  const shadow = (id) => frame.evaluate((i) => {
+    const el = document.getElementById(i), cs = getComputedStyle(el);
+    return { b: el.hasAttribute('data-sf-b'), l: el.hasAttribute('data-sf-l'), r: el.hasAttribute('data-sf-r'),
+      ab: +cs.getPropertyValue('--sf-ab'), al: +cs.getPropertyValue('--sf-al'), ar: +cs.getPropertyValue('--sf-ar'), h: cs.getPropertyValue('--sf-shadow-h').trim(),
+      fadeB: el.style.getPropertyValue('--sf-b'), fadeT: el.style.getPropertyValue('--sf-t'), fadeL: el.style.getPropertyValue('--sf-l'), fadeR: el.style.getPropertyValue('--sf-r') };
+  }, id);
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  let st = await shadow('settingsScroll');
+  assert.equal(st.b, false, '還沒滑到底：沒有內陰影');
+  assert.equal(st.h, '8px');
+  await frame.evaluate(() => { const sc = document.getElementById('settingsScroll'); sc.scrollTop = sc.scrollHeight; });
+  await wait(600);
+  st = await shadow('settingsScroll');
+  assert.equal(st.b, true, '滑到底：出現內陰影');
+  assert.equal(st.ab, 1);
+  assert.equal(st.fadeB, '0px', '到底不再淡出');
+  assert.equal(st.fadeT, '40px', '上方還有內容：頂部淡出');
+  await wait(3200);
+  st = await shadow('settingsScroll');
+  assert.equal([st.b, st.ab].join(), 'false,0', '3 秒後內陰影淡出');
+  // 橫向縮圖列：陰影在對應的那一側；放得下或在中間都不顯示
+  const move = (code) => frame.evaluate((c) => {
     const th = document.getElementById('batchThumbs');
-    if (code === 'fill') for (let i = 0; i < 14; i++) { const d = document.createElement('div'); d.className = 'thumb-item thumb-fake'; th.appendChild(d); }
-    if (code === 'mid') th.scrollTo({ left: 200, behavior: 'instant' });   // 縮圖列有 scroll-behavior: smooth，測試要瞬間到位
-    if (code === 'right') th.scrollTo({ left: th.scrollWidth, behavior: 'instant' });
-    if (code === 'left') th.scrollTo({ left: 0, behavior: 'instant' });
-    await new Promise((ok) => setTimeout(ok, 300));
-    const cs = getComputedStyle(th);
-    return { l: th.hasAttribute('data-sf-l'), r: th.hasAttribute('data-sf-r'), end: th.hasAttribute('data-sf-end'), size: cs.backgroundSize, pos: cs.backgroundPosition, img: cs.backgroundImage, maskR: th.style.getPropertyValue('--sf-r'), maskL: th.style.getPropertyValue('--sf-l') };
-  }, setup);
-  let h = await frame.evaluate(() => { const th = document.getElementById('batchThumbs'); return { l: th.hasAttribute('data-sf-l'), r: th.hasAttribute('data-sf-r'), pos: getComputedStyle(th).backgroundPosition }; });
-  assert.ok(h.l && h.r, '內容放得下：左右兩側都有灰線');
-  assert.match(h.pos, /^0%.*100%/, '兩條：一條靠左、一條靠右');
-  h = await side('fill');
-  assert.deepEqual([h.l, h.r], [true, false], '橫向在最左：只有左側灰線');
-  assert.match(h.pos, /^0%/);
-  assert.equal(h.maskR, '40px', '右邊還有內容：右側淡出');
-  h = await side('mid');
-  assert.deepEqual([h.l, h.r], [false, false]);
-  assert.equal(h.img, 'none', '中間：左右都還有內容，沒有灰線');
-  h = await side('right');
-  assert.deepEqual([h.l, h.r], [false, true], '捲到最右：只有右側灰線');
-  assert.match(h.pos, /^100%/);
-  assert.equal(h.maskL, '40px');
+    if (c === 'fill') for (let i = 0; i < 14; i++) { const d = document.createElement('div'); d.className = 'thumb-item thumb-fake'; th.appendChild(d); }
+    if (c === 'mid') th.scrollTo({ left: 200, behavior: 'instant' });   // 縮圖列有 scroll-behavior: smooth，測試要瞬間到位
+    if (c === 'right') th.scrollTo({ left: th.scrollWidth, behavior: 'instant' });
+    if (c === 'left') th.scrollTo({ left: 0, behavior: 'instant' });
+  }, code);
+  st = await shadow('batchThumbs');
+  assert.deepEqual([st.l, st.r, st.b], [false, false, false], '內容放得下：完全不顯示');
+  await move('fill'); await wait(400);
+  st = await shadow('batchThumbs');
+  assert.deepEqual([st.l, st.r], [false, false], '剛好內容變多、還在最左：不顯示');
+  assert.equal(st.fadeR, '40px', '右邊還有內容：右側淡出');
+  await move('mid'); await wait(400);
+  st = await shadow('batchThumbs');
+  assert.deepEqual([st.l, st.r], [false, false], '中間：不顯示');
+  await move('right'); await wait(600);
+  st = await shadow('batchThumbs');
+  assert.deepEqual([st.l, st.r, st.b], [false, true, false], '滑到最右：只有右側出現陰影');
+  assert.equal(st.ar, 1);
+  assert.equal(st.fadeL, '40px');
+  await move('left'); await wait(600);
+  st = await shadow('batchThumbs');
+  assert.deepEqual([st.l, st.r, st.b], [true, false, false], '滑回最左：只有左側出現陰影');
+  await wait(3200);
+  st = await shadow('batchThumbs');
+  assert.deepEqual([st.l, st.r], [false, false], '3 秒後收起');
   await page.close();
 });
 
