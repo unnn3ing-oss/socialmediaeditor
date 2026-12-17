@@ -71,6 +71,18 @@
 
 Threads 補連結需要後端的 KV（`CACHE`）綁定，現有部署已具備。
 
+## 搜尋（`action: 'search'`）
+
+「發文紀錄」工具用同一個部署查詢試算表，唯讀、不寫入、不建立分頁。
+
+- 請求：`{ token, action:'search', dayFrom:'YYYY-MM-DD', dayTo:'YYYY-MM-DD', timeFrom?:'HH:MM', timeTo?:'HH:MM', codes?:[], poster?, articleId?, url?, kw?, limit }`。
+- 只讀日期區間涵蓋的月分頁（`yyyy.MM`），缺的分頁略過。
+- 條件皆為選填，空白視同未提供：發文者（`codes` 代碼精確比對，`poster` 子字串比對，不分大小寫）、文章ID（精確）、網址（去掉 `?`／`#` 與結尾斜線後比對，或尾數與文章ID相同）、關鍵字（標題或小編文子字串）。
+- 時間欄接受 `yyyy/M/d H:mm`、`yyyy/M/d 上午|下午 h:mm:ss` 與 Date 物件；解析失敗的列略過。
+- 回應：`{ ok:true, rows:[{ sn,id,page,t,title,msg,link,post,rd,by }], truncated }`。`t` 為 epoch 秒，列依時間由新到舊；超過 `limit`（上限 200）時 `truncated:true`。
+
+**升級步驟：管理部署作業 → 編輯同一個部署 → 新版本**（網址不變）。
+
 ## 限制
 
 - 官方文件主機在開發環境連不上，`SpreadsheetApp.openById`、`LockService`、`Range.setNumberFormats`、`Sheet.copyTo`、`moveActiveSheet` 的用法未經官方文件逐項核對。已用模擬試算表的單元測試（`test/postlog-gs.test.js`）驗證邏輯，請以 `postlogCheck` 與「接上後端」第 2 步的實測為準。

@@ -28,6 +28,7 @@ function postlogHandle_(body) {
   var token = String(PropertiesService.getScriptProperties().getProperty('TOKEN') || '').trim();
   if (!token || body.token !== token) return { ok: false, error: '金鑰不符' };
   if (body.action === 'link') return postlogLink_(body.rows);
+  if (body.action === 'search') return postlogSearch_(body);
   if (body.action !== 'log') return { ok: false, error: '不支援的動作' };
   var rows = body.rows;
   if (!rows || !rows.length || rows.length > 20) return { ok: false, error: '沒有要寫的資料' };
@@ -81,6 +82,98 @@ function postlogLink_(rows) {
     results.push({ ok: true });
   }
   return { ok: true, results: results };
+}
+
+// 搜尋（唯讀）：只讀日期區間涵蓋的月分頁；缺的分頁略過，不建立。
+// 欄位：A 序號、B 文章ID、C 粉專、D 發文時間、E 標題、F 小編文、G 原文連結、H 貼文連結、I RD位置、J 發文者
+// 回 { ok, rows:[{ sn,id,page,t,title,msg,link,post,rd,by }], truncated }；t 為 epoch 秒，列依 t 由新到舊。
+function postlogSearch_(body) {
+  var dayFrom = postlogDay_(body.dayFrom), dayTo = postlogDay_(body.dayTo);
+  if (!dayFrom || !dayTo || dayFrom > dayTo) return { ok: false, error: '日期區間不正確' };
+  var tFrom = postlogHm_(body.timeFrom), tTo = postlogHm_(body.timeTo);
+  var codes = Array.isArray(body.codes) ? body.codes.map(function (c) { return String(c || '').trim().toLowerCase(); }).filter(Boolean) : [];
+  var poster = String(body.poster || '').trim().toLowerCase();
+  var artId = String(body.articleId || '').trim();
+  var url = postlogNormUrl_(body.url);
+  var urlId = url ? ((/(\d+)$/.exec(url) || [])[1] || '') : '';
+  var kw = String(body.kw || '').trim().toLowerCase();
+  var limit = Math.min(200, Math.max(1, Math.floor(Number(body.limit)) || 200));
+  var ss = postlogBook_(), months = postlogMonths_(dayFrom, dayTo), hits = [];
+  for (var m = 0; m < months.length; m++) {
+    var sh = ss.getSheetByName(months[m]);   // 只讀，缺的分頁不建立
+    if (!sh) continue;
+    var last = sh.getLastRow();
+    if (last < 2) continue;
+    var vals = sh.getRange(2, 1, last - 1, 10).getValues();
+    for (var i = 0; i < vals.length; i++) {
+      var v = vals[i];
+      var t = postlogTime_(v[3]);
+      if (t === null) continue;                       // 時間解析失敗的列略過
+      var iso = new Date(t * 1000 + 8 * 3600 * 1000).toISOString();   // 台北時間
+      var day = iso.slice(0, 10), hm = iso.slice(11, 16);
+      if (day < dayFrom || day > dayTo) continue;
+      if (tFrom && hm < tFrom) continue;
+      if (tTo && hm > tTo) continue;
+      var by = String(v[9] || '').trim().toLowerCase();
+      if (codes.length || poster) {
+        // 發文者：代碼精確比對；另以原值子字串比對（找不到代碼時仍可查）。沒有任何條件才不篩
+        if (codes.indexOf(by) < 0 && !(poster && by.indexOf(poster) >= 0)) continue;
+      }
+      if (artId && String(v[1] || '').trim() !== artId) continue;
+      if (url) {
+        var g = postlogNormUrl_(v[6]);
+        if (g !== url && !(urlId && String(v[1] || '').trim() === urlId)) continue;
+      }
+      if (kw && (String(v[4] || '') + String(v[5] || '')).toLowerCase().indexOf(kw) < 0) continue;
+      hits.push({ sn: String(v[0] || ''), id: String(v[1] || ''), page: String(v[2] || ''), t: t,
+        title: String(v[4] || ''), msg: String(v[5] || ''), link: String(v[6] || ''), post: String(v[7] || ''),
+        rd: String(v[8] || ''), by: String(v[9] || '') });
+    }
+  }
+  hits.sort(function (a, b) { return b.t - a.t; });
+  return { ok: true, rows: hits.slice(0, limit), truncated: hits.length > limit };
+}
+
+// 只接受 yyyy-MM-dd 且是真實日期，其餘回 ''
+function postlogDay_(v) {
+  var s = String(v || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return '';
+  return new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s ? s : '';
+}
+// 'HH:MM'（補零）；不合法回 ''
+function postlogHm_(v) {
+  var m = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim());
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return '';
+  return ('0' + m[1]).slice(-2) + ':' + m[2];
+}
+// 區間涵蓋的月分頁名稱（yyyy.MM），由舊到新
+function postlogMonths_(dayFrom, dayTo) {
+  var a = dayFrom.split('-'), b = dayTo.split('-');
+  var end = Number(b[0]) * 12 + Number(b[1]) - 1, out = [];
+  for (var k = Number(a[0]) * 12 + Number(a[1]) - 1; k <= end; k++) {
+    out.push(Math.floor(k / 12) + '.' + ('0' + ((k % 12) + 1)).slice(-2));
+  }
+  return out;
+}
+// 發文時間 → epoch 秒（台北時間）。支援 Date 物件、「yyyy/M/d H:mm[:ss]」、「yyyy/M/d 上午|下午 h:mm[:ss]」；解析失敗回 null
+function postlogTime_(v) {
+  if (v && typeof v.getTime === 'function') return isNaN(v.getTime()) ? null : Math.floor(v.getTime() / 1000);   // Date 物件（不用 instanceof，避免跨執行環境判斷失準）
+  var s = String(v == null ? '' : v).trim(), m, h, mi, sec;
+  if ((m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s))) {
+    h = Number(m[4]); mi = Number(m[5]); sec = Number(m[6] || 0);
+  } else if ((m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(上午|下午)\s*(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s))) {
+    h = Number(m[5]) % 12 + (m[4] === '下午' ? 12 : 0); mi = Number(m[6]); sec = Number(m[7] || 0);
+    m = [m[0], m[1], m[2], m[3]];
+  } else {
+    return null;
+  }
+  if (h > 23 || mi > 59 || sec > 59) return null;
+  var ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), h, mi, sec) - 8 * 3600 * 1000;
+  return isNaN(ms) ? null : Math.floor(ms / 1000);
+}
+// 原文網址比對用：去掉 ? 與 # 之後的部分與結尾斜線
+function postlogNormUrl_(s) {
+  return String(s || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
 }
 
 // 要寫的試算表：有 SHEET_ID 就用 ID 開（獨立專案），否則用綁定的試算表

@@ -104,3 +104,91 @@ test('獨立專案：有 SHEET_ID 就用 openById 開；沒有也沒綁定就回
   const bound = load({ '空白表單': [HEAD] });
   assert.equal(bound.ctx.postlogBook_() !== null, true, '綁定的試算表不用 SHEET_ID');
 });
+
+// ---- search：只讀區間涵蓋的月分頁，不建立缺的分頁 ----
+const TP = (s) => Date.parse(s + '+08:00') / 1000;   // 台北時間字串 → epoch 秒
+const search = (ctx, o = {}) => JSON.parse(JSON.stringify(ctx.postlogHandle_({ token: 'tk', action: 'search', dayFrom: '2026-12-01', dayTo: '2026-12-31', limit: 200, ...o })));
+
+test('search：兩種時間格式與 Date 物件都換成 epoch 秒，依時間由新到舊', () => {
+  const sheet = [HEAD,
+    ['工具箱-0001', '1', '少康', '2026/12/11 13:30', 'a', 'm', 'l', 'p', '', 'x'],
+    ['工具箱-0002', '2', '少康', '2026/12/17 下午 1:40:00', 'a', 'm', 'l', 'p', '', 'x'],
+    ['工具箱-0003', '3', '少康', new Date(Date.parse('2026-12-11T14:00:00+08:00')), 'a', 'm', 'l', 'p', '', 'x'],
+    ['工具箱-0004', '4', '少康', '2026/12/12 上午 12:05:00', 'a', 'm', 'l', 'p', '', 'x'],
+  ];
+  const { ctx } = load({ '2026.12': sheet, '空白表單': [HEAD] });
+  const r = search(ctx);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.rows.map((x) => x.t), [TP('2026-12-17 13:40'), TP('2026-12-12 00:05'), TP('2026-12-11 14:00'), TP('2026-12-11 13:30')]);
+  assert.equal(r.rows[0].sn, '工具箱-0002');
+  assert.equal(r.rows[0].by, 'x');
+  assert.equal(r.truncated, false);
+});
+
+test('search：依日期與時間窗篩選（台北時間，含端點）', () => {
+  const { ctx } = load({ '2026.12': [HEAD,
+    ['工具箱-0001', '1', '少康', '2026/12/11 13:30', 'a', 'm', 'l', 'p', '', 'x'],
+    ['工具箱-0002', '2', '少康', '2026/12/11 14:00', 'a', 'm', 'l', 'p', '', 'x'],
+    ['工具箱-0003', '3', '少康', '2026/12/12 13:45', 'a', 'm', 'l', 'p', '', 'x'],
+  ], '空白表單': [HEAD] });
+  const r = search(ctx, { dayFrom: '2026-12-11', dayTo: '2026-12-11', timeFrom: '13:00', timeTo: '13:59' });
+  assert.deepEqual(r.rows.map((x) => x.sn), ['工具箱-0001']);
+  const r2 = search(ctx, { dayFrom: '2026-12-11', dayTo: '2026-12-11', timeFrom: '13:30', timeTo: '14:00' });
+  assert.deepEqual(r2.rows.map((x) => x.sn), ['工具箱-0002', '工具箱-0001']);
+});
+
+test('search：跨月只讀區間涵蓋的分頁，且不建立缺的分頁', () => {
+  const { ctx, book } = load({ '2026.12': [HEAD, ['工具箱-0001', '1', '少康', '2026/12/01 09:00', 'a', 'm', 'l', 'p', '', 'x']], '空白表單': [HEAD] });
+  const before = book.order.length;
+  const r = search(ctx, { dayFrom: '2026-11-30', dayTo: '2026-12-02' });
+  assert.deepEqual(r.rows.map((x) => x.sn), ['工具箱-0001']);
+  assert.equal(book.order.length, before, '不建立缺的分頁');
+  assert.equal(book.order.some((s) => s.name === '2026.11'), false);
+  assert.equal(search(ctx, { dayFrom: '2026-12-03', dayTo: '2026-12-01' }).ok, false, '起訖顛倒回錯誤');
+});
+
+test('search：發文者 codes 精確（不分大小寫）、poster 子字串；兩者皆空不篩選', () => {
+  const { ctx } = load({ '2026.12': [HEAD,
+    ['工具箱-0001', '1', '少康', '2026/12/11 13:30', 'a', 'm', 'l', 'p', '', 'az38837'],
+    ['工具箱-0002', '2', '少康', '2026/12/11 13:31', 'a', 'm', 'l', 'p', '', 'other9'],
+  ], '空白表單': [HEAD] });
+  assert.deepEqual(search(ctx, { codes: ['AZ38837'] }).rows.map((x) => x.sn), ['工具箱-0001']);
+  assert.deepEqual(search(ctx, { codes: [], poster: 'ZZ' }).rows, [], '找不到對應時不會退化成全部');
+  assert.deepEqual(search(ctx, { codes: [], poster: 'other' }).rows.map((x) => x.sn), ['工具箱-0002']);
+  assert.equal(search(ctx, { codes: [], poster: '   ' }).rows.length, 2, '空白視同未提供');
+  assert.equal(search(ctx, { codes: [] }).rows.length, 2);
+});
+
+test('search：文章ID、網址（去 ?/# 與結尾斜線；尾數比對文章ID）、關鍵字（標題或小編文）', () => {
+  const { ctx } = load({ '2026.12': [HEAD,
+    ['工具箱-0001', '4061147', '少康', '2026/12/11 13:30', '颱風來襲', '小編文', 'https://news.tvbs.com.tw/local/4061147', 'p', '', 'x'],
+    ['工具箱-0002', '4062000', '少康', '2026/12/11 13:31', '別的新聞', '含颱風字樣', 'https://news.tvbs.com.tw/a/4062000?utm=1', 'p', '', 'x'],
+    ['工具箱-0003', '', '少康', '2026/12/11 13:32', '手填', '', '', 'p', '', 'x'],
+  ], '空白表單': [HEAD] });
+  assert.deepEqual(search(ctx, { articleId: '4062000' }).rows.map((x) => x.sn), ['工具箱-0002']);
+  assert.deepEqual(search(ctx, { url: 'https://news.tvbs.com.tw/a/4062000/' }).rows.map((x) => x.sn), ['工具箱-0002']);
+  assert.deepEqual(search(ctx, { url: 'https://other.example/x/4061147' }).rows.map((x) => x.sn), ['工具箱-0001'], '尾數比對文章ID');
+  assert.deepEqual(search(ctx, { kw: '颱風' }).rows.map((x) => x.sn), ['工具箱-0002', '工具箱-0001']);
+  assert.equal(search(ctx, { kw: '  ' }).rows.length, 3, '空白關鍵字不篩選');
+  assert.equal(search(ctx, { kw: '%' }).rows.length, 0, '% 是字面字元，不是萬用字元');
+});
+
+test('search：超過 limit 回 truncated:true，只回 limit 列且保留最新的', () => {
+  const { ctx } = load({ '2026.12': [HEAD,
+    ['工具箱-0001', '1', '少康', '2026/12/11 13:30', 'a', 'm', 'l', 'p', '', 'x'],
+    ['工具箱-0002', '2', '少康', '2026/12/11 13:31', 'a', 'm', 'l', 'p', '', 'x'],
+    ['工具箱-0003', '3', '少康', '2026/12/11 13:32', 'a', 'm', 'l', 'p', '', 'x'],
+  ], '空白表單': [HEAD] });
+  const r = search(ctx, { limit: 2 });
+  assert.equal(r.truncated, true);
+  assert.deepEqual(r.rows.map((x) => x.sn), ['工具箱-0003', '工具箱-0002']);
+});
+
+test('search：金鑰不符回 ok:false；時間壞掉的列略過不丟錯', () => {
+  const { ctx } = load({ '2026.12': [HEAD,
+    ['工具箱-0001', '1', '少康', '不是時間', 'a', 'm', 'l', 'p', '', 'x'],
+    ['工具箱-0002', '2', '少康', '2026/12/11 13:30', 'a', 'm', 'l', 'p', '', 'x'],
+  ], '空白表單': [HEAD] });
+  assert.equal(ctx.postlogHandle_({ token: 'x', action: 'search', dayFrom: '2026-12-01', dayTo: '2026-12-31' }).ok, false);
+  assert.deepEqual(search(ctx).rows.map((x) => x.sn), ['工具箱-0002']);
+});
