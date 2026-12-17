@@ -46,6 +46,13 @@
 - PROJECT_STATUS 12/16 記錄當時 24 小時寫入 1.1k（超過免費 1,000）。目前數字需要使用者看 Cloudflare 儀表板；本環境讀不到。
 - 官方文件沒寫 cron 是否計入每天 100,000 次請求（未確認）；程式有每分鐘與每 4 分鐘兩個 cron。
 
+## 第二批（使用者選 #1、#2）：字型 CSS 不擋載入、開頁 API 去重與並行
+- **#1 字型**：`build-dist.js` 的 `deferFonts` 只對 `FONT_DEFER_PAGES`（目前只有 `tools/fbreports/index.html`）把 `<head>` 的 Google Fonts `<link>` 換成 defer 腳本 `ui/fontload.js`（樣式表網址放 `data-href`，不需行內腳本、CSP 不變），動態插入的樣式表不擋 script。**只改發布包，來源檔與外掛不動。**其他工具不加：畫布類（設計、拼貼、浮水印）畫字前用 `document.fonts.load`，樣式表晚到會畫成備用字型，要逐一確認後才能加進名單。
+- **#2 開頁**：`tools/fbreports/app.js` 本機有登入憑證時，`/fb/pages` 與 `/fb/me` 和 `/auth/status` 同時送出（原本三趟串行）；判斷順序不變（仍先看 status、再看 pages、最後看 me）；沒憑證不多送。開頁後第二次 `/fb/me` 改用已有結果，不再重送。`sdk/api.js`：同一路徑、同一憑證、同時進行中的 GET 只送一次（結果不留存，後面的呼叫拿 `structuredClone` 複本；POST、raw、binary 不合併）。
+- **量測**（模擬 Slow 4G＋每個 API 120 ms，發布包，5 輪中位數）：第一個總站請求 2810 → 2054 ms（−756），內容出現 2997 → 2482 ms（−515）；開頁 API 從 7 個（`/fb/me` 兩次）降到 6 個，且 status／pages／me 同時送出。
+- **測試**：`test/sdk-singleflight.test.js` 5 項、`test/build-dist-preload.test.js` 增 2 項；fbreports e2e 20 通過；`npm test` 1246 項，失敗 4：3 項既有（robots、ig 列表、updater）＋`analytics-history`「跨午夜」測試偶發（單獨重跑第一次失敗、第二次通過，疑與時間有關，本輪沒動後端）。
+- **未驗證**：正式站實測；字型換字在真實資料頁的 CLS；其他工具共用 `sdk/api.js` 的合併行為只靠單元與 e2e 覆蓋。
+
 ## 未驗證／下一步
 1. 步驟 2：Web Locks 領頭分頁＋BroadcastChannel 共用（只放記憶體）、閒置停止、失敗退避與 429 冷卻。
 2. 步驟 3：`sdk/api.js` GET 進行中請求合併、`readTrend` 世代編號。

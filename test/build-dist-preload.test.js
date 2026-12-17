@@ -63,3 +63,32 @@ test('窗格顯示判斷：外層 .pane 被藏起來＝不顯示，即使 iframe
   w.dispatchEvent(new Event(PANE_EVENT)); w.document.dispatchEvent(new Event('visibilitychange'));
   assert.equal(n, 2);
 });
+
+test('字型延後載入：只處理名單內的頁面，樣式表網址搬到 defer 腳本的 data-href，其他頁面原樣', () => {
+  const link = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap">';
+  const html = '<html><head>' + link + '\n<link rel="stylesheet" href="x.css"></head><body></body></html>';
+  const mirror = new Set(['ui/fontload.js']);
+  const out = bd.deferFonts(html, 'tools/fbreports/index.html', V, mirror);
+  assert.ok(!out.includes('fonts.googleapis.com/css2?') || out.includes('data-href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&amp;display=swap"'));
+  assert.ok(!/<link[^>]*fonts\.googleapis\.com\/css2/.test(out), '不能再有擋 script 的字型 <link>');
+  assert.ok(out.includes('<script src="../../_v/' + V + '/ui/fontload.js"'), '改插入 defer 腳本');
+  assert.match(out, /\sdefer><\/script>/);
+  assert.ok(out.includes('<link rel="stylesheet" href="x.css">'), '其他樣式表不動');
+  assert.equal(bd.deferFonts(html, 'tools/design/index.html', V, mirror), html, '不在名單內的頁面不動');
+  assert.equal(bd.deferFonts(html, 'tools/fbreports/index.html', V, new Set()), html, '腳本不在副本裡就不動');
+});
+
+test('字型延後載入：實際發布包的數據報表頁沒有擋 script 的字型 <link>，其他頁面維持原樣；腳本在副本裡', () => {
+  const r = bd.build();
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.mirrorFiles.includes('ui/fontload.js'));
+  const fs = require('node:fs'), path = require('node:path');
+  const mirror = new Set(r.mirrorFiles);
+  const one = (page) => {
+    const src = fs.readFileSync(path.join(__dirname, '..', page), 'utf8');
+    return bd.deferFonts(bd.rewriteHtml(src, page, r.mirrorVersion, mirror), page, r.mirrorVersion, mirror);
+  };
+  assert.ok(!/<link[^>]*fonts\.googleapis\.com\/css2/.test(one('tools/fbreports/index.html')));
+  assert.ok(/<link[^>]*fonts\.googleapis\.com\/css2/.test(one('tools/fbpost/index.html')), '其他工具暫不改（畫布類工具要逐一確認）');
+  assert.ok(/<link[^>]*fonts\.googleapis\.com\/css2/.test(one('tools/design/index.html')));
+});

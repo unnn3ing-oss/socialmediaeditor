@@ -169,6 +169,22 @@ function addModulePreloads(html, srcHtml, htmlPath, version, mirrorSet, read) {
   return html.replace(/<\/head>/i, links + '\n</head>');
 }
 
+// 字型樣式表延後載入：只處理 FONT_DEFER_PAGES 裡的頁面。<head> 的 Google Fonts <link> 會擋 script 執行與首次繪製，
+// 改成同位置放一支 defer 腳本（ui/fontload.js），由它動態插入同一個樣式表。
+//   為什麼不是每一頁：畫布類工具（設計、拼貼、浮水印…）畫字前用 document.fonts.load，樣式表還沒到時會畫成備用字型，
+//   要逐一確認才能加進來；數據報表只有一般文字，字型晚到只是換字。
+const FONT_DEFER_PAGES = new Set(['tools/fbreports/index.html']);
+const FONT_LINK_RE = /<link\b[^>]*\brel\s*=\s*["']stylesheet["'][^>]*\bhref\s*=\s*["'](https:\/\/fonts\.googleapis\.com\/css2[^"']*)["'][^>]*>\n?/i;
+function deferFonts(html, htmlPath, version, mirrorSet) {
+  const script = 'ui/fontload.js';
+  if (!FONT_DEFER_PAGES.has(htmlPath) || !mirrorSet.has(script)) return html;
+  const m = FONT_LINK_RE.exec(html);
+  if (!m) return html;
+  const src = path.posix.relative(path.posix.dirname(htmlPath), MIRROR_DIR + '/' + version + '/' + script);
+  const href = m[1].replace(/&amp;/g, '&').replace(/&/g, '&amp;');
+  return html.replace(m[0], `<script src="${src}" data-href="${href}" defer></script>\n`);
+}
+
 // ---- CSP ----
 // 行內 <script>（沒有 src）逐一算 sha256 放進 script-src，不用 'unsafe-inline'
 function inlineScriptHashes(htmls) {
@@ -258,7 +274,7 @@ function build({ root = ROOT, out = null } = {}) {
   const readText = (f) => { try { return raw(f).toString('utf8'); } catch { return null; } };
   const htmlText = new Map(files.filter((f) => f.endsWith('.html')).map((f) => {
     const src = raw(f).toString('utf8');
-    return [f, addModulePreloads(rewriteHtml(src, f, version, mirrorSet), src, f, version, mirrorSet, readText)];
+    return [f, deferFonts(addModulePreloads(rewriteHtml(src, f, version, mirrorSet), src, f, version, mirrorSet, readText), f, version, mirrorSet)];
   }));
   const csp = buildCsp({ root, scriptHashes: inlineScriptHashes([...htmlText.values()]) });
   const headers = buildHeaders(csp);
@@ -277,7 +293,7 @@ function build({ root = ROOT, out = null } = {}) {
   return { files: outFiles, csp, headers, problems, mirrorVersion: version, mirrorFiles: mirror };
 }
 
-module.exports = { DIST_DEPLOY, EXTRA_FILES, MIRROR_DIR, MIRROR_CACHE, build, mirrorList, mirrorVersion, rewriteHtml, addModulePreloads, moduleGraph, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
+module.exports = { DIST_DEPLOY, EXTRA_FILES, MIRROR_DIR, MIRROR_CACHE, build, mirrorList, mirrorVersion, rewriteHtml, addModulePreloads, moduleGraph, deferFonts, FONT_DEFER_PAGES, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

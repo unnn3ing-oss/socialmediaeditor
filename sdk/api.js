@@ -138,34 +138,53 @@ export function createApi({
     }
   }
 
+  async function run(path, { method = 'GET', body, raw = false, binary = false, timeout = timeoutMs, retry: retries, idempotent = false } = {}) {
+    const requestedAt = now();
+    const cred = readCompany(storage, requestedAt);
+    const canRetry = isGet(method) || idempotent === true;
+    const max = canRetry ? Math.max(0, Number.isFinite(retries) ? retries : (isGet(method) ? retry : 0)) : 0;
+    const startedAt = now();
+    for (let n = 1; ; n++) {
+      try {
+        return await attempt(path, { method, body, raw, binary, timeout }, cred, requestedAt);
+      } catch (e) {
+        const basis = e && e.kind === 'unknown_state' ? e.cause : e && e.kind;
+        const event = { type: 'api_error', method, path: stripQuery(path), kind: e && e.kind, cause: e && e.cause, code: e && e.code, status: e && e.status, attempt: n, ms: now() - startedAt };
+        if (n <= max && RETRYABLE_KINDS.has(basis)) {
+          emit({ ...event, type: 'api_retry' });
+          await sleep(retryDelayMs * n);
+          continue;
+        }
+        if (e && typeof e === 'object') e.attempts = n;
+        emit(event);
+        throw e;
+      }
+    }
+  }
+
+  // 進行中的 GET 合併：同一個路徑、同一組憑證、同時發出的 GET 只送一次（多個元件開頁時各自讀 /fb/me 之類）。
+  //   只合併「正在進行」的請求，結果不留存（結束就刪），所以不會讀到過期資料；後面的呼叫拿到的是複本，免得某個呼叫端改動結果影響別人。
+  //   raw／binary／帶 body 的不合併。
+  const inflight = new Map();
+  const clone = (v) => (v !== null && typeof v === 'object' && typeof structuredClone === 'function' ? structuredClone(v) : v);
+
   return {
     isUnknownState,   // 讓只拿得到 tb 的工具也能判斷「結果不明」
     // binary：body（Blob／ArrayBuffer）原樣送出，回應照常解析 JSON
     // timeout：此次呼叫的逾時毫秒（預設沿用 createApi 的 timeoutMs，未設就不逾時）
     // retry：重試次數。GET 預設 1 次（只重試 network／timeout／5xx／429）；寫入類預設 0，
     //        只有明確帶 idempotent: true（後端有 sendId 之類去重）才允許重試，否則 retry 會被忽略
-    async call(path, { method = 'GET', body, raw = false, binary = false, timeout = timeoutMs, retry: retries, idempotent = false } = {}) {
-      const requestedAt = now();
-      const cred = readCompany(storage, requestedAt);
-      const canRetry = isGet(method) || idempotent === true;
-      const max = canRetry ? Math.max(0, Number.isFinite(retries) ? retries : (isGet(method) ? retry : 0)) : 0;
-      const startedAt = now();
-      for (let n = 1; ; n++) {
-        try {
-          return await attempt(path, { method, body, raw, binary, timeout }, cred, requestedAt);
-        } catch (e) {
-          const basis = e && e.kind === 'unknown_state' ? e.cause : e && e.kind;
-          const event = { type: 'api_error', method, path: stripQuery(path), kind: e && e.kind, cause: e && e.cause, code: e && e.code, status: e && e.status, attempt: n, ms: now() - startedAt };
-          if (n <= max && RETRYABLE_KINDS.has(basis)) {
-            emit({ ...event, type: 'api_retry' });
-            await sleep(retryDelayMs * n);
-            continue;
-          }
-          if (e && typeof e === 'object') e.attempts = n;
-          emit(event);
-          throw e;
-        }
-      }
+    call(path, opts = {}) {
+      const { method = 'GET', body, raw = false, binary = false } = opts;
+      if (!isGet(method) || body !== undefined || raw || binary) return run(path, opts);
+      const key = path + '\n' + (readCompany(storage, now())?.token || '');
+      const pending = inflight.get(key);
+      if (pending) return pending.then(clone);
+      const p = run(path, opts);
+      inflight.set(key, p);
+      const done = () => { if (inflight.get(key) === p) inflight.delete(key); };
+      p.then(done, done);
+      return p;
     },
   };
 }

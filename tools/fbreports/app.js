@@ -58,8 +58,8 @@ function reloadOnLogin() {
   try { window.parent.tbxShell?.onCompany((c) => { if (c && c.unlocked && again()) location.reload(); }); } catch { /* 單獨開啟時沒有外殼 */ }
 }
 const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden = false; };
-async function loadPages() {
-  const pages = await tb.api.call('/fb/pages');
+async function loadPages(early) {
+  const pages = await (early || tb.api.call('/fb/pages'));
   S.pages = [...pages].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
   for (const id of [...S.selPages]) if (!S.pages.some((p) => p.id === id)) S.selPages.delete(id);
   if (!S.selPages.size && S.pages.length) S.selPages.add(S.pages[0].id);   // 首次預設第一個粉專
@@ -67,6 +67,16 @@ async function loadPages() {
 }
 (async () => {
   let st;
+  // 本機已有登入憑證就先同時送出 /fb/pages 與 /fb/me（原本要等 /auth/status、再等 /fb/pages、再等 /fb/me 三趟串行）。
+  //   判斷順序不變：仍然先看 /auth/status，再看 /fb/pages，最後才看 /fb/me；沒憑證（沒登入）時不多送，免得白打 401。
+  //   提早送出的請求若沒被用到（例如沒登入），先掛上空的錯誤處理，不留未處理的拒絕。
+  let earlyPages = null, earlyMe = null;
+  try {
+    if (localStorage.getItem(COMPANY_KEY)) {
+      earlyPages = tb.api.call('/fb/pages'); earlyPages.catch(() => {});
+      earlyMe = tb.api.call('/fb/me'); earlyMe.catch(() => {});
+    }
+  } catch { /* 讀不到 localStorage 就走原本的順序 */ }
   // 連不上後端、沒登入：各自顯示專屬卡片，不顯示「功能停用」（免得以為被關閉）
   //   沒登入或憑證失效時後端回 401（unauthorized）會丟例外，要和連不上（沒有錯誤碼、5xx、回應格式不對）分開
   try { st = await tb.api.call('/auth/status'); } catch (e) {
@@ -74,7 +84,7 @@ async function loadPages() {
     st = null;
   }
   if (!st || !st.company) { offOnly('needLogin'); $('needLoginBtn').onclick = () => tb.company.login(); reloadOnLogin(); booted(false); return; }
-  try { await loadPages(); } catch (e) {
+  try { await loadPages(earlyPages); } catch (e) {
     // 自行註冊、還沒指派權限組：專屬頁面「尚未開通」（不顯示功能停用）
     if (e && e.code === 'fb_self_pending') {
       document.querySelector('#offMain .off-box:not(#selfPend)').hidden = true;
@@ -89,7 +99,7 @@ async function loadPages() {
   }
   // 權限：數據報表需要 report；系統管理者（me.admin）＝全部；/fb/me 讀不到先放行，後端仍會擋
   let me0 = null;
-  try { me0 = await tb.api.call('/fb/me'); } catch { me0 = null; }
+  try { me0 = await (earlyMe || tb.api.call('/fb/me')); } catch { me0 = null; }
   if (me0 && !me0.admin && !(me0.perms || []).includes('report')) {
     $('offTitle').textContent = '數據報表 沒有權限'; $('offDesc').textContent = '你的權限組沒有「檢視數據報表」，請找管理者。';
     booted(false); return;
@@ -99,7 +109,7 @@ async function loadPages() {
   initTrends({ canPost: !!(me0 && (me0.admin || (me0.perms || []).includes('post'))), admin: !!(me0 && me0.admin) });
   showMode('trend');   // 進入一律先看趨勢 → 即時數據監控（不記上次）
   tb.api.call('/fb/access').then((a) => { if (a && a.mode === 'company') for (const el of document.querySelectorAll('.test-pill')) el.hidden = true; }).catch(() => {});
-  tb.api.call('/fb/me').then((me) => {
+  (me0 ? Promise.resolve(me0) : tb.api.call('/fb/me')).then((me) => {
     if (!me) return;
     const who = me.admin ? '管理員' : [me.name, me.group].filter(Boolean).join('．');
     if (who) { $('whoAmI').textContent = who; $('whoAmI').hidden = false; }
