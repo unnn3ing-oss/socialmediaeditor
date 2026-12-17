@@ -367,6 +367,31 @@ test('桌面新版面：本次圖片列在預覽上方；左欄與縮圖列沒�
   assert.equal(bottom.t, '40px', '上方還有內容：頂部淡出');
   assert.equal(bottom.end, true);
   assert.match(bottom.line, /linear-gradient/, '到底：框底灰線');
+  // 橫向縮圖列：灰線在沒有更多內容的那一側，不是底下
+  const side = async (setup) => frame.evaluate(async (code) => {
+    const th = document.getElementById('batchThumbs');
+    if (code === 'fill') for (let i = 0; i < 14; i++) { const d = document.createElement('div'); d.className = 'thumb-item thumb-fake'; th.appendChild(d); }
+    if (code === 'mid') th.scrollTo({ left: 200, behavior: 'instant' });   // 縮圖列有 scroll-behavior: smooth，測試要瞬間到位
+    if (code === 'right') th.scrollTo({ left: th.scrollWidth, behavior: 'instant' });
+    if (code === 'left') th.scrollTo({ left: 0, behavior: 'instant' });
+    await new Promise((ok) => setTimeout(ok, 300));
+    const cs = getComputedStyle(th);
+    return { l: th.hasAttribute('data-sf-l'), r: th.hasAttribute('data-sf-r'), end: th.hasAttribute('data-sf-end'), size: cs.backgroundSize, pos: cs.backgroundPosition, img: cs.backgroundImage, maskR: th.style.getPropertyValue('--sf-r'), maskL: th.style.getPropertyValue('--sf-l') };
+  }, setup);
+  let h = await frame.evaluate(() => { const th = document.getElementById('batchThumbs'); return { l: th.hasAttribute('data-sf-l'), r: th.hasAttribute('data-sf-r'), pos: getComputedStyle(th).backgroundPosition }; });
+  assert.ok(h.l && h.r, '內容放得下：左右兩側都有灰線');
+  assert.match(h.pos, /^0%.*100%/, '兩條：一條靠左、一條靠右');
+  h = await side('fill');
+  assert.deepEqual([h.l, h.r], [true, false], '橫向在最左：只有左側灰線');
+  assert.match(h.pos, /^0%/);
+  assert.equal(h.maskR, '40px', '右邊還有內容：右側淡出');
+  h = await side('mid');
+  assert.deepEqual([h.l, h.r], [false, false]);
+  assert.equal(h.img, 'none', '中間：左右都還有內容，沒有灰線');
+  h = await side('right');
+  assert.deepEqual([h.l, h.r], [false, true], '捲到最右：只有右側灰線');
+  assert.match(h.pos, /^100%/);
+  assert.equal(h.maskL, '40px');
   await page.close();
 });
 

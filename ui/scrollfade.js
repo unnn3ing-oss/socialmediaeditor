@@ -8,7 +8,7 @@ export function scrollState(el) {
   const v = el.scrollHeight > el.clientHeight + EDGE, h = el.scrollWidth > el.clientWidth + EDGE;
   const up = v && el.scrollTop > EDGE, down = v && el.scrollTop + el.clientHeight < el.scrollHeight - EDGE;
   const left = h && el.scrollLeft > EDGE, right = h && el.scrollLeft + el.clientWidth < el.scrollWidth - EDGE;
-  return { up, down, left, right, end: !(down || right), scrollable: v || h };
+  return { up, down, left, right, end: !(down || right), scrollable: v || h, noLeft: !left, noRight: !right };
 }
 
 const FOCUSABLE = 'a[href],button,input,select,textarea,[tabindex]';
@@ -19,6 +19,9 @@ export function update(el) {
   el.style.setProperty('--sf-l', s.left ? FADE + 'px' : '0px');
   el.style.setProperty('--sf-r', s.right ? FADE + 'px' : '0px');
   el.toggleAttribute('data-sf-end', s.end);
+  // 橫向（sf-x）的灰線畫在沒有更多的那一側
+  el.toggleAttribute('data-sf-l', s.noLeft);
+  el.toggleAttribute('data-sf-r', s.noRight);
   // 沒有捲軸時鍵盤也要能捲：可捲、裡面又沒有可聚焦的東西，才補 tabindex（自己加的才會拿掉）
   if (s.scrollable && !el.hasAttribute('tabindex') && !el.querySelector(FOCUSABLE)) { el.tabIndex = 0; el.dataset.sfTab = ''; }
   else if (!s.scrollable && 'sfTab' in el.dataset) { el.removeAttribute('tabindex'); delete el.dataset.sfTab; }

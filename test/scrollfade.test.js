@@ -5,7 +5,7 @@ import { scrollState, update, FADE } from '../ui/scrollfade.js';
 const el = (o) => ({ scrollHeight: 100, clientHeight: 100, scrollTop: 0, scrollWidth: 100, clientWidth: 100, scrollLeft: 0, ...o });
 
 test('scrollState：內容放得下＝沒有更多、不可捲', () => {
-  assert.deepEqual(scrollState(el({})), { up: false, down: false, left: false, right: false, end: true, scrollable: false });
+  assert.deepEqual(scrollState(el({})), { up: false, down: false, left: false, right: false, end: true, scrollable: false, noLeft: true, noRight: true });
 });
 test('scrollState：直向在頂端＝下面還有；在中間＝上下都有；到底＝只有上面', () => {
   assert.deepEqual([scrollState(el({ scrollHeight: 300 })).up, scrollState(el({ scrollHeight: 300 })).down], [false, true]);
@@ -17,6 +17,11 @@ test('scrollState：直向在頂端＝下面還有；在中間＝上下都有；
 test('scrollState：橫向與小數誤差（差 1px 以內不算還有內容）', () => {
   const h = scrollState(el({ scrollWidth: 400, scrollLeft: 0 }));
   assert.deepEqual([h.left, h.right, h.end], [false, true, false]);
+  assert.deepEqual([h.noLeft, h.noRight], [true, false], '橫向在最左：只有左側沒有更多');
+  const m = scrollState(el({ scrollWidth: 400, scrollLeft: 100 }));
+  assert.deepEqual([m.noLeft, m.noRight], [false, false]);
+  const r = scrollState(el({ scrollWidth: 400, scrollLeft: 300 }));
+  assert.deepEqual([r.noLeft, r.noRight], [false, true]);
   assert.equal(scrollState(el({ scrollHeight: 300, scrollTop: 199.4 })).down, false);
   assert.equal(scrollState(el({ scrollHeight: 100.8 })).scrollable, false);
 });

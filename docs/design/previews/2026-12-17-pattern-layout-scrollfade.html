@@ -186,6 +186,12 @@ button.sm{min-height:36px;padding:0 var(--space-snug)}
 .sf-wrap::after{content:"";position:absolute;left:var(--space-comfortable);right:var(--space-comfortable);bottom:0;height:2px;border-radius:2px;pointer-events:none;
   background:linear-gradient(90deg,transparent,var(--line-strong),transparent);opacity:0;transition:opacity .2s}
 .sf-wrap[data-end]::after{opacity:1}
+/* 橫向：灰線在沒有更多的那一側（左＝::before、右＝::after），不畫底線 */
+.sf-wrap.x::after{left:auto;right:0;top:var(--space-tight);bottom:var(--space-tight);width:2px;height:auto;background:linear-gradient(180deg,transparent,var(--line-strong),transparent);opacity:0}
+.sf-wrap.x::before{content:"";position:absolute;left:0;top:var(--space-tight);bottom:var(--space-tight);width:2px;border-radius:2px;pointer-events:none;background:linear-gradient(180deg,transparent,var(--line-strong),transparent);opacity:0;transition:opacity .2s}
+.sf-wrap.x[data-end]::after{opacity:0}
+.sf-wrap.x[data-r]::after{opacity:1}
+.sf-wrap.x[data-l]::before{opacity:1}
 @media (prefers-reduced-motion:reduce){.sf-wrap::after{transition:none}}
 
 /* ===== 預覽框架 ===== */
@@ -282,7 +288,7 @@ th{background:var(--fill)}
       </section>
       <div class="shelf">
         <button class="shelf-nav" aria-label="往左看">‹</button>
-        <div class="sf-wrap" id="wrapT"><div class="sf" id="sfT" tabindex="0" role="region" aria-label="本次圖片（可橫向捲動）"><div class="thumbs" id="thumbs"></div></div></div>
+        <div class="sf-wrap x" id="wrapT"><div class="sf" id="sfT" tabindex="0" role="region" aria-label="本次圖片（可橫向捲動）"><div class="thumbs" id="thumbs"></div></div></div>
         <button class="shelf-nav" aria-label="往右看">›</button>
       </div>
       <div class="stage"><div class="canvas"><span>黑人心梗主因曝！醫示警「1行為」悄悄埋下未爆彈</span></div></div>
@@ -303,13 +309,13 @@ th{background:var(--fill)}
     <li><b>一律不顯示捲軸</b>（仍可用滾輪、觸控、鍵盤、拖曳捲動）。</li>
     <li><b>還有內容沒顯示</b>：該方向的邊緣用淡出（內容逐漸變透明）提示，可往那個方向捲。</li>
     <li><b>已經沒有更多內容</b>（捲到底，或內容本來就放得下）：框底出現一條中間深、兩端淡出的灰線。</li>
-    <li>橫向（縮圖列）左右各自淡出；上下左右都到底才出現底線。</li>
+    <li>橫向（縮圖列）：左右各自淡出；灰線出現在<b>沒有更多的那一側</b>（左邊到頭＝左側一條垂直灰線，右邊到頭＝右側；內容放得下則兩側都有），不畫底線。</li>
   </ul>
   <h2>四種狀態示範（都可以實際捲）</h2>
   <div class="demo">
     <div class="card"><h4>A．直向、還有內容（底部淡出）</h4><div class="sf-wrap"><div class="sf" tabindex="0" data-demo="down"></div></div><div class="state">往下捲到底會變成 B</div></div>
     <div class="card"><h4>B．直向、已到底（框底灰線）</h4><div class="sf-wrap"><div class="sf" tabindex="0" data-demo="end"></div></div><div class="state">已預先捲到底</div></div>
-    <div class="card"><h4>C．橫向、兩側都還有內容（左右淡出）</h4><div class="sf-wrap"><div class="sf h" tabindex="0" data-demo="mid"><div class="row" id="rowC"></div></div></div><div class="state">Shift＋滾輪、觸控或拖曳可橫向捲動</div></div>
+    <div class="card"><h4>C．橫向、兩側都還有內容（左右淡出、沒有灰線）</h4><div class="sf-wrap x"><div class="sf h" tabindex="0" data-demo="mid"><div class="row" id="rowC"></div></div></div><div class="state">Shift＋滾輪、觸控或拖曳可橫向捲動</div></div>
     <div class="card"><h4>D．內容放得下（框底灰線）</h4><div class="sf-wrap"><div class="sf" style="height:auto" tabindex="-1"><p>這裡內容很少，沒有可捲的地方。</p><p>所以直接顯示框底灰線。</p></div></div><div class="state">不可捲時不給 tabindex</div></div>
   </div>
   <h2>全站範圍（目前盤點）</h2>
@@ -342,6 +348,7 @@ function sfUpdate(sf){
   sf.style.setProperty('--sf-t',up?S+'px':'0px');sf.style.setProperty('--sf-b',down?S+'px':'0px');
   sf.style.setProperty('--sf-l',left?S+'px':'0px');sf.style.setProperty('--sf-r',right?S+'px':'0px');
   wrap.toggleAttribute('data-end',!(down||right));
+  wrap.toggleAttribute('data-l',h&&!left||!h); wrap.toggleAttribute('data-r',h&&!right||!h);
   if(v||h) sf.tabIndex=0; else if(sf.getAttribute('tabindex')==='0') sf.tabIndex=0;
 }
 function sfAttach(sf){
