@@ -22,10 +22,34 @@
 - `build-dist.js`：發布包 HTML 自動沿靜態 import 加 `<link rel="modulepreload">`（只改 dist，來源不動；不跟動態 import 與帶查詢的指定）。
 - 測試：`test/build-dist-preload.test.js`（4 項）；`test/e2e/fbreports.e2e.js` 20 通過；`npm test` 1239 項，既有失敗 3（robots、ig 列表、updater），`fb-trends` 輪詢測試在全套偶發失敗、單獨重跑通過（依賴實際時間）。
 
+## 審查後補量（同一模擬環境，10 分鐘）
+| 情境 | 改前 | 改後 |
+|---|---|---|
+| 數據報表 → 回首頁（外殼 `panes.sync(null)` 會發 `tbx:pane`） | 17 次（總站 8＋文章排行 8＋驗證 1） | 1 次（驗證） |
+| 排程發布 → 切到數據報表（排程發布被藏） | `/staff/me/notices` 4 次＋數據報表 16 次 | notices 0 次＋數據報表 16 次（數據報表在前景，應有） |
+- 排程發布的跑馬燈、即時佇列、RD 看板在這個模擬後端下沒有被觸發（沒有權限／值班資料），所以只有 notices 看得出差異；這幾個的隱藏行為仍未量到。
+- e2e：fbpost 102、company 21、gate 3、cloudflare-site 8、fbreports 20 全過；fbpost-compose 29/30，失敗項「標題（照片框）…4 行」在改前的 commit 也失敗（既有）。
+- 未做獨立審查（AGENTS 要求跨模組變更審查）；僅做過一次顧問式檢視。
+
+## 字型 CSS 對載入的影響（Slow 4G 模擬、發布包、CLS 為模擬資料）
+| 作法 | 第一個資料請求 | CLS |
+|---|---|---|
+| A 目前：`<link>` 在 head（擋 script 執行，也擋首次繪製） | 2430 ms | 0.007 |
+| B 同一個 `<link>` 移到 body 尾端 | 2434 ms（無效，pending 樣式表仍擋 script） | 0.007 |
+| C 不載字型（系統字，參考） | 1918 ms | 0.005 |
+| D 由 defer 的小腳本動態插入 `<link>`（不擋 script） | 1921 ms | 0.007 |
+- 尚未實作。D 可在 `build-dist.js` 只改發布包，或先只改數據報表。要先確認：首次繪製會提早（骨架先出現），字體載入後會換字（CLS 模擬資料不變，真實資料頁未量）。
+
+## KV（免費方案官方限制：寫入 1,000／天、讀取 100,000／天、刪除 1,000／天、list 1,000／天；00:00 UTC＝台北 08:00 重置）
+- 本輪沒有新增任何 KV 讀寫（sessionStorage、BroadcastChannel、Web Locks 都在瀏覽器）。
+- 程式裡會寫 KV 的地方（`server/`）：成效報表批次與查詢快取（`fb/reports.js`）、粉專清單與頭貼快取（`fb/pages.js`）、RD 看板（`fb/rundown.js`，12/16 起輪詢路徑只用記憶體）、IG 帳號快取（`fb/ig.js`）、發文連結記錄（`fb/postlog.js`）、影片封面（`fb/video.js`）、新聞抓取快取（`core/fetch.js`）。共 13 處 `CACHE.put`。
+- PROJECT_STATUS 12/16 記錄當時 24 小時寫入 1.1k（超過免費 1,000）。目前數字需要使用者看 Cloudflare 儀表板；本環境讀不到。
+- 官方文件沒寫 cron 是否計入每天 100,000 次請求（未確認）；程式有每分鐘與每 4 分鐘兩個 cron。
+
 ## 未驗證／下一步
 1. 步驟 2：Web Locks 領頭分頁＋BroadcastChannel 共用（只放記憶體）、閒置停止、失敗退避與 429 冷卻。
 2. 步驟 3：`sdk/api.js` GET 進行中請求合併、`readTrend` 世代編號。
-3. 字型 CSS 改為不擋 script（要先量 CLS 取捨）；其他工具頁同樣的字型寫法。
+3. 字型 CSS 改為方案 D（等使用者選擇範圍：只數據報表，或發布包全站）。
 4. 正式站實測（請求數、`/fb/trends/site` CPU、D1 讀取、壓縮後載入時間）未做；本機伺服器未壓縮，載入毫秒數偏高。
 5. 排程發布的跑馬燈／即時佇列／列表自動更新的窗格隱藏行為只做單元與程式路徑檢查，未在外殼逐一量測。
 6. sessionStorage 持久化（方案 B）暫不做；若做要綁員編＋粉專範圍、登出／401／權限變更清除、不存 stale、同步改 `tools/fbreports/TOOL.md`。
