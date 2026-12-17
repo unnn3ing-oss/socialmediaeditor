@@ -84,3 +84,11 @@ test('safePostUrl：只放行 facebook 與 threads 的 https 網址', async () =
   assert.equal(safePostUrl(null), '');
   assert.equal(safePostUrl(123), '');
 });
+
+test('rangeLabel：單日含時間、單日無時間、跨日（有無時間）', async () => {
+  const { rangeLabel } = await load();
+  assert.equal(rangeLabel({ dayFrom: '2026-12-17', dayTo: '2026-12-17', timeFrom: '13:00', timeTo: '13:59' }), '2026-12-17 13:00–13:59');
+  assert.equal(rangeLabel({ dayFrom: '2026-12-17', dayTo: '2026-12-17' }), '2026-12-17');
+  assert.equal(rangeLabel({ dayFrom: '2026-12-11', dayTo: '2026-12-17', timeFrom: '09:00', timeTo: '18:00' }), '2026-12-11～2026-12-17 09:00–18:00');
+  assert.equal(rangeLabel({ dayFrom: '2026-12-11', dayTo: '2026-12-17' }), '2026-12-11～2026-12-17');
+});

@@ -1,0 +1,15 @@
+{
+  "id": "postlog",
+  "name": "發文紀錄",
+  "group": "發文與素材",
+  "desc": "依日期、發文者、文章網址、關鍵字查發文紀錄，結果依文章歸組並附貼文連結",
+  "icon": "icon.svg",
+  "thumb": "thumb.svg",
+  "entry": "index.html",
+  "tier": "company",
+  "requires": [],
+  "assets": {},
+  "ext": null,
+  "api": null,
+  "sdk": 1
+}

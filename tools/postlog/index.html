@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noai, noimageai">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="../../ui/nozoom.js"></script>
+<script src="../../ui/migrate-notice.js" defer></script>
+<title>發文紀錄</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="../../ui/tokens.css">
+<link rel="stylesheet" href="postlog.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="head">
+    <h1>發文紀錄</h1>
+    <span class="chip" id="slotChip"></span>
+  </div>
+
+  <!-- 沒權限／功能關閉：只顯示這張提示 -->
+  <section class="state" id="noPerm" role="status" hidden>
+    <h3 id="noPermTitle">沒有使用權限</h3>
+    <p id="noPermDesc">請聯絡管理者開通「發文紀錄」權限。</p>
+  </section>
+
+  <!-- 查詢頁（之後設定頁籤會與它並列，切換一律用 hidden） -->
+  <section id="paneQ" aria-label="查詢">
+    <form class="panel form" id="f" autocomplete="off">
+      <label class="field">日期（起）<input type="date" id="d1"></label>
+      <label class="field">日期（迄）<input type="date" id="d2"></label>
+      <label class="field">時間（起）<input type="time" id="t1"></label>
+      <label class="field">時間（迄）<input type="time" id="t2"></label>
+      <label class="field">發文者（姓名或帳號）<input id="by" placeholder="例：陳大文、ab12345"></label>
+      <label class="field">文章ID<input id="aid" inputmode="numeric" placeholder="例：4064102"></label>
+      <label class="field wide">文章網址<input id="url" placeholder="https://news.tvbs.com.tw/…"></label>
+      <label class="field wide">關鍵字（標題、小編文）<input id="kw" placeholder="例：寒流"></label>
+      <div class="actions">
+        <button class="btn btn-primary" type="submit">搜尋</button>
+        <button class="btn btn-secondary" type="button" id="reset">清除</button>
+        <button class="btn btn-secondary btn-sm" type="button" id="prevHour">回到前一小時</button>
+        <span class="grow"></span>
+        <span class="hint">單次最多 92 天、200 列；不輸入條件＝只看日期與時間範圍</span>
+      </div>
+    </form>
+    <div class="sum" id="sum" aria-live="polite"></div>
+    <div id="out"></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
