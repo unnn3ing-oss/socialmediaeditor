@@ -424,7 +424,9 @@ function renderRt() {
   const hasGaps = views.some((v) => v == null);
   // 全部卡和其他來源卡同口徑（上一分鐘 PV），近 30 分鐘總量放在副標
   renderSourceCards('rtSrc', srcCards({ head: '100%', value: num(k.pv), spark: views, sub: '近 30 分鐘 ' + num(k.views30) + (hasGaps && k.views30 != null ? ' PV（已回傳）' : ' PV') },
-    d.groups, (g) => k.pv == null ? '—' : '~' + num(Math.round(g.share * k.pv)), () => []));
+    d.groups, (g) => k.pv == null ? '—' : '~' + num(Math.round(g.share * k.pv)),
+    // 各來源線圖與下方長條圖同口徑：每分鐘全站 PV × 今天的來源占比（估算，形狀會和全部相同、只是高度依占比縮放）
+    (g) => views.map((v) => v == null ? null : Math.round(v * g.share))));
   const selection = drill.channel || $('analyticsSource').value;
   const share = sourceShare(d.groups, selection);
   const selected = selection !== 'all';

@@ -454,7 +454,7 @@ test('趨勢：總站流量 GA4 沒連結顯示提示；連結後即時與今天
   assert.equal(await page.locator('#rtHero').isVisible(), true);
   assert.equal(await page.locator('#rtSide').count(), 0, '即時頁已移除左側「建議先看」');
   assert.match(await page.textContent('#rtSrc .c-all'), /2,299.*近 30 分鐘/s);
-  assert.equal(await page.locator('#rtSrc .c-social svg').count(), 0, '估算來源不顯示微型圖');
+  assert.equal(await page.locator('#rtSrc .st-sc svg').count(), 5, '五張來源卡都有線圖（各來源為全站每分鐘 PV × 今日占比的估算）');
   assert.equal(await page.locator('#rtGraph .st-base-line').count(), 1);
   assert.equal(await page.locator('#rtBars .st-pv-bar:not(.is-zero)').count(), 29, '未回傳的分鐘不畫柱');
   assert.equal(await page.locator('#rtBars .st-pv-bar.is-current').count(), 1);

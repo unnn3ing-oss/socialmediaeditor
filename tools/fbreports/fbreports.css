@@ -191,7 +191,6 @@ table.tbl { width: 100%; border-collapse: collapse; font-variant-numeric: tabula
 .st-src { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .st-sc { position: relative; padding: var(--space-snug) var(--space-snug) var(--space-section); border-right: 1px solid var(--line); min-height: 104px; box-sizing: border-box; overflow: hidden; }
 .st-sc:last-child { border-right: 0; }
-.st-src-rt .st-sc:not(.c-all) { padding-bottom: var(--space-snug); }
 .st-sc .h { display: flex; justify-content: space-between; gap: var(--space-tight); font-size: var(--fs-sm); font-weight: 700; }
 .st-sc .h span { font-weight: 500; color: var(--muted); }
 .st-sc .v { font-size: var(--fs-2xl); font-weight: 700; margin-top: var(--space-micro); font-variant-numeric: tabular-nums; position: relative; z-index: 1; white-space: nowrap; }
