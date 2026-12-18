@@ -39,7 +39,7 @@ function frozen() {
 
 // st.reply(body) → { status, json } ；st.hold 為 Promise 時先等
 async function open({ company = true, viewport, reply, cfg } = {}) {
-  const st = { calls: [], posts: [], gets: 0, cfg: cfg || { posters: {}, pages: {}, canEdit: false }, cfgFail: false, postReply: null, reply: reply || (() => ({ json: { rows: ROWS, truncated: false } })), hold: null };
+  const st = { calls: [], posts: [], gets: 0, cfg: cfg || { posters: {}, pages: {}, canEdit: false }, cfgFail: false, postReply: null, reply: reply || (() => ({ json: { rows: ROWS, truncated: false } })), hold: null, postHold: null };
   const { page, frame } = await openTool(frozen(), srv.url, 'postlog', {
     company, staff: 'X1', viewport,
     api: (route) => {
@@ -53,9 +53,12 @@ async function open({ company = true, viewport, reply, cfg } = {}) {
         } else {
           const b = JSON.parse(req.postData() || '{}');
           st.posts.push(b);
-          const r = st.postReply ? st.postReply(b) : null;
-          if (r) send(r.status, r.json);
-          else { st.cfg = { ...st.cfg, posters: b.posters, pages: b.pages }; send(200, { ok: true, data: st.cfg }); }
+          (async () => {
+            if (st.postHold) await st.postHold;
+            const r = st.postReply ? st.postReply(b) : null;
+            if (r) send(r.status, r.json);
+            else { st.cfg = { ...st.cfg, posters: b.posters, pages: b.pages, ...(b.links ? { links: b.links } : {}) }; send(200, { ok: true, data: st.cfg }); }
+          })();
         }
         return true;
       }
@@ -211,7 +214,7 @@ test('390 寬沒有橫向溢位，時間與 RD 位置都顯示', async () => {
 });
 
 // ---- 設定頁籤 ----
-const CFG = { posters: { ab12345: '陳大文' }, pages: { 主粉: '新聞' }, canEdit: true, staff: { 10823: '王小明', 10977: '林佳穎' } };
+const CFG = { posters: { ab12345: '陳大文' }, pages: { 主粉: '新聞' }, links: {}, canEdit: true, staff: { 10823: '王小明', 10977: '林佳穎', 11122: '張雅婷' } };
 // 回應依目前設定換顯示名，模擬後端 shapeRows
 const shaped = (b, st) => ({ json: { rows: ROWS.map((r) => ({ ...r, pageName: st.cfg.pages[r.page] || r.page, byName: st.cfg.posters[r.by] || r.by })), truncated: false } });
 async function openSet(o = {}) {
@@ -243,7 +246,7 @@ test('設定讀取失敗：不影響查詢頁、沒有設定頁籤', async () =>
   await r.page.close();
 });
 
-test('canEdit:true 顯示頁籤；設定頁列出別名、粉專對照與唯讀授權名單', async () => {
+test('canEdit:true 顯示頁籤；設定頁列出別名、粉專對照與同事列', async () => {
   const { page, frame } = await openSet();
   await frame.waitForSelector('#tabS', { state: 'visible' });
   assert.equal(await frame.locator('#paneS').isVisible(), false);
@@ -252,10 +255,8 @@ test('canEdit:true 顯示頁籤；設定頁列出別名、粉專對照與唯讀�
   assert.equal(await frame.getAttribute('#tabS', 'aria-selected'), 'true');
   assert.match(await frame.locator('#tblBy').innerText(), /ab12345\s+陳大文/);
   assert.match(await frame.locator('#tblPg').innerText(), /主粉\s+新聞/);
-  const ro = frame.locator('#tblBy tr.ro');
-  assert.equal(await ro.count(), 2);
-  assert.match(await ro.first().innerText(), /10823.*王小明（授權名單）/);
-  assert.equal(await ro.first().locator('button').count(), 0);
+  assert.equal(await frame.locator('#stList .strow').count(), 3);   // 授權名單改列在「同事的其他工具帳號」
+  assert.match(await frame.locator('#stList .strow').first().innerText(), /10823\s+王小明/);
   await page.close();
 });
 
@@ -265,11 +266,11 @@ test('新增與移除發文者對照：POST 完整 {posters,pages}，並更新�
   await frame.fill('#addCode', 'cd999'); await frame.fill('#addName', '小華');
   await frame.click('#addBy');
   await frame.waitForFunction(() => /cd999/.test(document.getElementById('tblBy').innerText));
-  assert.deepEqual(st.posts[0], { posters: { ab12345: '陳大文', cd999: '小華' }, pages: { 主粉: '新聞' } });
+  assert.deepEqual(st.posts[0], { posters: { ab12345: '陳大文', cd999: '小華' }, pages: { 主粉: '新聞' }, links: {} });
   assert.equal(await frame.inputValue('#addCode'), '');
   await frame.locator('#tblBy button[data-by="ab12345"]').click();
   await frame.waitForFunction(() => !/ab12345/.test(document.getElementById('tblBy').innerText));
-  assert.deepEqual(st.posts[1], { posters: { cd999: '小華' }, pages: { 主粉: '新聞' } });
+  assert.deepEqual(st.posts[1], { posters: { cd999: '小華' }, pages: { 主粉: '新聞' }, links: {} });
   // 切回查詢：結果的發文者顯示名已重查更新（陳大文 → 原值 ab12345）
   await frame.click('#tabQ');
   await frame.waitForFunction(() => !/陳大文/.test(document.getElementById('out').innerText));
@@ -283,13 +284,131 @@ test('新增與移除粉專對照：POST 完整 {posters,pages}，顯示名即�
   await frame.fill('#addFrom', '國際＋'); await frame.fill('#addTo', '國際');
   await frame.click('#addPg');
   await frame.waitForFunction(() => /國際＋/.test(document.getElementById('tblPg').innerText));
-  assert.deepEqual(st.posts[0], { posters: { ab12345: '陳大文' }, pages: { 主粉: '新聞', '國際＋': '國際' } });
+  assert.deepEqual(st.posts[0], { posters: { ab12345: '陳大文' }, pages: { 主粉: '新聞', '國際＋': '國際' }, links: {} });
   await frame.click('#tabQ');
   await frame.waitForFunction(() => /國際/.test(document.getElementById('out').innerText) && !/國際＋/.test(document.getElementById('out').innerText.split('試算表')[0]));
   await gotoSet(frame);
   await frame.locator('#tblPg button[data-pg="主粉"]').click();
   await frame.waitForFunction(() => !/主粉/.test(document.getElementById('tblPg').innerText));
-  assert.deepEqual(st.posts[1], { posters: { ab12345: '陳大文' }, pages: { '國際＋': '國際' } });
+  assert.deepEqual(st.posts[1], { posters: { ab12345: '陳大文' }, pages: { '國際＋': '國際' }, links: {} });
+  await page.close();
+});
+
+const rowOf = (frame, id) => frame.locator(`.strow[data-row="${id}"]`);
+const blurIn = async (frame, id, v) => { const i = frame.locator(`input[data-st="${id}"]`); await i.fill(v); await i.blur(); };
+const statOk = (frame, id) => frame.waitForFunction((x) => document.querySelector(`.strow[data-row="${x}"] .stat`).textContent === '已儲存 ✓', id);
+
+test('填同事帳號：離開欄位自動儲存，POST 完整 {posters,pages,links}，顯示已儲存', async () => {
+  const { page, frame, st } = await openSet();
+  await gotoSet(frame);
+  await blurIn(frame, '10823', 'az1, b2');
+  await statOk(frame, '10823');
+  assert.deepEqual(st.posts[0], { posters: { ab12345: '陳大文' }, pages: { 主粉: '新聞' }, links: { 10823: ['az1', 'b2'] } });
+  assert.equal(await frame.inputValue('input[data-st="10823"]'), 'az1, b2');
+  await blurIn(frame, '10823', '');   // 清空＝移除該員工
+  await frame.waitForFunction(() => document.querySelector('.strow[data-row="10823"] input').value === '');
+  await sleep(150);
+  assert.deepEqual(st.posts[1].links, {});
+  await page.close();
+});
+
+test('同帳號填給第二人（含大小寫不同）：不送 POST、顯示原因、輸入還原；格式錯與對照衝突同樣擋下', async () => {
+  const { page, frame, st } = await openSet({ cfg: { ...CFG, links: { 10823: ['AZ1'] } } });
+  await gotoSet(frame);
+  assert.equal(await frame.inputValue('input[data-st="10823"]'), 'AZ1');
+  await blurIn(frame, '10977', 'az1');
+  await frame.waitForFunction(() => /已經填給 王小明/.test(document.querySelector('.strow[data-row="10977"] .err').textContent));
+  assert.equal(await frame.inputValue('input[data-st="10977"]'), '');
+  assert.equal(await frame.getAttribute('input[data-st="10977"]', 'aria-invalid'), 'true');
+  assert.equal(await frame.inputValue('input[data-st="10823"]'), 'AZ1');
+  await sleep(150);
+  assert.equal(st.posts.length, 0);
+  await blurIn(frame, '10977', '小明');   // 格式錯誤：不送、保留輸入讓人修正
+  assert.match(await rowOf(frame, '10977').locator('.err').innerText(), /格式不對/);
+  assert.equal(await frame.inputValue('input[data-st="10977"]'), '小明');
+  await blurIn(frame, '10977', 'AB12345');   // 與「其他帳號對照」的代碼衝突
+  await frame.waitForFunction(() => /其他帳號對照/.test(document.querySelector('.strow[data-row="10977"] .err').textContent));
+  await sleep(100);
+  assert.equal(st.posts.length, 0);
+  await page.close();
+});
+
+test('POST 失敗：該列還原並顯示原因，其他列已存的不受影響，後續儲存不含失敗那列', async () => {
+  const { page, frame, st } = await openSet();
+  await gotoSet(frame);
+  await blurIn(frame, '10823', 'ok1');
+  await statOk(frame, '10823');
+  st.postReply = () => ({ status: 400, json: { ok: false, code: 'bad_request', error: '帳號重複了' } });
+  await blurIn(frame, '10977', 'bad1');
+  await frame.waitForFunction(() => /帳號重複了/.test(document.querySelector('.strow[data-row="10977"] .err').textContent));
+  assert.equal(await frame.inputValue('input[data-st="10977"]'), '');
+  assert.equal(await frame.inputValue('input[data-st="10823"]'), 'ok1');
+  assert.match(await rowOf(frame, '10977').locator('.stat').innerText(), /失敗/);
+  st.postReply = null;
+  await blurIn(frame, '11122', 'cc3');
+  await statOk(frame, '11122');
+  assert.deepEqual(st.posts[st.posts.length - 1].links, { 10823: ['ok1'], 11122: ['cc3'] });
+  await page.close();
+});
+
+test('兩列連續快速編輯：POST 串行（前一次未回不送下一次），第二次以前一次結果為基底', async () => {
+  const { page, frame, st } = await openSet();
+  await gotoSet(frame);
+  let release; st.postHold = new Promise((r) => { release = r; });
+  await blurIn(frame, '10823', 'a1');
+  await blurIn(frame, '10977', 'b1');
+  await sleep(300);
+  assert.equal(st.posts.length, 1);   // 第一次還沒回，第二次不能先送
+  assert.deepEqual(st.posts[0].links, { 10823: ['a1'] });
+  st.postHold = null; release();
+  await statOk(frame, '10977');
+  assert.equal(st.posts.length, 2);
+  assert.deepEqual(st.posts[1].links, { 10823: ['a1'], 10977: ['b1'] });
+  await page.close();
+});
+
+test('搜尋姓名、編號或帳號：列被過濾，共 N 位／顯示 M 位更新', async () => {
+  const { page, frame } = await openSet({ cfg: { ...CFG, links: { 10977: ['zz9'] } } });
+  await gotoSet(frame);
+  assert.match(await frame.locator('#stCount').innerText(), /共 3 位，顯示 3 位/);
+  await frame.fill('#stSearch', '小明');
+  assert.match(await frame.locator('#stCount').innerText(), /共 3 位，顯示 1 位/);
+  assert.equal(await frame.locator('.strow:not([hidden])').count(), 1);
+  await frame.fill('#stSearch', '11122');
+  assert.match(await frame.locator('#stCount').innerText(), /顯示 1 位/);
+  await frame.fill('#stSearch', 'ZZ9');
+  assert.equal(await rowOf(frame, '10977').isVisible(), true);
+  assert.match(await frame.locator('#stCount').innerText(), /顯示 1 位/);
+  await frame.fill('#stSearch', '沒有這個人');
+  assert.match(await frame.locator('#stList').innerText(), /沒有符合的同事/);
+  await frame.fill('#stSearch', '');
+  assert.match(await frame.locator('#stCount').innerText(), /顯示 3 位/);
+  await page.close();
+});
+
+test('權限：只有 postlog（canEdit:false）→ DOM 沒有設定頁籤、面板與同事列；就算回應夾帶 staff／links 也不渲染', async () => {
+  const { page, frame } = await open({ cfg: { posters: {}, pages: {}, canEdit: false } });
+  await frame.waitForSelector('.art');
+  await sleep(300);
+  assert.equal(await frame.locator('#tabs').isVisible(), false);
+  for (const sel of ['#paneS', '#tabS', '.strow', '#stList', 'input[data-st]', '#stSearch']) assert.equal(await frame.locator(sel).count(), 0, sel);
+  const r = await open({ cfg: { posters: {}, pages: {}, canEdit: false, staff: { 10823: '王小明' }, links: { 10823: ['x'] } } });
+  await r.frame.waitForSelector('.art');
+  await sleep(300);
+  for (const sel of ['#paneS', '.strow', 'input[data-st]']) assert.equal(await r.frame.locator(sel).count(), 0, sel);
+  assert.doesNotMatch(await r.frame.locator('body').innerHTML(), /王小明<\/div>|data-st/);
+  await r.page.close();
+  await page.close();
+});
+
+test('手機寬度 390：設定頁無橫向溢位、每列上下排（姓名在上、輸入框滿寬在下）', async () => {
+  const { page, frame } = await openSet({ viewport: { width: 390, height: 844 }, cfg: { ...CFG, links: { 10823: ['az1', 'b2'] } } });
+  await gotoSet(frame);
+  const o = await frame.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  assert.ok(o.sw <= o.cw, `橫向溢位 ${o.sw}>${o.cw}`);
+  const b = await frame.evaluate(() => { const r = document.querySelector('.strow'); const nm = r.querySelector('.snm').getBoundingClientRect(), inp = r.querySelector('input').getBoundingClientRect(); return { nmBottom: nm.bottom, inpTop: inp.top, inpW: inp.width, rowW: r.getBoundingClientRect().width }; });
+  assert.ok(b.inpTop >= b.nmBottom, '輸入框應在姓名下方');
+  assert.ok(b.inpW > b.rowW * 0.8, '輸入框應滿寬');
   await page.close();
 });
 

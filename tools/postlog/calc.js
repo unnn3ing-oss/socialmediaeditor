@@ -70,3 +70,19 @@ const SAFE_POST = /^https:\/\/(?:www\.facebook\.com|(?:www\.)?threads\.(?:com|ne
 export function safePostUrl(u) {
   return typeof u === 'string' && SAFE_POST.test(u) ? u : '';
 }
+
+// 同事的其他工具帳號：以逗號／頓號／空白分隔，去重（不分大小寫，保留第一個寫法），每個 ^[A-Za-z0-9_.-]{1,40}$、最多 5 個。
+// 規則與後端 server/fb/postlog-search.js 一致；不合法時 list 為 []、error 為中文原因。
+const ACCOUNT_RE = /^[A-Za-z0-9_.-]{1,40}$/;
+export const MAX_ACCOUNTS = 5;
+export function parseAccounts(text) {
+  const seen = new Set(), list = [];
+  for (const raw of String(text == null ? '' : text).split(/[,，、\s]+/)) {
+    if (!raw) continue;
+    if (!ACCOUNT_RE.test(raw)) return { list: [], error: `「${raw}」格式不對：只能用英文、數字、底線、點、減號，最長 40 字` };
+    const k = raw.toLowerCase();
+    if (!seen.has(k)) { seen.add(k); list.push(raw); }
+  }
+  if (list.length > MAX_ACCOUNTS) return { list: [], error: `一個人最多 ${MAX_ACCOUNTS} 個帳號` };
+  return { list, error: '' };
+}

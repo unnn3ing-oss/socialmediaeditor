@@ -92,3 +92,19 @@ test('rangeLabel：單日含時間、單日無時間、跨日（有無時間）'
   assert.equal(rangeLabel({ dayFrom: '2026-12-11', dayTo: '2026-12-17', timeFrom: '09:00', timeTo: '18:00' }), '2026-12-11～2026-12-17 09:00–18:00');
   assert.equal(rangeLabel({ dayFrom: '2026-12-11', dayTo: '2026-12-17' }), '2026-12-11～2026-12-17');
 });
+
+test('parseAccounts：逗號／頓號／空白分隔、去重不分大小寫、驗證格式與上限', async () => {
+  const { parseAccounts } = await load();
+  assert.deepEqual(parseAccounts('az1, b_2，c.3'), { list: ['az1', 'b_2', 'c.3'], error: '' });
+  assert.deepEqual(parseAccounts('az1、b2  c3'), { list: ['az1', 'b2', 'c3'], error: '' });
+  assert.deepEqual(parseAccounts('AZ1 az1'), { list: ['AZ1'], error: '' });
+  assert.deepEqual(parseAccounts(''), { list: [], error: '' });
+  assert.deepEqual(parseAccounts(' , '), { list: [], error: '' });
+  assert.equal(parseAccounts('a1 a2 a3 a4 a5').list.length, 5);
+  const six = parseAccounts('a1 a2 a3 a4 a5 a6');
+  assert.deepEqual(six.list, []); assert.match(six.error, /最多 5 個/);
+  const cjk = parseAccounts('小明'); assert.deepEqual(cjk.list, []); assert.match(cjk.error, /「小明」格式不對/);
+  assert.equal(parseAccounts('a'.repeat(40)).error, '');
+  assert.match(parseAccounts('a'.repeat(41)).error, /格式不對/);
+  assert.equal(parseAccounts(null).error, '');
+});

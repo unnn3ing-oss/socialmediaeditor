@@ -18,11 +18,8 @@
   <div class="head">
     <h1>發文紀錄</h1>
     <span class="chip" id="slotChip"></span>
-    <!-- 只有有「改發文紀錄設定」權限才會顯示（settings.js） -->
-    <div class="tabs" id="tabs" role="tablist" hidden>
-      <button role="tab" id="tabQ" type="button" aria-selected="true" aria-controls="paneQ">查詢</button>
-      <button role="tab" id="tabS" type="button" aria-selected="false" aria-controls="paneS">設定</button>
-    </div>
+    <!-- 設定頁籤只在 canEdit===true 時由 settings.js 建立；沒權限的人 DOM 裡沒有頁籤也沒有設定面板 -->
+    <div class="tabs" id="tabs" role="tablist" hidden></div>
   </div>
 
   <!-- 沒權限／功能關閉：只顯示這張提示 -->
@@ -31,7 +28,7 @@
     <p id="noPermDesc">請聯絡管理者開通「發文紀錄」權限。</p>
   </section>
 
-  <!-- 查詢頁與設定頁並列，切換一律用 hidden（保留搜尋條件與結果） -->
+  <!-- 查詢頁與設定頁（有權限才有）並列，切換一律用 hidden（保留搜尋條件與結果） -->
   <section id="paneQ" role="tabpanel" aria-label="查詢">
     <form class="panel form" id="f" autocomplete="off">
       <label class="field">日期（起）<input type="date" id="d1"></label>
@@ -53,25 +50,7 @@
     <div class="sum" id="sum" aria-live="polite"></div>
     <div id="out"></div>
   </section>
-
-  <section id="paneS" role="tabpanel" aria-label="設定" hidden>
-    <div class="note"><b>工具箱</b>發文者寫的是員工編號，系統會自動依「授權名單」換成姓名，不用在這裡填。<b>辛酸人</b>寫的是帳號代碼，可在左邊對照成姓名。搜尋姓名時，會用這裡定義的名稱去比對。</div>
-    <div class="set">
-      <div class="panel">
-        <h2>發文者名稱對照</h2>
-        <p class="hint">代碼 → 顯示名稱。優先順序：這裡的對照 → 授權名單 → 原值。</p>
-        <table class="tbl" id="tblBy"><thead><tr><th>代碼</th><th>顯示名稱</th><th></th></tr></thead><tbody></tbody></table>
-        <div class="add"><input id="addCode" placeholder="代碼" aria-label="代碼" maxlength="40"><input id="addName" placeholder="顯示名稱" aria-label="顯示名稱" maxlength="20"><button class="btn btn-secondary btn-sm" id="addBy" type="button">新增</button></div>
-      </div>
-      <div class="panel">
-        <h2>粉專名稱對照</h2>
-        <p class="hint">同一個粉專在兩個工具名稱不同時，統一成一個名稱顯示。</p>
-        <table class="tbl" id="tblPg"><thead><tr><th>試算表寫的</th><th>顯示成</th><th></th></tr></thead><tbody></tbody></table>
-        <div class="add"><input id="addFrom" placeholder="試算表寫的" aria-label="試算表寫的" maxlength="40"><input id="addTo" placeholder="顯示成" aria-label="顯示成" maxlength="20"><button class="btn btn-secondary btn-sm" id="addPg" type="button">新增</button></div>
-      </div>
-    </div>
-    <p class="hint set-foot">需有「改發文紀錄設定」權限才看得到這個頁籤。授權名單（員工編號 → 姓名）為唯讀，在管理頁維護。</p>
-  </section>
+  <!-- 設定面板（#paneS）由 settings.js 在 canEdit===true 時才插入這裡 -->
 </main>
 <div class="toast" id="toast" role="status" hidden></div>
 <script type="module" src="app.js"></script>
