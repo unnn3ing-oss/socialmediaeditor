@@ -1,6 +1,6 @@
 # 發文紀錄查詢
 - 目標：新工具「發文紀錄」（`tools/postlog/`，公司層級），把「發文紀錄」試算表當資料庫現查現讀（不建表、不同步、不碰 KV），可依日期、時間、發文者、文章網址、文章ID、關鍵字搜尋，結果依文章歸組並附貼文連結按鈕。權限組沒勾就不顯示，另有全站開關。
-- 狀態：**已實作並自測完成，分支 claude/wizardly-cray-zzlaqf，尚未推送、尚未併入 main，尚未部署**。
+- 狀態：**已實作並自測完成，已於 2026-12-18 併入 main（分支 claude/wizardly-cray-zzlaqf），尚未部署（要先在 Apps Script 同一個部署發新版本，再部署後端與網站，最後到權限組勾新權限）**。
 - 設計：`docs/superpowers/specs/2026-12-17-postlog-search-design.md`；預覽：`docs/design/previews/2026-12-17-postlog.html`（2026-12-17 使用者確認）；計畫：`docs/superpowers/plans/2026-12-17-postlog-search.md`。
 
 ## 做了什麼
