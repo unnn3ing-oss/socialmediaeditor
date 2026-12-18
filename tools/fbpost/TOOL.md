@@ -6,3 +6,4 @@
 - 工具內切換用 `hidden`，不重建畫面；查詢只在按「刷新」時進行。
 - 排程時間範圍：10 分鐘～30 天（本機時間），前端先檢查，後端再擋一次。
 - 錯誤直接顯示後端回的 `error` 文字。
+- **外部帶入（熱門新聞庫「立即發布」）**：只收熱門新聞庫網站（`https://unnn3ing-oss.github.io`）用 `postMessage` 送來的文章網址與改標，**不讀網址參數**（連結可被任何人偽造）。流程：熱門新聞庫 `window.open` 開本站（不加 `noopener`）→ 外殼（`shell/main.js`）向 `window.opener` 發 `handoff-ready` ＋一次性 nonce，`targetOrigin` 限定熱門新聞庫 origin（別的網站收不到）→ 熱門新聞庫回傳 `handoff` → `shell/handoff.js` 的 `acceptHandoff` 檢查 `event.source`＝opener、`event.origin`＝白名單、nonce 相符、網址為 https（標題上限 500 字），nonce 用過即作廢（60 秒未用也作廢）→ 外殼開排程發布，等 iframe 回報 `tool-ready` 後轉成同源 `tool-handoff` → `app.js` 的 `handoffArticle`（只收父層外殼送來的）：有內容先確認覆蓋，清空→開新增發文→`composer.importUrl`（照貼上網址流程帶入文章），完成後標題欄與貼文裡的【標題】換成帶來的改標。沒有發文權限（`canPost` 為否）不動作。限制：來源驗證到 origin 為止，`unnn3ing-oss.github.io` 是整個帳號 GitHub Pages 共用 origin，同帳號其他 Pages 專案在瀏覽器眼中與熱門新聞庫相同。只有網站版，外掛不用。

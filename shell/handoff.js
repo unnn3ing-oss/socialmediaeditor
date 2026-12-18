@@ -8,7 +8,7 @@
 //   3. 熱門新聞庫回傳資料時必須帶同一個 nonce；本站再檢查 event.source 是 opener、event.origin 是白名單、nonce 相符。
 // 這裡只放驗證的純函式（可單元測試），不碰 DOM。
 export const HANDOFF_ORIGIN = 'https://unnn3ing-oss.github.io';
-export const HANDOFF_TOOL = 'pattern';
+export const HANDOFF_TOOL = 'fbpost';   // 排程發布：帶入新增發文
 export const NONCE_TTL_MS = 60000;
 const MAX_TITLE = 500;
 const MAX_URL = 2000;

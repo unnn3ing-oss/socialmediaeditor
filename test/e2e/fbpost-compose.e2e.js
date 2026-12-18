@@ -1022,3 +1022,45 @@ test('圖說：切到純文字圖拿掉（圖／…）、切回照片套圖補�
     await t2.page.close();
   }
 });
+
+// ---- 外部帶入（熱門新聞庫「立即發布」）：外殼同源轉進 tool-handoff → 開新增發文、帶入文章、標題換成帶來的改標 ----
+const handoff = (page, data) => page.evaluate((d) => document.querySelector('iframe[name=tool]').contentWindow.postMessage(d, location.origin), data);
+
+test('外部帶入：自動帶入文章，標題與貼文裡的【標題】換成帶來的改標', async () => {
+  const { page, frame, errors, articles } = await openFb();
+  await handoff(page, { source: 'tbx-shell', type: 'tool-handoff', url: 'https://news.tvbs.com.tw/sports/4051394', title: '我的改標第一行\n第二行' });
+  await frame.waitForFunction(() => /已帶入/.test(document.getElementById('pullHint').textContent), null, { timeout: 8000 });
+  await frame.waitForFunction(() => document.getElementById('title').value === '我的改標第一行\n第二行');
+  assert.equal(await frame.inputValue('#link'), 'https://news.tvbs.com.tw/sports/4051394');
+  assert.deepEqual(articles, ['https://news.tvbs.com.tw/sports/4051394']);
+  assert.equal((await frame.inputValue('#msg')).split('\n')[1], '【我的改標第一行 第二行】');
+  assert.equal(await frame.isHidden('#cvEmpty'), true, '預覽已有圖');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('外部帶入：沒帶標題就維持文章原標題；非 https、格式錯誤的訊息不動作', async () => {
+  const { page, frame, articles } = await openFb();
+  await handoff(page, { source: 'tbx-shell', type: 'tool-handoff', url: 'http://news.tvbs.com.tw/sports/1', title: 'x' });
+  await handoff(page, { source: 'hottopic', type: 'handoff', v: 1, url: 'https://news.tvbs.com.tw/sports/2' });
+  await handoff(page, { source: 'tbx-shell', type: 'tool-handoff', url: 5 });
+  await page.waitForTimeout(400);
+  assert.deepEqual(articles, []);
+  assert.equal(await frame.inputValue('#link'), '');
+  await handoff(page, { source: 'tbx-shell', type: 'tool-handoff', url: 'https://news.tvbs.com.tw/sports/4051394' });
+  await frame.waitForFunction(() => /已帶入/.test(document.getElementById('pullHint').textContent), null, { timeout: 8000 });
+  assert.equal((await frame.inputValue('#title')).replace(/\n/g, ''), TITLE.replace(/\s/g, ''));
+  await page.close();
+});
+
+test('外部帶入：新增發文已有內容 → 先確認，按返回不覆蓋', async () => {
+  const { page, frame, articles } = await openFb();
+  await setTitle(frame, '我自己打的標題');
+  await handoff(page, { source: 'tbx-shell', type: 'tool-handoff', url: 'https://news.tvbs.com.tw/sports/4051394', title: '帶來的改標' });
+  await frame.waitForSelector('#tbxConfirm[open]');
+  await frame.click('#tbxCfNo');
+  await page.waitForTimeout(400);
+  assert.equal(await frame.inputValue('#title'), '我自己打的標題');
+  assert.deepEqual(articles, []);
+  await page.close();
+});

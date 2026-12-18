@@ -324,13 +324,12 @@ test('跳至主要內容：Tab 第一個出現，按下把焦點移到工具且�
 // ---- 外部帶入（熱門新聞庫「直接產圖」）：只收熱門新聞庫 origin 的 postMessage，不收網址參數 ----
 const HOT = 'https://unnn3ing-oss.github.io';
 const EVIL = 'https://evil.example';
-const PATTERN_REAL = { ...tool('pattern', '套版'), entry: 'tools/pattern/index.html' };
 // 假的寄件網站：Playwright 攔截 origin 的 /sender 頁（不真的連網），由它 window.open 本站。
 // mode：'good'＝收到 handoff-ready 就照規矩回傳；'forge'＝不等握手，直接送一份猜的 nonce；'twice'＝第二次改送別的網址
 async function openFrom(origin, mode) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
   const page = await ctx.newPage();
-  await ctx.route('**/shell/catalog.json', (r) => r.fulfill({ json: { tools: [tool('alpha', '甲工具'), PATTERN_REAL] } }));
+  await ctx.route('**/shell/catalog.json', (r) => r.fulfill({ json: { tools: [tool('alpha', '甲工具'), tool('fbpost', '排程發布')] } }));
   await ctx.route('https://news.tvbs.com.tw/**', (r) => r.abort());
   await ctx.route('**/fetch/**', (r) => r.fulfill({ status: 404, body: '' }));
   await ctx.route(origin + '/sender', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>sender</title>' }));
@@ -354,28 +353,29 @@ async function openFrom(origin, mode) {
   const popup = await pop;
   return { ctx, page, popup };
 }
-const frameOf = async (popup) => {
-  const h = await popup.waitForSelector('#work .pane[data-tool=pattern] iframe');
+const gotOf = async (popup) => {
+  const h = await popup.waitForSelector('#work .pane[data-tool=fbpost] iframe');
   const f = await h.contentFrame();
-  await f.waitForSelector('#qfUrl');
+  await f.waitForSelector('#got', { state: 'attached' });
   return f;
 };
 
-test('外部帶入：熱門新聞庫 origin 依握手送來 → 開套版，網址與標題轉進套版', async () => {
+test('外部帶入：熱門新聞庫 origin 依握手送來 → 開排程發布，網址與標題轉進工具', async () => {
   const { popup } = await openFrom(HOT, 'good');
-  await popup.waitForSelector('#work .pane[data-tool=pattern]:not([hidden])');
-  const f = await frameOf(popup);
-  await f.waitForFunction(() => document.getElementById('qfUrl').value === 'https://news.tvbs.com.tw/a/1');
-  await f.waitForFunction(() => document.querySelector('.batch-item-block textarea').value === '改標第一行\n第二行');
-  assert.deepEqual(await ids(popup), ['pattern']);
+  await popup.waitForSelector('#work .pane[data-tool=fbpost]:not([hidden])');
+  const f = await gotOf(popup);
+  await f.waitForFunction(() => window.__got.length === 1);
+  assert.deepEqual(await f.evaluate(() => window.__got[0]), { source: 'tbx-shell', type: 'tool-handoff', url: 'https://news.tvbs.com.tw/a/1', title: '改標第一行\n第二行' });
+  assert.deepEqual(await ids(popup), ['fbpost']);
 });
 
 test('外部帶入：一次性——同一個握手第二次送來的資料被忽略', async () => {
   const { popup } = await openFrom(HOT, 'twice');
-  const f = await frameOf(popup);
-  await f.waitForFunction(() => document.getElementById('qfUrl').value === 'https://news.tvbs.com.tw/a/1');
+  const f = await gotOf(popup);
+  await f.waitForFunction(() => window.__got.length === 1);
   await popup.waitForTimeout(500);
-  assert.equal(await f.inputValue('#qfUrl'), 'https://news.tvbs.com.tw/a/1');
+  assert.equal(await f.evaluate(() => window.__got.length), 1);
+  assert.equal(await f.evaluate(() => window.__got[0].url), 'https://news.tvbs.com.tw/a/1');
 });
 
 test('外部帶入：別的網站開本站、直接送猜的 nonce → 不動作；也收不到本站的握手訊息', async () => {
@@ -397,7 +397,7 @@ test('外部帶入：別的網站即使照握手格式回傳也不行（origin �
 test('外部帶入：網址參數不再有作用（不能用做連結偽造）', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
   const page = await ctx.newPage();
-  await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: { tools: [PATTERN_REAL] } }));
+  await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: { tools: [tool('fbpost', '排程發布')] } }));
   await page.goto(srv.url + 'index.html?url=' + encodeURIComponent('https://news.tvbs.com.tw/a/1') + '&title=x');
   await page.waitForSelector('#showcase .card');
   await page.waitForTimeout(500);
