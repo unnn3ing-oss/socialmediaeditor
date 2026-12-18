@@ -398,4 +398,43 @@ test('search：poster 搜尋併入 links 帳號；poster 原文仍送；% 仍是
   assert.equal(b.poster, '小明');
   await s.search(Q({ poster: '%' }));
   assert.deepEqual(s.f.calls[1].body.codes, []);
+  assert.equal(s.f.calls[1].body.poster, '%');
+  await s.search(Q({ poster: '小_' }));
+  assert.deepEqual(s.f.calls[2].body.codes, []);
+  assert.equal(s.f.calls[2].body.poster, '小_');
+});
+
+test('config：沒帶 links 時新增與既有 links 帳號相同的 posters 代碼 → 400，不寫入', async (t) => {
+  const s = await setup(t, okGas());
+  await addStaff(s.env, 'A1', '小明');
+  await s.setCfg({ posters: {}, pages: {}, links: { A1: ['az1'] } });
+  const r = await s.req('sys', 'POST', '/fb/postlog/config', { posters: { AZ1: '甲' }, pages: {} });
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'bad_request');
+  assert.deepEqual(await readCfg(s.env), { posters: {}, pages: {}, links: { A1: ['az1'] } });
+});
+
+test('config：無權限者送壞資料 → fb_no_perm（權限先於驗證）', async (t) => {
+  const { postlogConfigSet } = await import('../../server/fb/postlog-search.js');
+  const r = await postlogConfigSet(new Request('https://api.test/x'), {}, null, { staff: { level: 'user' }, perms: ['postlog'] });
+  assert.equal((await r.json()).code, 'fb_no_perm');
+});
+
+test('config：POST 本文上限 128KB（超過 64KB 的合法設定可存）', async (t) => {
+  const s = await setup(t, okGas());
+  const big = '{"posters":{},"pages":{},"links":{}}' + ' '.repeat(100000);
+  const w = await load();
+  const r = await w.fetch(new Request('https://api.test/fb/postlog/config', { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', ...s.H.sys }, body: big }), s.env, { waitUntil() {} });
+  assert.equal(r.status, 200);
+});
+
+test('search：只為出現在結果的 links 擁有者查姓名（一次查詢、不多查無關者）', async (t) => {
+  const s = await setup(t, okGas([R({ sn: '辛酸人-1', by: 'az1' })]));
+  await addStaff(s.env, 'A1', '小明'); await addStaff(s.env, 'B2', '無關');
+  await s.setCfg({ posters: {}, pages: {}, links: { A1: ['az1'], B2: ['bb2'] } });
+  const seen = []; const orig = s.env.DB.prepare.bind(s.env.DB);
+  s.env.DB.prepare = (sql) => { if (/FROM staff WHERE id IN/.test(sql)) seen.push(sql); return orig(sql); };
+  const r = (await s.search(Q({ fresh: true }))).body.data.rows[0];
+  assert.equal(r.byName, '小明');
+  assert.equal(seen.length, 1);
+  assert.equal((seen[0].match(/\?/g) || []).length, 2, '只有 AZ1 與其擁有者 A1');
 });

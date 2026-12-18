@@ -245,7 +245,7 @@ route('POST', /^\/fb\/postlog$/, async (request, env, ctx, m, me) => postlogAdd(
 // 發文紀錄查詢（postlog-search.js）：現查試算表，不碰 KV
 route('POST', /^\/fb\/postlog\/search$/, async (request, env, ctx, m, me) => postlogSearch(request, env, await readJsonBody(request, 4096), me), 'postlog', { ignoreMode: true });
 route('GET', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigGet(request, env, me), 'postlog', { ignoreMode: true });
-route('POST', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigSet(request, env, await readJsonBody(request, 65536), me), 'postlog_set', { ignoreMode: true });
+route('POST', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => postlogConfigSet(request, env, await readJsonBody(request, 131072), me), 'postlog_set', { ignoreMode: true });
 // 改時間後搬移 RD（rundown.js rundownMove）：跟改時間同權限
 route('POST', /^\/rundown\/move$/, async (request, env) => rundownMove(request, env, await readJsonBody(request, 1024)), 'edit');
 route('POST', /^\/rundown\/q2359$/, async (request, env) => rundownQ2359(request, env, await readJsonBody(request, 1024)), ['post', 'vpost']);

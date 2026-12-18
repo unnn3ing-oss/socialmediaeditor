@@ -155,7 +155,11 @@ async function shapeRows(env, list, cfg) {
   const byAccount = new Map();   // 帳號小寫 → 員工編號（大寫）
   for (const [id, accs] of Object.entries(cfg.links)) for (const a of accs) byAccount.set(a.toLowerCase(), id);
   const ids = [...new Set(rows.map((r) => S(r.by).trim().toUpperCase()).filter((x) => SID_RE.test(x)))];
-  for (const id of byAccount.values()) if (!ids.includes(id)) ids.push(id);   // 擁有者姓名併進同一批查詢
+  const have = new Set(ids);
+  for (const r of rows) {   // 只併入「帳號真的出現在這批結果」的擁有者，姓名併進同一批查詢
+    const id = byAccount.get(S(r.by).trim().toLowerCase());
+    if (id && !have.has(id)) { have.add(id); ids.push(id); }
+  }
   const names = ids.length ? await staffNames(env, ids) : new Map();
   const alias = new Map(Object.entries(cfg.posters).map(([k, v]) => [k.toLowerCase(), v]));
   return rows.map((r) => {
@@ -234,12 +238,14 @@ export async function postlogConfigGet(request, env, me) {
 }
 // POST /fb/postlog/config { posters, pages, links? }：沒帶 links 沿用既有（舊 client 不會把它清空）
 export async function postlogConfigSet(request, env, body, me) {
+  if (!canEdit(me)) return fail(request, env, 'fb_no_perm');   // 路由已擋，這裡再保險一次；先於內容驗證
   const cfg = cleanCfg(body);
   if (!cfg) return fail(request, env, 'bad_request');
-  if (!canEdit(me)) return fail(request, env, 'fb_no_perm');   // 路由已擋，這裡再保險一次
   try {
-    if (!plain(body) || body.links === undefined) cfg.links = (await readPostlogCfg(env)).links || {};
-    else {
+    if (!plain(body) || body.links === undefined) {
+      cfg.links = (await readPostlogCfg(env)).links || {};
+      if (!cleanCfg(cfg)) return fail(request, env, 'bad_request');   // 舊 client 新增的 posters 代碼不可與既有 links 帳號重複
+    } else {
       const staff = await staffList(env), ids = new Set(Object.keys(staff).map((k) => k.toUpperCase()));
       if (Object.keys(cfg.links).some((id) => !ids.has(id))) return fail(request, env, 'bad_request');
     }
