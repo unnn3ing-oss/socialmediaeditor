@@ -257,11 +257,11 @@ test('search：D1 讀設定失敗仍可查（預設顯示），且不快取預�
   assert.deepEqual(g.body.data.posters, { ab1: '陳大文' });
 });
 
-test('config：POST 整份覆寫、不先讀舊設定（讀失敗時仍寫入，回覆失敗不影響已存的值）', async (t) => {
+test('config：POST 帶完整 links 時整份覆寫、不先讀舊設定（讀失敗時仍寫入，回覆失敗不影響已存的值）', async (t) => {
   const s = await setup(t, okGas());
   const on = { fail: true }; failCfgRead(s.env, on);
-  const p = await s.req('sys', 'POST', '/fb/postlog/config', { posters: { x1: '甲' }, pages: {} });
-  assert.equal(p.status, 502);
+  const p = await s.req('sys', 'POST', '/fb/postlog/config', { posters: { x1: '甲' }, pages: {}, links: {} });
+  assert.equal(p.status, 200, '帶完整 links 不需讀舊設定，回應直接用剛存的值');
   on.fail = false;
   const g = await s.req('sys', 'GET', '/fb/postlog/config');
   assert.deepEqual(g.body.data.posters, { x1: '甲' });
@@ -289,4 +289,113 @@ test('發文紀錄開關關閉（排程發布關閉時亦同）→ postlog_close
   await setAccessState(s.env, { mode: 'admin', reason: '' });
   await s.env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?)').bind('postlog_on', '0', 1).run();
   assert.equal((await s.search(Q())).body.code, 'postlog_closed');
+});
+
+// ---- 同事的其他工具帳號（links）----
+const addStaff = (env, id, name) => env.DB.prepare('INSERT INTO staff (id, name, grp, created, updated) VALUES (?, ?, 2, 1, 1)').bind(id, name).run();
+const readCfg = async (env) => JSON.parse((await env.DB.prepare("SELECT v FROM fb_settings WHERE k = 'postlog_cfg'").first()).v);
+
+test('cleanCfg：links 驗證', async () => {
+  const { cleanCfg } = await import('../../server/fb/postlog-search.js');
+  assert.deepEqual(cleanCfg({ links: { a1: ['az1', 'b_2'] } }), { posters: {}, pages: {}, links: { A1: ['az1', 'b_2'] } });
+  assert.deepEqual(cleanCfg({ posters: {}, pages: {} }).links, {}, '缺省 links → {}');
+  assert.deepEqual(cleanCfg({ links: { A1: [] } }).links, {}, '空陣列＝移除該員工');
+  const many = Object.fromEntries(Array.from({ length: 501 }, (_, i) => ['E' + i, ['a' + i]]));
+  const bads = [
+    { A1: ['a', 'b', 'c', 'd', 'e', 'f'] }, { A1: ['a b'] }, { A1: ['小明'] }, { A1: ['x'.repeat(41)] }, { A1: [''] }, { A1: [5] },
+    { A1: ['AZ1'], B2: ['az1'] },              // 同帳號給兩人（大小寫不分）
+    { A1: ['ab12'] },                          // 與 posters 代碼重複（不分大小寫，下面 posters 設 AB12）
+    { 'A 1': ['x'] }, { [' ' ]: ['x'] }, { A1: 'az1' }, { A1: null }, { a1: ['x'], A1: ['y'] }, many
+  ];
+  for (const links of bads) assert.equal(cleanCfg({ posters: { AB12: '甲' }, links }), null, JSON.stringify(links).slice(0, 60));
+  for (const links of [[], 'x', 5]) assert.equal(cleanCfg({ links }), null);
+  assert.equal(cleanCfg({ links: Object.fromEntries(Array.from({ length: 500 }, (_, i) => ['E' + i, ['a' + i]])) }) !== null, true, '500 人可');
+});
+
+test('config：POST links 後 GET 回 links；不存在的員工編號 400 且不變；空陣列移除', async (t) => {
+  const s = await setup(t, okGas());
+  await addStaff(s.env, 'A1', '小明');
+  const p = await s.req('sys', 'POST', '/fb/postlog/config', { posters: {}, pages: {}, links: { a1: ['az1'] } });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  assert.deepEqual(p.body.data.links, { A1: ['az1'] });
+  assert.deepEqual((await s.req('sys', 'GET', '/fb/postlog/config')).body.data.links, { A1: ['az1'] });
+  const before = await readCfg(s.env);
+  const bad = await s.req('sys', 'POST', '/fb/postlog/config', { posters: {}, pages: {}, links: { A1: ['az1'], NOPE: ['x1'] } });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await readCfg(s.env), before);
+  const rm = await s.req('sys', 'POST', '/fb/postlog/config', { posters: {}, pages: {}, links: { A1: [] } });
+  assert.deepEqual(rm.body.data.links, {});
+  assert.deepEqual((await readCfg(s.env)).links, {});
+});
+
+test('config：POST 沒帶 links 沿用既有 links（舊 client 不會清空）；讀失敗 502 不寫入', async (t) => {
+  const s = await setup(t, okGas());
+  await addStaff(s.env, 'A1', '小明');
+  await s.setCfg({ posters: {}, pages: {}, links: { A1: ['az1'] } });
+  const p = await s.req('sys', 'POST', '/fb/postlog/config', { posters: { x1: '甲' }, pages: {} });
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  assert.deepEqual(p.body.data.links, { A1: ['az1'] });
+  assert.deepEqual((await readCfg(s.env)).links, { A1: ['az1'] });
+  const on = { fail: true }; failCfgRead(s.env, on);
+  const f = await s.req('sys', 'POST', '/fb/postlog/config', { posters: { x2: '乙' }, pages: {} });
+  assert.equal(f.status, 502);
+  on.fail = false;
+  assert.deepEqual((await readCfg(s.env)).posters, { x1: '甲' });
+});
+
+test('config：孤兒 links（員工已刪）不回傳', async (t) => {
+  const s = await setup(t, okGas());
+  await addStaff(s.env, 'A1', '小明');
+  await s.setCfg({ posters: {}, pages: {}, links: { A1: ['az1'], GONE: ['zz9'] } });
+  assert.deepEqual((await s.req('sys', 'GET', '/fb/postlog/config')).body.data.links, { A1: ['az1'] });
+});
+
+test('權限：只有 postlog 者無 staff／links 且不能 POST；postlog_set 與 sys（無明確權限）可見', async (t) => {
+  const s = await setup(t, okGas());
+  await addStaff(s.env, 'A1', '小明');
+  await s.setCfg({ posters: {}, pages: {}, links: { A1: ['az1'] } });
+  const g = (await s.req('u1', 'GET', '/fb/postlog/config')).body.data;
+  assert.equal('staff' in g, false); assert.equal('links' in g, false); assert.equal(g.canEdit, false);
+  assert.equal((await s.req('u1', 'POST', '/fb/postlog/config', { posters: {}, pages: {}, links: {} })).body.code, 'fb_no_perm');
+  assert.equal((await readCfg(s.env)).links.A1[0], 'az1');
+  // level=sys、權限組沒有 postlog_set
+  const sg = (await s.req('sys', 'GET', '/fb/postlog/config')).body.data;
+  assert.equal(sg.canEdit, true); assert.deepEqual(sg.links, { A1: ['az1'] }); assert.ok(sg.staff.A1);
+  assert.equal((await s.req('sys', 'POST', '/fb/postlog/config', { posters: {}, pages: {}, links: { A1: ['az2'] } })).status, 200);
+  // 有 postlog_set 的一般使用者
+  const t2 = await setup(t, okGas(), {}, ['postlog', 'postlog_set']);
+  await addStaff(t2.env, 'A1', '小明');
+  await t2.setCfg({ posters: {}, pages: {}, links: { A1: ['az1'] } });
+  const eg = (await t2.req('u1', 'GET', '/fb/postlog/config')).body.data;
+  assert.equal(eg.canEdit, true); assert.deepEqual(eg.links, { A1: ['az1'] }); assert.ok(eg.staff.A1);
+  assert.equal((await t2.req('u1', 'POST', '/fb/postlog/config', { posters: {}, pages: {}, links: { A1: ['az3'] } })).status, 200);
+});
+
+test('search：links 讓辛酸人帳號顯示為同事姓名（跟著改名、大小寫不分）', async (t) => {
+  const s = await setup(t, okGas([R({ sn: '辛酸人-1', by: 'AZ1' }), R({ sn: '辛酸人-2', by: 'az1' }), R({ sn: '辛酸人-3', by: 'zz9' })]));
+  await addStaff(s.env, 'A1', '小明');
+  await s.setCfg({ posters: { zz9: '別名丙', X7: '別名乙' }, pages: {}, links: { A1: ['az1'] } });
+  const names = async () => (await s.search(Q({ fresh: true }))).body.data.rows.map((x) => x.byName);
+  assert.deepEqual(await names(), ['小明', '小明', '別名丙'], '無 link 者維持 posters 別名');
+  await s.env.DB.prepare("UPDATE staff SET name = '大明' WHERE id = 'A1'").run();
+  assert.deepEqual(await names(), ['大明', '大明', '別名丙'], '改名跟著走');
+});
+
+test('search：links 與 posters 並存：各自對應，沒對到的維持舊順序', async (t) => {
+  const s = await setup(t, okGas([R({ by: '10823' }), R({ by: 'U1' }), R({ by: 'nobody' })]));
+  await s.setCfg({ posters: { '10823': '別名王' }, pages: {}, links: { U2: ['nobody'] } });
+  const r = (await s.search(Q({ fresh: true }))).body.data.rows.map((x) => x.byName);
+  assert.deepEqual(r, ['別名王', '小編甲', '小編乙']);
+});
+
+test('search：poster 搜尋併入 links 帳號；poster 原文仍送；% 仍是字面', async (t) => {
+  const s = await setup(t, okGas());
+  await addStaff(s.env, 'A1', '小明');
+  await s.setCfg({ posters: { p9: '小明同學' }, pages: {}, links: { A1: ['az1', 'b_2'] } });
+  await s.search(Q({ poster: '小明' }));
+  const b = s.f.calls[0].body;
+  assert.deepEqual([...b.codes].sort(), ['10823', 'A1', 'az1', 'b_2', 'p9']);
+  assert.equal(b.poster, '小明');
+  await s.search(Q({ poster: '%' }));
+  assert.deepEqual(s.f.calls[1].body.codes, []);
 });

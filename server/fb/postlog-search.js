@@ -14,6 +14,7 @@ const DEF_PAGES = { 主粉: '新聞' };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const CODE_RE = /^[A-Za-z0-9_.-]{1,40}$/;
+const SID_RE = /^[A-Za-z0-9_-]{1,20}$/;   // 員工編號
 const len = (s) => [...s].length;
 
 // ---- 查詢驗證 ----
@@ -43,9 +44,10 @@ export function searchQuery(body) {
   return { dayFrom, dayTo, timeFrom, timeTo, poster, articleId, url: normalizeUrl(rawUrl), kw, fresh: body.fresh === true };
 }
 
-// ---- 設定（別名、粉專名稱）----
+// ---- 設定（別名、粉專名稱、同事的其他工具帳號）----
 const plain = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 // 不合法回 null；posters＝{ 代碼:名稱 }（≤200）、pages＝{ 粉專名稱:顯示名稱 }（≤50）
+// links＝{ 員工編號:[帳號…] }（≤500 人、每人 ≤5 個；鍵轉大寫、空陣列視為移除；帳號不分大小寫不可重複，也不可與 posters 代碼相同）
 export function cleanCfg(raw) {
   if (!plain(raw)) return null;
   const posters = {}, pages = {};
@@ -63,22 +65,47 @@ export function cleanCfg(raw) {
     if (!key || len(key) > 20 || !name || len(name) > 20) return null;
     pages[key] = name;
   }
-  return { posters, pages };
+  const links = cleanLinks(raw.links, posters);
+  if (!links) return null;
+  return { posters, pages, links };
+}
+function cleanLinks(L, posters) {
+  if (L === undefined) return {};
+  if (!plain(L)) return null;
+  const le = Object.entries(L);
+  if (le.length > 500) return null;
+  const used = new Set(Object.keys(posters).map((k) => k.toLowerCase())), links = {};
+  for (const [k, v] of le) {
+    if (!SID_RE.test(k) || !Array.isArray(v) || v.length > 5) return null;
+    const id = k.toUpperCase();
+    if (id in links) return null;   // a1 與 A1 視為同一人，不合併
+    const own = [];
+    for (const a of v) {
+      if (typeof a !== 'string' || !CODE_RE.test(a)) return null;
+      const low = a.toLowerCase();
+      if (own.some((x) => x.toLowerCase() === low)) continue;   // 同一人重複填同帳號：去重
+      if (used.has(low)) return null;
+      own.push(a);
+    }
+    for (const a of own) used.add(a.toLowerCase());
+    if (own.length) links[id] = own;
+  }
+  return links;
 }
 
-const defaultCfg = () => ({ posters: {}, pages: { ...DEF_PAGES } });
+const defaultCfg = () => ({ posters: {}, pages: { ...DEF_PAGES }, links: {} });
 // 查詢用：讀不到設定時退回預設顯示（不快取、不影響設定頁）
 async function readCfgOrDefault(env) {
   try { return await readPostlogCfg(env); } catch { return defaultCfg(); }
 }
 // 讀 D1 失敗會丟出例外
 export async function readPostlogCfg(env) {
-  if (!env.DB) return { posters: {}, pages: { ...DEF_PAGES } };
+  if (!env.DB) return defaultCfg();
   return cached(env.DB, CFG_KEY, CFG_MS, async () => {
     // D1 讀失敗直接丟出（cached 不會快取）：不能把預設值當成「真的沒設定」，否則設定頁會拿空表覆蓋掉真正的別名表
     const v = ((await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(CFG_KEY).first()) || {}).v;
-    if (v == null) return { posters: {}, pages: { ...DEF_PAGES } };   // 沒存過：粉專名稱用預設對照
-    try { return cleanCfg(JSON.parse(v)) || { posters: {}, pages: { ...DEF_PAGES } }; } catch { return { posters: {}, pages: { ...DEF_PAGES } }; }
+    if (v == null) return defaultCfg();   // 沒存過：粉專名稱用預設對照
+    try { return cleanCfg(JSON.parse(v)) || defaultCfg(); } catch { return defaultCfg(); }
   });
 }
 export async function savePostlogCfg(env, cfg) {
@@ -90,14 +117,19 @@ export async function savePostlogCfg(env, cfg) {
 }
 
 // ---- 發文者代碼 ----
-// 授權名單姓名含該字串的員工編號 ∪ 設定 posters 中名稱含該字串的代碼；空字串回 []
+// 授權名單姓名含該字串的員工編號 ∪ 這些人的 links 帳號 ∪ 設定 posters 中名稱含該字串的代碼；空字串回 []
 export async function posterCodes(env, text) {
   const s = String(text || '').trim();
   if (!s) return [];
   const out = new Set();
   const rows = await all(env, "SELECT id FROM staff WHERE name LIKE ? ESCAPE '\\' LIMIT 500", '%' + escapeLike(s) + '%');
-  for (const r of rows) if (r && r.id) out.add(String(r.id));
   const cfg = await readCfgOrDefault(env), low = s.toLowerCase();
+  for (const r of rows) {
+    if (!r || !r.id) continue;
+    const id = String(r.id);
+    out.add(id);
+    for (const a of cfg.links[id.toUpperCase()] || []) out.add(a);
+  }
   for (const [code, name] of Object.entries(cfg.posters)) if (String(name).toLowerCase().includes(low)) out.add(code);
   return [...out].filter((c) => c.trim());
 }
@@ -120,7 +152,10 @@ async function staffNames(env, ids) {
 const S = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
 async function shapeRows(env, list, cfg) {
   const rows = (Array.isArray(list) ? list : []).filter((r) => r && typeof r === 'object');
-  const ids = [...new Set(rows.map((r) => S(r.by).trim().toUpperCase()).filter((x) => /^[A-Z0-9_-]{1,20}$/.test(x)))];
+  const byAccount = new Map();   // 帳號小寫 → 員工編號（大寫）
+  for (const [id, accs] of Object.entries(cfg.links)) for (const a of accs) byAccount.set(a.toLowerCase(), id);
+  const ids = [...new Set(rows.map((r) => S(r.by).trim().toUpperCase()).filter((x) => SID_RE.test(x)))];
+  for (const id of byAccount.values()) if (!ids.includes(id)) ids.push(id);   // 擁有者姓名併進同一批查詢
   const names = ids.length ? await staffNames(env, ids) : new Map();
   const alias = new Map(Object.entries(cfg.posters).map(([k, v]) => [k.toLowerCase(), v]));
   return rows.map((r) => {
@@ -129,7 +164,7 @@ async function shapeRows(env, list, cfg) {
     return {
       sn, source: sourceOf(sn), id: S(r.id), page, pageName: cfg.pages[page.trim()] || page,
       t: Number(r.t) || 0, title: S(r.title), msg: S(r.msg), link: S(r.link), post: S(r.post), rd: S(r.rd), by,
-      byName: alias.get(key.toLowerCase()) || names.get(key.toUpperCase()) || by
+      byName: names.get(byAccount.get(key.toLowerCase())) || alias.get(key.toLowerCase()) || names.get(key.toUpperCase()) || by
     };
   });
 }
@@ -169,13 +204,24 @@ export async function postlogSearch(request, env, body, me) {
 }
 
 const canEdit = (me) => !!me && (me.staff && me.staff.level === 'sys' || (me.perms || []).includes('postlog_set'));
-async function cfgOut(env, me) {
-  const cfg = await readPostlogCfg(env), edit = canEdit(me);
-  const out = { posters: cfg.posters, pages: cfg.pages, canEdit: edit };
+const staffList = async (env) => {
+  const staff = {};
+  for (const r of await all(env, 'SELECT id, name FROM staff ORDER BY id LIMIT 500')) staff[String(r.id)] = String(r.name);
+  return staff;
+};
+// links 只留下仍在 staff 表的員工（孤兒不回傳）
+const liveLinks = (links, staff) => {
+  const ids = new Set(Object.keys(staff).map((k) => k.toUpperCase())), out = {};
+  for (const [id, accs] of Object.entries(links || {})) if (ids.has(id)) out[id] = accs;
+  return out;
+};
+// 授權名單與同事帳號只給有設定權限者
+async function cfgOut(env, me, cfg) {
+  cfg = cfg || await readPostlogCfg(env);
+  const edit = canEdit(me), out = { posters: cfg.posters, pages: cfg.pages, canEdit: edit };
   if (edit) {
-    const staff = {};
-    for (const r of await all(env, 'SELECT id, name FROM staff ORDER BY id LIMIT 500')) staff[String(r.id)] = String(r.name);
-    out.staff = staff;
+    out.staff = await staffList(env);
+    out.links = liveLinks(cfg.links, out.staff);
   }
   return out;
 }
@@ -186,10 +232,18 @@ export async function postlogConfigGet(request, env, me) {
   if (deny) return deny;
   try { return ok(request, env, await cfgOut(env, me)); } catch { return fail(request, env, 'postlog_cfg_failed'); }
 }
-// POST /fb/postlog/config { posters, pages }
+// POST /fb/postlog/config { posters, pages, links? }：沒帶 links 沿用既有（舊 client 不會把它清空）
 export async function postlogConfigSet(request, env, body, me) {
   const cfg = cleanCfg(body);
   if (!cfg) return fail(request, env, 'bad_request');
-  await savePostlogCfg(env, cfg);   // 整份直接覆寫，不先讀舊值
-  try { return ok(request, env, await cfgOut(env, me)); } catch { return fail(request, env, 'postlog_cfg_failed'); }
+  if (!canEdit(me)) return fail(request, env, 'fb_no_perm');   // 路由已擋，這裡再保險一次
+  try {
+    if (!plain(body) || body.links === undefined) cfg.links = (await readPostlogCfg(env)).links || {};
+    else {
+      const staff = await staffList(env), ids = new Set(Object.keys(staff).map((k) => k.toUpperCase()));
+      if (Object.keys(cfg.links).some((id) => !ids.has(id))) return fail(request, env, 'bad_request');
+    }
+  } catch { return fail(request, env, 'postlog_cfg_failed'); }
+  await savePostlogCfg(env, cfg);
+  try { return ok(request, env, await cfgOut(env, me, cfg)); } catch { return fail(request, env, 'postlog_cfg_failed'); }
 }
