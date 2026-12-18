@@ -50,3 +50,20 @@
 - Apps Script 沒有自己的 92 天上限（由 Worker 擋）；日期 2026/13/45 的進位行為；`fresh:true` 不節流；`normalizeUrl('https://?x')`；admin e2e 的 ALL_CARDS mock 沒有 postlog 卡；開關關閉在 `/auth/status` 層級沒有測試。
 ## 回復
 還原本分支 `ebfe361`～本文件提交（`git revert`）；Apps Script 可回到前一個部署版本；D1 的 `postlog_cfg`、`postlog_on` 可留著不影響其他功能。
+
+## 增補：同事的其他工具帳號對照（2026-12-18，開發分支 `claude/wizardly-cray-zzlaqf`，未併入 main）
+- 設計／預覽／計畫：`docs/superpowers/plans/2026-12-18-postlog-staff-accounts.md`；預覽 `docs/design/previews/2026-12-18-postlog-staff-accounts.html`（使用者已確認）。
+- **資料模型**：`postlog_cfg` 多 `links:{<員工編號>:[<帳號>…]}`（缺省視為 `{}`），仍存 D1 `fb_settings`，不碰 KV、不改 Apps Script、不動 `extension/`。驗證：員工編號 `^[A-Za-z0-9_-]{1,20}$`（轉大寫）、≤500 人；每人帳號 ≤5 個、每個 `^[A-Za-z0-9_.-]{1,40}$`；同帳號（大小寫不分）不得出現在兩位同事，也不得同時是 `posters` 代碼 → 400 `bad_request`；POST 的員工編號必須存在於 `staff` 表；空陣列＝移除該員工。
+- **顯示名順序**：links 擁有者姓名（依員工編號查 staff，改名跟著）→ posters 別名 → 授權名單 → 原值。**搜尋**：姓名含字串者的員工編號 ∪ 其 links 帳號 ∪ posters 名稱含字串的代碼；Worker 仍同時送 `poster` 原文與 `codes`。
+- **權限規則（使用者指定）**：設定頁籤、面板與一切同事帳號資料，只有 `postlog_set` 或系統管理者可見；GET config 只對這些人回 `staff`／`links`（孤兒 links 已過濾）；其他人 POST 回 `fb_no_perm`，UI 不渲染面板。
+- **部署順序不拘**：舊前端不帶 `links` 的 POST 後端視為保留既有 links（合併後仍驗證，不合法 400），所以前後端先後部署都安全。POST 本文上限由 65536 調為 131072 bytes。
+- 前端：`tools/postlog/settings.js` 同事列、自動儲存、單一 Promise 佇列串行（以上一次成功回傳為基底）、失敗只還原該列、前端先擋重複／格式／與代碼衝突、搜尋只切 hidden；`calc.js` 的 `parseAccounts` 與後端規則一致。
+- **Secret 指令文字**：待使用者決定是否改為新站版，本次未動。
+- **本次新增的已知限制／延後的小項**：
+  - 儲存成功後，其他列沒有以伺服器回傳重新同步。
+  - 某列在儲存途中又被編輯時，狀態文字可能不準（僅外觀，輸入保留並由自己的 change 再存）。
+  - 沒有「多列同時失敗」的 e2e。
+  - Worker 會把 `codes` 送到 Apps Script；短姓名搜尋時 `codes` 可能很大（最多約 3000），Apps Script 對請求大小的限制未驗證。
+  - 網路中斷時伺服器可能已存、畫面卻還原，造成 lost update 仍然存在（原有限制，未解）。
+  - 設定儲存仍沒有前端數量上限提示（後端有 400）。
+- 驗證結果見 `.superpowers/sdd/2026-12-18-postlog-staff-accounts/task-3-report.md`。回復：`git revert` 本批提交（後端 `df1ffc3`、`0216ac2`，前端 `52eefc2`，本文件提交）；D1 內 `links` 留著不影響其他功能。
