@@ -1,7 +1,7 @@
 /* 捲動提示（取代原生捲軸）：加 class "sf"（再加 sf-x／sf-y 限定方向）到會捲動的元素。
    - 不顯示捲軸，滾輪、觸控、鍵盤、拖曳照常能捲。
    - 該方向還有內容沒顯示：邊緣用淡出（mask）提示。
-   - 滑到盡頭：該側出現一條 8px 的內陰影，3 秒後淡出。直向只在框底；橫向在對應的左／右側。
+   - 滑到盡頭：該側出現一條 12px 的內陰影，3 秒後淡出。直向只在框底；橫向在對應的左／右側。
      內容放得下（不能捲）或還沒滑到盡頭＝不顯示。
    狀態由 ui/scrollfade.js 寫到元素：--sf-t／-b／-l／-r（淡出寬度）與 data-sf-b／-l／-r（陰影顯示中，3 秒後自動拿掉）。
    注意：mask 會連邊框一起淡出，所以有邊框的卡片請把捲動層放在卡片裡面（卡片負責邊框、圓角、overflow:hidden）。 */
@@ -10,7 +10,7 @@
 @property --sf-ar { syntax: '<number>'; inherits: false; initial-value: 0; }
 .sf {
   --sf-t: 0px; --sf-b: 0px; --sf-l: 0px; --sf-r: 0px;
-  --sf-shadow-h: 8px;   /* 陰影厚度 */
+  --sf-shadow-h: 12px;   /* 陰影厚度 */
   overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
   -webkit-mask-image:
     linear-gradient(to bottom, transparent 0, #000 var(--sf-t), #000 calc(100% - var(--sf-b)), transparent 100%),

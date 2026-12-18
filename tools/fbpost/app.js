@@ -233,6 +233,24 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     $('link').dispatchEvent(new Event('input', { bubbles: true }));
     $('link').dispatchEvent(new Event('paste', { bubbles: true }));
   }
+  // 外部帶入（熱門新聞庫「立即發布」）：外殼驗證過寄件者（shell/handoff.js）後轉進來 { url, title }。
+  // 照 pickArticle 的流程：清空→開新增發文→帶入文章，完成後標題換成帶來的改標。不讀網址參數；只收父層外殼同源送來的訊息。
+  async function handoffArticle(url, title) {
+    if (!canPost || !/^https:\/\//i.test(url)) return;
+    try { await ensureCompose(); } catch (e) { $('pagesState').textContent = '載入新增發文失敗：' + errText(e); return; }
+    const busy = $('link').value.trim() || $('title').value.trim() || $('msg').value.trim() || composer.snapshot().photo;
+    if (busy && !(await confirmBox('要用熱門新聞庫送來的文章覆蓋嗎？', '新增發文裡已經有內容，帶入文章會清空它（網址、照片、標題、貼文內容、粉專勾選）。'))) return;
+    sender.clearAll();
+    wide.closeDrawers();
+    dialog.open();
+    await composer.importUrl(url, title);
+  }
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || e.origin !== location.origin) return;
+    const d = e.data;
+    if (!d || d.source !== 'tbx-shell' || d.type !== 'tool-handoff' || typeof d.url !== 'string') return;
+    handoffArticle(d.url.trim(), typeof d.title === 'string' ? d.title.replace(/\r\n?/g, '\n').trim().slice(0, 500) : '');
+  });
   // 幫直出：讀這則已發佈貼文的文字、圖片、文章連結（後端去 utm），開新增發文帶入；粉專全部不勾
   async function direct(it, page, btn) {
     try { await ensureCompose(); } catch (e) { $('pagesState').textContent = '載入新增發文失敗：' + errText(e); return; }
@@ -287,4 +305,6 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   }
 
   ensureRdBoard();
+  // 通知外殼可以送了（單獨開工具頁時 parent 就是自己，不用通知）
+  if (window.parent !== window) { try { window.parent.postMessage({ source: 'tbx-tool', type: 'tool-ready', tool: 'fbpost' }, location.origin); } catch { /* 略過 */ } }
 })();

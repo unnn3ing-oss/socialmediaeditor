@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-Hant-TW"><head><meta charset="utf-8"><title>fbpost（外殼測試用假工具）</title></head>
+<body><h1>fbpost</h1><output id="got"></output>
+<script>
+// 外殼測試用：向父層外殼報「準備好了」，並把外殼轉進來的 tool-handoff 訊息記下來
+window.__got = [];
+window.addEventListener('message', function (e) {
+  if (e.source !== window.parent || e.origin !== location.origin) return;
+  window.__got.push(e.data);
+  document.getElementById('got').textContent = JSON.stringify(window.__got);
+});
+if (window.parent !== window) window.parent.postMessage({ source: 'tbx-tool', type: 'tool-ready', tool: 'fbpost' }, location.origin);
+</script></body></html>
