@@ -338,10 +338,12 @@ test('POST 失敗：該列還原並顯示原因，其他列已存的不受影響
   await gotoSet(frame);
   await blurIn(frame, '10823', 'ok1');
   await statOk(frame, '10823');
-  st.postReply = () => ({ status: 400, json: { ok: false, code: 'bad_request', error: '帳號重複了' } });
+  st.postReply = () => ({ status: 400, json: { ok: false, code: 'bad_request', error: '帳號重複了。' } });
   await blurIn(frame, '10977', 'bad1');
   await frame.waitForFunction(() => /帳號重複了/.test(document.querySelector('.strow[data-row="10977"] .err').textContent));
   assert.equal(await frame.inputValue('input[data-st="10977"]'), '');
+  const errTxt = await rowOf(frame, '10977').locator('.err').innerText();
+  assert.ok(!/。，/.test(errTxt) && /請重新整理後再試/.test(errTxt), errTxt);
   assert.equal(await frame.inputValue('input[data-st="10823"]'), 'ok1');
   assert.match(await rowOf(frame, '10977').locator('.stat').innerText(), /失敗/);
   st.postReply = null;

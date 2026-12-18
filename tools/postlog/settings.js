@@ -71,7 +71,7 @@ export async function initSettings({ api, onChange } = {}) {
         committed = { posters: { ...((res && res.posters) || next.posters) }, pages: { ...((res && res.pages) || next.pages) }, links: { ...((res && res.links) || next.links) } };
         if (onChange) onChange({ posters: committed.posters, pages: committed.pages });
         return { ok: true };
-      } catch (e) { return { ok: false, error: msgOf(e) }; }
+      } catch (e) { return { ok: false, error: msgOf(e), code: e && e.code }; }
     });
     chain = task.catch(() => {});
     return task;
@@ -105,7 +105,7 @@ export async function initSettings({ api, onChange } = {}) {
       setErr(r, ''); setStat(r, '已儲存 ✓', 'ok');
     } else {
       if (!typedSince) r.inp.value = accOf(id);
-      setErr(r, res.error + '，已還原成原本的值'); setStat(r, '失敗', 'bad');
+      setErr(r, String(res.error || '').replace(/[。.]+$/, '') + '，已還原成原本的值' + (res.code === 'bad_request' ? '。請重新整理後再試' : '')); setStat(r, '失敗', 'bad');
     }
     applyFilter();
   }
