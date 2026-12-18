@@ -73,12 +73,12 @@ const panes = createPanes(workEl);
 
 // ---- 外部帶入（熱門新聞庫「直接產圖」）：只收熱門新聞庫 origin 的 postMessage，驗證見 shell/handoff.js ----
 let hnNonce = '';            // 目前有效的一次性碼（空＝不收）
-let hnPending = null;        // 驗證過、等套版 iframe 準備好就送進去的 { url, title }
-let patternReady = false;    // 套版 iframe 已回報 qf-ready
+let hnPending = null;        // 驗證過、等排程發布 iframe 準備好就送進去的 { url, title }
+let toolReady = false;       // 排程發布 iframe 已回報 tool-ready
 function flushHandoff() {
   const p = panes.get(HANDOFF_TOOL);
-  if (!hnPending || !patternReady || !p || !p.frame.contentWindow) return;
-  const data = { source: 'tbx-shell', type: 'qf-handoff', url: hnPending.url, title: hnPending.title };
+  if (!hnPending || !toolReady || !p || !p.frame.contentWindow) return;
+  const data = { source: 'tbx-shell', type: 'tool-handoff', url: hnPending.url, title: hnPending.title };
   hnPending = null;
   p.frame.contentWindow.postMessage(data, location.origin);
 }
@@ -90,10 +90,10 @@ function applyHandoff() {
   flushHandoff();
 }
 window.addEventListener('message', (e) => {
-  // 套版 iframe（同源）載好後回報；每次重新載入都會再報一次
+  // 排程發布 iframe（同源）載好後回報；每次重新載入都會再報一次
   const p = panes.get(HANDOFF_TOOL);
-  if (p && e.source === p.frame.contentWindow && e.origin === location.origin && e.data && e.data.source === 'tbx-pattern' && e.data.type === 'qf-ready') {
-    patternReady = true;
+  if (p && e.source === p.frame.contentWindow && e.origin === location.origin && e.data && e.data.source === 'tbx-tool' && e.data.type === 'tool-ready' && e.data.tool === HANDOFF_TOOL) {
+    toolReady = true;
     flushHandoff();
     return;
   }

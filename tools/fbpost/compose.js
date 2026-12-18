@@ -764,6 +764,17 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   showMode();
 
   return {
+    // 外部帶入（熱門新聞庫「立即發布」）：照貼上網址的流程帶入文章（標題、貼文內容、主圖、框），
+    // 完成後把標題換成指定的那版改標（標題欄與貼文裡的【標題】一起換；沒給就維持文章原標題）。呼叫前由 app.js 先清空並確認覆蓋。
+    async importUrl(url, title) {
+      $('link').value = url;
+      if (side) updateLinkPreview();
+      await pull();
+      if (!title) return;
+      if (titleEd) titleEd.end();
+      $('title').value = title;
+      $('title').dispatchEvent(new Event('input', { bubbles: true }));   // 標題欄與【標題】行的同步、字數檢查都走使用者改標題的同一條路
+    },
     // 清空：網址、照片、標題、貼文內容、留言內容、貼圖馬賽克；模式與框保留
     reset() {
       if (titleEd) titleEd.end();

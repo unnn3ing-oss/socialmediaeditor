@@ -9,7 +9,7 @@
       "requires": [],
       "icon": "tools/pattern/icon.svg",
       "thumb": "tools/pattern/thumb.svg",
-      "entry": "tools/pattern/index.html?v=5982374dc6"
+      "entry": "tools/pattern/index.html?v=bf4d24b929"
     },
     {
       "id": "linepush",
@@ -79,7 +79,7 @@
       },
       "icon": "tools/fbpost/icon.svg",
       "thumb": "tools/fbpost/thumb.svg",
-      "entry": "tools/fbpost/index.html?v=147fa4c1b4"
+      "entry": "tools/fbpost/index.html?v=b6758c6362"
     },
     {
       "id": "fbvideo",
