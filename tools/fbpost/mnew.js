@@ -73,7 +73,20 @@ export function initMobileNew() {
   };
   new MutationObserver(drawDots).observe(frameRow, { attributes: true, subtree: true, attributeFilter: ['class', 'hidden'] });
   drawDots();
-  more.addEventListener('click', () => { const o = !post.classList.contains('m-more'); post.classList.toggle('m-more', o); more.setAttribute('aria-expanded', String(o)); });
+  // 圖示鈕就是「圖片設定」入口：展開＝打開原本的 T寶／馬賽克列（原 T寶／馬賽克按鈕手機隱藏，不再多一顆）；純文字圖也一併顯示底色
+  more.addEventListener('click', () => {
+    const o = !post.classList.contains('m-more');
+    post.classList.toggle('m-more', o); more.setAttribute('aria-expanded', String(o));
+    if ($('fxBar').hidden === o) $('fxBtn').click();
+  });
+  // 「今日 RD」提示不佔頂部：手機搬到預覽下方、貼文內容上面（電腦版放回標題列）
+  const rd = $('rdCheck'), rdHome = { parent: rd.parentElement, next: rd.nextSibling }, right = post.querySelector('.compose .right');
+  const mqPhone = matchMedia('(max-width: 820px)');
+  const placeRd = () => {
+    if (mqPhone.matches && !document.documentElement.classList.contains('is-side')) { if (rd.parentElement !== right) right.prepend(rd); }
+    else if (rd.parentElement !== rdHome.parent) rdHome.parent.insertBefore(rd, rdHome.next && rdHome.next.parentElement === rdHome.parent ? rdHome.next : null);
+  };
+  mqPhone.addEventListener('change', placeRd); placeRd();
 
   // ---- 左右滑「圓點列」切版型（預覽區本身留給拖曳照片、點兩下選照片，不搶手勢）----
   const go = (dir) => {

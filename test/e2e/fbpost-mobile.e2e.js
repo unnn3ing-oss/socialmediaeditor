@@ -128,7 +128,8 @@ test('手機新增發文：網址卡片、左右滑版型、圖片設定鈕、�
   assert.equal(await frame.evaluate(() => { const i = document.getElementById('link').getBoundingClientRect(); const t = document.elementFromPoint(i.x + i.width / 2, i.y + i.height / 2); return t && t.id; }), 'link', '網址輸入框在最上層，不被底部漸層蓋住');
   assert.equal(await frame.evaluate(() => getComputedStyle(document.getElementById('link')).backgroundColor), 'rgb(238, 242, 246)', '輸入框灰底');
   assert.equal(await frame.isVisible('#frameRow'), false, '版型鈕列改成左右滑');
-  assert.equal(await frame.isVisible('.tools-row'), false, '圖片設定預設收起');
+  assert.equal(await frame.isVisible('#fxBar'), false, '圖片設定預設收起');
+  assert.equal(await frame.isVisible('#fxBtn'), false, '原本的 T寶／馬賽克按鈕手機不再多一顆');
   await frame.fill('#link', 'https://news.tvbs.com.tw/sports/4051394');
   await frame.press('#link', 'Enter');
   await frame.waitForFunction(() => /已帶入/.test(document.getElementById('pullHint').textContent));
@@ -170,7 +171,8 @@ test('手機新增發文：網址卡片、左右滑版型、圖片設定鈕、�
   assert.equal(await hash(), h0, '雙指收攏：回到原樣');
   await frame.click('#mMore');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'm-new-more.png') });
-  assert.equal(await frame.isVisible('.tools-row'), true, '圖示鈕展開原本的 T寶／馬賽克');
+  assert.equal(await frame.isVisible('#fxBar'), true, '圖示鈕直接展開原本的 T寶／馬賽克列');
+  assert.equal(await frame.getAttribute('#fxBtn', 'aria-expanded'), 'true');
   assert.equal(await frame.getAttribute('#mMore', 'aria-expanded'), 'true');
   // 貼文內容的【標題】改了 → 預覽標題（標題欄資料）跟著換
   const msg = await frame.inputValue('#msg');
