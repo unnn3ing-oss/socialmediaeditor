@@ -9,6 +9,7 @@ import { initConnPill } from '../../ui/connpill.js';
 import { autoKind, rdText, rdTextQ, routeOf, titleFromSource } from './rules.js';
 import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
+import { analyzeMp4 } from './mp4check.js';
 import { rovingTabs } from '../../ui/tabs.js';
 import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt, failureTime } from './util.js';
 import * as fx from '../../ui/fx.js';
@@ -169,6 +170,8 @@ function addVideo(f, { title = '', duration = NaN, dispose = null, selectOnAdd =
   v.fxIn = true;
   S.videos.push(v);
   v.metaP = readMeta(v);
+  // 官方規格檢查（moov 位置、edit list、編碼）：只讀檔頭，結果顯示成提醒，不擋上傳
+  analyzeMp4(f).then(({ problems }) => { v.igProblems = problems; v.ed.setIgHint(problems); }).catch(() => {});
   v.metaP.finally(() => { v.metaDone = true; renderQueue(); });
   v.ed.kindInfo(); v.ed.renderUpload();
   if (selectOnAdd || !S.cur) select(v);

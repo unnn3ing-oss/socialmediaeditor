@@ -562,6 +562,12 @@ export function createEditor(v, ctx) {
     el,
     kindInfo() { kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover, renderTaiwanOption,
     setMeta() { renderCover(); },
+    // 影片檔不符合 Instagram 規格時的提醒（臉書不受影響）；list 空＝沒有問題
+    setIgHint(list) {
+      const hint = q('.pg-ig-hint');
+      hint.hidden = !list.length;
+      hint.textContent = list.length ? 'Instagram 可能拒收這支影片（臉書不受影響）：' + list.join('；') + '。' : '';
+    },
     // NAS 同名 txt 的內容當授權：填進授權欄（內文照現有規則放在 hashtag 下一行）
     setLicenseNote(text, file) { licNote = { text, file }; putLicense(text); },
     refreshPresets() { cmList.querySelectorAll('select.preset').forEach(presetOptions); },

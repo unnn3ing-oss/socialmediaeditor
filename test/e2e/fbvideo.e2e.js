@@ -1610,6 +1610,28 @@ test('YouTube 卡片顯示上傳時間；發布方式選單是粉專按鈕的一
   } finally { await page.close(); }
 });
 
+test('影片檔不符合 Instagram 規格（moov 在檔尾）：發佈列表顯示提醒，臉書照常；規格正常的不提醒', async () => {
+  const u32 = (n) => Buffer.from([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+  const box = (type, body = Buffer.alloc(0)) => Buffer.concat([u32(8 + body.length), Buffer.from(type), body]);
+  const ftyp = box('ftyp', Buffer.concat([Buffer.from('isom'), Buffer.alloc(4)]));
+  const mdat = box('mdat', Buffer.alloc(200));
+  const moov = box('moov', box('trak', box('avc1', Buffer.alloc(8))));
+  const { page, errors } = await newPage();
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await page.setInputFiles('#fileIn', [{ name: '檔尾.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, mdat, moov]) }]);
+    await page.waitForSelector(ED);
+    await page.waitForFunction((sel) => !document.querySelector(sel + ' .pg-ig-hint').hidden, ED);
+    assert.match(await page.textContent(`${ED} .pg-ig-hint`), /Instagram 可能拒收.*moov.*faststart/);
+    await page.setInputFiles('#fileIn', [{ name: '正常.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, moov, mdat]) }]);
+    await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 2);
+    await page.locator('.vq-pick').last().click();
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(await page.locator(`${ED} .pg-ig-hint`).isHidden(), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 async function nasOneVideo(page) {
   await page.waitForSelector('#app:not([hidden])');
   await page.evaluate((root) => localStorage.setItem('tbx.fbvideo.nasRoot', root), NAS_ROOT);

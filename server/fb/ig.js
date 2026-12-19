@@ -321,7 +321,9 @@ async function uploadByUrl(env, r, token, origin, { staged = false, final = fals
   } catch { data = null; res = null; }
   if (!res || !res.ok || !data || data.error || data.success === false) {
     const why = res ? ruploadError(res.status, data).message : '連不上臉書';
-    if (staged) return updateUpload(env, r, { state: 'failed', url_error: '', error: ('Instagram 從伺服器取片失敗：' + why + '（影片已暫存，可按「重新上傳 IG」重試）').slice(0, 300) });
+    // Worker 紀錄留完整回應：Meta 只回通用的 ProcessingFailedError 時，這是唯一的線索（檔案規格或取片失敗要靠它分辨）
+    console.warn('ig file_url rejected', { status: res ? res.status : null, size: r.size, staged, response: JSON.stringify(data).slice(0, 600) });
+    if (staged) return updateUpload(env, r, { state: 'failed', url_error: '', error: ('Instagram 從伺服器取片失敗：' + why + '（影片已暫存，可按「重新上傳 IG」重試；若是影片規格不符，重試無效，見影片下方提醒）').slice(0, 300) });
     await upd(env, r, { error: '', url_error: ('改由瀏覽器上傳（網址上傳失敗：' + why + '）').slice(0, 300) });
     return null;
   }
