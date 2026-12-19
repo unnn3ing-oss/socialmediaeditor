@@ -1110,6 +1110,8 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
   html:not(.is-side) .link-box.m-toast { display: none; position: fixed; z-index: 60; left: var(--space-snug); right: var(--space-snug); bottom: calc(max(var(--m-foot, 76px), var(--m-kb, 0px)) + 10px); grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-tight); padding: var(--space-snug); border-radius: 14px; background: var(--toast-bg, #182230); color: #fff; box-shadow: var(--shadow-menu); margin: 0; }
   html:not(.is-side) .link-box.m-toast.is-open { display: grid; }
   html:not(.is-side) .post.step2 .link-box.m-toast { display: none; }
+  html:not(.is-side) .link-box.m-toast #link { background: var(--fill, #eef2f6); border-color: transparent; color: var(--text, #182230); }
+  html:not(.is-side) .link-box.m-toast #link::placeholder { color: #667085; }
   html:not(.is-side) .link-box.m-toast .lbl { grid-column: 1 / -1; margin: 0; color: #fff; }
   html:not(.is-side) .link-box.m-toast .lbl small { color: #cbd5e1; }
   html:not(.is-side) .link-box.m-toast #link { grid-column: 1; grid-row: 2; min-width: 0; }
@@ -1118,6 +1120,7 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
   html:not(.is-side) .link-box.m-toast .hint:empty { display: none; }
   /* 預覽：版型改左右滑（原版型鈕列隱藏但仍是資料來源），圓點置中，圖片設定圖示鈕靠右 */
   html:not(.is-side) #frameRow { display: none; }
+  html:not(.is-side) .canvas-wrap { margin-inline: auto; }   /* 高度不夠時預覽縮小，置中（圓點、圖示鈕也跟著對齊） */
   html:not(.is-side) .m-tools { display: flex; align-items: center; justify-content: center; position: relative; min-height: 44px; margin-top: var(--space-micro); }
   html:not(.is-side) .m-more-btn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   html:not(.is-side) .post:not(.m-more) :is(.tools-row, .fx-bar, .swatch-box) { display: none; }

@@ -24,6 +24,7 @@ export function initMobileNew() {
   ok.type = 'button'; ok.className = 'btn btn-primary btn-sm m-link-ok'; ok.textContent = '確定';
   box.append(ok);
   box.classList.add('m-toast');
+  // 卡片的位置（手機放在 .post 底下、避開捲動漸層遮罩）由 dialog.js 的 placeLink 管
 
   const valid = () => !!link.value.trim() && link.checkValidity();
   const host = () => { try { return new URL(link.value.trim()).host.replace(/^www\./, ''); } catch { return ''; } };
