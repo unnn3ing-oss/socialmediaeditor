@@ -43,14 +43,14 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .buddy .flip { transform-origin: 50% 50%; }
 .buddy[data-dir="-1"] .flip { transform: scaleX(-1); }
 .buddy .legA, .buddy .legB { display: none; }
-.buddy[data-state=walk] .legA, .buddy[data-state=run] .legA { display: inline; animation: buddy-a .32s steps(1) infinite; }
-.buddy[data-state=walk] .legB, .buddy[data-state=run] .legB { display: inline; animation: buddy-b .32s steps(1) infinite; }
-.buddy[data-state=run] .legA, .buddy[data-state=run] .legB { animation-duration: .2s; }
-.buddy:not([data-state=walk]):not([data-state=run]) .legA { display: inline; }
+.buddy[data-state=walk] .legA, .buddy[data-state=run] .legA, .buddy[data-state=dash] .legA { display: inline; animation: buddy-a .32s steps(1) infinite; }
+.buddy[data-state=walk] .legB, .buddy[data-state=run] .legB, .buddy[data-state=dash] .legB { display: inline; animation: buddy-b .32s steps(1) infinite; }
+.buddy[data-state=run] .legA, .buddy[data-state=run] .legB, .buddy[data-state=dash] .legA, .buddy[data-state=dash] .legB { animation-duration: .2s; }
+.buddy:not([data-state=walk]):not([data-state=run]):not([data-state=dash]) .legA { display: inline; }
 @keyframes buddy-a { 0%, 100% { opacity: 1 } 50% { opacity: 0 } }
 @keyframes buddy-b { 0%, 100% { opacity: 0 } 50% { opacity: 1 } }
 .buddy[data-state=walk] .body { animation: buddy-bob .32s steps(1) infinite; }
-.buddy[data-state=run] .body { animation: buddy-bob .2s steps(1) infinite; }
+.buddy[data-state=run] .body, .buddy[data-state=dash] .body { animation: buddy-bob .2s steps(1) infinite; }
 @keyframes buddy-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-1px) } }
 .buddy[data-state=hop] .flip { animation: buddy-hop .5s ease-out; }
 .buddy[data-state=hop][data-dir="-1"] .flip { animation-name: buddy-hop-l; }
@@ -66,6 +66,10 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .buddy[data-state=type] .armL { animation: buddy-tap .3s steps(1) infinite; }
 .buddy[data-state=type] .armR { animation: buddy-tap .3s steps(1) infinite .15s; }
 @keyframes buddy-tap { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(2px) } }
+/* 游標反應：揮手（靠游標那側的手上下揮）、好奇（眼睛睜大） */
+.buddy[data-state=wave] .armR { animation: buddy-wave .4s steps(1) infinite; }
+@keyframes buddy-wave { 0%, 100% { transform: translateY(-3px) } 50% { transform: translateY(-1px) } }
+.buddy[data-state=peek] .eye { transform: scale(1.6, 1.25); transform-box: fill-box; transform-origin: center; }
 /* 喝水：靠杯子那隻手舉起來，杯中水慢慢變少 */
 .buddy[data-state=drink] .armR { transform: translateY(-2px); }
 #buddy-lane .prop { position: absolute; bottom: 8px; left: 0; display: none; pointer-events: none; shape-rendering: crispEdges; }

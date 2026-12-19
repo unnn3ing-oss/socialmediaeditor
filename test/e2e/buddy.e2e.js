@@ -98,3 +98,50 @@ test('新動作：打字出現筆電、跑去喝水出現水杯、打瞌睡不�
   assert.equal(await st(), 'hop');
   assert.equal(await vis('#buddy-lane .laptop'), false);
 });
+
+test('游標移過去：隨機反應、有冷卻、觸控不觸發；四種反應都能進入並自己結束', async () => {
+  const page = await open({ viewport: { width: 1280, height: 820 } });
+  await page.waitForSelector('#buddy-lane .buddy');
+  const st = () => page.getAttribute('.buddy', 'data-state');
+  const REACT = ['wave', 'hop', 'dash', 'peek'];
+  // 滑鼠移進去：一定有反應（並冒出一句話）
+  const r = await page.$eval('.buddy', (e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+  await page.mouse.move(5, 400);
+  await page.mouse.move(r[0], r[1]);
+  await page.waitForFunction(() => ['wave', 'hop', 'dash', 'peek'].includes(document.querySelector('.buddy').dataset.state), null, { timeout: 2000 });
+  assert.ok((await page.textContent('#buddy-lane .bubble')).length > 0);
+  // 冷卻：馬上移開再移進來，不會重新觸發（反應結束回到 idle 後仍維持 idle／散步）
+  await page.waitForFunction(() => !['wave', 'hop', 'dash', 'peek'].includes(document.querySelector('.buddy').dataset.state), null, { timeout: 5000 });
+  const b2 = await page.$eval('.buddy', (e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+  await page.mouse.move(5, 400);
+  await page.mouse.move(b2[0], b2[1]);
+  await page.waitForTimeout(150);
+  assert.ok(!REACT.includes(await st()), '冷卻中不重複觸發');
+
+  // 四種反應各自能進入，並在幾秒內自己結束
+  await page.evaluate(async () => {
+    const { createBuddy } = await import('/shell/buddy.js');
+    const old = document.getElementById('buddy-lane');
+    const lane = document.createElement('div');
+    lane.id = 'buddy-lane';
+    old.replaceWith(lane);
+    window.B = createBuddy(lane);
+  });
+  for (const [act, state] of [['wave', 'wave'], ['peek', 'peek'], ['startle', 'hop'], ['dodge', 'dash']]) {
+    await page.evaluate((a) => B.force(a), act);
+    const s = await st();
+    // dodge 若剛好貼牆會改成嚇一跳（hop）
+    assert.ok(s === state || (act === 'dodge' && s === 'hop'), act + ' → ' + s);
+    await page.waitForFunction(() => ['idle', 'walk'].includes(document.querySelector('.buddy').dataset.state), null, { timeout: 6000 });
+  }
+});
+
+test('觸控（pointerType 非 mouse）不觸發游標反應', async () => {
+  const page = await open({ viewport: { width: 1280, height: 820 } });
+  await page.waitForSelector('#buddy-lane .buddy');
+  await page.evaluate(() => {
+    const b = document.querySelector('.buddy');
+    b.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'touch', clientX: 0, clientY: 0 }));
+  });
+  assert.ok(!['wave', 'hop', 'dash', 'peek'].includes(await page.getAttribute('.buddy', 'data-state')));
+});

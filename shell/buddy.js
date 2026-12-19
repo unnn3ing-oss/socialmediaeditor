@@ -7,6 +7,9 @@ const SPEED = 28;        // 散步 px/秒
 const RUN = 64;          // 跑去喝水 px/秒
 const MIN_ROOM = 120;    // 跑道比這窄就只散步，不做需要道具的動作
 const ACTS = ['type', 'drink', 'doze'];
+const HOVERS = ['wave', 'startle', 'dodge', 'peek'];   // 游標移過去的隨機反應
+const HOVER_COOLDOWN = 5000;                            // 兩次反應至少隔幾毫秒，避免一直晃游標一直觸發
+const HOVER_LINES = { wave: '嗨～', startle: '哇！', dodge: '抓不到～', peek: '？' };
 const LINES = ['今天發文了嗎？', '標題再順一下～', '喝口水再繼續', '數據看了嗎？', '外掛連線中，放心', '休息一下也沒關係'];
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -115,16 +118,17 @@ export function createBuddy(lane, { random = Math.random } = {}) {
     last = now;
     if (document.hidden || !lane.offsetParent) return;   // 分頁在背景或跑道被隱藏
     if (reduce) { if (state !== 'idle') setState('idle'); x = Math.min(x, room()); place(); return; }
-    if (state === 'walk' || state === 'run') {
-      x += dir * (state === 'run' ? RUN : SPEED) * dt;
+    if (state === 'walk' || state === 'run' || state === 'dash') {
+      x += dir * (state === 'walk' ? SPEED : RUN) * dt;
       if ((dir > 0 && x >= target) || (dir < 0 && x <= target)) {
         x = target;
         if (state === 'run') { face(1); setState('drink'); until = now + 3600; bubble.textContent = '咕嚕咕嚕～'; showBubble(3000); }
+        else if (state === 'dash') { bubble.classList.remove('on'); rest(now, 600 + random() * 600); }
         else rest(now, 800 + random() * 1200);
       }
     } else if (state === 'hop') {
       if (now >= until) rest(now, 600);
-    } else if (state === 'type' || state === 'drink' || state === 'doze') {
+    } else if (state === 'type' || state === 'drink' || state === 'doze' || state === 'wave' || state === 'peek') {
       if (now >= until) { bubble.classList.remove('on'); rest(now, 800 + random() * 800); }
     } else if (now >= until) pick(now);
     x = Math.min(Math.max(0, x), room());
@@ -132,6 +136,29 @@ export function createBuddy(lane, { random = Math.random } = {}) {
   }
   // 按下時不要取得焦點：焦點會讓瀏覽器把跑道捲動到「看得見」的位置，右端的小 Claude 會在按下瞬間被推開、點擊落空
   buddy.addEventListener('mousedown', (e) => e.preventDefault());
+  // 游標移過去：滑鼠才觸發（觸控、鍵盤不會），有冷卻；會打斷目前的動作，面向游標
+  let hoverOk = 0;
+  function react(kind, toward) {
+    const now = performance.now();
+    face(toward);
+    bubble.textContent = HOVER_LINES[kind];
+    if (kind === 'dodge') {
+      const t = Math.min(Math.max(0, x - toward * (50 + random() * 50)), room());
+      if (Math.abs(t - x) < 12) kind = 'startle';       // 已經貼牆沒地方躲，改成嚇一跳
+      else { target = t; face(t >= x ? 1 : -1); setState('dash'); showBubble(1400); return; }
+    }
+    if (kind === 'startle') { setState('hop'); until = now + 500; showBubble(1400); return; }
+    setState(kind);                                      // wave／peek
+    until = now + (kind === 'wave' ? 1400 : 1600);
+    showBubble(until - now);
+  }
+  buddy.addEventListener('pointerenter', (e) => {
+    const now = performance.now();
+    if (reduce || e.pointerType !== 'mouse' || now < hoverOk || state === 'hop') return;
+    hoverOk = now + HOVER_COOLDOWN;
+    const r = buddy.getBoundingClientRect();
+    react(HOVERS[Math.floor(random() * HOVERS.length)], e.clientX < r.left + r.width / 2 ? -1 : 1);
+  });
   buddy.addEventListener('click', () => {
     if (reduce) return;
     setState('hop');
@@ -141,8 +168,12 @@ export function createBuddy(lane, { random = Math.random } = {}) {
   });
   raf = requestAnimationFrame((t) => { last = t; tick(t); });
   return {
-    // 測試與預覽用：立刻進入指定動作（type／drink／doze）
-    force(act) { if (ACTS.includes(act) && !reduce) startAct(act, performance.now()); },
+    // 測試與預覽用：立刻進入指定動作（type／drink／doze，或游標反應 wave／startle／dodge／peek）
+    force(act) {
+      if (reduce) return;
+      if (ACTS.includes(act)) startAct(act, performance.now());
+      else if (HOVERS.includes(act)) react(act, 1);
+    },
     destroy() { cancelAnimationFrame(raf); clearTimeout(bt); lane.textContent = ''; },
   };
 }
