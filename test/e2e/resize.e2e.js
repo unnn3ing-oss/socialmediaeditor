@@ -61,8 +61,19 @@ test('工具內切換（轉換方式、輸出格式）不清空照片與尺寸',
   assert.equal(await frame.inputValue('#rsW'), '640');
   assert.equal(await frame.inputValue('#rsH'), '360');
   assert.equal(await frame.evaluate(() => window.Resize.state.photos.length), 2);
-  // 「全部清除」才會清空
-  await frame.click('#rsResetBtn'); await frame.click('#tbxCfYes');
+  // 「全部清除」才會清空：不再跳確認框，先清、出現「復原」；按復原照片與尺寸回來
+  await frame.click('#rsResetBtn');
+  assert.equal(await frame.locator('#tbxConfirm[open]').count(), 0);
+  assert.equal(await frame.evaluate(() => window.Resize.state.photos.length), 0);
+  await frame.waitForSelector('.tbx-toast.in');
+  await frame.click('.tbx-toast .t-act');
+  assert.equal(await frame.evaluate(() => window.Resize.state.photos.length), 2);
+  assert.equal(await frame.inputValue('#rsW'), '640');
+  assert.equal(await frame.inputValue('#rsH'), '360');
+  await frame.click('#rsResetBtn');
+  assert.equal(await frame.evaluate(() => window.Resize.state.photos.length), 0);
+  await frame.click('.tbx-toast .t-x');
+  await frame.waitForFunction(() => !document.querySelector('.tbx-toast'), null, { timeout: 2000 });
   assert.equal(await frame.evaluate(() => window.Resize.state.photos.length), 0);
 });
 

@@ -43,7 +43,7 @@ body { margin: 0; padding: 16px; background: var(--stage, #f6f7f8); color: var(-
   display: flex; flex-direction: column; align-items: stretch; gap: 6px;
   padding: 10px 8px; border-radius: var(--radius-card);
   background: var(--card-bg); border: 1px solid var(--line);
-  position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; scrollbar-width: none;
+  position: sticky; top: 20px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto; scrollbar-width: none;
 }
 .dz-tools::-webkit-scrollbar { display: none; }
 .dz .dz-tool {
@@ -73,7 +73,7 @@ body { margin: 0; padding: 16px; background: var(--stage, #f6f7f8); color: var(-
 
 .dz-stage {
   position: relative; overflow: hidden;
-  height: max(420px, calc(100vh - 300px));
+  height: max(420px, calc(100vh - 300px)); height: max(420px, calc(100dvh - 300px));
   border-radius: var(--radius-card); border: 1px solid var(--line);
   background:
     linear-gradient(45deg, rgba(21, 94, 239, 0.035) 25%, transparent 25%, transparent 75%, rgba(21, 94, 239, 0.035) 75%) 0 0 / 24px 24px,
@@ -157,7 +157,7 @@ body { margin: 0; padding: 16px; background: var(--stage, #f6f7f8); color: var(-
 .dz-panel {
   border-radius: var(--radius-card); padding: 16px 16px 18px;
   background: var(--card-bg); border: 1px solid var(--line);
-  position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; scrollbar-width: thin;
+  position: sticky; top: 20px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px); overflow-y: auto; scrollbar-width: thin;
 }
 .dz-sec { padding: 10px 2px 12px; border-bottom: 1px solid var(--border); }
 .dz-sec:last-child { border-bottom: none; }
@@ -289,7 +289,7 @@ body { margin: 0; padding: 16px; background: var(--stage, #f6f7f8); color: var(-
 }
 .dz-modal[hidden] { display: none; }
 .dz-modal-card {
-  width: 100%; max-width: 440px; max-height: calc(100vh - 40px);
+  width: 100%; max-width: 440px; max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px);
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--field-bg); border-radius: var(--radius-dialog); box-shadow: var(--shadow-menu);
 }
@@ -355,7 +355,7 @@ body { margin: 0; padding: 16px; background: var(--stage, #f6f7f8); color: var(-
   .dz-tool { flex: 0 0 auto; min-width: 56px; }
   .dz-tool-label { flex: 0 0 auto; margin: 0 2px 0 6px; padding-left: 8px; border-left: 1px solid var(--line); white-space: nowrap; }
   /* 屬性／圖層：底部抽屜（hidden 式切換，內容不重建）；畫布優先 */
-  .dz-panel { position: fixed; left: 0; right: 0; bottom: 56px; z-index: 60; max-height: min(58dvh, 520px); max-height: min(58vh, 520px); overflow-y: auto; overscroll-behavior: contain;
+  .dz-panel { position: fixed; left: 0; right: 0; bottom: 56px; z-index: 60; max-height: min(58vh, 520px); max-height: min(58dvh, 520px); overflow-y: auto; overscroll-behavior: contain;
     border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; box-shadow: var(--shadow-menu); padding: 8px 14px 18px; }
   .dz-panel:not(.is-open) { display: none; }
   .dz-panel > .dz-tabs { display: none; }
@@ -375,7 +375,7 @@ body { margin: 0; padding: 16px; background: var(--stage, #f6f7f8); color: var(-
   .dz-panel .dz-swatch input[type="color"] { height: 44px; }
   .dz-modal-body input[type="text"] { font-size: 16px; min-height: 44px; }
   .dz-ctl > input.dz-arc-num { flex-basis: 72px; width: 72px; }
-  .dz-stage { height: min(68vh, 440px); border-radius: var(--radius-card); }
+  .dz-stage { height: min(68vh, 440px); height: min(68dvh, 440px); border-radius: var(--radius-card); }
   .dz-viewbar { gap: 6px; }
   .dz-group button { padding: 8px 10px; }
   body { padding: 12px; }
@@ -395,7 +395,7 @@ body { margin: 0; padding: 16px; background: var(--stage, #f6f7f8); color: var(-
   .is-more-open > .dz-file-group { display: flex; }
   .dz-file-group button { justify-content: flex-start; text-align: left; color: var(--text); }
   .dz-modal { padding: 0; align-items: flex-end; }
-  .dz-modal-card { max-width: none; max-height: 92vh; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; }
+  .dz-modal-card { max-width: none; max-height: 92vh; max-height: 92dvh; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; }
   .dz-modal-body .dz-note { margin-left: 0; }
   .dz-modal-foot { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
   .dz-modal-foot button { flex: 1 1 0; }

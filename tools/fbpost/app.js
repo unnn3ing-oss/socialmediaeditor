@@ -10,6 +10,8 @@ import * as fx from '../../ui/fx.js';
 import { createManage } from './manage.js';
 import { initConnPill } from '../../ui/connpill.js';
 import { createSteps } from './steps.js';
+import { initMobileNew } from './mnew.js';
+import { initListBar } from './listbar.js';
 import { createDialog } from './dialog.js';
 import { createWide } from './wide.js';
 import { createDuty } from './duty.js';
@@ -41,6 +43,8 @@ rovingTabs($('tabs'), { panelPrefix: 'tab-' });   // ←→ 換分頁、面板�
 // 啟動：有公司憑證才問 /fb/pages；開放／關閉由後端決定（管理頁切換，關閉＝只有管理員密碼能用），403 就維持停用並顯示關閉原因
 // 骨架收掉：ok＝能用（顯示列表），否則顯示停用卡片
 initConnPill({ pill: $('connPill'), tip: $('connTip'), label: $('connLbl'), state: $('pagesState') });
+initListBar();     // 手機列表工具列（≤820px 才顯示，代理原本的篩選鈕）
+initMobileNew();   // 手機新增發文 ①：網址卡片、左右滑版型、圖片設定圖示鈕
 // 停用頁只顯示其中一張卡片
 const netDown = (e) => !e || !e.code || /^http_5/.test(e.code) || e.code === 'bad_response' || e.code === 'misconfigured';
 const offOnly = (id) => { for (const b of document.querySelectorAll('#offMain .off-box')) b.hidden = b.id !== id; };
@@ -195,7 +199,14 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
       try { await ensureCompose(); queue.resume(); } catch (e) { await queue.hold('載入新增發文失敗：' + errText(e)); }
     } else await queue.hold('尚未送出（重新開啟時選擇先不要）');
   });
-  const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { bgq.close(); placeLive(); if (steps) steps.reset(); live.refresh(); },
+  // 外掛側邊欄：新增發文標題列的空白放小 Claude。第一次開視窗才載入；視窗關著（跑道寬度 0）、分頁在背景時自己停住，不佔資源
+  let buddyStarted = false;
+  function startBuddy() {
+    if (buddyStarted || !document.documentElement.classList.contains('is-side') || !$('postBuddy')) return;
+    buddyStarted = true;
+    import('../../ui/buddy.js').then(({ createBuddy }) => { const b = createBuddy($('postBuddy')); b.attachTyping(document); }).catch(() => { buddyStarted = false; });
+  }
+  const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { startBuddy(); bgq.close(); placeLive(); if (steps) steps.reset(); live.refresh(); },
     onClose: () => { placeLive(); live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
   // 寬版：進入＝新增發文常駐中欄（載入時骨架）；離開（變窄、變側邊欄）＝收起來，內容保留
   wide.onChange((on) => { if (on) { dialog.useWideImageToolbar(); dialog.enterWide(); } else { dialog.leaveWide(); placeLive(); } });

@@ -38,7 +38,7 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     const box = document.querySelector('.link-box'), compose = document.querySelector('.compose');
     const hadFocus = document.activeElement === $('link');   // 搬動 DOM 會失焦，搬完補回
     if (document.documentElement.classList.contains('is-side')) { if (compose.parentElement.firstElementChild !== box) compose.parentElement.prepend(box); }
-    else if (mq.matches) { if (box.nextElementSibling !== compose) compose.before(box); }
+    else if (mq.matches) { if (box.parentElement !== $('tab-new')) $('tab-new').append(box); }   // 手機：網址是底部輸入卡片（mnew.js），放在有捲動漸層遮罩的 .post-body 外面才不會被漸層蓋住
     else if (box.parentElement !== compose.querySelector('.right')) compose.querySelector('.right').prepend(box);
     if (hadFocus && document.activeElement !== $('link')) $('link').focus();
   };

@@ -428,34 +428,9 @@ async function pngBlobWithDpi(targetCanvas, dpi) {
   return new Blob([blob.slice(0, ihdrEnd), physChunk, blob.slice(ihdrEnd)], { type: 'image/png' });
 }
 
-// ---- 提醒（底部滑出 toast）：只用在「需要使用者處理」的情況 ----
-const toastHost = document.getElementById('toastHost');
-let toastTimer = null;
-function showToast(message) {
-  if (!toastHost) return;
-  toastHost.textContent = '';
-  const box = document.createElement('div');
-  box.className = 'toast';
-  const text = document.createElement('span');
-  text.className = 'toast-text';
-  text.textContent = message;
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'toast-close';
-  close.setAttribute('aria-label', '關閉提醒');
-  close.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
-  close.addEventListener('click', hideToast);
-  box.appendChild(text);
-  box.appendChild(close);
-  toastHost.appendChild(box);
-  requestAnimationFrame(() => box.classList.add('show'));
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, 4000);
-}
-function hideToast() {
-  clearTimeout(toastTimer);
-  if (toastHost) toastHost.textContent = '';
-}
+// ---- 提醒：改用全站共用 ui/toast.js（tool.js 載入，window.tbxToast）；警告 5 秒消失，錯誤不自動消失、可關閉 ----
+const { toast: sharedToast, toastUndo } = window.tbxToast;
+function showToast(message, type = 'warn') { sharedToast(message, { type }); }
 
 // ---- 批次（每張圖一組；網頁版固定用批次）----
 const batchItemsList = document.getElementById('batchItemsList');
@@ -1163,7 +1138,7 @@ dlBtn.addEventListener('click', async () => {
     if (fx) fx.ok(dlBtn, '已下載', back, syncDlButtons);
   } catch (e) {
     if (fx) fx.fail(dlBtn, back);
-    showToast('下載失敗，請再按一次「下載這張」');
+    showToast('下載失敗，請再按一次「下載這張」', 'error');
   }
 });
 
@@ -1199,13 +1174,16 @@ batchDownloadAllBtn.addEventListener('click', async () => {
     if (fx) fx.ok(btn, '已下載', back, syncDlButtons);
   } catch (e) {
     if (fx) fx.fail(btn, back);
-    showToast('下載失敗，請再按一次「全部下載」');
+    showToast('下載失敗，請再按一次「全部下載」', 'error');
   }
 });
 
-batchResetBtn.addEventListener('click', async () => {
-  if (!(await askConfirm())) return;
-  batchItems.forEach(it => clearTimeout(it.thumbTimer));
+// 全部清除：先清、再給 6 秒「復原」（取代確認框）。清除後又編輯了新的那一組（有標題或背景）就不能復原，不蓋掉新內容
+let batchResetUndo = null;
+batchResetBtn.addEventListener('click', () => {
+  if (batchResetUndo) batchResetUndo.commitNow();
+  const prev = { items: batchItems, expanded: expandedBatchItemId, last: lastActiveItemId };
+  prev.items.forEach(it => clearTimeout(it.thumbTimer));
   batchItems = [];
   expandedBatchItemId = null;
   batchCtx.clearRect(0, 0, SIZE, SIZE);
@@ -1213,6 +1191,17 @@ batchResetBtn.addEventListener('click', async () => {
   batchPreviewTitleInput.value = '';
   batchPreviewTitleInput.hidden = true;
   addBatchItem();   // 清除後留一組空白，左側永遠有一組可以編輯
+  const n = prev.items.filter(it => it.title.trim() || hasBackground(it.bg)).length;
+  batchResetUndo = toastUndo(n ? `已清除 ${n} 組套圖` : '已重設', {
+    canRestore: () => !batchItems.some(it => it.title.trim() || hasBackground(it.bg)),
+    restore() {
+      batchItems = prev.items;
+      lastActiveItemId = prev.last;
+      expandBatchItem(batchItems.find(it => it.id === prev.expanded) || batchItems[0]);
+      batchItems.forEach(it => { if (!it.thumbCanvas && hasBackground(it.bg)) scheduleThumb(it); });
+    },
+    commit() { /* 套圖只有記憶體內的圖片物件，沒有要釋放的 objectURL */ },
+  });
 });
 
 // ---- 貼圖與馬賽克：預覽右下角的圓形按鈕，彈出小視窗（內容是 stickers.js 填的 #batchFxSlot，不重建）----

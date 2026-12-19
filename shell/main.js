@@ -5,6 +5,7 @@ import { renderSkeleton, renderShowcase } from './showcase.js';
 import { createToolbar } from './toolbar.js';
 import { createPanes } from './panes.js';
 import { initStatus } from './status.js';
+import { createBuddy } from '../ui/buddy.js';
 import { initCompany } from './company.js';
 import { initApiEnv } from './apienv.js';
 import { API_BASE } from './config.js';
@@ -70,7 +71,12 @@ const toolbar = createToolbar($('toolbar'), {
   onHome: () => { set(L.home(state)); $('stage').focus(); },
   statusEl: $('status'),
 });
-const panes = createPanes(workEl);
+// 頂欄小 Claude：使用者在外層或工具（iframe，同源）打字時會陪著打字／戴眼鏡看。只監聽 keydown（被動、節流 300ms），不影響工具操作
+const buddy = createBuddy($('buddy-lane'));
+buddy.attachTyping(document);
+const panes = createPanes(workEl, {
+  onFrame: (f) => f.addEventListener('load', () => { try { buddy.attachTyping(f.contentDocument); } catch { /* 跨來源就不陪了 */ } }),
+});
 
 // ---- 外部帶入（熱門新聞庫「直接產圖」）：只收熱門新聞庫 origin 的 postMessage，驗證見 shell/handoff.js ----
 let hnNonce = '';            // 目前有效的一次性碼（空＝不收）

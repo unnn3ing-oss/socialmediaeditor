@@ -695,7 +695,7 @@ test('沒照片時展開「T寶／馬賽克」：貼圖列不被停用頁的 .of
     const { page, frame, errors } = await openFb();
     await page.setViewportSize({ width: 360, height: 800 });
     if (side) await frame.evaluate(() => document.documentElement.classList.add('is-side'));
-    await frame.click('#fxBtn');
+    if (!side) await frame.click('#mMore'); else await frame.click('#fxBtn');   // 手機寬度：圖示鈕直接展開 T寶／馬賽克列
     const b = await frame.$eval('#fxBar', (e) => ({ off: e.classList.contains('off'), h: e.offsetHeight, d: getComputedStyle(e).display, hint: document.getElementById('fxHint').offsetWidth }));
     assert.equal(b.off, true, '沒照片＝灰掉狀態');
     assert.notEqual(b.d, 'flex');

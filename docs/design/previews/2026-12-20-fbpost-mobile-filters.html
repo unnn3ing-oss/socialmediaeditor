@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預覽｜排程發布手機版：篩選與顯示控制精簡（模擬資料）</title>
+<style>
+/* 預覽用：Token 抄自 ui/tokens.css（正式實作改引用該檔）。全部資料為虛構示範，尚未改任何正式程式。 */
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --stage: #f5f7fa; --fill: #eef2f6; --line: #dce2ea; --line-strong: #7d8da3;
+  --text: #182230; --muted: #526175; --accent: #155eef; --accent-strong: #004eeb; --accent-soft: #eaf1ff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04); --shadow-menu: 0 8px 24px rgba(16, 24, 40, .14), 0 2px 6px rgba(16, 24, 40, .06);
+  --radius-control: 12px; --radius-card: 18px; --radius-dialog: 20px;
+  --ok-bg: #ecfdf3; --ok-text: #067647; --warn-bg: #fffaeb; --warn-text: #93370d; --bad-bg: #fef3f2; --bad-text: #b42318; --danger: #d92d20;
+  --space-micro: 4px; --space-tight: 8px; --space-snug: 12px; --space-default: 16px; --space-comfortable: 24px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 15px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px;
+  --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(--text); background: var(--stage); }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; } h1 { font-size: var(--fs-2xl); } h2 { font-size: var(--fs-xl); } h3 { font-size: var(--fs-lg); }
+button { font: inherit; color: inherit; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.page { max-width: 1240px; margin: 0 auto; padding: 24px 16px 56px; display: grid; gap: 20px; }
+.lead { color: var(--muted); margin-top: 6px; }
+.note { background: var(--warn-bg); color: var(--warn-text); border-radius: 12px; padding: 10px 16px; font-size: var(--fs-sm); }
+.cols { display: grid; gap: 24px; grid-template-columns: 430px minmax(0, 1fr); align-items: start; }
+@media (max-width: 960px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.sw { display: inline-flex; padding: 3px; gap: 2px; background: var(--fill); border-radius: 12px; flex-wrap: wrap; }
+.sw button { height: 36px; padding-inline: 14px; border: 0; border-radius: 9px; background: transparent; font-size: 14px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.sw button[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.hint { color: var(--muted); font-size: var(--fs-sm); }
+
+/* ── 手機框 ── */
+.phone { position: relative; width: 390px; max-width: 100%; height: 780px; margin-inline: auto; overflow: hidden; background: var(--stage); border: 1px solid var(--line-strong); border-radius: 28px; box-shadow: var(--shadow-menu); }
+.scroll { height: 100%; overflow: auto; padding: 12px; }
+.ctx { display: flex; align-items: center; gap: 8px; padding: 4px 4px 12px; color: var(--muted); font-size: var(--fs-sm); }
+.ctx b { color: var(--text); font-size: var(--fs-lg); }
+.lcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.lcard > * { min-width: 0; }
+
+/* 已排程／已發佈：整排等分 */
+.tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; gap: 4px; background: var(--fill); border-radius: 14px; }
+.tabs button { height: 44px; border: 0; border-radius: 10px; background: transparent; font-size: var(--fs-md); font-weight: 500; color: var(--muted); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+
+/* 工具列（方案 A／C 共用） */
+.tb { display: flex; align-items: center; gap: 8px; }
+.sum { flex: 1; min-width: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); cursor: pointer; text-align: left; }
+.sum .st { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-base); }
+.sum .st b { font-weight: 700; }
+.sum.on { border-color: var(--accent); background: var(--accent-soft); }
+.sum .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.ib { flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); cursor: pointer; }
+.ib.spin svg { animation: spin .7s linear; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.vseg { flex: none; display: inline-flex; padding: 3px; gap: 2px; background: var(--fill); border-radius: var(--radius-control); }
+.vseg button { width: 44px; height: 38px; border: 0; border-radius: 9px; background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer; }
+.vseg button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* 方案 B：晶片列（可橫向滑動） */
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; flex: 1; min-width: 0; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; height: 44px; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: var(--fs-base); cursor: pointer; white-space: nowrap; }
+.chip small { color: var(--muted); font-size: var(--fs-xs); }
+.chip.on { border-color: var(--accent); background: var(--accent-soft); }
+
+/* 方案 C：就地展開 */
+.inl { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: #fbfcfe; }
+.sum .chev { transition: transform .15s; } .sum[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+/* 選項（抽屜與就地展開共用） */
+.grp { display: grid; gap: 8px; } .grp h4 { margin: 0; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
+.opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.opt { height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: var(--fs-base); cursor: pointer; }
+.opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.opts.two .opt { flex: 1; border-radius: var(--radius-control); }
+
+/* 底部抽屜 */
+.scrim { position: absolute; inset: 0; background: rgba(16, 24, 40, .45); z-index: 20; opacity: 0; transition: opacity .18s; }
+.scrim.in { opacity: 1; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--surface); border-radius: 20px 20px 0 0; padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 16px; transform: translateY(100%); transition: transform .22s ease; max-height: 86%; overflow: auto; }
+.sheet.in { transform: none; }
+.grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto; }
+.sh { display: flex; align-items: center; justify-content: space-between; }
+.sh h3 { font-size: var(--fs-lg); }
+.sf { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; position: sticky; bottom: 0; background: var(--surface); padding-top: 4px; }
+.btn { height: 48px; border-radius: var(--radius-control); border: 1px solid var(--line-strong); background: var(--surface); font-size: var(--fs-md); font-weight: 600; cursor: pointer; }
+.btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pick { display: grid; }
+.pick button { height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; border: 0; border-top: 1px solid var(--line); background: transparent; font-size: var(--fs-md); text-align: left; cursor: pointer; }
+.pick button:first-child { border-top: 0; }
+.pick button[aria-checked="true"] { color: var(--accent); font-weight: 700; }
+
+/* 列表（沿用現況版面，示意） */
+.meta-line { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--fs-sm); }
+ul.list { list-style: none; margin: 0; padding: 0; display: grid; }
+ul.list > li { display: grid; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+ul.list > li:first-child { border-top: 0; }
+.row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; }
+.th { aspect-ratio: 1; border-radius: 10px; }
+.ttl { font-size: var(--fs-md); font-weight: 600; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sub { color: var(--muted); font-size: var(--fs-sm); }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.acts button { height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); font-size: var(--fs-sm); cursor: pointer; }
+.acts button.del { color: var(--danger); }
+ul.list.cards { grid-template-columns: 1fr 1fr; gap: 10px; }
+ul.list.cards > li { border: 1px solid var(--line); border-radius: 14px; padding: 8px; align-content: start; }
+ul.list.cards .row { grid-template-columns: 1fr; gap: 8px; }
+ul.list.cards .th { aspect-ratio: 16 / 9; }
+.empty { padding: 28px 8px; text-align: center; color: var(--muted); font-size: var(--fs-base); }
+
+/* 右側說明 */
+table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-top: 1px solid var(--line); }
+thead th { background: var(--fill); border-top: 0; }
+code { font: 12px ui-monospace, Menlo, monospace; background: var(--fill); padding: 1px 5px; border-radius: 5px; }
+.tag { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; }
+.tag.rec { background: var(--ok-bg); color: var(--ok-text); } .tag.alt { background: var(--fill); color: var(--muted); }
+ul.pl { margin: 0; padding-left: 1.2em; display: grid; gap: 5px; font-size: var(--fs-sm); color: var(--muted); }
+ol.dec { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: var(--fs-base); }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: var(--fs-sm); }
+.cmp div { background: var(--fill); border-radius: 12px; padding: 10px 12px; } .cmp b { display: block; font-size: var(--fs-xl); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>排程發布手機版：精簡篩選與顯示控制</h1>
+    <p class="lead">把「粉專、類型、排序、刷新、列表／卡片」從 3 排共 5 個控制項，收成 1 排；功能一個都不少。左邊可直接操作，切換方案比較。</p>
+  </header>
+  <p class="note">這是模擬預覽：資料全是虛構示範，只示範介面與操作，尚未改任何正式程式。範圍只有手機版（≤820px）的文章列表控制區；桌面版維持現狀，上方標題區與列表項目的按鈕列這次不動。</p>
+
+  <div class="cols">
+    <section class="card" aria-labelledby="demoH">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap">
+        <h2 id="demoH">操作示範</h2>
+        <div class="sw" role="group" aria-label="方案" id="variantSw">
+          <button type="button" data-v="A" aria-pressed="true">A 摘要列＋抽屜</button>
+          <button type="button" data-v="B" aria-pressed="false">B 晶片列</button>
+          <button type="button" data-v="C" aria-pressed="false">C 就地展開</button>
+        </div>
+      </div>
+      <div class="phone" id="phone">
+        <div class="scroll" id="scroll">
+          <div class="ctx"><b>排程發布</b><span>（上方標題區省略）</span></div>
+          <div class="lcard" id="lcard"></div>
+        </div>
+      </div>
+      <p class="hint">試試看：切換「已排程／已發佈」（已發佈沒有排序）、改篩選、換列表／卡片、按刷新。</p>
+    </section>
+
+    <div style="display: grid; gap: 20px">
+      <section class="card">
+        <h2>空間與操作的差別</h2>
+        <div class="cmp"><div><b id="mNow">約 160pt</b>現況：控制區高度（3 排、5 個控制項；由你的截圖估算）</div><div><b id="mNew">—</b>新版：控制區高度（量測目前方案）</div></div>
+        <p class="hint">同一屏能多露出約一則文章。已發佈分頁現況是 4 個控制項，新版一樣是 1 排。</p>
+      </section>
+
+      <section class="card">
+        <h2>三個方案比較</h2>
+        <table>
+          <thead><tr><th>方案</th><th>做法</th><th>優缺點</th></tr></thead>
+          <tr><td><b>A</b> <span class="tag rec">建議</span></td><td>1 排：<b>摘要按鈕</b>（顯示目前的「粉專・類型・排序」）＋刷新圖示＋列表／卡片圖示。點摘要，從下方滑出抽屜，一次設定粉專、類型、排序，按「套用」。</td><td>最省空間；現況一眼看得到；是購物、訂餐、信箱等 App 常見的「篩選與排序」做法。缺點：改一項要多點一次（開抽屜）。</td></tr>
+          <tr><td><b>B</b> <span class="tag alt">備選</span></td><td>1 排可橫向滑動的<b>晶片</b>：粉專 ▾、類型 ▾、排序 ▾，各自點開小抽屜，選了就套用；右側固定刷新與列表／卡片。</td><td>改單一項最快、也看得到每項的值；缺點：晶片多，窄螢幕要橫向滑才看得到排序，等於把現況壓扁而已。</td></tr>
+          <tr><td><b>C</b> <span class="tag alt">備選</span></td><td>1 排摘要＋刷新＋顯示切換；點摘要在<b>原地展開</b>設定區（不跳抽屜），選了就套用。</td><td>沒有遮罩、不離開畫面；缺點：展開會把文章往下推，要記得收合。</td></tr>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2>需要你確認的 4 件事</h2>
+        <ol class="dec">
+          <li><b>方案：</b>A（建議）、B、或 C。</li>
+          <li><b>刷新：</b>保留刷新圖示（建議）；之後也能加「下拉刷新」。</li>
+          <li><b>列表／卡片：</b>用兩個並排圖示（建議，看得出目前是哪個）；或單一圖示點一下切換（更省，但不直觀）。</li>
+          <li><b>外掛側邊欄：</b>窄寬度（側欄）要不要一起套用？預設只改手機瀏覽器（≤820px）。</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <h2>實作方式與限制</h2>
+        <ul class="pl">
+          <li>現有的 <code>#schedPage</code>、<code>#schedKind</code>、<code>#schedSort</code>、<code>#pubPage</code>、<code>#pubKind</code> 這些下拉保留在畫面外當「資料來源」，抽屜只是代理它們並送出 <code>change</code>；讀取邏輯不用動。</li>
+          <li>桌面版不變；只在 ≤820px 顯示新工具列、隱藏舊的一排控制項。</li>
+          <li>已排程與已發佈各自記住自己的篩選（和現況一樣）；「已發佈」沒有排序，抽屜裡不顯示。</li>
+          <li>抽屜：<code>role="dialog"</code>、Esc 與點背景關閉（不套用）、焦點回到摘要按鈕、按鈕 44px、減少動態時不滑動。</li>
+          <li>這份預覽沒在外掛側邊欄、橫向手機實測；實作後再用 Playwright 驗 390 與 320 寬。</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const IC = {
+    filter: '<svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+    chev: '<svg class="i chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
+    refresh: '<svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>',
+    list: '<svg class="i" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h0M4 12h0M4 18h0"/></svg>',
+    grid: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
+    close: '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    check: '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  };
+  const PAGES = ['新聞', '國際＋', '娛樂', '生活', '健康'];
+  const KINDS = { all: '全部', text: '文字', photo: '相片', video: '影片', reel: 'Reels' };
+  const SORTS = { near: '時間最近', far: '時間最遠' };
+  const DEF = { sched: { page: '新聞', kind: 'all', sort: 'near' }, pub: { page: '新聞', kind: 'all' } };
+  const T = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
+  const SAMPLE = [
+    ['示範：颱風外圍環流 北部轉雨、各地低溫', 'photo', '新聞'], ['示範：交通部公布春節疏運方案', 'video', '新聞'], ['示範：便利商店新品試吃心得', 'photo', '生活'],
+    ['示範：國際油價連三漲 專家說明走勢', 'text', '國際＋'], ['示範：演唱會場地交通攻略整理', 'reel', '娛樂'], ['示範：冬季保養 3 個重點', 'photo', '健康'],
+    ['示範：捷運末班車延長時段公告', 'text', '新聞'], ['示範：新片首映會星光大道', 'video', '娛樂'], ['示範：跨年活動交管一覽', 'reel', '新聞'], ['示範：年終獎金發放日程', 'photo', '生活'],
+  ];
+  const mk = (base) => SAMPLE.map((s, i) => ({ id: i, title: s[0], kind: s[1], page: s[2], t: T(base + Math.floor(i / 3), 3 + (i * 7) % 20, (i * 13) % 60), hue: (i * 47) % 360 }));
+  const DATA = { sched: mk(20), pub: mk(10) };
+  const S = { v: 'A', tab: 'sched', view: { sched: 'list', pub: 'list' }, f: { sched: { ...DEF.sched }, pub: { ...DEF.pub } }, open: false, updated: '15:35' };
+  let sheet = null;      // { type:'filter'|'pick', draft, key, trigger }
+  const root = $('#lcard'), phone = $('#phone');
+
+  const fmt = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const cur = () => S.f[S.tab];
+  const changed = (f = cur(), tab = S.tab) => (f.page !== DEF[tab].page) + (f.kind !== 'all') + (tab === 'sched' && f.sort !== 'near');
+  const summary = (f = cur()) => `<b>${f.page}</b>・${KINDS[f.kind]}${S.tab === 'sched' ? '・' + SORTS[f.sort] : ''}`;
+  const items = () => { const f = cur(); let a = DATA[S.tab].filter((x) => x.page === f.page && (f.kind === 'all' || x.kind === f.kind)); a = a.sort((x, y) => (S.tab === 'sched' && f.sort === 'far' ? y.t - x.t : x.t - y.t)); return a; };
+
+  function optsHtml(group, value, two) {
+    const src = group === 'page' ? Object.fromEntries(PAGES.map((p) => [p, p])) : group === 'kind' ? KINDS : SORTS;
+    return `<div class="opts${two ? ' two' : ''}" role="radiogroup" aria-label="${{ page: '粉專', kind: '貼文類型', sort: '排序方式' }[group]}">` +
+      Object.entries(src).map(([k, l]) => `<button type="button" class="opt" role="radio" aria-checked="${k === value}" data-g="${group}" data-k="${k}">${l}</button>`).join('') + '</div>';
+  }
+  const groupsHtml = (f) => `<div class="grp"><h4>粉專</h4>${optsHtml('page', f.page)}</div><div class="grp"><h4>類型</h4>${optsHtml('kind', f.kind)}</div>` + (S.tab === 'sched' ? `<div class="grp"><h4>排序</h4>${optsHtml('sort', f.sort, true)}</div>` : '');
+
+  function viewSeg() {
+    const v = S.view[S.tab];
+    return `<div class="vseg" role="group" aria-label="顯示方式"><button type="button" data-view="list" aria-label="列表顯示" title="列表顯示" aria-pressed="${v === 'list'}">${IC.list}</button><button type="button" data-view="card" aria-label="卡片顯示" title="卡片顯示" aria-pressed="${v === 'card'}">${IC.grid}</button></div>`;
+  }
+  const refreshBtn = `<button type="button" class="ib" id="rf" aria-label="刷新貼文" title="刷新貼文">${IC.refresh}</button>`;
+
+  function toolbar() {
+    const f = cur(), n = changed();
+    if (S.v === 'B') {
+      const chips = [['page', '粉專', f.page], ['kind', '類型', KINDS[f.kind]]].concat(S.tab === 'sched' ? [['sort', '排序', SORTS[f.sort]]] : []);
+      return `<div class="tb"><div class="chips" role="group" aria-label="篩選">${chips.map(([g, l, v]) => `<button type="button" class="chip${(g === 'page' ? f.page !== DEF[S.tab].page : g === 'kind' ? f.kind !== 'all' : f.sort !== 'near') ? ' on' : ''}" data-pick="${g}" aria-haspopup="dialog"><small>${l}</small> ${v} ${IC.chev}</button>`).join('')}</div>${refreshBtn}${viewSeg()}</div>`;
+    }
+    const sum = `<button type="button" class="sum${n ? ' on' : ''}" id="sum" aria-haspopup="dialog" aria-expanded="${S.v === 'C' ? S.open : 'false'}" aria-label="篩選與排序，目前：${f.page}、${KINDS[f.kind]}${S.tab === 'sched' ? '、' + SORTS[f.sort] : ''}">${IC.filter}<span class="st">${summary(f)}</span>${n ? `<span class="badge" aria-hidden="true">${n}</span>` : ''}${IC.chev}</button>`;
+    return `<div class="tb">${sum}${refreshBtn}${viewSeg()}</div>` + (S.v === 'C' && S.open ? `<div class="inl" id="inl">${groupsHtml(f)}</div>` : '');
+  }
+
+  function listHtml() {
+    const a = items();
+    if (!a.length) return `<div class="empty">這個條件下沒有貼文<br><button type="button" class="opt" id="clr" style="margin-top:12px">清除篩選</button></div>`;
+    const acts = S.tab === 'sched' ? ['開啟 ↗', '編輯', '再發一次', '改時間', '🗑'] : ['開啟 ↗', '再發一次', '🗑'];
+    return `<ul class="list${S.view[S.tab] === 'card' ? ' cards' : ''}">` + a.map((x) => `<li><div class="row"><div class="th" style="background:linear-gradient(135deg,hsl(${x.hue} 60% 78%),hsl(${x.hue + 30} 55% 62%))"></div><div><div class="ttl">${x.title}</div><div class="sub">${KINDS[x.kind]}・${x.page}・${fmt(x.t)}</div></div></div><div class="acts">${acts.map((l) => `<button type="button"${l === '🗑' ? ' class="del"' : ''} aria-label="${l === '🗑' ? '刪除' : l}">${l}</button>`).join('')}</div></li>`).join('') + '</ul>';
+  }
+
+  function render() {
+    root.innerHTML = `<div class="tabs" role="tablist" aria-label="分頁"><button type="button" role="tab" data-tab="sched" aria-selected="${S.tab === 'sched'}">已排程</button><button type="button" role="tab" data-tab="pub" aria-selected="${S.tab === 'pub'}">已發佈</button></div>
+      <div id="tbWrap">${toolbar()}</div>
+      <div class="meta-line"><span>共 ${items().length} 則</span><span>已更新 ${S.updated}</span></div>${listHtml()}`;
+    $('#mNew').textContent = '約 ' + Math.round($('.tabs').offsetHeight + 12 + $('#tbWrap').offsetHeight) + 'pt';
+  }
+
+  /* ── 抽屜 ── */
+  function openSheet(type, key) {
+    closeSheet(true);
+    const trigger = document.activeElement;
+    const scrim = document.createElement('div'); scrim.className = 'scrim'; scrim.id = 'scrim';
+    const el = document.createElement('div'); el.className = 'sheet'; el.id = 'sheet'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    sheet = { type, key, trigger, draft: { ...cur() } };
+    paintSheet(el);
+    phone.append(scrim, el);
+    requestAnimationFrame(() => { scrim.classList.add('in'); el.classList.add('in'); const f = el.querySelector('[aria-checked="true"]') || el.querySelector('button'); f && f.focus(); });
+    scrim.addEventListener('click', () => closeSheet());
+  }
+  function paintSheet(el) {
+    const d = sheet.draft;
+    if (sheet.type === 'pick') {
+      const g = sheet.key, src = g === 'page' ? Object.fromEntries(PAGES.map((p) => [p, p])) : g === 'kind' ? KINDS : SORTS, title = { page: '粉專', kind: '貼文類型', sort: '排序方式' }[g];
+      el.setAttribute('aria-label', title);
+      el.innerHTML = `<div class="grab"></div><div class="sh"><h3>${title}</h3><button type="button" class="ib" data-close aria-label="關閉" style="border:0">${IC.close}</button></div><div class="pick" role="radiogroup">${Object.entries(src).map(([k, l]) => `<button type="button" role="radio" aria-checked="${cur()[g] === k}" data-g="${g}" data-k="${k}" data-now>${l}${cur()[g] === k ? IC.check : ''}</button>`).join('')}</div>`;
+    } else {
+      el.setAttribute('aria-label', '篩選與排序');
+      el.innerHTML = `<div class="grab"></div><div class="sh"><h3>篩選與排序</h3><button type="button" class="ib" data-close aria-label="關閉" style="border:0">${IC.close}</button></div>${groupsHtml(d)}<div class="sf"><button type="button" class="btn" id="rs">重設</button><button type="button" class="btn pri" id="ap">套用</button></div>`;
+    }
+  }
+  function closeSheet(instant) {
+    const el = $('#sheet'), sc = $('#scrim'); if (!el) return;
+    const t = sheet && sheet.trigger; sheet = null;
+    const done = () => { el.remove(); sc && sc.remove(); };
+    if (instant) done(); else { el.classList.remove('in'); sc && sc.classList.remove('in'); setTimeout(done, 200); }
+    if (t && t.isConnected) t.focus();
+  }
+  const apply = (f) => { S.f[S.tab] = { ...S.f[S.tab], ...f }; render(); };
+
+  /* ── 事件 ── */
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.tab) { S.tab = b.dataset.tab; S.open = false; closeSheet(true); render(); return; }
+    if (b.dataset.view) { S.view[S.tab] = b.dataset.view; render(); return; }
+    if (b.id === 'rf') { b.classList.add('spin'); const d = new Date(); S.updated = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; setTimeout(render, 700); return; }
+    if (b.id === 'sum') { if (S.v === 'C') { S.open = !S.open; render(); $('#sum').focus(); } else openSheet('filter'); return; }
+    if (b.dataset.pick) { openSheet('pick', b.dataset.pick); return; }
+    if (b.id === 'clr') { S.f[S.tab] = { ...DEF[S.tab] }; render(); return; }
+    if (b.dataset.g && S.v === 'C') { apply({ [b.dataset.g]: b.dataset.k }); S.open = true; render(); }
+  });
+  phone.addEventListener('click', (e) => {
+    const b = e.target.closest('#sheet button'); if (!b) return;
+    if (b.hasAttribute('data-close')) { closeSheet(); return; }
+    if (b.id === 'ap') { const d = sheet.draft; closeSheet(); apply(d); return; }
+    if (b.id === 'rs') { sheet.draft = { ...DEF[S.tab] }; paintSheet($('#sheet')); return; }
+    if (b.dataset.g && sheet.type === 'pick') { const g = b.dataset.g, k = b.dataset.k; closeSheet(); apply({ [g]: k }); return; }
+    if (b.dataset.g) { sheet.draft[b.dataset.g] = b.dataset.k; paintSheet($('#sheet')); const n = $(`#sheet [data-g="${b.dataset.g}"][data-k="${b.dataset.k}"]`); n && n.focus(); }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet) closeSheet(); });
+  $('#variantSw').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.v = b.dataset.v; S.open = false; closeSheet(true);
+    document.querySelectorAll('#variantSw button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    render();
+  });
+  window.__demo = { S, render, openSheet, apply };
+  render();
+})();
+</script>
+</body>
+</html>

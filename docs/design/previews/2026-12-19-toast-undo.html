@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預覽｜共用 toast 與「復原」（模擬資料）</title>
+<style>
+/* 預覽用：Token 抄自 ui/tokens.css（正式實作改引用該檔）。全部資料為模擬，尚未改任何正式程式。
+   新增的 Token（--toast-*、--z-toast）是這次提案，確認後才進 tokens.css。 */
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --stage: #f5f7fa; --fill: #eef2f6; --line: #dce2ea; --line-strong: #7d8da3;
+  --text: #182230; --muted: #526175; --accent: #155eef; --accent-strong: #004eeb; --accent-soft: #eaf1ff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  --shadow-menu: 0 8px 24px rgba(16, 24, 40, .14), 0 2px 6px rgba(16, 24, 40, .06);
+  --radius-control: 12px; --radius-card: 18px; --radius-dialog: 20px;
+  --ok-bg: #ecfdf3; --ok-text: #067647; --warn-bg: #fffaeb; --warn-text: #93370d; --bad-bg: #fef3f2; --bad-text: #b42318;
+  --danger: #d92d20; --danger-strong: #b42318;
+  --space-micro: 4px; --space-tight: 8px; --space-snug: 12px; --space-default: 16px; --space-comfortable: 24px; --space-section: 32px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 15px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px;
+  --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* ── 提案新增 ── */
+  --toast-bg: #182230;        /* 等同 --text；取代現有 #1f2328／#101828 兩種寫死色 */
+  --toast-text: #ffffff;
+  --toast-action: #84adff;    /* 深底上資訊圖示的顏色（動作鈕改為白底按鈕，不用這個色） */
+  --toast-ok: #47cd89; --toast-warn: #fdb022; --toast-bad: #f97066;
+  --z-toast: 200;
+  --toast-bottom: 24px;       /* 各工具有底部操作列時，自己覆寫成「操作列高度＋16px」 */
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(--text); background: var(--stage); }
+[hidden] { display: none !important; }
+h1, h2, h3 { margin: 0; line-height: 1.3; }
+h1 { font-size: var(--fs-2xl); } h2 { font-size: var(--fs-xl); } h3 { font-size: var(--fs-lg); }
+p { margin: 0; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; min-width: 44px; padding-inline: var(--space-default);
+  font: 500 15px/1 var(--font); border-radius: var(--radius-control); border: 1px solid var(--line-strong); cursor: pointer; background: var(--surface); color: var(--text); }
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
+.btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-danger:hover { background: var(--danger-strong); border-color: var(--danger-strong); color: #fff; }
+.btn-sm { height: 36px; padding-inline: 14px; font-size: 14px; }
+.btn:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.page { max-width: 1240px; margin: 0 auto; padding: var(--space-comfortable) var(--space-default) 48px; display: grid; gap: var(--space-comfortable); }
+.note { background: var(--warn-bg); color: var(--warn-text); border-radius: var(--radius-control); padding: 10px var(--space-default); font-size: var(--fs-sm); }
+.lead { color: var(--muted); margin-top: 6px; }
+.cols { display: grid; gap: var(--space-comfortable); grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+@media (max-width: 960px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-default); box-shadow: var(--shadow); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-snug); min-width: 0; }
+.card h3 small { font-weight: 400; color: var(--muted); font-size: var(--fs-sm); margin-left: 6px; }
+.hint { color: var(--muted); font-size: var(--fs-sm); }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-tight); align-items: center; }
+.seg { display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 2px; background: var(--fill); border-radius: var(--radius-control); }
+.seg button { height: 36px; padding-inline: 14px; border: 0; border-radius: 9px; background: transparent; font: 500 14px/1 var(--font); color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.tune { display: flex; flex-wrap: wrap; gap: var(--space-snug) var(--space-comfortable); align-items: center; font-size: var(--fs-sm); }
+.tune label { display: inline-flex; align-items: center; gap: 6px; }
+.tune select { height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; font: inherit; background: var(--surface); }
+
+/* ── 示範舞台（模擬一個工具頁，toast 疊在舞台底部） ── */
+.device { position: relative; height: 720px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--stage); margin-inline: auto; transition: width .2s; }
+.device.is-mobile { width: 390px; max-width: 100%; --toast-bottom: 88px; }
+.scroll { height: 100%; overflow: auto; padding: var(--space-default); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-snug); align-content: start; }
+.device.is-mobile .scroll { padding-bottom: 96px; }
+.stage-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); padding: var(--space-snug) var(--space-default); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-tight); min-width: 0; }
+.stage-card h4 { margin: 0; font-size: var(--fs-md); }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-tight); min-height: 64px; }
+.device.is-mobile .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tile { aspect-ratio: 4 / 3; border-radius: 8px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: var(--fs-lg); text-shadow: 0 1px 2px rgba(0,0,0,.3); }
+.empty { grid-column: 1 / -1; display: grid; place-items: center; color: var(--muted); font-size: var(--fs-sm); border: 1px dashed var(--line-strong); border-radius: 8px; min-height: 64px; }
+.state { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 10px; border-radius: 8px; background: var(--fill); color: var(--muted); }
+.state[data-s="pending"] { background: var(--warn-bg); color: var(--warn-text); }
+.state[data-s="done"] { background: var(--bad-bg); color: var(--bad-text); }
+.state[data-s="ok"] { background: var(--ok-bg); color: var(--ok-text); }
+.vrow { display: flex; align-items: center; gap: var(--space-snug); padding: 6px 0; border-top: 1px solid var(--line); }
+.vrow:first-of-type { border-top: 0; }
+.vrow .nm { flex: 1; min-width: 0; font-size: var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vrow .sz { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fake-dock { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: var(--surface); border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-default); font-size: var(--fs-sm); color: var(--muted); z-index: 40; }
+
+/* ── 提案：共用 toast（正式實作放 ui/toast.css） ── */
+.toast-host { position: absolute; left: 0; right: 0; bottom: var(--toast-bottom); z-index: var(--z-toast); display: flex; flex-direction: column; align-items: center; gap: var(--space-tight); padding: 0 var(--space-default); pointer-events: none; }
+.toast-host.pos-right { align-items: flex-end; }
+.toast { pointer-events: auto; position: relative; overflow: hidden; display: flex; align-items: center; gap: var(--space-snug); min-height: 48px; max-width: min(560px, 100%);
+  padding: 6px 6px 6px var(--space-default); background: var(--toast-bg); color: var(--toast-text); border-radius: var(--radius-control); box-shadow: var(--shadow-menu);
+  font-size: var(--fs-base); line-height: 1.5; opacity: 0; transform: translateY(8px); transition: opacity .18s, transform .18s; }
+.toast.in { opacity: 1; transform: none; }
+.toast.out { opacity: 0; transform: translateY(4px); }
+.t-ico { flex: none; display: inline-flex; width: 20px; height: 20px; }
+.t-ico svg { width: 20px; height: 20px; }
+.t-success .t-ico { color: var(--toast-ok); } .t-info .t-ico { color: var(--toast-action); } .t-warn .t-ico { color: var(--toast-warn); } .t-error .t-ico { color: var(--toast-bad); }
+.t-text { flex: 1; min-width: 0; padding-block: 6px; }
+.t-acts { display: inline-flex; gap: 8px; flex: none; }
+.t-act { height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: #ffffff; color: var(--toast-bg); font: 600 14px/1 var(--font); cursor: pointer; }  /* 動作鈕一律白底 */
+.t-act:hover { background: #eef2f6; }
+.t-act:active { background: #dce2ea; }
+.t-act:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.t-x { position: relative; flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: .8; }
+.t-x:hover { background: rgba(255, 255, 255, .12); opacity: 1; }
+.t-x::after { content: ''; position: absolute; inset: -4px; }
+.t-x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; fill: none; }
+.t-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: rgba(255, 255, 255, .4); transform-origin: left; animation: tbar linear forwards; }
+@keyframes tbar { to { transform: scaleX(0); } }
+.toast.paused .t-bar { animation-play-state: paused; }
+.is-mobile .t-act { height: 44px; padding: 0 14px; }
+.is-mobile .t-x { width: 44px; height: 44px; }
+.is-mobile .toast { padding-block: 4px; }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; transform: none; } .t-bar { animation: none; display: none; } }
+
+dialog { border: 0; border-radius: var(--radius-dialog); padding: var(--space-comfortable); width: min(440px, calc(100vw - 32px)); box-shadow: var(--shadow-menu); color: var(--text); }
+dialog::backdrop { background: rgba(16, 24, 40, .45); }
+dialog h3 { margin-bottom: var(--space-tight); } dialog p { color: var(--muted); font-size: var(--fs-base); }
+dialog .row { justify-content: flex-end; margin-top: var(--space-default); }
+
+/* ── 右側說明 ── */
+table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-top: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; width: 6.5em; }
+thead th { border-top: 0; background: var(--fill); width: auto; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--fill); padding: 1px 5px; border-radius: 5px; }
+.tag { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; }
+.tag.go { background: var(--ok-bg); color: var(--ok-text); } .tag.keep { background: var(--bad-bg); color: var(--bad-text); } .tag.tbd { background: var(--warn-bg); color: var(--warn-text); }
+ol.dec { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: var(--fs-base); }
+ul.plain { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>共用 toast 與「復原」預覽</h1>
+    <p class="lead">把全站 6 套各寫一份的提醒，收成一套；本地可還原的清除，從「先問再做」改成「先做、可復原」。</p>
+  </header>
+  <p class="note">這是模擬預覽：資料全部虛構，只示範操作與版面，尚未改任何正式程式。左邊可以直接操作；確認後才會動手實作。</p>
+
+  <div class="cols">
+    <!-- 左：可操作舞台 -->
+    <section class="card" aria-labelledby="demoH">
+      <div class="row" style="justify-content: space-between">
+        <h2 id="demoH">操作示範</h2>
+        <div class="seg" role="group" aria-label="裝置寬度">
+          <button type="button" id="devDesk" aria-pressed="true">桌面</button>
+          <button type="button" id="devMob" aria-pressed="false">手機 390</button>
+        </div>
+      </div>
+      <div class="tune" aria-label="可以調的參數">
+        <label>復原時間
+          <select id="optUndo"><option value="6000" selected>6 秒（建議）</option><option value="8000">8 秒</option><option value="10000">10 秒</option></select>
+        </label>
+        <label>錯誤提醒
+          <select id="optErr"><option value="sticky" selected>不自動消失（建議）</option><option value="10000">10 秒後消失</option></select>
+        </label>
+        <label>位置
+          <select id="optPos"><option value="center" selected>底部置中（建議）</option><option value="right">右下</option></select>
+        </label>
+        <label><input type="checkbox" id="optZ" checked> Ctrl／⌘＋Z 可復原</label>
+      </div>
+
+      <div class="device" id="device">
+        <div class="scroll">
+          <div class="stage-card">
+            <h4>① 拼圖照片 <small class="hint">本地可還原（例：拼圖「全部清除」）</small></h4>
+            <div class="row">
+              <div class="seg" role="group" aria-label="清除方式">
+                <button type="button" id="modeUndo" aria-pressed="true">新：先清除，可復原</button>
+                <button type="button" id="modeAsk" aria-pressed="false">現況：先跳確認框</button>
+              </div>
+            </div>
+            <div class="tiles" id="tiles" aria-live="polite"></div>
+            <div class="row">
+              <button type="button" class="btn btn-secondary" id="clearPhotos">全部清除</button>
+              <button type="button" class="btn btn-secondary" id="resetPhotos">補回 6 張示範照片</button>
+            </div>
+            <p class="state" id="stateA" data-s="idle">狀態：6 張照片在畫面上</p>
+          </div>
+
+          <div class="stage-card">
+            <h4>② 影片列表單支移除 <small class="hint">本地可還原</small></h4>
+            <div id="vlist"></div>
+            <div class="row"><button type="button" class="btn btn-secondary btn-sm" id="resetVideos">補回示範影片</button></div>
+          </div>
+
+          <div class="stage-card">
+            <h4>③ 提醒類型 <small class="hint">成功／資訊／警告／錯誤</small></h4>
+            <div class="row">
+              <button type="button" class="btn btn-secondary btn-sm" data-demo="success">成功</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-demo="info">資訊</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-demo="warn">警告</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-demo="error">錯誤（可重試）</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-demo="stack">連發 4 則（堆疊上限 3）</button>
+            </div>
+          </div>
+
+          <div class="stage-card">
+            <h4>④ 伺服器端不可逆 <small class="hint">維持確認框，不給「復原」</small></h4>
+            <div class="row"><button type="button" class="btn btn-danger btn-sm" id="delSched">刪除排程貼文…</button></div>
+            <p class="hint">這類操作已經送到 Facebook／後端，復原按鈕做不到，給了反而誤導。</p>
+          </div>
+        </div>
+        <div class="fake-dock" id="fakeDock" hidden><span>底部操作列（示意）</span><button type="button" class="btn btn-primary btn-sm">下載</button></div>
+        <div class="toast-host" id="toastHost"></div>
+      </div>
+      <p class="hint">試試看：清除後游標移到提醒上，倒數條會暫停；用 Tab 移到「復原」鈕也會暫停。連按兩次「全部清除」，前一次會直接定案。</p>
+    </section>
+
+    <!-- 右：規格與取捨 -->
+    <div style="display: grid; gap: var(--space-comfortable)">
+      <section class="card">
+        <h2>需要你確認的 5 件事</h2>
+        <ol class="dec">
+          <li><b>復原時間：</b>6 秒（建議）或 8 秒。</li>
+          <li><b>錯誤提醒：</b>不自動消失、要手動關（建議；小編離開畫面也不會錯過），或 10 秒後消失。</li>
+          <li><b>位置：</b>底部置中（建議，與 pattern、數據報表現況一致）或右下。</li>
+          <li><b>Ctrl／⌘＋Z：</b>加（建議）或不加。</li>
+          <li><b>第一批改哪些：</b>拼圖、尺寸、浮水印、套圖的「全部清除」（建議），再擴到其他。</li>
+        </ol>
+      </section>
+
+      <section class="card">
+        <h2>統一規格</h2>
+        <table>
+          <tr><th>位置</th><td>底部置中，距底 24px；工具有底部操作列時，自己設 <code>--toast-bottom</code>（操作列高度＋16px）。手機避開 safe-area。</td></tr>
+          <tr><th>層級</th><td><code>--z-toast: 200</code>，高於 dock（45）與彈窗（100）。</td></tr>
+          <tr><th>時長</th><td>成功／資訊 3 秒、警告 5 秒、有「復原」6 秒、錯誤不自動消失。</td></tr>
+          <tr><th>底色</th><td><code>--toast-bg</code>＝<code>--text</code>（#182230），取代現有 #1f2328、#101828。</td></tr>
+          <tr><th>動作鈕</th><td>最多 2 顆（復原／重試／查看紀錄）；<b>一律白底按鈕</b>（深底上最直觀）；手機可按範圍 44px。</td></tr>
+          <tr><th>堆疊</th><td>最多 3 則，超過就收掉最舊的（帶復原的視為定案）。</td></tr>
+          <tr><th>暫停</th><td>游標停留或鍵盤聚焦時暫停倒數，離開後接著算。</td></tr>
+          <tr><th>無障礙</th><td>一般 <code>role="status"</code>、錯誤 <code>role="alert"</code>；可 Tab 到動作鈕；減少動態時不滑入、不顯示倒數條。</td></tr>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2>哪些操作適合改成「復原」</h2>
+        <table>
+          <thead><tr><th>操作（程式位置）</th><th>建議</th></tr></thead>
+          <tr><td>拼圖／尺寸／浮水印「全部清除」（<code>collage/tool.js:509</code>、<code>resize/tool.js:383</code>、<code>watermark/tool.js:542</code>）</td><td><span class="tag go">改復原</span></td></tr>
+          <tr><td>套圖「全部清除」與「移除這組套圖」（<code>pattern/app.js:1207</code>、<code>:547</code>）</td><td><span class="tag go">改復原</span></td></tr>
+          <tr><td>影片發布「清除列表」（<code>fbvideo/app.js:563-569</code>）</td><td><span class="tag tbd">待評估</span> 檔案物件可留，但要處理上傳中的狀態</td></tr>
+          <tr><td>發文「清空／取消這則發文」（<code>fbpost/send.js:380</code>、<code>steps.js:44</code>）</td><td><span class="tag tbd">待評估</span> 畫布與照片狀態較複雜</td></tr>
+          <tr><td>刪除排程／已發佈貼文（<code>fbpost/manage.js:452</code>、<code>:487</code>）、管理頁各種刪除</td><td><span class="tag keep">維持確認框</span> 已送到伺服器</td></tr>
+        </table>
+        <p class="hint">以上位置為靜態查證；「待評估」的在實作前會先看實際資料流。</p>
+      </section>
+
+      <section class="card">
+        <h2>要收掉的現有 toast（6 套）</h2>
+        <ul class="plain">
+          <li>數據報表 <code>fbreports.css:121</code>、影片發布 <code>fbvideo.css:268</code>（底色 #1f2328）</li>
+          <li>發文紀錄 <code>postlog.css:45</code>（底色 #101828）</li>
+          <li>套圖 <code>pattern.css:293</code>（有關閉鈕，底色用 <code>--text</code>）</li>
+          <li>LINE 推播 <code>linepush/tool.css:342、416</code>（兩種）</li>
+          <li>外殼 <code>shell/company.css:80</code></li>
+        </ul>
+        <p class="hint">位置從距底 16 到 150px 不等、z-index 10 到 200 不等。逐工具遷移，一次一個。</p>
+      </section>
+
+      <section class="card">
+        <h2>實作注意與限制</h2>
+        <ul class="plain">
+          <li><b>釋放時機要延後：</b>拼圖、尺寸、浮水印現在清除時立刻 <code>URL.revokeObjectURL</code>；要能復原，得等 toast 結束（或被新操作定案）才釋放。左邊的狀態列示範這件事。</li>
+          <li>同一個工具同時只留一個待復原；再做一次清除，前一次直接定案。</li>
+          <li>只改提醒與清除流程，不動 canvas 成品。</li>
+          <li>這份預覽沒有在外掛側欄實測；窄寬度與 <code>iframe</code> 內的位置還要實作後驗證。</li>
+          <li>第一批的 4 個工具（拼圖、尺寸、浮水印、套圖）不在外掛內，外掛不升版；之後遷移外掛內的工具（LINE 推播、影片下載）時才依規則升版。</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlgT">
+  <h3 id="dlgT"></h3><p id="dlgM"></p>
+  <div class="row"><button type="button" class="btn" id="dlgNo" autofocus>先不要</button><button type="button" class="btn btn-danger" id="dlgYes"></button></div>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const opt = { undoMs: 6000, err: 'sticky', pos: 'center', ctrlz: true };
+  const host = $('toastHost'), device = $('device');
+
+  /* ── toast 核心（正式版放 ui/toast.js） ── */
+  const ICON = {
+    success: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8"/><path d="M6.5 10.3l2.4 2.4 4.6-5"/></svg>',
+    info: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 6.3v.2"/></svg>',
+    warn: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3l8 14H2z"/><path d="M10 8v4M10 14.6v.2"/></svg>',
+    error: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="8"/><path d="M7.2 7.2l5.6 5.6M12.8 7.2l-5.6 5.6"/></svg>',
+  };
+  const X = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+  const DEFAULT_MS = { success: 3000, info: 3000, warn: 5000 };
+  const MAX = 3;
+  let list = [];
+
+  function toast(text, { type = 'info', actions = [], ms, onClose } = {}) {
+    const hasUndo = actions.some((a) => a.undo);
+    let dur = ms ?? (hasUndo ? opt.undoMs : (type === 'error' ? (opt.err === 'sticky' ? 0 : Number(opt.err)) : (actions.length ? 6000 : DEFAULT_MS[type])));
+    const el = document.createElement('div');
+    el.className = 'toast t-' + type;
+    el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    el.innerHTML = '<span class="t-ico" aria-hidden="true">' + ICON[type] + '</span><span class="t-text"></span><span class="t-acts"></span><button type="button" class="t-x" aria-label="關閉通知">' + X + '</button>';
+    el.querySelector('.t-text').textContent = text;
+    const t = { el, dur, remaining: dur, start: 0, timer: null, paused: false, settled: false, onClose, hasUndo, undo: null };
+    actions.forEach((a) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 't-act'; b.textContent = a.label;
+      b.addEventListener('click', () => { t.settled = true; a.run && a.run(); close(t, 'action'); });
+      el.querySelector('.t-acts').append(b);
+      if (a.undo) t.undo = () => b.click();
+    });
+    el.querySelector('.t-x').addEventListener('click', () => close(t, 'dismiss'));
+    if (dur) { const bar = document.createElement('i'); bar.className = 't-bar'; bar.style.animationDuration = dur + 'ms'; el.append(bar); }
+    const pause = () => { if (!t.dur || t.paused || !t.timer) return; clearTimeout(t.timer); t.timer = null; t.remaining -= Date.now() - t.start; t.paused = true; el.classList.add('paused'); };
+    const resume = () => { if (!t.dur || !t.paused) return; if (el.matches(':hover') || el.contains(document.activeElement)) return; t.paused = false; t.start = Date.now(); t.timer = setTimeout(() => close(t, 'timeout'), t.remaining); el.classList.remove('paused'); };
+    el.addEventListener('mouseenter', pause); el.addEventListener('mouseleave', resume);
+    el.addEventListener('focusin', pause); el.addEventListener('focusout', () => setTimeout(resume, 0));
+    host.append(el); list.push(t);
+    device.scrollIntoView({ block: 'nearest', behavior: 'smooth' });   // 預覽專用：讓舞台底部的提醒落在視窗內
+    requestAnimationFrame(() => el.classList.add('in'));
+    if (dur) { t.start = Date.now(); t.timer = setTimeout(() => close(t, 'timeout'), dur); }
+    while (list.length > MAX) close(list[0], 'evict');
+    return t;
+  }
+  function close(t, reason) {
+    if (t.closed) return; t.closed = true; clearTimeout(t.timer);
+    list = list.filter((x) => x !== t);
+    if (reason !== 'action' && t.onClose) t.onClose(reason);   // 逾時、手動關掉、被擠掉＝定案
+    t.el.classList.remove('in'); t.el.classList.add('out');
+    setTimeout(() => t.el.remove(), 180);
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!opt.ctrlz || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+    if (/^(input|textarea|select)$/i.test(document.activeElement.tagName)) return;
+    const t = [...list].reverse().find((x) => x.undo);
+    if (t) { e.preventDefault(); t.undo(); }
+  });
+
+  /* ── 簡易確認框（模擬 ui/confirm.js：預設焦點在「先不要」） ── */
+  const dlg = $('dlg');
+  function ask(title, msg, yes) {
+    return new Promise((res) => {
+      $('dlgT').textContent = title; $('dlgM').textContent = msg; $('dlgYes').textContent = yes;
+      const done = (v) => { dlg.close(); res(v); };
+      $('dlgYes').onclick = () => done(true); $('dlgNo').onclick = () => done(false);
+      dlg.oncancel = () => res(false);
+      dlg.showModal(); $('dlgNo').focus();
+    });
+  }
+
+  /* ── ① 拼圖照片 ── */
+  const HUES = [212, 262, 330, 24, 160, 190];
+  const mk = () => [1, 2, 3, 4, 5, 6].map((n) => ({ n, h: HUES[n - 1] }));
+  let photos = mk(), mode = 'undo', pendingA = null;
+  const stateA = $('stateA');
+  const setState = (txt, s) => { stateA.textContent = '狀態：' + txt; stateA.dataset.s = s; };
+  function renderPhotos() {
+    const box = $('tiles'); box.textContent = '';
+    if (!photos.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = '還沒有照片'; box.append(d); return; }
+    photos.forEach((p) => { const d = document.createElement('div'); d.className = 'tile'; d.style.background = 'linear-gradient(135deg, hsl(' + p.h + ' 70% 55%), hsl(' + (p.h + 40) + ' 70% 40%))'; d.textContent = p.n; box.append(d); });
+  }
+  function flushA() { if (pendingA) { const p = pendingA; pendingA = null; p.commit(); if (p.t) close(p.t, 'flush'); } }
+  $('clearPhotos').addEventListener('click', async () => {
+    if (!photos.length) { toast('目前沒有照片可以清除', { type: 'info' }); return; }
+    if (mode === 'ask') {
+      if (!(await ask('確定要全部清除？', '這會清空目前畫面上的所有設定，且無法復原。', '全部清除'))) return;
+      const n = photos.length; photos = []; renderPhotos(); setState('已提交：objectURL 已 revoke，無法復原', 'done');
+      toast('已清除 ' + n + ' 張照片', { type: 'success' }); return;
+    }
+    flushA();
+    const snap = photos.slice(); photos = []; renderPhotos();
+    setState('暫存中：objectURL 還沒 revoke（' + opt.undoMs / 1000 + ' 秒內可復原）', 'pending');
+    const p = { commit() { setState('已提交：objectURL 已 revoke，無法復原', 'done'); } };
+    pendingA = p;
+    p.t = toast('已清除 ' + snap.length + ' 張照片', {
+      type: 'success',
+      actions: [{ label: '復原', undo: true, run() { photos = snap; pendingA = null; renderPhotos(); setState('已復原：照片與順序都回來了', 'ok'); } }],
+      onClose() { if (pendingA === p) { pendingA = null; p.commit(); } },
+    });
+  });
+  $('resetPhotos').addEventListener('click', () => { flushA(); photos = mk(); renderPhotos(); setState('6 張照片在畫面上', 'idle'); });
+  const setMode = (m) => { mode = m; $('modeUndo').setAttribute('aria-pressed', m === 'undo'); $('modeAsk').setAttribute('aria-pressed', m === 'ask'); };
+  $('modeUndo').addEventListener('click', () => setMode('undo')); $('modeAsk').addEventListener('click', () => setMode('ask'));
+
+  /* ── ② 影片列表 ── */
+  const V0 = [{ id: 1, nm: '1219_議員質詢_完整版.mp4', sz: '412 MB' }, { id: 2, nm: '1219_車禍現場_行車紀錄器.mp4', sz: '86 MB' }, { id: 3, nm: '1219_記者會_短版.mp4', sz: '128 MB' }];
+  let videos = V0.slice();
+  function renderVideos() {
+    const box = $('vlist'); box.textContent = '';
+    if (!videos.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = '列表是空的'; box.append(d); return; }
+    videos.forEach((v) => {
+      const r = document.createElement('div'); r.className = 'vrow';
+      r.innerHTML = '<span class="nm"></span><span class="sz"></span><button type="button" class="btn btn-secondary btn-sm">移除</button>';
+      r.querySelector('.nm').textContent = v.nm; r.querySelector('.sz').textContent = v.sz;
+      r.querySelector('button').setAttribute('aria-label', '移除 ' + v.nm);
+      r.querySelector('button').addEventListener('click', () => {
+        const i = videos.findIndex((x) => x.id === v.id); const item = videos[i]; videos.splice(i, 1); renderVideos();
+        toast('已移除「' + item.nm + '」', { type: 'success', actions: [{ label: '復原', undo: true, run() { videos.splice(Math.min(i, videos.length), 0, item); renderVideos(); } }] });
+      });
+      box.append(r);
+    });
+  }
+  $('resetVideos').addEventListener('click', () => { videos = V0.slice(); renderVideos(); });
+
+  /* ── ③ 類型示範 ── */
+  document.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.demo;
+    if (k === 'success') toast('已複製文案', { type: 'success' });
+    else if (k === 'info') toast('RD 狀態已更新（3 筆）', { type: 'info' });
+    else if (k === 'warn') toast('照片超過 8 MB，已自動轉成 JPG', { type: 'warn' });
+    else if (k === 'error') {
+      const t = toast('上傳失敗：連不上伺服器，影片還在列表裡', { type: 'error', actions: [
+        { label: '重試', run() { toast('重新送出中…', { type: 'info' }); } },
+        { label: '查看紀錄', run() { toast('（示意）會開啟發文紀錄', { type: 'info' }); } }] });
+      void t;
+    } else { ['第一則', '第二則', '第三則', '第四則'].forEach((s, i) => setTimeout(() => toast(s + '：堆疊示範', { type: 'info' }), i * 250)); }
+  }));
+
+  /* ── ④ 不可逆 ── */
+  $('delSched').addEventListener('click', async () => {
+    if (await ask('刪除排程貼文', '確定要刪除這則排程貼文嗎？刪除後不會發布，無法復原。', '刪除')) toast('已刪除排程貼文（模擬）', { type: 'success' });
+  });
+
+  /* ── 參數與裝置 ── */
+  $('optUndo').addEventListener('change', (e) => { opt.undoMs = Number(e.target.value); });
+  $('optErr').addEventListener('change', (e) => { opt.err = e.target.value; });
+  $('optPos').addEventListener('change', (e) => { opt.pos = e.target.value; host.classList.toggle('pos-right', e.target.value === 'right'); });
+  $('optZ').addEventListener('change', (e) => { opt.ctrlz = e.target.checked; });
+  const setDev = (m) => { device.classList.toggle('is-mobile', m); $('fakeDock').hidden = !m; $('devMob').setAttribute('aria-pressed', m); $('devDesk').setAttribute('aria-pressed', !m); };
+  $('devDesk').addEventListener('click', () => setDev(false)); $('devMob').addEventListener('click', () => setDev(true));
+
+  renderPhotos(); renderVideos();
+})();
+</script>
+</body>
+</html>

@@ -570,7 +570,7 @@ test('清空：確認後清掉內容與勾選，留言內容清空', async () =>
 test('管理員手機 390px 無橫向捲動', async () => {
   const { page, errors } = await newPage('admin', { width: 390, height: 800 });
   await page.goto(srv.url + 'tools/fbpost/index.html');
-  await page.click('#schedReload');
+  await page.click('#lbReload');
   await page.waitForSelector('#schedList li');
   assert.ok((await overflow(page)) <= 0, '已排程：' + (await overflow(page)));
   await openPost(page);
@@ -592,7 +592,7 @@ test('管理員手機 390px 無橫向捲動', async () => {
 test('管理員手機 320px 無橫向捲動，粉專膠囊與送出鈕可按（≥44px）', async () => {
   const { page, errors } = await newPage('admin', { width: 320, height: 700 });
   await page.goto(srv.url + 'tools/fbpost/index.html');
-  await page.click('#schedReload');
+  await page.click('#lbReload');
   await page.waitForSelector('#schedList li');
   assert.ok((await overflow(page)) <= 0, '已排程：' + (await overflow(page)));
   await openPost(page);
@@ -1255,13 +1255,13 @@ test('外掛側邊欄（is-side，360px）：按鈕縮小、RD 開關與 SLUG �
   await page.close();
 });
 
-test('網頁版：窄版網址在最上面，電腦版回右欄最上面；按鈕維持原尺寸', async () => {
+test('網頁版：窄版網址是底部輸入卡片（在 .post 底下、不在漸層遮罩欄位），電腦版回右欄最上面；按鈕維持原尺寸', async () => {
   const { page, errors } = await newPage('admin', { width: 1280, height: 900 });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   assert.equal(await page.$eval('.link-box', (e) => e.parentElement.classList.contains('right') && !e.previousElementSibling), true);
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.waitForFunction(() => document.querySelector('.link-box').nextElementSibling?.classList.contains('compose'));
+  await page.waitForFunction(() => document.querySelector('.link-box').parentElement.id === 'tab-new');
   await page.click('#mNext');
   assert.ok(await page.$eval('#pages .chip', (e) => Math.round(e.getBoundingClientRect().height)) >= 44, '網頁版手機膠囊 ≥44');
   await page.click('#mBack');
@@ -2040,7 +2040,7 @@ test('手機兩步驟：① 底部只有取消發文／下一步 → ② 摘要�
   if (SHOT) await page.screenshot({ path: SHOT + '/fbpost-m-step2.png' });
   // 上一步：內容還在
   await page.click('#mBack');
-  assert.equal(await vis('#link'), true); assert.equal(await page.inputValue('#title'), '測試標題');
+  assert.equal(await vis('#mUrlChip'), true, '回 ① 網址已填：卡片收起，頂部留網址膠囊'); assert.equal(await page.inputValue('#title'), '測試標題');
   // 有內容取消：確定＝清空回列表
   await page.click('#mCancel'); await page.waitForFunction(() => !!document.getElementById('tbxConfirm')?.open);
   await page.click('#tbxCfYes');
@@ -2221,8 +2221,8 @@ test('控制列在分頁右邊同一列；窄版與側邊欄換到下一行、�
   await phone.page.goto(srv.url + 'tools/fbpost/index.html');
   await phone.page.waitForSelector('#schedList li');
   assert.ok(await overflow(phone.page) <= 0);
-  const c3 = await box(phone.page, '#ctl-sched'), t3 = await box(phone.page, '#tabs');
-  assert.ok(c3.y >= t3.b - 1, '手機控制列在下一行');
+  const c3 = await box(phone.page, '.lb'), t3 = await box(phone.page, '#tabs');
+  assert.ok(c3.y >= t3.b - 1, '手機篩選列（摘要鈕）在下一行');
   await phone.page.close();
 });
 
