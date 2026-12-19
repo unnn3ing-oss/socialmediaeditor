@@ -1337,8 +1337,8 @@ test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發�
     await page.getByText('尚未設定公司頻道。', { exact: false }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.companySources), []);
     await page.getByRole('tab', { name: '發佈列表' }).click();
-    // 送出紀錄是第三個分頁，與 YouTube 影片／發佈列表並列
-    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['YouTube 影片', '發佈列表', '送出紀錄']);
+    // NAS 資料夾在 YouTube 影片與發佈列表之間；送出紀錄是最後一個分頁
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['YouTube 影片', 'NAS 資料夾', '發佈列表', '送出紀錄']);
     await page.getByRole('tab', { name: '送出紀錄' }).click();
     assert.equal(await page.getByRole('tab', { name: '送出紀錄' }).getAttribute('aria-selected'), 'true');
     assert.equal(await page.isVisible('#tab-log'), true);
@@ -1352,7 +1352,7 @@ test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發�
 });
 
 const NAS_ROOT = '\\\\nas\\共用';
-const nasOpen = async (page) => { await page.click('#nasOpen'); };
+const nasOpen = async (page) => { await page.click('#videoTabNas'); };   // NAS 資料夾是獨立分頁（YouTube 與發佈列表之間）
 
 test('從 NAS 載入：未設定根目錄先引導，套用後讀資料夾，每支影片各自帶自己的授權', async () => {
   const { page, errors } = await newPage('admin', undefined, { nas: true });
@@ -1371,8 +1371,7 @@ test('從 NAS 載入：未設定根目錄先引導，套用後讀資料夾，每
     assert.match(await page.textContent('#nasRootNote'), /已套用/);
     assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbvideo.nasRoot')), NAS_ROOT);
 
-    await nasOpen(page);
-    await page.waitForSelector('#nasBody .nas-item');
+    await page.waitForSelector('#nasBody .nas-item');   // 套用後自動重讀
     const today = await page.evaluate(() => { const d = new Date(); return { month: d.getMonth() + 1, day: d.getDate(), noon: d.getHours() < 16 }; });
     const first = await page.evaluate(() => window.nasLists.at(-1));
     assert.deepEqual(first, { root: NAS_ROOT, month: today.month, day: today.day, period: today.noon ? '午間' : '晚間' });
@@ -1386,7 +1385,7 @@ test('從 NAS 載入：未設定根目錄先引導，套用後讀資料夾，每
     assert.match(await page.locator('.nas-item').nth(0).textContent(), /影音授權：Threads／甲/);
     assert.match(await page.locator('.nas-item').nth(1).textContent(), /沒有同名 \.txt/);
     assert.match(await page.locator('.nas-item').nth(3).textContent(), /對到多個 txt/);
-    if (SHOT) await page.screenshot({ path: SHOT + '/nas-dialog-desktop.png' });
+    if (SHOT) await page.screenshot({ path: SHOT + '/nas-tab-desktop.png' });
     assert.equal(await page.locator('#nasAdd').textContent(), '加入 4 支');
     await page.locator('.nas-item input').nth(1).uncheck();   // 乙不加
     assert.equal(await page.locator('#nasAdd').textContent(), '加入 3 支');
@@ -1417,14 +1416,14 @@ test('從 NAS 載入：未設定根目錄先引導，套用後讀資料夾，每
     assert.equal(await page.locator(`${ED} .lic`).inputValue(), '影音授權：民眾 丙');
     assert.doesNotMatch(await msg(page), /改過/);
 
-    await nasOpen(page);   // 重開預設今天與依時間判斷的時段；切回加入時的「晚間」才是同一個資料夾
-    await page.click('#nasPer [data-per="晚間"]');
+    assert.equal(await page.locator('#videoTabNew').getAttribute('aria-selected'), 'true', '加入後跳到發佈列表');
+    await nasOpen(page);   // 切回 NAS 分頁，保留原本的日期與時段
     await page.waitForSelector('#nasBody .nas-item');
-    await until(async () => (await page.evaluate(() => window.nasLists.at(-1).period)) === '晚間');
     assert.equal(await page.locator('.nas-item.is-added').count(), 3);
     assert.equal(await page.locator('.nas-item input:disabled').count(), 3);
-    assert.equal(await page.locator('#nasAdd').textContent(), '加入 1 支');   // 只剩先前沒勾的乙
-    await page.click('#nasCancel');
+    assert.equal(await page.locator('#nasAdd').textContent(), '加入列表');   // 乙先前取消勾選，切回分頁仍維持不勾
+    await page.locator('.nas-item input:not(:disabled)').check();
+    assert.equal(await page.locator('#nasAdd').textContent(), '加入 1 支');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -1436,18 +1435,16 @@ test('從 NAS 載入：找不到資料夾、沒有影片、助手過舊都顯示
     await page.evaluate((root) => localStorage.setItem('tbx.fbvideo.nasRoot', root), NAS_ROOT);
     await page.reload();
     await page.waitForSelector('#app:not([hidden])');
+    await nasOpen(page);
     for (const [scenario, text] of [['missing', /找不到這一天的資料夾/], ['empty', /資料夾裡沒有 mp4／mov/], ['old', /更新下載助手/]]) {
       await page.evaluate((name) => { window.nasScenario = name; }, scenario);
-      await nasOpen(page);
+      await page.click('#nasReload');
       await page.waitForFunction(() => !document.querySelector('#nasBody [role=status]'));
       assert.match(await page.textContent('#nasBody'), text, scenario);
       assert.equal(await page.locator('#nasAdd').isDisabled(), true);
-      await page.click('#nasCancel');
     }
-    await nasOpen(page);
     await page.fill('#nasDate', '2026-13-40');
     assert.match(await page.textContent('#nasPath'), /日期格式/);
-    await page.click('#nasCancel');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -1461,8 +1458,8 @@ test('從 NAS 載入：手機寬度沒有橫向溢位', async () => {
     await page.waitForSelector('#app:not([hidden])');
     await nasOpen(page);
     await page.waitForSelector('#nasBody .nas-item');
-    if (SHOT) await page.screenshot({ path: SHOT + '/nas-dialog-mobile.png' });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('nasDlg').scrollWidth <= document.getElementById('nasDlg').clientWidth), true);
+    if (SHOT) await page.screenshot({ path: SHOT + '/nas-tab-mobile.png' });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('tab-nas').scrollWidth <= document.getElementById('tab-nas').clientWidth), true);
     await page.click('#nasAdd');
     await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 4, null, { timeout: 8000 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -1507,8 +1504,10 @@ test('從 NAS 載入：關掉自動搬移就不搬；搬失敗只提示、不影
   const { page: bad, errors: badErrors } = await newPage('admin', undefined, { nas: true });
   try {
     await nasOneVideo(off);
+    await nasOpen(off);   // 設定在 NAS 分頁裡
     await off.locator('#nasSet summary').click();
     await off.uncheck('#nasArchiveOn');
+    await off.click('#videoTabNew');
     assert.equal(await off.evaluate(() => localStorage.getItem('tbx.fbvideo.nasArchive')), '0');
     await off.locator('.vq-pick').first().click();
     await pickPage(off, '111');

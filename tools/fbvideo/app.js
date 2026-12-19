@@ -51,7 +51,7 @@ function showTab(name) {
     const on = t.dataset.tab === name;
     t.classList.toggle('is-on', on); t.setAttribute('aria-selected', String(on));
   }
-  for (const pane of ['new', 'youtube', 'log']) $('tab-' + pane).hidden = pane !== name;
+  for (const pane of ['new', 'youtube', 'nas', 'log']) $('tab-' + pane).hidden = pane !== name;
   $('foot').hidden = name !== 'new';
   if (name === 'log' && !logLoaded) loadLog();
   document.dispatchEvent(new CustomEvent('fbvideo:tab', { detail: name }));
@@ -1085,7 +1085,7 @@ async function loadLog() {
 $('logReload').addEventListener('click', loadLog);
 updateFoot();
 
-nasApi = initNas({ tb, addNasVideo, toast, onActive: setNasPreparing });
+nasApi = initNas({ tb, addNasVideo, toast, onActive: setNasPreparing, onAdded: () => showTab('new') });
 initCompanyYt({
   tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
   cleanTitle: (t) => titleFromSource(t, S.settings),

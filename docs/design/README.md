@@ -44,6 +44,6 @@
 做完一批就更新這張表。
 
 ## 工具驗收紀錄（AI-01／REVIEW-01）
-- **影片發布「從 NAS 載入」（2026-12-19）**：預覽 `docs/design/previews/2026-12-19-fbvideo-nas-folder.html` 經使用者確認後實作；以 Playwright（`test/e2e/fbvideo.e2e.js`）看實際渲染與操作，寬度 1280 與 390，390 無橫向溢位。沿用 `ui/tokens.css` Token 與既有 `.dlg`、`.seg`、`.btn`、`yt-pending` 樣式，無新增例外。與預覽差異：根目錄不寫死（改存瀏覽器、「恢復預設」改「清除」）、讀取進度放左欄、左欄按鈕不折字且「從 NAS 載入」獨佔一行。未做：鍵盤方向鍵切午間／晚間。
+- **影片發布「NAS 資料夾」（2026-12-19）**：預覽 `docs/design/previews/2026-12-19-fbvideo-nas-folder.html` 經使用者確認後實作；以 Playwright（`test/e2e/fbvideo.e2e.js`）看實際渲染與操作，寬度 1280 與 390，390 無橫向溢位。沿用 `ui/tokens.css` Token 與既有 `.dlg`、`.seg`、`.btn`、`yt-pending` 樣式，無新增例外。與預覽差異：依使用者後續要求，由對話框改為頂部獨立分頁（YouTube 影片與發佈列表之間，加入後跳到發佈列表）；根目錄不寫死（改存瀏覽器、「恢復預設」改「清除」）、讀取進度放左欄。未做：鍵盤方向鍵切午間／晚間。
 - **發文紀錄 `tools/postlog/`（2026-12-17）**：可操作預覽 `docs/design/previews/2026-12-17-postlog.html` 於 2026-12-17 經使用者確認後實作；實作後以 Playwright（`test/e2e/postlog.e2e.js`）看實際渲染與操作，寬度 1280 與 390，390 無橫向溢位。沿用 `ui/tokens.css` 的間距與字級 Token。**例外**：`tools/postlog/postlog.css` 的 `.toast` 底色 `#101828` 為寫死色碼（未用 Token）；站內其他工具的 toast 也各自寫死（`tools/fbreports/fbreports.css`、`tools/fbvideo/fbvideo.css` 用 `#1f2328`），沒有共用 toast Token，屬既有慣例，待日後統一 toast 時一併換。未做：頁籤方向鍵操作（a11y）。
 - **發文紀錄設定頁「同事的其他工具帳號」（2026-12-18）**：預覽 `docs/design/previews/2026-12-18-postlog-staff-accounts.html` 經使用者確認後實作；以 Playwright（`test/e2e/postlog.e2e.js`）驗收實際渲染與操作，寬度 1280 與 390，390 無橫向溢位、每列上下排。沿用 `ui/tokens.css` 的間距、色與圓角 Token，無新增例外。設定頁籤與面板由 `settings.js` 在 `canEdit===true` 時才建立，沒權限者 DOM 無同事資料。

@@ -63,6 +63,7 @@
     <span class="grow"></span>
     <div class="seg" role="tablist" aria-label="分頁" id="tabs">
       <button type="button" role="tab" id="videoTabYoutube" aria-selected="false" aria-controls="tab-youtube" data-tab="youtube">YouTube 影片</button>
+      <button type="button" role="tab" id="videoTabNas" aria-selected="false" aria-controls="tab-nas" data-tab="nas">NAS 資料夾</button>
       <button type="button" role="tab" id="videoTabNew" class="is-on" aria-selected="true" aria-controls="tab-new" data-tab="new">發佈列表</button>
       <button type="button" role="tab" id="videoTabLog" aria-selected="false" aria-controls="tab-log" data-tab="log">送出紀錄</button>
     </div>
@@ -82,6 +83,40 @@
     <ul class="yt-catalog" id="companyYtVideos" aria-label="YouTube 影片" hidden></ul>
   </section>
 
+  <!-- NAS 資料夾：依日期與午間／晚間讀資料夾，挑影片加進發佈列表 -->
+  <section id="tab-nas" class="card nas-panel" role="tabpanel" aria-labelledby="videoTabNas" hidden>
+    <details class="nas-folder" id="nasSet">
+      <summary>NAS 路徑設定</summary>
+      <div class="nas-body">
+        <p class="hint">根目錄之後自動接 <b>{M}月\{MM}{DD}午間／晚間\網新自製純影\TO社群</b>。路徑由下載助手讀取，所以這台電腦要能連到 NAS。這個設定只存在這台電腦的這個瀏覽器。</p>
+        <form class="nas-row" id="nasRootForm">
+          <label class="field" for="nasRoot"><span>NAS 根目錄</span><input type="text" id="nasRoot" spellcheck="false" autocomplete="off" placeholder="\\伺服器\資料夾"></label>
+          <button type="submit" class="btn btn-primary btn-sm" id="nasApply">套用路徑</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="nasClear">清除</button>
+        </form>
+        <p class="yt-note" id="nasRootNote" role="status"></p>
+        <label class="nas-check"><input type="checkbox" id="nasArchiveOn"> 確定上傳完成後，把影片和同名 txt 移到同一個資料夾裡的「已傳」（沒有就新增，不覆蓋同名檔）</label>
+      </div>
+    </details>
+    <div class="nas-ctl">
+      <label class="field" for="nasDate"><span>日期</span><input type="text" id="nasDate" inputmode="numeric" maxlength="10" spellcheck="false" autocomplete="off" placeholder="YYYY-MM-DD"></label>
+      <div class="field"><span id="nasPerLbl">時段</span>
+        <div class="seg" role="group" aria-labelledby="nasPerLbl" id="nasPer">
+          <button type="button" data-per="午間" aria-pressed="false">午間</button>
+          <button type="button" data-per="晚間" aria-pressed="false">晚間</button>
+        </div>
+      </div>
+      <button type="button" class="btn btn-secondary" id="nasReload">重新讀取</button>
+    </div>
+    <p class="nas-path" id="nasPath"></p>
+    <div class="nas-list-box" id="nasBody" aria-live="polite"></div>
+    <div class="nas-actions">
+      <span class="hint" id="nasSum"></span>
+      <span class="grow"></span>
+      <button type="button" class="btn btn-primary" id="nasAdd" disabled>加入發佈列表</button>
+    </div>
+  </section>
+
   <!-- 發佈列表：左 1/3 列表、右 2/3 內容 -->
   <section id="tab-new" role="tabpanel" aria-labelledby="videoTabNew">
     <div class="fv-grid">
@@ -92,7 +127,6 @@
           <input type="file" id="fileIn" accept="video/mp4,video/quicktime,.mp4,.mov" multiple hidden>
           <button type="button" class="btn btn-secondary btn-sm" id="clearBtn" disabled>清除列表</button>
           <button type="button" class="btn btn-secondary btn-sm btn-lead" id="pickBtn">＋ 加影片</button>
-          <button type="button" class="btn btn-secondary btn-sm btn-lead" id="nasOpen">📁 從 NAS 載入</button>
         </div>
         <p class="drop-hint">拖曳影片到這裡（mp4／mov，可多支）</p>
         <details class="yt-folder" id="companyYtFolder">
@@ -106,19 +140,6 @@
             <button type="submit" class="btn btn-secondary btn-sm" id="companyYtFolderSave" disabled>儲存</button>
           </form>
           <p class="yt-note" id="companyYtFolderNote" role="status"></p>
-        </details>
-        <details class="nas-folder" id="nasSet">
-          <summary>NAS 路徑設定</summary>
-          <div class="nas-body">
-            <p class="hint">根目錄之後自動接 <b>{M}月\{MM}{DD}午間／晚間\網新自製純影\TO社群</b>。路徑由下載助手讀取，所以這台電腦要能連到 NAS。這個設定只存在這台電腦的這個瀏覽器。</p>
-            <form class="nas-row" id="nasRootForm">
-              <label class="field" for="nasRoot"><span>NAS 根目錄</span><input type="text" id="nasRoot" spellcheck="false" autocomplete="off" placeholder="\\伺服器\資料夾"></label>
-              <button type="submit" class="btn btn-primary btn-sm" id="nasApply">套用路徑</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="nasClear">清除</button>
-            </form>
-            <p class="yt-note" id="nasRootNote" role="status"></p>
-            <label class="nas-check"><input type="checkbox" id="nasArchiveOn"> 確定上傳完成後，把影片和同名 txt 移到同一個資料夾裡的「已傳」（沒有就新增，不覆蓋同名檔）</label>
-          </div>
         </details>
         <ul class="yt-pending" id="nasJobs" aria-label="NAS 影片讀取進度" hidden></ul>
         <ul class="vq-list" id="vqList"></ul>
@@ -251,28 +272,6 @@
     <span class="grow"></span>
     <button type="button" class="btn btn-secondary" id="coverCancel">取消</button>
     <button type="button" class="btn btn-primary" id="coverUse">使用這一格</button>
-  </div>
-</dialog>
-
-<dialog class="dlg nas-dlg" id="nasDlg" aria-labelledby="nasDlgTitle">
-  <h2 id="nasDlgTitle">從 NAS 載入影片</h2>
-  <div class="nas-ctl">
-    <label class="field" for="nasDate"><span>日期</span><input type="text" id="nasDate" inputmode="numeric" maxlength="10" spellcheck="false" autocomplete="off" placeholder="YYYY-MM-DD"></label>
-    <div class="field"><span id="nasPerLbl">時段</span>
-      <div class="seg" role="group" aria-labelledby="nasPerLbl" id="nasPer">
-        <button type="button" data-per="午間" aria-pressed="false">午間</button>
-        <button type="button" data-per="晚間" aria-pressed="false">晚間</button>
-      </div>
-    </div>
-    <button type="button" class="btn btn-secondary" id="nasReload">重新讀取</button>
-  </div>
-  <p class="nas-path" id="nasPath"></p>
-  <div class="nas-list-box" id="nasBody" aria-live="polite"></div>
-  <div class="actions">
-    <span class="hint" id="nasSum"></span>
-    <span class="grow"></span>
-    <button type="button" class="btn btn-secondary" id="nasCancel">取消</button>
-    <button type="button" class="btn btn-primary" id="nasAdd" disabled>加入列表</button>
   </div>
 </dialog>
 

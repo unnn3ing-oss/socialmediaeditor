@@ -7,7 +7,7 @@
 |---|---|
 | 下載助手 0.8.0 `tools/ytdl/host/nas.py`、`host.py`、`company.py` | `nas_list`（根目錄＋月＋日＋午間／晚間，助手自己組資料夾，每層大小寫不拘，最多 50 支，影片 mp4／mov 發票證，同名 txt 內容直接回傳）、`nas_archive`（只搬該票證的影片與配對 txt 到同一個 `TO社群` 資料夾裡的 `已傳`，沒有就建立、不覆蓋、任一名稱被占用就都不搬）。`ready.nasFolder`。安裝檔已重產 |
 | 外掛 4.00 `tools/ytdl/ext/index.js` | `nas_list`、`nas_archive`；NAS 票證只授權給發出列表的分頁文件，`company_file_info／read` 共用；搬完票證失效 |
-| 網站 `tools/fbvideo/` | `nas.js`（純邏輯）、`nas-ui.js`、`nas.css`；「從 NAS 載入」按鈕、「NAS 路徑設定」、對話框、讀取進度；`editor.js` 授權欄顯示來源 txt、手動改過標示並可還原；`app.js` `addNasVideo`、`maybeArchiveNas`、`maybeRd` 補常駐通知（`#rdErr`） |
+| 網站 `tools/fbvideo/` | `nas.js`（純邏輯）、`nas-ui.js`、`nas.css`；獨立分頁「NAS 資料夾」（頂部分頁在「YouTube 影片」與「發佈列表」之間，`#tab-nas`）、「NAS 路徑設定」、挑影片清單；加入後自動跳到發佈列表，讀取進度在左欄；`editor.js` 授權欄顯示來源 txt、手動改過標示並可還原；`app.js` `addNasVideo`、`maybeArchiveNas`、`maybeRd` 補常駐通知（`#rdErr`） |
 
 ## 規則（使用者定案）
 - txt 編碼先 UTF-8（含 BOM）再 Big5；整行照原樣當授權（範例內容已含「影音授權：」）；多行去頭尾空白、換行轉空格。

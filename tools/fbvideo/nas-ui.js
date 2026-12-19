@@ -16,12 +16,13 @@ function el(tag, content, className) {
 }
 const coded = (code) => Object.assign(new Error(code), { code });
 
-export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {} }) {
+export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}, onAdded = () => {} }) {
   const $ = (id) => document.getElementById(id);
-  const dlg = $('nasDlg'), dateIn = $('nasDate'), perBox = $('nasPer'), pathBox = $('nasPath'), body = $('nasBody');
+  const dateIn = $('nasDate'), perBox = $('nasPer'), pathBox = $('nasPath'), body = $('nasBody');
   const sumBox = $('nasSum'), addBtn = $('nasAdd'), reloadBtn = $('nasReload'), jobsBox = $('nasJobs');
   const setBox = $('nasSet'), rootIn = $('nasRoot'), rootNote = $('nasRootNote');
-  if (!dlg || !dateIn) return;
+  if (!dateIn) return;
+  let active = false, started = false;   // active＝NAS 分頁正在顯示；started＝第一次進分頁已讀過
 
   const request = (type, payload, timeout = 10000) => tb.ext.call('ytdl.' + type, payload, { timeout });
   const store = (() => { try { return window.localStorage; } catch { return null; } })();
@@ -50,12 +51,12 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
     state.root = value;
     saveRoot(store, value);
     setRootNote('已套用：' + value);
-    if (dlg.open) void load();
+    if (active) void load();
   });
   $('nasClear').addEventListener('click', () => {
     rootIn.value = ''; state.root = ''; saveRoot(store, '');
     setRootNote('已清除。');
-    if (dlg.open) renderPath();
+    if (active) renderPath();
   });
 
   // ===== 對話框 =====
@@ -152,7 +153,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
     addBtn.disabled = true; sumBox.textContent = '';
     if (!state.root) {
       const go = el('button', '前往設定', 'btn btn-secondary btn-sm'); go.type = 'button';
-      go.addEventListener('click', () => { dlg.close(); setBox.open = true; rootIn.focus(); });
+      go.addEventListener('click', () => { setBox.open = true; rootIn.focus(); });
       notice('warn', '尚未設定 NAS 根目錄', '請先在「NAS 路徑設定」填入根目錄，例如 \\\\伺服器\\資料夾。', go);
       return;
     }
@@ -180,14 +181,17 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
     }
   }
 
-  $('nasOpen').addEventListener('click', () => {
+  // 第一次進 NAS 分頁：日期＝今天、時段依時間判斷，並自動讀資料夾；之後切回來保留原狀態，要更新按「重新讀取」
+  document.addEventListener('fbvideo:tab', ({ detail }) => {
+    active = detail === 'nas';
+    if (!active || started) return;
+    started = true;
     dateIn.value = dayText();
     state.period = defaultPeriod();
     periodButtons();
-    dlg.showModal();
+    setBox.open = !state.root;
     void load();
   });
-  $('nasCancel').addEventListener('click', () => dlg.close());
   reloadBtn.addEventListener('click', () => { void load(); });
   perBox.addEventListener('click', (event) => {
     const b = event.target.closest('[data-per]');
@@ -213,7 +217,8 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
       added.add(key);
       startJob({ ...item, key });
     }
-    dlg.close();
+    if (state.items.length) renderItems();   // 這幾支標成「已加入列表」
+    onAdded();   // 跳到發佈列表，看著影片一支支讀進來
   });
 
   function startJob(item) {
