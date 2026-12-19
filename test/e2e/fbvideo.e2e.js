@@ -21,6 +21,15 @@ const file = (name, src = 'wide') => ({ name, mimeType: 'video/mp4', buffer: fs.
 
 async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, opts = {}) {
   const page = await browser.newPage({ viewport });
+  // 加入影片現在要先在瀏覽器內檢查／整理檔頭（非同步），測試等列表長出對應數量再往下，避免搶在加入前操作
+  const rawSetInputFiles = page.setInputFiles.bind(page);
+  page.setInputFiles = async (selector, files, ...rest) => {
+    if (selector !== '#fileIn') return rawSetInputFiles(selector, files, ...rest);
+    const before = await page.locator('.vq-item').count();
+    await rawSetInputFiles(selector, files, ...rest);
+    const want = before + (Array.isArray(files) ? files.length : 1);
+    await page.waitForFunction((n) => document.querySelectorAll('.vq-item').length >= n, want, { timeout: 3000 }).catch(() => {});
+  };
   const errors = [], api = { start: [], retry: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igCover: [], igStart: [], igChunk: [], igRelease: [], igCancel: [] };
   const igJobs = new Map();   // Instagram 替身：ref:page -> 工作
   const ups = new Map();
@@ -572,8 +581,8 @@ test('公司影片：抓不到封面照樣加入影片；清除失敗只提示�
     assert.match(await page.textContent(`${ED} .cover-btn`), /從影片選封面/);
     await pickPage(page, '111');
     await page.click('#sendBtn');
-    await page.waitForFunction(() => /沒有清掉助手下載的檔案/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
-    assert.match(await page.textContent('#toast'), /不自動清除/);
+    await page.waitForFunction(() => /沒有清掉助手下載的檔案/.test(document.getElementById('noticeList').textContent), null, { timeout: 10000 });
+    assert.match(await page.textContent('#noticeList'), /不自動清除/);
     await new Promise((r) => setTimeout(r, 800));
     assert.equal(await page.evaluate(() => window.companyCleanups.length), 1, '失敗不重試');
     assert.deepEqual(errors, []);
@@ -1065,7 +1074,7 @@ test('Instagram 合併協作：主帳號發布一則，勾選的其他帳號只�
   assert.match(await page.textContent(ED + ' .ig-collab-auto'), /@tvbs_news/);
   await page.fill(ED + ' .msg', '小編文\n【協作測試】');
   await page.click('#sendBtn');
-  await page.locator('#sendErr').filter({ hasText: /主帳號不能邀請自己協作/ }).waitFor();   // 送出失敗的原因常駐在送出列（toast 另有一份）
+  await page.locator('#noticeList .notice-item').filter({ hasText: /主帳號不能邀請自己協作/ }).waitFor();   // 送出失敗的原因留在通知中心（不自動消失）
   assert.equal(api.igStart.length, 0);
   await page.fill(ED + ' .ig-collab-input', '@news.extra, @TVBS_NEWS');
   if (SHOT) await page.locator(ED + ' .pg-editor').screenshot({ path: path.join(SHOT, 'fbvideo-ig-collab.png') });
@@ -1217,7 +1226,7 @@ test('排程時間：日期與時間兩欄；時間打 4 碼自動補冒號、�
     await page.waitForSelector('#stText:has-text("上傳完成")');
     await page.fill(ED + ' .msg', '內文\n【標題】');
     await page.click('#sendBtn');
-    assert.match(await page.textContent('#toast'), /請選排程時間/);
+    assert.match(await page.textContent('#noticeList'), /請選排程時間/);
   } finally { await page.close(); }
   assert.deepEqual(errors, []);
 });
@@ -1618,24 +1627,26 @@ test('YouTube 卡片顯示上傳時間；發布方式選單是粉專按鈕的一
   } finally { await page.close(); }
 });
 
-test('影片檔不符合 Instagram 規格（moov 在檔尾）：發佈列表顯示提醒，臉書照常；規格正常的不提醒', async () => {
+test('手動加入的影片 moov 在檔尾：瀏覽器內自動修好並提示，不再警告；瀏覽器修不了的（編碼不符）仍顯示提醒', async () => {
   const u32 = (n) => Buffer.from([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
   const box = (type, body = Buffer.alloc(0)) => Buffer.concat([u32(8 + body.length), Buffer.from(type), body]);
   const ftyp = box('ftyp', Buffer.concat([Buffer.from('isom'), Buffer.alloc(4)]));
   const mdat = box('mdat', Buffer.alloc(200));
-  const moov = box('moov', box('trak', box('avc1', Buffer.alloc(8))));
+  const moovOf = (codec) => box('moov', box('trak', box(codec, Buffer.alloc(8))));
   const { page, errors } = await newPage();
   try {
     await page.waitForSelector('#app:not([hidden])');
-    await page.setInputFiles('#fileIn', [{ name: '檔尾.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, mdat, moov]) }]);
+    await page.setInputFiles('#fileIn', [{ name: '檔尾.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, mdat, moovOf('avc1')]) }]);
     await page.waitForSelector(ED);
-    await page.waitForFunction((sel) => !document.querySelector(sel + ' .pg-ig-hint').hidden, ED);
-    assert.match(await page.textContent(`${ED} .pg-ig-hint`), /Instagram 可能拒收.*moov.*faststart/);
-    await page.setInputFiles('#fileIn', [{ name: '正常.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, moov, mdat]) }]);
+    await page.waitForFunction(() => /已整理成 Instagram 收得下的格式.*檔尾\.mp4.*moov/.test(document.body.textContent));
+    assert.equal(await page.locator(`${ED} .pg-ig-hint`).isHidden(), true);
+    await page.setInputFiles('#fileIn', [{ name: 'vp9.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, mdat, moovOf('vp09')]) }]);
     await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 2);
     await page.locator('.vq-pick').last().click();
-    await new Promise((r) => setTimeout(r, 400));
-    assert.equal(await page.locator(`${ED} .pg-ig-hint`).isHidden(), true);
+    await page.waitForFunction((sel) => !document.querySelector(sel + ' .pg-ig-hint').hidden, ED);
+    const hint = await page.textContent(`${ED} .pg-ig-hint`);
+    assert.match(hint, /vp09/);
+    assert.doesNotMatch(hint, /moov/);   // 容器問題已在瀏覽器內修掉
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -1718,8 +1729,8 @@ test('從 NAS 載入：關掉自動搬移就不搬；搬失敗只提示、不影
     await bad.locator('.vq-pick').first().click();
     await pickPage(bad, '111');
     await bad.click('#sendBtn');
-    await bad.waitForFunction(() => /沒有移到「已傳」/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
-    assert.match(await bad.textContent('#toast'), /同名檔案/);
+    await bad.waitForFunction(() => /沒有移到「已傳」/.test(document.getElementById('noticeList').textContent), null, { timeout: 10000 });
+    assert.match(await bad.textContent('#noticeList'), /同名檔案/);
     assert.equal(await bad.evaluate(() => window.nasArchives.length), 1, '失敗不重試');
     assert.deepEqual([...offErrors, ...badErrors], []);
   } finally { await Promise.all([off.close(), bad.close()]); }
@@ -1736,13 +1747,13 @@ test('影片發布排入 RD：沒有 RD 區段的粉專（擠看看）不算問�
     await page.click('.rd-switch .track');
     await page.click('#sendBtn');
     await page.waitForFunction(() => /RD 已寫入/.test(document.getElementById('toast').textContent), null, { timeout: 15000 });
-    assert.equal(await page.locator('#rdErr').isHidden(), true);
+    assert.equal(await page.locator('#noticeList .notice-item', { hasText: /RD/ }).count(), 0);
     assert.doesNotMatch(await page.textContent('#toast'), /沒有對應的 RD/);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
 
-// RD 填入有任何問題都要通知：toast 之外還要常駐在送出列（#rdErr）
+// RD 填入有任何問題都要通知：進通知中心常駐（不自動消失）
 for (const [name, opts, expected] of [
   ['伺服器沒有逐筆回報', { rundownShort: true }, /伺服器只回報 0／1 筆/],
   ['RD 寫入被拒', { rundownBad: true }, /找不到時段/],
@@ -1757,10 +1768,50 @@ for (const [name, opts, expected] of [
       await page.click('.rd-switch .track');
       assert.equal(await page.isChecked('#rdOn'), true);
       await page.click('#sendBtn');
-      await page.waitForFunction(() => !document.getElementById('rdErr').hidden, null, { timeout: 15000 });
-      assert.match(await page.textContent('#rdErr'), expected);
-      assert.match(await page.textContent('#rdErr'), /^RD 有問題：/);
+      await page.waitForSelector('#noticeList .notice-item', { timeout: 15000 });
+      const text = await page.textContent('#noticeList .notice-item .notice-text');
+      assert.match(text, expected);
+      assert.match(text, /^RD 有問題：/);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });
 }
+
+test('通知中心：錯誤進鈴鐺清單不自動消失、可逐則關閉；重新整理仍在，超過一天自動清除', async () => {
+  const { page, errors } = await newPage('admin', undefined, { rundownBad: true });
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    assert.equal(await page.locator('#noticeBadge').isHidden(), true);
+    await page.setInputFiles('#fileIn', file('通知.mp4'));
+    await page.waitForSelector(ED);
+    await pickPage(page, '111');
+    await page.click('.rd-switch .track');
+    await page.click('#sendBtn');
+    await page.waitForSelector('#noticeList .notice-item', { timeout: 15000 });
+    assert.equal(await page.locator('#noticePanel').isVisible(), true, '有新問題自動展開');
+    assert.equal(await page.textContent('#noticeBadge'), '1');
+    await page.waitForTimeout(5000);   // 超過 toast 的秒數仍在
+    assert.equal(await page.locator('#noticeList .notice-item').count(), 1);
+    await page.click('#noticeClose');
+    assert.equal(await page.locator('#noticePanel').isHidden(), true);
+    await page.click('#noticeBtn');
+    assert.equal(await page.locator('#noticePanel').isVisible(), true);
+    // 放進一則兩天前的舊紀錄＋重新整理：舊的被清掉，今天的保留
+    await page.evaluate(() => {
+      const k = 'tbx.fbvideo.notices';
+      const list = JSON.parse(localStorage.getItem(k));
+      list.push({ id: 99, text: '兩天前的舊訊息', at: Date.now() - 48 * 3600e3 });
+      localStorage.setItem(k, JSON.stringify(list));
+    });
+    await page.reload();
+    await page.waitForSelector('#app:not([hidden])');
+    assert.equal(await page.textContent('#noticeBadge'), '1', '重新整理後保留今天的、清掉兩天前的');
+    assert.equal(await page.locator('#noticePanel').isHidden(), true, '重新整理不自動展開');
+    await page.click('#noticeBtn');
+    assert.doesNotMatch(await page.textContent('#noticeList'), /兩天前/);
+    await page.click('#noticeList .notice-x');
+    assert.equal(await page.locator('#noticeList .notice-item').count(), 0);
+    assert.equal(await page.locator('#noticeBadge').isHidden(), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});

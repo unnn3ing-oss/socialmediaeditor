@@ -10,6 +10,8 @@ import { autoKind, rdText, rdTextQ, routeOf, titleFromSource } from './rules.js'
 import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
 import { analyzeMp4 } from './mp4check.js';
+import { fixMp4 } from './mp4fix.js';
+import { problem, initNotices } from './notices.js';
 import { rovingTabs } from '../../ui/tabs.js';
 import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeStr, fmt, failureTime } from './util.js';
 import * as fx from '../../ui/fx.js';
@@ -179,14 +181,21 @@ function addVideo(f, { title = '', duration = NaN, dispose = null, selectOnAdd =
   return v;
 }
 
-function addFiles(files) {
+async function addFiles(files) {
   const bad = [];
-  for (const f of files) {
-    const problem = fileProblem(f);
-    if (problem) { bad.push(f.name + '（' + problem + '）'); continue; }
-    addVideo(f);
+  const fixed = [];
+  const ready = [];
+  for (const picked of files) {
+    const problem = fileProblem(picked);
+    if (problem) { bad.push(picked.name + '（' + problem + '）'); continue; }
+    // Instagram 不收「moov 在檔尾／有 edit list」的 MP4：在瀏覽器內只重寫檔頭整理好，影片本體不重新編碼
+    const { file: repaired, actions } = await fixMp4(picked);
+    if (repaired) fixed.push(picked.name + '（' + actions.join('、') + '）');
+    ready.push(repaired || picked);
   }
+  for (const f of ready) addVideo(f);   // 全部整理完才一次加入，列表不會邊加邊重繪
   if (bad.length) toast('沒有加入：' + bad.join('、'));
+  if (fixed.length) toast('已整理成 Instagram 收得下的格式（不重新編碼）：' + fixed.join('；'));
   syncRd();
   renderQueue();
 }
@@ -346,7 +355,7 @@ async function dropPage(v, page) {
     if (r.jobs.some((j) => j.page === page && ['uploaded', 'uploading'].includes(j.state))) throw new Error('工作階段仍在使用中');
     return true;
   }).catch((error) => {
-    toast(`${pageName(page)}取消失敗：${errText(error)}`);
+    problem(`${pageName(page)}取消失敗：${errText(error)}`);
     return false;
   });
   v.dropping = drop;
@@ -422,7 +431,7 @@ function renderFoot() {
 async function sendCover(v) {
   if (!v.cover) return;
   try { await tb.api.call('/fb/video/cover?u=' + v.uploadId, { method: 'POST', body: v.cover.blob, binary: true }); }
-  catch (e) { toast(`「${v.ed.titleText()}」封面沒有送出（${errText(e)}），會用臉書自動封面`); }
+  catch (e) { problem(`「${v.ed.titleText()}」封面沒有送出（${errText(e)}），會用臉書自動封面`); }
 }
 // 下載／讀取中的影片（YouTube 下載、網新影讀取）：還沒有檔案，先用占位列顯示在影片排序裡，和手動加的影片同一個列表；
 // 檔案好了由 addCompanyVideo／addNasVideo 換成真的影片列（預覽圖等讀完再自動產生）。進度更新只改那一列，不整份重畫。
@@ -605,7 +614,7 @@ function maybeCleanupDownload(v) {
     toast(`已清掉助手下載的「${name}」影片${r?.removed?.length > 1 ? '與封面' : ''}`, null, 6000);
   }).catch((e) => {
     v.ytCleaned = 'failed';
-    toast(`「${name}」已上傳，但沒有清掉助手下載的檔案：${e?.message || '請到下載資料夾手動刪除'}`, null, 12000);
+    problem(`「${name}」已上傳，但沒有清掉助手下載的檔案：${e?.message || '請到下載資料夾手動刪除'}`);
   });
 }
 function maybeArchiveNas(v) {
@@ -618,7 +627,7 @@ function maybeArchiveNas(v) {
     toast(`已把「${name}」${r?.moved?.length > 1 ? '和文字檔' : ''}移到「${r?.to || '已傳'}」`, null, 6000);
   }).catch((e) => {
     v.nasArchived = 'failed';
-    toast(`「${name}」已上傳，但沒有移到「已傳」：${nasMessage(e)}`, null, 12000);
+    problem(`「${name}」已上傳，但沒有移到「已傳」：${nasMessage(e)}`);
   });
 }
 // 開工作階段（便宜，全部影片一起）；分段上傳一次一支
@@ -779,7 +788,7 @@ function updateFoot() {
     if (!still.length) {
       waitSet = null;
       const bad = live.filter(failedV);
-      if (bad.length) { fx.fail(btn, '全部送出', { disabled: !n }); toast(`${bad.length} 支影片上傳失敗（看左側紅字），可以按「重新上傳」`, null, 10000); holdFoot(); }
+      if (bad.length) { fx.fail(btn, '全部送出', { disabled: !n }); problem(`${bad.length} 支影片上傳失敗（看左側紅字），可以按「重新上傳」`); holdFoot(); }
       else if (live.length) { fx.ok(btn, `全部上傳完成（${live.length} 支）`, '全部送出', null, { disabled: !n }); holdFoot(); }
     } else if (!n && !hold) fx.busy(btn, `已送出，等上傳完成 ${still.length} 支`, { dots: true });
   }
@@ -791,21 +800,18 @@ function updateFoot() {
   renderFoot();
 }
 // 送出失敗的原因常駐顯示（toast 幾秒就消失）；下次按送出才清掉
-function sendErr(text) { const e = $('sendErr'); e.textContent = text || ''; e.hidden = !text; }
 $('sendBtn').addEventListener('click', async () => {
-  sendErr('');
-  rdProblemsClear();
   const list = S.videos.filter((v) => v.checked && !v.sent);
   if (sending || !list.length || list.some((v) => v.dropping)) return;
   const forms = [];
   for (const v of list) {
     const label = `第 ${S.videos.indexOf(v) + 1} 支（${v.ed.titleText() || v.name}）`;
     const c = v.ed.collect();
-    if (c.error) { select(v); sendErr(label + '：' + c.error); toast(label + '：' + c.error); return; }
+    if (c.error) { select(v); problem(label + '：' + c.error); return; }
     const p = v.ed.pagesForSend();
-    if (p.error) { select(v); v.ed.openPicker({ focus: true, page: p.page }); sendErr(label + '：' + p.error); toast(label + '：' + p.error); return; }
-    if (companyIgBusy(v)) { select(v); toast(label + '：Instagram 還在上傳，完成後就能送出。'); return; }
-    if (v.upload === 'stopped' || v.upload === 'error') { select(v); toast(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
+    if (p.error) { select(v); v.ed.openPicker({ focus: true, page: p.page }); problem(label + '：' + p.error); return; }
+    if (companyIgBusy(v)) { select(v); problem(label + '：Instagram 還在上傳，完成後就能送出。'); return; }
+    if (v.upload === 'stopped' || v.upload === 'error') { select(v); problem(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
     const fbPages = p.pages.filter((x) => !isIg(x.page));   // 只勾 Instagram 時 fbPages 空：不呼叫臉書，直接走 IG 流程
     forms.push({ v, taiwanOnly: p.taiwanOnly, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });
   }
@@ -856,8 +862,8 @@ $('sendBtn').addEventListener('click', async () => {
   // 結果一次說清楚：幾支送出、幾支傳完後自動發布、哪幾支失敗
   const parts = [];
   if (okN) parts.push(`已送出 ${okN} 支` + (waitN ? `（其中 ${waitN} 支還在上傳，傳完會自動發布）` : ''));
-  if (fails.length) { parts.push(`${fails.length} 支沒送出：${fails.join('；')}`); sendErr(`${fails.length} 支沒送出：${fails.join('；')}`); }
-  toast(parts.join('。') || '沒有送出任何影片', null, fails.length ? 12000 : 6000);
+  if (fails.length) { problem(`${fails.length} 支沒送出：${fails.join('；')}`); }
+  if (okN || !fails.length) toast(parts.join('。') || '沒有送出任何影片', null, 6000);
 });
 
 // Instagram：臉書送出成功後在背景傳（一次一支影片）；進度、結果顯示在編輯區上傳狀態與送出紀錄
@@ -946,7 +952,8 @@ function retryIgFor(v) {
 async function igDone(v, draw) {
   draw();
   const bad = (v.ig || []).filter((j) => ['failed', 'unknown'].includes(j.state));
-  toast(bad.length ? `Instagram 沒有發出：${bad.map((j) => pageName(j.page) + '（' + j.error + '）').join('；')}` : 'Instagram 已送出：' + (v.ed.titleText() || v.name), null, bad.length ? 12000 : 5000);
+  if (bad.length) problem(`Instagram 沒有發出：${bad.map((j) => pageName(j.page) + '（' + j.error + '）').join('；')}`);
+  else toast('Instagram 已送出：' + (v.ed.titleText() || v.name), null, 5000);
   pollIg(tb, v, draw).catch(() => {});   // 追蹤處理進度不佔 IG 上傳佇列（重新上傳不用等它）
 }
 const crossOpen = (j) => (j.cross || []).some((c) => c.status === 'posting' || (c.status === 'pending' && !c.waitingForSource));
@@ -973,15 +980,8 @@ async function poll() {
 // 草稿：slot 'draft'（今天欄右邊「純影已上傳／草稿內／2359」下的預留格）；
 // 被多文的粉專：原粉專發布成功就寫，slot 'cross'（「多文／多文內」下的「純影/」），時間＝按送出當下
 const OK_STATES = ['processing', 'scheduled', 'published', 'draft'];
-// RD 填入有任何問題都要讓人看到：toast 幾秒就消失，所以同時留在送出列（#rdErr），下次按送出才清掉
-const rdProblems = [];
-function rdProblemsClear() { rdProblems.length = 0; const e = $('rdErr'); e.textContent = ''; e.hidden = true; }
-function rdProblem(text) {
-  rdProblems.push(text);
-  const e = $('rdErr');
-  e.textContent = 'RD 有問題：' + rdProblems.join('；');
-  e.hidden = false;
-}
+// RD 填入有任何問題都要讓人看到：進通知中心，不會自己消失
+function rdProblem(text, action = null) { problem('RD 有問題：' + text, action); }
 const RD_NOT_SENT = ['failed', 'unknown', 'stopped', 'canceled'];
 async function maybeRd(v) {
   if (v.rdDone || !$('rdOn').checked) return;
@@ -990,7 +990,7 @@ async function maybeRd(v) {
   v.rdDone = true;
   const title = v.ed.titleText() || v.name;
   const slug = v.ed.slugText();
-  if (!slug) { rdProblem(`「${title}」沒有 SLUG，RD 未寫入`); toast(`「${title}」沒有 SLUG，RD 未寫入`, null, 12000); return; }
+  if (!slug) { rdProblem(`「${title}」沒有 SLUG，RD 未寫入`); return; }
   const entries = [];
   const skipped = [];
   const attempted = v.rdEntries ||= new Set();
@@ -1025,7 +1025,6 @@ async function maybeRd(v) {
   if (skipped.length) {
     const why = `「${title}」${skipped.join('、')}，這部分 RD 不會寫入`;
     rdProblem(why);
-    toast(why, null, 12000);
   }
   if (!entries.length) return;
   // 失敗時複製的文字：第一個失敗粉專那筆的（放待排 2359 可能是 Shorts/）
@@ -1044,11 +1043,10 @@ const RD_NAMES = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl
 const rdPageName = (k) => RD_NAMES[k] || '';
 // RD 失敗：顯示原因＋一鍵複製，讓使用者手動貼
 function rdFail(text, why, title = '') {
-  rdProblem(`${title ? `「${title}」` : ''}RD 沒有寫入（${why}），請手動貼「${text}」`);
-  toast(`RD 沒有寫入（${why}），請手動貼「${text}」`, {
+  rdProblem(`${title ? `「${title}」` : ''}RD 沒有寫入（${why}），請手動貼「${text}」`, {
     label: '複製',
     async onClick(e) { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = '已複製'; } catch { b.textContent = '複製失敗'; } }
-  }, 15000);
+  });
 }
 
 // ===== 送出紀錄 =====
@@ -1165,6 +1163,7 @@ async function loadLog() {
 $('logReload').addEventListener('click', loadLog);
 updateFoot();
 
+initNotices();
 nasApi = initNas({ tb, addNasVideo, setPending: setPendingVideo, toast, onActive: setNasPreparing, onAdded: () => showTab('new') });
 initCompanyYt({
   setPending: setPendingVideo,

@@ -379,3 +379,22 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
 .vq-bar.indeterminate i { inline-size: 35%; animation: vq-indet 1.2s ease-in-out infinite; }
 @keyframes vq-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .vq-bar.indeterminate i { animation: none; inline-size: 100%; opacity: .4; } }
+
+/* 通知中心：鈴鐺在送出列右上角，面板貼著送出列往上長；錯誤不會自己消失 */
+.notice-wrap { position: absolute; right: 16px; top: -34px; }
+.notice-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; inline-size: 32px; block-size: 32px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text-muted, #667085); cursor: pointer; box-shadow: 0 2px 6px rgba(16, 24, 40, .1); }
+.notice-btn.has-problem { color: var(--bad-text, #b42318); border-color: var(--bad-text, #b42318); }
+.notice-badge { position: absolute; top: -6px; right: -6px; min-inline-size: 18px; block-size: 18px; padding: 0 4px; border-radius: 9px; background: var(--bad-text, #b42318); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.notice-panel { position: absolute; right: 0; bottom: calc(100% + 8px); inline-size: min(480px, calc(100vw - 32px)); max-block-size: min(60vh, 420px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); box-shadow: 0 8px 28px rgba(16, 24, 40, .22); z-index: 30; }
+.notice-panel[hidden] { display: none; }
+.notice-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.notice-head .grow { flex: 1; }
+.notice-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; }
+.notice-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--bad-text, #b42318); font-size: 14px; font-weight: 600; }
+.notice-item:last-child { border-bottom: 0; }
+.notice-time { flex: none; color: var(--text-muted, #667085); font-weight: 400; font-size: 12px; padding-top: 2px; }
+.notice-text { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.notice-x { flex: none; border: 0; background: transparent; color: var(--text-muted, #667085); cursor: pointer; font-size: 14px; line-height: 1; padding: 4px 6px; border-radius: 6px; }
+.notice-x:hover { background: var(--bg-soft, #f2f4f7); }
+.notice-empty { margin: 0; padding: 12px; color: var(--text-muted, #667085); font-size: 14px; }
+.notice-empty[hidden] { display: none; }
