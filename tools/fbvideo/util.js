@@ -49,3 +49,14 @@ export function segmented(root, key, onPick) {
   });
   return set;
 }
+
+// YouTube 清單的上傳時間（epoch 秒，只有近似值）：一天內顯示「約 N 小時前」，其餘顯示月／日（今年以外加年）
+export function uploadedText(seconds, now = Date.now()) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  const diff = now - seconds * 1000;
+  if (diff < 0) return '';
+  if (diff < 3600e3) return '約 1 小時內';
+  if (diff < 86400e3) return '約 ' + Math.floor(diff / 3600e3) + ' 小時前';
+  const d = new Date(seconds * 1000), y = new Date(now).getFullYear();
+  return (d.getFullYear() === y ? '' : d.getFullYear() + '/') + (d.getMonth() + 1) + '/' + d.getDate() + ' 上傳';
+}

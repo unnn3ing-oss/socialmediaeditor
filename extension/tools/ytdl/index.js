@@ -47,6 +47,7 @@ const host = {
   companyTransfer: () => status.ready?.companyTransfer === true,
   nasFolder: () => status.ready?.nasFolder === true,
   companyCleanup: () => status.ready?.companyCleanup === true,
+  nasInfo: () => status.ready?.nasInfo === true,
   version: () => status.ready?.hostVersion ?? null,
   outputDir: () => status.ready?.outputDir ?? null,
   send(message) {
@@ -349,6 +350,15 @@ export const nas_list = companyOp(async ({ root, month, day, period }, _controll
   nasGrants.set(tabId, { documentId, tickets });
   return result;
 }, () => host.nasFolder());
+
+// 影片卡片的片長與預覽圖：只接受這個分頁文件自己列出的 NAS 票證；助手讀影片頭可能很慢，所以逾時給長一點、列表先出來再逐支補。
+export const nas_info = companyOp(async ({ ticket }, _controller, { tabId, documentId }) => {
+  const grant = nasGrants.get(tabId);
+  if (typeof ticket !== "string" || !(grant?.documentId === documentId && grant.tickets.has(ticket))) {
+    return { ok: false, code: "stale_ticket", error: "影片讀取期限已結束，請重新讀取資料夾" };
+  }
+  return companyRequest({ type: "nas_info", ticket }, "nas_info_result", 55000);
+}, () => host.nasInfo());
 
 // 上傳完成後把影片與同名 txt 搬進同一個 TO社群 資料夾裡的「已傳」：只接受這個分頁文件自己列出的 NAS 票證，搬完票證即失效。
 export const nas_archive = companyOp(async ({ ticket }, _controller, { tabId, documentId }) => {

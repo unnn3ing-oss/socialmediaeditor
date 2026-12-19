@@ -167,7 +167,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
         case 'ytdl.company_list':
           window.companySources.push(payload.url);
           data = { items: [
-            { id, title: '公司影片測試', duration: 30 },
+            { id, title: '公司影片測試', duration: 30, uploaded: Math.floor(Date.now() / 1000) - 5 * 3600 },
             { id: 'bcdefghijkl', title: '只有標題的影片' },
             { id: 'cdefghijklm', title: '另一支影片', duration: 180 },
           ] };
@@ -224,7 +224,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       const reply = (ok, data, extra) => window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok, ...(ok ? { data } : extra) }, '*');
       const payload = message.payload;
       switch (message.op) {
-        case 'ytdl.get_status': return reply(true, { state: 'running', ready: { companyTransfer: true, nasFolder: window.nasScenario !== 'old' } });
+        case 'ytdl.get_status': return reply(true, { state: 'running', ready: { companyTransfer: true, nasFolder: window.nasScenario !== 'old', nasInfo: true } });
         case 'ytdl.nas_list':
           window.nasLists.push(payload);
           if (window.nasScenario === 'missing') return reply(false, null, { code: 'nas_folder_missing', error: '找不到這一天的資料夾' });
@@ -235,6 +235,11 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
           return item ? reply(true, { name: item.name, size: bytes.length }) : reply(false, null, { code: 'stale_ticket', error: '影片讀取期限已結束' });
         }
         case 'ytdl.company_file_read': return reply(true, { data: btoa(bytes.slice(payload.offset, payload.offset + payload.length)) });
+        case 'ytdl.nas_info': {
+          window.nasInfos = (window.nasInfos || []).concat(payload.ticket);
+          if (window.nasScenario === 'no_info') return reply(false, null, { code: 'host_outdated', error: '舊助手' });
+          return reply(true, { duration: 95, thumb: btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2)) });
+        }
         case 'ytdl.nas_archive': {
           window.nasArchives.push(payload.ticket);
           if (window.nasScenario === 'archive_fail') return reply(false, null, { code: 'nas_dest_exists', error: 'x' });
@@ -523,7 +528,8 @@ async function addYoutubeVideo(page) {
   await page.getByRole('tab', { name: 'YouTube 影片' }).click();
   await page.locator('.yt-card').filter({ hasText: '公司影片測試' }).getByRole('button', { name: '＋ 加入排序' }).click();
   await page.getByRole('tab', { name: '發佈列表' }).click();
-  await page.waitForSelector('.vq-item', { timeout: 10000 });
+  await page.locator('#vqList .vq-pending').waitFor();   // 一按加入排序就先出現在影片排序列（占位，沒有預覽圖）
+  await page.waitForSelector('.vq-item:not(.vq-pending)', { timeout: 10000 });   // 下載讀完才換成真的影片列
   await page.locator('.vq-pick').first().click();
 }
 
@@ -773,7 +779,8 @@ test('粉專膠囊可各自附加多文：新聞草稿、娛樂排程；勾僅�
     assert.equal(await news.locator('.pg-mode').inputValue(), 'draft');
     await news.locator('.pg-cross input[value="222"]').check();
     await news.locator('.pg-cross input[value="333"]').check();
-    await pickPage(page, '222');
+    await pickPage(page, '222');   // 點到選單外，新聞的設定選單先收起；再展開時選項已排除剛勾的娛樂
+    await openPageSettings(page, '111');
     assert.equal(await news.locator('.pg-cross input[value="222"]').count(), 0);
     const ent = await openPageSettings(page, '222');
     await ent.locator('.pg-mode').selectOption('sched');
@@ -1270,7 +1277,7 @@ test('公司影片：窄版切換頻道、鍵盤加入排序，下載完成後�
     await youtubeTab.click();
     await card.getByRole('button', { name: '＋ 加入排序' }).press('Enter');
     await publishTab.click();
-    await tool.locator('#companyYtJobs').getByText('公司影片測試', { exact: true }).waitFor();
+    await tool.locator('#vqList .vq-pending').getByText('公司影片測試', { exact: true }).waitFor();   // 下載中的影片直接顯示在上方影片排序列
     assert.equal(await folder.getByRole('button', { name: '儲存' }).isDisabled(), true);
     await page.evaluate(() => window.tbxShell.focusTool('resize'));
     await page.locator('[data-tool="resize"] iframe').waitFor();
@@ -1322,7 +1329,8 @@ test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨�
     if (SHOT) await catalog.screenshot({ path: SHOT + '/company-youtube-desktop.png' });
     await card.getByRole('button', { name: '＋ 加入排序' }).click();
     await page.getByRole('tab', { name: '發佈列表' }).click();
-    const list = page.locator('#companyYtJobs');
+    const list = page.locator('#vqList');
+    assert.equal(await list.locator('.vq-pending').count(), 1, '下載中的影片出現在影片排序列，不是另外的進度區');
     await list.getByText('下載完成，但助手無法讀取檔案。', { exact: false }).waitFor();
     const folder = page.locator('#companyYtFolder');
     await folder.locator('summary').click();
@@ -1333,7 +1341,7 @@ test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨�
     await folder.getByText('下載資料夾已更新。').waitFor();
     assert.equal(await output.inputValue(), '/home/test/公司影片');
     assert.deepEqual(await page.evaluate(() => window.companyFolderChanges), ['/home/test/公司影片']);
-    await list.getByRole('button', { name: '重試下載' }).click();
+    await list.getByRole('button', { name: '重試' }).click();
     const editor = page.locator(ED);
     await editor.waitFor();
     assert.equal(await page.evaluate(() => window.companyDownloadRequests), 2);
@@ -1399,8 +1407,8 @@ test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發�
     await page.getByText('尚未設定公司頻道。', { exact: false }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.companySources), []);
     await page.getByRole('tab', { name: '發佈列表' }).click();
-    // NAS 資料夾在 YouTube 影片與發佈列表之間；送出紀錄是最後一個分頁
-    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['YouTube 影片', 'NAS 資料夾', '發佈列表', '送出紀錄']);
+    // 網新影在 YouTube 影片與發佈列表之間；送出紀錄是最後一個分頁
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['YouTube 影片', '網新影', '發佈列表', '送出紀錄']);
     await page.getByRole('tab', { name: '送出紀錄' }).click();
     assert.equal(await page.getByRole('tab', { name: '送出紀錄' }).getAttribute('aria-selected'), 'true');
     assert.equal(await page.isVisible('#tab-log'), true);
@@ -1454,7 +1462,6 @@ test('從 NAS 載入：未設定根目錄先引導，套用後讀資料夾，每
     assert.match(await page.textContent('#nasSum'), /其中 2 支會帶入授權文字/);
     await page.click('#nasAdd');
     await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 3, null, { timeout: 8000 });
-    await page.waitForSelector('#nasJobs', { state: 'hidden' });
 
     const names = await page.locator('.vq-name').allTextContents();
     assert.deepEqual(names, ['甲「測試」', '丙', '丁']);   // 列表顯示去掉 Reels_ 與副檔名的標題，和手動加影片一致
@@ -1525,6 +1532,80 @@ test('從 NAS 載入：手機寬度沒有橫向溢位', async () => {
     await page.click('#nasAdd');
     await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 4, null, { timeout: 8000 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('網新影：影片卡片有預覽、標題、片長、檔案大小；加入後先以占位列出現在影片排序', async () => {
+  const { page, errors } = await newPage('admin', undefined, { nas: true });
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await page.evaluate((root) => localStorage.setItem('tbx.fbvideo.nasRoot', root), NAS_ROOT);
+    await page.reload();
+    await page.waitForSelector('#app:not([hidden])');
+    await nasOpen(page);
+    await page.waitForSelector('#nasBody .nas-card');
+    const first = page.locator('.nas-card').first();
+    await first.locator('.nas-thumb img').waitFor();
+    assert.equal(await first.locator('.nas-dur').textContent(), '1:35');
+    assert.match(await first.locator('.nas-name').textContent(), /^甲「測試」$/, '標題去掉 Reels_ 與副檔名');
+    assert.match(await first.locator('.nas-facts').textContent(), /片長 1:35\s+\d+\.\d MB\s+修改/);
+    assert.equal(await page.locator('.nas-card .nas-thumb.fx-sk').count(), 0, '四張卡片的預覽都補上了');
+    if (SHOT) await page.screenshot({ path: SHOT + '/nas-cards-desktop.png' });
+    await page.click('#nasAdd');
+    await page.locator('#vqList .vq-pending').first().waitFor();   // 立刻出現在上方的影片排序列
+    assert.equal(await page.locator('#nasJobs, #companyYtJobs').count(), 0, '不再有獨立的進度區');
+    await page.waitForFunction(() => document.querySelectorAll('.vq-item:not(.vq-pending)').length === 4, null, { timeout: 8000 });
+    assert.equal(await page.locator('.vq-pending').count(), 0, '讀完換成真的影片列');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('網新影：助手太舊沒有卡片資訊時，只顯示文字、不報錯', async () => {
+  const { page, errors } = await newPage('admin', undefined, { nas: true });
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await page.evaluate((root) => { localStorage.setItem('tbx.fbvideo.nasRoot', root); window.nasScenario = 'no_info'; }, NAS_ROOT);
+    await page.reload();
+    await page.waitForSelector('#app:not([hidden])');
+    await page.evaluate(() => { window.nasScenario = 'no_info'; });
+    await nasOpen(page);
+    await page.waitForSelector('#nasBody .nas-card');
+    await page.waitForFunction(() => !document.querySelector('.nas-thumb.fx-sk'));
+    assert.equal(await page.locator('.nas-thumb img').count(), 0);
+    assert.doesNotMatch(await page.locator('.nas-facts').first().textContent(), /片長/);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('YouTube 卡片顯示上傳時間；發布方式選單是粉專按鈕的一部分，浮在按鈕下方不佔版面', async () => {
+  const { page, errors } = await newPage('admin', undefined, { companyYt: true, youtubeSource: 'https://www.youtube.com/@company/videos' });
+  try {
+    await page.getByRole('tab', { name: 'YouTube 影片' }).click();
+    const card = page.locator('.yt-card').filter({ hasText: '公司影片測試' });
+    await card.waitFor();
+    assert.equal(await card.locator('.yt-uploaded').textContent(), '約 5 小時前');
+    assert.equal(await page.locator('.yt-card').filter({ hasText: '只有標題的影片' }).locator('.yt-uploaded').count(), 0);
+    if (SHOT) await page.locator('#tab-youtube').screenshot({ path: SHOT + '/yt-uploaded.png' });
+
+    await page.getByRole('tab', { name: '發佈列表' }).click();
+    await page.setInputFiles('#fileIn', file('選單測試.mp4'));
+    await page.waitForSelector(ED);
+    await pickPage(page, '111');
+    const pill = page.locator(`${ED} .pg[data-page="111"]`);
+    const before = await page.locator(`${ED} .ed-body`).evaluate((node) => node.getBoundingClientRect().height);
+    const menu = await openPageSettings(page, '111');
+    assert.equal(await menu.isVisible(), true);
+    assert.equal(await page.locator(`${ED} .pg-panels`).count(), 0, '沒有獨立的設定區');
+    assert.equal(await page.locator(`${ED} .ed-body`).evaluate((node) => node.getBoundingClientRect().height), before, '展開不推擠下方版面');
+    const [p, m] = await Promise.all([pill.boundingBox(), menu.boundingBox()]);
+    assert.ok(m.y >= p.y + p.height, '選單在按鈕正下方');
+    if (SHOT) await page.screenshot({ path: SHOT + '/pg-menu.png' });
+    await page.keyboard.press('Escape');
+    assert.equal(await menu.isHidden(), true);
+    await openPageSettings(page, '111');
+    await page.click('#vqSum');   // 點選單外面收起
+    assert.equal(await menu.isHidden(), true);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

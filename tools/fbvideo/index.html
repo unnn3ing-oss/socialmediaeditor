@@ -63,7 +63,7 @@
     <span class="grow"></span>
     <div class="seg" role="tablist" aria-label="分頁" id="tabs">
       <button type="button" role="tab" id="videoTabYoutube" aria-selected="false" aria-controls="tab-youtube" data-tab="youtube">YouTube 影片</button>
-      <button type="button" role="tab" id="videoTabNas" aria-selected="false" aria-controls="tab-nas" data-tab="nas">NAS 資料夾</button>
+      <button type="button" role="tab" id="videoTabNas" aria-selected="false" aria-controls="tab-nas" data-tab="nas">網新影</button>
       <button type="button" role="tab" id="videoTabNew" class="is-on" aria-selected="true" aria-controls="tab-new" data-tab="new">發佈列表</button>
       <button type="button" role="tab" id="videoTabLog" aria-selected="false" aria-controls="tab-log" data-tab="log">送出紀錄</button>
     </div>
@@ -129,6 +129,7 @@
           <button type="button" class="btn btn-secondary btn-sm btn-lead" id="pickBtn">＋ 加影片</button>
         </div>
         <p class="drop-hint">拖曳影片到這裡（mp4／mov，可多支）</p>
+        <ul class="vq-list" id="vqList"></ul>
         <details class="yt-folder" id="companyYtFolder">
           <summary>下載資料夾</summary>
           <p class="hint">與「YT 批量下載」共用。</p>
@@ -141,9 +142,6 @@
           </form>
           <p class="yt-note" id="companyYtFolderNote" role="status"></p>
         </details>
-        <ul class="yt-pending" id="nasJobs" aria-label="NAS 影片讀取進度" hidden></ul>
-        <ul class="vq-list" id="vqList"></ul>
-        <ul class="yt-pending" id="companyYtJobs" aria-label="公司影片下載進度" hidden></ul>
       </aside>
       <section class="main" aria-label="影片內容">
         <div id="editors"></div>
@@ -196,7 +194,6 @@
         <div class="pg-row"><span class="pg-row-lbl">Facebook</span><ul class="pg-list" aria-label="Facebook 粉專"></ul></div>
         <div class="pg-row pg-row-ig" hidden><span class="pg-row-lbl">Instagram</span><ul class="pg-list-ig" aria-label="Instagram 帳號"></ul></div>
         <p class="pg-tip hint" hidden>請勾選要發佈的粉專。</p>
-        <div class="pg-panels"></div>
         <div class="ig-collab" hidden>
           <label><input type="checkbox" class="ig-merge"> 合併成一則 IG 協作</label>
           <div class="ig-collab-fields" hidden>

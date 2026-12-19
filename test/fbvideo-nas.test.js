@@ -111,3 +111,23 @@ test('搬檔錯誤的說明', async () => {
   assert.match(nasMessage({ code: 'nas_partial' }), /文字檔沒有移動/);
   assert.match(nasMessage({ code: 'nas_move_failed' }), /無法移動/);
 });
+
+test('卡片標題：去掉副檔名與 Reels_／Shorts_ 前綴，全是前綴時退回原檔名', async () => {
+  const { cardTitle } = await load();
+  assert.equal(cardTitle('Reels_北捷無差別攻擊滿1年！.mp4'), '北捷無差別攻擊滿1年！');
+  assert.equal(cardTitle('shorts_片名.MOV'), '片名');
+  assert.equal(cardTitle('一般影片.mp4'), '一般影片');
+  assert.equal(cardTitle('Reels_.mp4'), 'Reels_.mp4');
+});
+
+test('YouTube 上傳時間：一天內顯示約幾小時前，其餘顯示月／日，沒有就空白', async () => {
+  const { uploadedText } = await import('../tools/fbvideo/util.js');
+  const now = Date.parse('2026-12-19T12:00:00+08:00');
+  const sec = (iso) => Math.floor(Date.parse(iso) / 1000);
+  assert.equal(uploadedText(sec('2026-12-19T11:30:00+08:00'), now), '約 1 小時內');
+  assert.equal(uploadedText(sec('2026-12-19T07:00:00+08:00'), now), '約 5 小時前');
+  assert.match(uploadedText(sec('2026-12-15T07:00:00+08:00'), now), /^12\/1[45] 上傳$/);
+  assert.match(uploadedText(sec('2025-03-02T12:00:00+08:00'), now), /^2025\/3\/[12] 上傳$/);
+  assert.equal(uploadedText(undefined, now), '');
+  assert.equal(uploadedText(sec('2027-01-01T00:00:00+08:00'), now), '');
+});

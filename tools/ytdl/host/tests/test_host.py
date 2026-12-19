@@ -132,9 +132,9 @@ def test_company_list_canonicalizes_channel_and_ignores_unavailable_entries(tmp_
     h, events = new_host(tmp_path)
     channel = "https://www.youtube.com/@channel/videos"
 
-    def resolve_company(engine, urls, limit, log, *, youtube_lang):
-        assert urls == [channel] and limit == 12 and youtube_lang == "zh-TW"
-        return [VideoRef("v1", "範例影片", URL, 222),
+    def resolve_company(engine, urls, limit, log, *, youtube_lang, approximate_date):
+        assert urls == [channel] and limit == 12 and youtube_lang == "zh-TW" and approximate_date is True
+        return [VideoRef("v1", "範例影片", URL, 222, 1766000000),
                 VideoRef("v2", "[Private video]", "https://www.youtube.com/watch?v=v2"),
                 VideoRef("v3", "外部影片", "https://example.com/watch?v=v3")]
 
@@ -142,7 +142,7 @@ def test_company_list_canonicalizes_channel_and_ignores_unavailable_entries(tmp_
     h.handle({"type": "company_list", "url": "https://www.youtube.com/@channel?feature=shared", "limit": 12, "reqId": 4})
     h.wait(10)
     assert events == [{"type": "company_list_result", "reqId": 4,
-                       "items": [{"id": "v1", "title": "範例影片", "url": URL, "duration": 222}]}]
+                       "items": [{"id": "v1", "title": "範例影片", "url": URL, "duration": 222, "uploaded": 1766000000}]}]
     for url in (URL, "https://www.instagram.com/reel/ABC123", "https://www.youtube.com/redirect?q=test"):
         h.handle({"type": "company_list", "url": url})
         assert events[-1]["code"] == "bad_url"

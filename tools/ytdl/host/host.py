@@ -21,7 +21,7 @@ from company import MAX_CHUNK, CleanupError, cleanup_download, list_url, video_i
 from config import ConfigStore
 from covers import CoverError, save_cover
 from jobs import JobRunner, PLACEHOLDER_TITLES
-from nas import NasError, archive_ticket, scan_folder
+from nas import NasError, archive_ticket, file_info, scan_folder
 from protocol import BadMessage, ProtocolError, read_message, write_message
 from quality import parse_audio, parse_quality
 from security import VIDEO_ID, is_allowed_url
@@ -33,7 +33,7 @@ from ytdlp import Engine, ResolveError, fetch_meta, resolve, run_capture
 
 HANDLED = {"ping", "resolve", "download", "cancel", "get_config", "set_config", "update_engine",
            "update_check", "update_stage", "update_commit", "update_rollback", "save_cover", "meta", "enqueue", "remove", "doctor", "diagnostics",
-           "company_list", "company_file_info", "company_file_read", "nas_list", "nas_archive", "company_cleanup"}
+           "company_list", "company_file_info", "company_file_read", "nas_list", "nas_archive", "nas_info", "company_cleanup"}
 MAX_LIMIT = 1000
 ITEM_KEY = re.compile(r"[A-Za-z0-9_~.-]{1,40}")  # what the extension calls a row: a video id, or `<id>~mp3`
 MAX_COOLDOWN = 300
@@ -109,7 +109,7 @@ class Host:
         return {"type": "ready", "hostVersion": VERSION, "ytdlpVersion": self._version(),
                 "ffmpegOk": self.engine.ffmpeg_dir is not None,
                 "jsRuntimeOk": self.engine.js_runtime is not None,
-                "outputDir": str(self.config.output_dir), "companyTransfer": True, "nasFolder": True, "companyCleanup": True}
+                "outputDir": str(self.config.output_dir), "companyTransfer": True, "nasFolder": True, "companyCleanup": True, "nasInfo": True}
 
     def wait(self, timeout: float | None = None) -> None:
         for thread in list(self._threads):
@@ -200,11 +200,11 @@ class Host:
 
         def work() -> None:
             try:
-                refs = resolve(self.engine, [url], limit, log=self.log, youtube_lang="zh-TW")
+                refs = resolve(self.engine, [url], limit, log=self.log, youtube_lang="zh-TW", approximate_date=True)
             except ResolveError as exc:
                 self._error(msg, exc.code, exc.message)
                 return
-            items = [{"id": r.id, "title": r.title[:500], "url": r.url, "duration": r.duration}
+            items = [{"id": r.id, "title": r.title[:500], "url": r.url, "duration": r.duration, "uploaded": r.uploaded}
                      for r in refs if isinstance(r.id, str) and VIDEO_ID.fullmatch(r.id) and video_id(r.url) == r.id
                      and isinstance(r.title, str) and r.title.strip().lower() not in PLACEHOLDER_TITLES]
             self._reply(msg, {"type": "company_list_result", "items": items})
@@ -220,6 +220,19 @@ class Host:
                 self._error(msg, exc.code, exc.message)
                 return
             self._reply(msg, {"type": "nas_list_result", **result})
+
+        self._background(msg, work)
+
+    def _on_nas_info(self, msg: dict) -> None:
+        # 影片卡片的片長與預覽圖：列表先出來，卡片再逐支補上（NAS 讀影片頭可能很慢）。
+        def work() -> None:
+            try:
+                from transcode import ffmpeg_path
+                result = file_info(self.runner.company_files, ffmpeg_path(self.engine), msg.get("ticket"))
+            except NasError as exc:
+                self._error(msg, exc.code, exc.message)
+                return
+            self._reply(msg, {"type": "nas_info_result", **result})
 
         self._background(msg, work)
 

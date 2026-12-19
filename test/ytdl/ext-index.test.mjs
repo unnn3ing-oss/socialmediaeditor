@@ -11,7 +11,7 @@ const EXPECTED = [
   "get_status", "start", "set_output_dir", "doctor", "diagnostics", "update_engine", "update_info", "update_apply",
   "queue_get", "queue_add", "queue_remove", "queue_retry", "queue_clear", "queue_start", "queue_stop",
   "queue_copy_text", "queue_download_cover", "settings_set", "current_tab",
-  "company_list", "company_download", "company_file_info", "company_file_read", "nas_list", "nas_archive", "company_cleanup", "company_cover",
+  "company_list", "company_download", "company_file_info", "company_file_read", "nas_list", "nas_archive", "nas_info", "company_cleanup", "company_cover",
 ].sort();
 
 test("op 在 init 之前被呼叫：回 {ok:false} 而不是拋例外", async () => {
@@ -321,6 +321,15 @@ test("nas_archive only moves a ticket this document listed, and only once", asyn
     receive({ type: "nas_list_result", reqId: listRequest.reqId, folder: "x", truncated: false, items: [{ name: "片.mov", ticket: "nas-ticket" }] });
     await listed;
 
+    // 卡片資訊：同樣只給列出這張票證的文件；舊助手（沒有 nasInfo）回 host_outdated
+    assert.equal((await mod.nas_info({ ticket: "nas-ticket" }, sender)).code, "host_outdated");
+    receive({ type: "ready", hostVersion: "0.9.0", companyTransfer: true, nasFolder: true, nasInfo: true, outputDir: "/d" });
+    assert.equal((await mod.nas_info({ ticket: "nas-ticket" }, { ...sender, documentId: "doc-2" })).code, "stale_ticket");
+    const infoReply = mod.nas_info({ ticket: "nas-ticket" }, sender);
+    await settle();
+    const infoRequest = native.sent.find((message) => message.type === "nas_info");
+    receive({ type: "nas_info_result", reqId: infoRequest.reqId, duration: 31, thumb: "AAAA" });
+    assert.deepEqual(await infoReply, { ok: true, data: { duration: 31, thumb: "AAAA" } });
     assert.equal((await mod.nas_archive({ ticket: "nas-ticket" }, { ...sender, documentId: "doc-2" })).code, "stale_ticket");
     assert.equal((await mod.nas_archive({ ticket: "not-listed" }, sender)).code, "stale_ticket");
     const moved = mod.nas_archive({ ticket: "nas-ticket" }, sender);

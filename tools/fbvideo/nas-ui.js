@@ -4,6 +4,7 @@ import { appendTemporaryVideo, removeOrphans, TEMP_DIR } from './company-yt.js';
 import { sizeText, durText } from './util.js';
 import {
   PERIODS, defaultPeriod, dayText, parseDay, folderText, rootProblem, loadRoot, saveRoot, loadArchive, saveArchive, licenseState, nasMessage, itemKey,
+  cardTitle,
 } from './nas.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -16,17 +17,17 @@ function el(tag, content, className) {
 }
 const coded = (code) => Object.assign(new Error(code), { code });
 
-export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}, onAdded = () => {} }) {
+export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => {}, onActive = () => {}, onAdded = () => {} }) {
   const $ = (id) => document.getElementById(id);
   const dateIn = $('nasDate'), perBox = $('nasPer'), pathBox = $('nasPath'), body = $('nasBody');
-  const sumBox = $('nasSum'), addBtn = $('nasAdd'), reloadBtn = $('nasReload'), jobsBox = $('nasJobs');
+  const sumBox = $('nasSum'), addBtn = $('nasAdd'), reloadBtn = $('nasReload');
   const setBox = $('nasSet'), rootIn = $('nasRoot'), rootNote = $('nasRootNote');
   if (!dateIn) return;
   let active = false, started = false;   // active＝NAS 分頁正在顯示；started＝第一次進分頁已讀過
 
   const request = (type, payload, timeout = 10000) => tb.ext.call('ytdl.' + type, payload, { timeout });
   const store = (() => { try { return window.localStorage; } catch { return null; } })();
-  const state = { root: loadRoot(store), period: defaultPeriod(), items: [], folder: '', picked: new Set(), loadId: 0 };
+  const state = { root: loadRoot(store), period: defaultPeriod(), items: [], folder: '', picked: new Set(), loadId: 0, info: new Map() };
   const added = new Set();   // 這次開著頁面已加入的影片（路徑＋大小＋修改時間），重新讀取時標示「已加入列表」
   const jobs = new Set();
   const queue = [];
@@ -103,14 +104,26 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
     head.append(all, allLabel, el('span', '共 ' + state.items.length + ' 支', 'hint'));
     ul.append(head);
     state.items.forEach((item, index) => {
-      const done = added.has(itemKey(state.folder, item));
-      const row = el('li', '', 'nas-item' + (done ? ' is-added' : ''));
+      const key = itemKey(state.folder, item);
+      const done = added.has(key);
+      const row = el('li', '', 'nas-item nas-card' + (done ? ' is-added' : ''));
       const box = el('input'); box.type = 'checkbox'; box.dataset.i = String(index);
-      box.disabled = done; box.checked = !done && state.picked.has(itemKey(state.folder, item));
+      box.disabled = done; box.checked = !done && state.picked.has(key);
       box.setAttribute('aria-label', '選取 ' + item.name);
+      // 預覽圖與片長由助手逐支補上（NAS 讀影片頭可能很慢），補上前先顯示骨架
+      const thumb = el('span', '', 'nas-thumb');
+      const info = state.info.get(key);
+      if (info?.thumb) { const img = el('img'); img.alt = ''; img.src = 'data:image/jpeg;base64,' + info.thumb; thumb.append(img); }
+      else if (!info) thumb.classList.add('fx-sk');
+      thumb.dataset.key = key;
+      if (info?.duration) thumb.append(el('span', durText(info.duration), 'nas-dur'));
       const text = el('span', '', 'nas-text');
-      text.append(el('span', item.name, 'nas-name'));
-      const meta = el('span', sizeText(item.size) + '　修改 ' + new Date(item.mtime).toTimeString().slice(0, 5), 'nas-meta');
+      const name = el('span', cardTitle(item.name), 'nas-name'); name.title = item.name;
+      text.append(name);
+      const meta = el('span', '', 'nas-meta');
+      const facts = [info?.duration ? '片長 ' + durText(info.duration) : '', sizeText(item.size), '修改 ' + new Date(item.mtime).toTimeString().slice(0, 5)].filter(Boolean);
+      const factsEl = el('span', facts.join('　'), 'nas-facts'); factsEl.dataset.key = key;
+      meta.append(factsEl);
       if (done) meta.append(' ', el('span', '已加入列表', 'chip'));
       const lic = licenseState(item);
       const chip = el('span', '', 'chip ' + (lic.kind === 'ok' ? 'ok' : lic.kind === 'warn' ? 'warn' : ''));
@@ -119,12 +132,42 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
       const licLine = el('span', '', 'nas-meta');
       licLine.append(chip);
       text.append(meta, licLine);
-      row.append(box, text);
+      row.append(box, thumb, text);
       ul.append(row);
     });
     if (state.truncated) ul.append(el('li', '只列出前 50 支影片，請把已處理的影片移開後重新讀取。', 'hint'));
     body.replaceChildren(ul);
     sync();
+  }
+  // 卡片資訊逐支補上：每次最多 2 支同時讀，列表換掉（重新讀取）就停；讀不到的卡片只顯示文字
+  function factsText(item, info) {
+    return [info?.duration ? '片長 ' + durText(info.duration) : '', sizeText(item.size), '修改 ' + new Date(item.mtime).toTimeString().slice(0, 5)].filter(Boolean).join('　');
+  }
+  function paintInfo(item) {
+    const key = itemKey(state.folder, item), info = state.info.get(key) || {};
+    for (const thumb of body.querySelectorAll('.nas-thumb')) {
+      if (thumb.dataset.key !== key) continue;
+      thumb.classList.remove('fx-sk');
+      thumb.replaceChildren();
+      if (info.thumb) { const img = el('img'); img.alt = ''; img.src = 'data:image/jpeg;base64,' + info.thumb; thumb.append(img); }
+      if (info.duration) thumb.append(el('span', durText(info.duration), 'nas-dur'));
+    }
+    for (const facts of body.querySelectorAll('.nas-facts')) if (facts.dataset.key === key) facts.textContent = factsText(item, info);
+  }
+  async function loadInfo(loadId) {
+    const todo = state.items.filter((item) => !state.info.has(itemKey(state.folder, item)));
+    const worker = async () => {
+      while (todo.length && loadId === state.loadId) {
+        const item = todo.shift();
+        const key = itemKey(state.folder, item);
+        let info = {};
+        try { info = (await request('nas_info', { ticket: item.ticket }, 60000)) || {}; } catch { /* 舊助手、沒有 ffmpeg 或讀不到：只顯示文字 */ }
+        if (loadId !== state.loadId) return;
+        state.info.set(key, info);
+        paintInfo(item);
+      }
+    };
+    await Promise.all([worker(), worker()]);
   }
   body.addEventListener('change', (event) => {
     if (event.target.id === 'nasAll') {
@@ -171,6 +214,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
       state.truncated = result?.truncated === true;
       state.picked = new Set(selectable().map((item) => itemKey(state.folder, item)));
       renderItems();
+      void loadInfo(state.loadId);
     } catch (error) {
       if (id !== state.loadId) return;
       state.items = [];
@@ -221,27 +265,27 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
     onAdded();   // 跳到發佈列表，看著影片一支支讀進來
   });
 
+  // 讀取中、失敗都顯示在上方的影片排序列（和 YouTube 下載同一套）；讀完換成真的影片列
+  function show(job, patch) {
+    Object.assign(job, patch);
+    setPending(job.item.key, {
+      title: cardTitle(job.item.name), label: job.label, progress: job.progress, failed: job.failed, waiting: true,
+      retry: job.canRetry ? () => { job.canRetry = false; added.add(job.item.key); queue.push(job); void pump(); } : null,
+      dismiss: () => { jobs.delete(job); },
+    });
+  }
+
   function startJob(item) {
-    const row = el('li', '', 'yt-pending-item');
-    const note = el('p', '等待讀取', 'yt-note');
-    note.setAttribute('role', 'status');
-    const progress = el('progress');
-    progress.setAttribute('aria-label', item.name + '的進度');
-    const retry = el('button', '重試', 'btn btn-secondary btn-sm'); retry.type = 'button'; retry.hidden = true;
-    row.append(el('strong', item.name), note, progress, retry);
-    jobsBox.append(row);
-    jobsBox.hidden = false;
-    const job = { item, row, note, progress, retry };
+    const job = { item, failed: false, label: '等待讀取', progress: null, canRetry: false };
     jobs.add(job);
-    retry.addEventListener('click', () => { retry.hidden = true; added.add(item.key); queue.push(job); void pump(); });
+    show(job, {});
     queue.push(job);
     onActive(true);
     void pump();
   }
 
   function finishJob(job, ok) {
-    if (ok) { jobs.delete(job); job.row.remove(); }
-    jobsBox.hidden = !jobs.size;
+    if (ok) { jobs.delete(job); setPending(job.item.key, null); }
     if (![...jobs].some((j) => !j.failed)) onActive(false);
   }
 
@@ -251,8 +295,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
     try {
       while (queue.length) {
         const job = queue.shift();
-        job.failed = false;
-        job.retry.hidden = true;
+        show(job, { failed: false, canRetry: false, label: '等待讀取', progress: null });
         let prepared;
         try {
           if (!navigator.storage?.getDirectory || !navigator.locks) throw new Error('此瀏覽器無法暫存影片，請改用小編工具箱外掛支援的 Chrome。');
@@ -261,9 +304,9 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
             tempDir = await root.getDirectoryHandle(TEMP_DIR, { create: true });
             void removeOrphans(tempDir).catch(() => {});
           }
-          job.note.textContent = '正在從 NAS 讀取影片，請保持網站分頁開啟';
+          show(job, { label: '正在從 NAS 讀取影片，請保持網站分頁開啟' });
           prepared = await appendTemporaryVideo(tempDir, request, job.item.ticket, (value, max) => {
-            job.progress.max = max; job.progress.value = value;
+            show(job, { progress: { value, max } });
           });
           const { key } = job.item;
           addNasVideo({
@@ -274,11 +317,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
         } catch (error) {
           if (prepared) await prepared.dispose();
           added.delete(job.item.key);
-          job.failed = true;
-          job.note.textContent = nasMessage(error);
-          job.note.dataset.error = 'true';
-          job.retry.hidden = ['stale_ticket', 'company_file_unavailable'].includes(error?.code);
-          job.progress.hidden = true;
+          show(job, { failed: true, label: nasMessage(error), progress: null, canRetry: !['stale_ticket', 'company_file_unavailable'].includes(error?.code) });
           finishJob(job, false);
           toast('NAS 影片沒有加入：' + job.item.name);
         }

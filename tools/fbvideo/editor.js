@@ -134,7 +134,7 @@ export function createEditor(v, ctx) {
   }
 
   // ===== 發佈粉專：左側勾選，右側開啟該粉專的獨立設定 =====
-  const pgList = q('.pg-list'), igList = q('.pg-list-ig'), pgPanels = q('.pg-panels'), pgTip = q('.pg-tip');
+  const pgList = q('.pg-list'), igList = q('.pg-list-ig'), pgTip = q('.pg-tip');
   const rows = new Map();
   let activePage = '';
   const igMerge = q('.ig-merge'), igMain = q('.ig-main'), igInput = q('.ig-collab-input');
@@ -175,6 +175,14 @@ export function createEditor(v, ctx) {
   }
 
   const defaultMode = (p) => !p.ig && (p.rd === 'news' || /^(?:TVBS\s*)?新聞$/i.test(p.short)) ? 'draft' : 'now';
+  // 點選單外面就收起（選單內、同一顆按鈕、日期欄的彈出層都不算外面）
+  document.addEventListener('pointerdown', (event) => {
+    if (!el.isConnected) return;
+    if (!activePage || event.target.closest?.('.pg.is-editing, .pg-settings, [role=dialog], [role=listbox]')) return;
+    // 只收起選單，不整份重畫：重畫會把正要被點到的列換掉，這一下點擊就落空了
+    const r = rows.get(activePage); activePage = '';
+    if (r) { r.li.classList.remove('is-editing'); r.panel.hidden = true; r.open.setAttribute('aria-expanded', 'false'); r.open.textContent = r.open.textContent.replace(/ ▴$/, ' ▾'); }
+  });
   function renderPages() {
     const pages = ctx.pages();
     const available = new Set(pages.map((p) => p.id));
@@ -242,7 +250,6 @@ export function createEditor(v, ctx) {
           dropTarget(p.id);
           const free = new Set(crossFree(p.id));
           r.cross = r.cross.filter((page) => free.has(page));
-          if (!activePage) activePage = p.id;
         } else {
           r.canceling = true;
           cb.disabled = true;
@@ -261,8 +268,8 @@ export function createEditor(v, ctx) {
         syncQ();
         summary();
       });
-      panel.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape') return;
+      li.addEventListener('keydown', (event) => {   // 按鈕或選單裡按 Esc 都收起，焦點回按鈕
+        if (event.key !== 'Escape' || activePage !== p.id) return;
         activePage = '';
         summary();
         open.focus();
@@ -274,9 +281,8 @@ export function createEditor(v, ctx) {
         summary();
       });
       dt.addEventListener('input', summary);
-      li.append(lab, open);
+      li.append(lab, open, panel);   // 設定選單是按鈕的一部分：點右半展開，浮在按鈕下方，不佔版面
       (p.ig ? igList : pgList).append(li);
-      pgPanels.append(panel);
     }
     igList.parentElement.hidden = !igList.children.length;   // Facebook 粉專、Instagram 帳號各一列
     syncKind();

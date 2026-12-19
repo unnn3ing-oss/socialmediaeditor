@@ -178,6 +178,19 @@ def test_resolve_uses_preferred_youtube_language_for_playlist():
     assert got == [VideoRef("a1", "繁體中文片名", f"{ROOT}/watch?v=a1", 480)]
 
 
+def test_resolve_company_list_asks_for_approximate_upload_time():
+    url = f"{ROOT}/@abc/videos"
+    run, calls = fake_run([{"id": "a1", "title": "片", "duration": 60, "timestamp": 1766000000},
+                           {"id": "a2", "title": "沒有時間", "duration": 60}])
+    got = resolve(Engine(Path("yt-dlp")), [url], limit=5, run=run, approximate_date=True)
+    cmd = calls[0]
+    assert "youtubetab:approximate_date" in cmd
+    assert [(r.id, r.uploaded) for r in got] == [("a1", 1766000000), ("a2", None)]
+    run, calls = fake_run([{"id": "a1", "title": "片"}])
+    resolve(Engine(Path("yt-dlp")), [url], run=run)
+    assert "youtubetab:approximate_date" not in calls[0]
+
+
 def test_resolve_failure_raises():
     run, _ = fake_run([], rc=1, err="ERROR: Private video")
     with pytest.raises(ResolveError) as exc:

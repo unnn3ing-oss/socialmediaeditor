@@ -5,9 +5,11 @@
 """
 from __future__ import annotations
 
+import base64
 import os
 import re
 import stat
+import subprocess
 import unicodedata
 from pathlib import Path
 
@@ -229,3 +231,48 @@ def archive_ticket(files: CompanyFiles, ticket: object) -> dict:
         raise NasError("nas_move_failed", "無法移動檔案，請確認 NAS 連線") from None
     files.forget(ticket)
     return {"moved": moved, "to": SENT_FOLDER}
+
+
+# ---- 影片卡片：片長與預覽圖 ----
+THUMB_EDGE = 320            # 預覽圖長邊（像素）
+THUMB_TIMEOUT = 40          # NAS 可能很慢；逾時就只給文字資訊
+_DURATION = re.compile(r"Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)")
+
+
+def parse_duration(text: str) -> int | None:
+    """Seconds from the 'Duration: 00:00:31.04' line ffmpeg prints when opening a file."""
+    found = _DURATION.search(text or "")
+    if not found:
+        return None
+    seconds = int(found.group(1)) * 3600 + int(found.group(2)) * 60 + float(found.group(3))
+    return int(round(seconds)) if seconds > 0 else None
+
+
+def _run(cmd: list[str], binary: bool):
+    from ytdlp import _popen_kwargs
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=THUMB_TIMEOUT, **_popen_kwargs())
+
+
+def file_info(files: CompanyFiles, ffmpeg: str, ticket: object, run=_run) -> dict:
+    """片長（秒）與 JPEG 預覽圖（base64）。只讀這張票證列出的 NAS 影片；讀不到的欄位省略，不當成錯誤。"""
+    entry = files.entry(ticket)
+    if not entry or not entry[2].get("nas"):
+        raise NasError("stale_ticket", "影片讀取期限已結束，請重新讀取資料夾")
+    path, identity, _ = entry
+    if completed_identity(path.parent, path.name, VIDEO_EXTENSIONS) != identity:
+        raise NasError("nas_changed", "NAS 上的影片已被改動或移走")
+    out: dict = {}
+    try:
+        probe = run([ffmpeg, "-nostdin", "-hide_banner", "-i", str(path)], True)
+        duration = parse_duration((probe.stderr or b"").decode("utf-8", "replace"))
+        if duration:
+            out["duration"] = duration
+        at = 1 if not duration or duration > 3 else 0
+        shot = run([ffmpeg, "-nostdin", "-v", "error", "-ss", str(at), "-i", str(path), "-frames:v", "1",
+                    "-vf", f"scale='if(gt(iw,ih),{THUMB_EDGE},-2)':'if(gt(iw,ih),-2,{THUMB_EDGE})'",
+                    "-q:v", "5", "-f", "image2pipe", "-vcodec", "mjpeg", "-"], True)
+        if shot.returncode == 0 and shot.stdout.startswith(b"\xff\xd8\xff") and len(shot.stdout) <= 512 * 1024:
+            out["thumb"] = base64.b64encode(shot.stdout).decode("ascii")
+    except (OSError, subprocess.SubprocessError):
+        pass  # 沒有 ffmpeg、被擋或逾時：卡片只顯示文字資訊
+    return out

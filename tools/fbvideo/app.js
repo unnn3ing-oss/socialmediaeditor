@@ -421,6 +421,52 @@ async function sendCover(v) {
   try { await tb.api.call('/fb/video/cover?u=' + v.uploadId, { method: 'POST', body: v.cover.blob, binary: true }); }
   catch (e) { toast(`「${v.ed.titleText()}」封面沒有送出（${errText(e)}），會用臉書自動封面`); }
 }
+// 下載／讀取中的影片（YouTube 下載、網新影讀取）：還沒有檔案，先用占位列顯示在影片排序裡，和手動加的影片同一個列表；
+// 檔案好了由 addCompanyVideo／addNasVideo 換成真的影片列（預覽圖等讀完再自動產生）。進度更新只改那一列，不整份重畫。
+const pendingRows = new Map();   // id → { info, li, name, sub, fill }
+function setPendingVideo(id, info) {
+  const row = pendingRows.get(id);
+  if (!info) { if (row) { pendingRows.delete(id); renderQueue(); } return; }
+  if (row && row.li.isConnected && !!row.info.failed === !!info.failed) {
+    row.info = info; paintPending(row); return;
+  }
+  pendingRows.set(id, { info, li: null });
+  renderQueue();
+}
+function paintPending(row) {
+  const { info } = row;
+  row.name.textContent = info.title;
+  row.sub.textContent = info.label || '';
+  row.sub.dataset.error = String(!!info.failed);
+  const pct = info.progress && info.progress.max > 0 ? Math.min(100, Math.round(info.progress.value / info.progress.max * 100)) : null;
+  row.bar.hidden = info.failed || pct === null && !info.waiting;
+  row.bar.classList.toggle('indeterminate', pct === null);
+  row.fill.style.width = pct === null ? '' : pct + '%';
+  row.bar.setAttribute('aria-valuenow', pct === null ? '' : String(pct));
+}
+function pendingItem(id, row) {
+  const { info } = row;
+  const li = document.createElement('li'); li.className = 'vq-item vq-pending';
+  const pick = document.createElement('span'); pick.className = 'vq-pick';
+  const th = document.createElement('span'); th.className = 'vq-thumb fx-sk';
+  const tx = document.createElement('span'); tx.className = 'vq-text';
+  const name = document.createElement('span'); name.className = 'vq-name';
+  const sub = document.createElement('span'); sub.className = 'vq-file vq-pending-note'; sub.setAttribute('role', 'status');
+  const bar = document.createElement('span'); bar.className = 'vq-bar'; bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', info.title + ' 進度');
+  const fill = document.createElement('i'); bar.append(fill);
+  tx.append(name, sub, bar); pick.append(th, tx);
+  li.append(pick);
+  if (info.failed) {
+    const side = document.createElement('span'); side.className = 'vq-side';
+    if (info.retry) { const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'vq-rm'; retry.textContent = '重試'; retry.addEventListener('click', () => info.retry()); side.append(retry); }
+    const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'vq-rm'; rm.textContent = '移除'; rm.setAttribute('aria-label', '移除 ' + info.title);
+    rm.addEventListener('click', () => { pendingRows.delete(id); renderQueue(); info.dismiss?.(); });
+    side.append(rm); li.append(side);
+  }
+  Object.assign(row, { li, name, sub, bar, fill });
+  paintPending(row);
+  return li;
+}
 function renderQueue() {
   S.videos.forEach(afterUpload);   // Instagram 結束不經 apply，這裡補檢查（有旗標，每支只搬一次）
   const list = $('vqList'); list.textContent = '';
@@ -463,8 +509,10 @@ function renderQueue() {
     li.append(pick, side);
     list.append(li);
   });
+  for (const [id, row] of pendingRows) list.append(pendingItem(id, row));
+  $('emptyHint').hidden = !!S.videos.length || pendingRows.size > 0;
   $('clearBtn').disabled = !S.videos.length;
-  $('vqSum').textContent = `影片 ${S.videos.length} 支` + (S.videos.length ? `（勾選 ${S.videos.filter((v) => v.checked).length}）` : '');
+  $('vqSum').textContent = `影片 ${S.videos.length} 支` + (S.videos.length ? `（勾選 ${S.videos.filter((v) => v.checked).length}）` : '') + (pendingRows.size ? `．讀取中 ${pendingRows.size} 支` : '');
   updateFoot();
 }
 const visibleUploadJobs = (v) => v.jobs.concat(v.igDraft && !v.sent ? igJobs(v) : []).filter((j) => j.state !== 'canceled');
@@ -1112,8 +1160,9 @@ async function loadLog() {
 $('logReload').addEventListener('click', loadLog);
 updateFoot();
 
-nasApi = initNas({ tb, addNasVideo, toast, onActive: setNasPreparing, onAdded: () => showTab('new') });
+nasApi = initNas({ tb, addNasVideo, setPending: setPendingVideo, toast, onActive: setNasPreparing, onAdded: () => showTab('new') });
 initCompanyYt({
+  setPending: setPendingVideo,
   tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
   cleanTitle: (t) => titleFromSource(t, S.settings),
   getCompanySources: () => Array.isArray(S.settings.youtubeSources)

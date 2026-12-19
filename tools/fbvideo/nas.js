@@ -94,3 +94,6 @@ export function nasMessage(error) {
 }
 
 export const itemKey = (folder, item) => [folder, item.name, item.size, item.mtime].join('|');
+
+// 卡片標題：去掉副檔名與開頭的 Reels_／Shorts_（和影片進列表後的顯示一致）
+export const cardTitle = (name) => String(name || '').replace(/\.(mp4|mov)$/i, '').replace(/^(reels|shorts)_/i, '').trim() || String(name || '');

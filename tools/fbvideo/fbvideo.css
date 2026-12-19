@@ -132,12 +132,24 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
 }
 .pg-open:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
 .pg-open:disabled { cursor: default; }
+.pg { position: relative; }
+/* 發佈設定選單：浮在按鈕下方（比照排程發布的小選單），不再獨立排在下面 */
 .pg-settings {
-  margin-block-start: var(--space-snug);
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-start: 0;
+  z-index: 30;
+  inline-size: max-content;
+  min-inline-size: 240px;
+  max-inline-size: min(420px, calc(100vw - 32px));
   padding: var(--space-snug);
   border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--stage);
+  border-radius: var(--radius-menu, 14px);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .16);
+  color: var(--text);
+  font-weight: 400;
+  cursor: default;
 }
 .pg-settings h3 { margin: 0 0 var(--space-tight); font-size: var(--fs-base); }
 .pg-controls, .pg-cross-panel, .pg-cross { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); }
@@ -360,3 +372,10 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
 
 /* 送出失敗的原因：常駐顯示（toast 會消失），下次按送出才清掉 */
 .send-err { margin: 4px 0 0; color: var(--bad-text, #b42318); font-weight: 600; font-size: 14px; }
+
+/* 下載／讀取中的影片占位列（放在影片排序裡）：沒有預覽圖，進度條不確定時跑動畫 */
+.vq-pending .vq-pick { cursor: default; }
+.vq-pending-note[data-error="true"] { color: var(--bad-text); white-space: normal; }
+.vq-bar.indeterminate i { inline-size: 35%; animation: vq-indet 1.2s ease-in-out infinite; }
+@keyframes vq-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .vq-bar.indeterminate i { animation: none; inline-size: 100%; opacity: .4; } }

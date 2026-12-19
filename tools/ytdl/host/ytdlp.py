@@ -56,6 +56,7 @@ class VideoRef:
     title: str
     url: str
     duration: int | None = None
+    uploaded: int | None = None   # 上傳時間（epoch 秒）；清單模式只有近似值，沒有就是 None
 
 
 @dataclass
@@ -274,7 +275,7 @@ def _instagram_address(entry: dict, asked: str, only_one: bool) -> str | None:
 def resolve(engine: Engine, urls: list[str], limit: int | None = None,
             run: Callable[[list[str]], tuple[int, str, str]] = run_capture,
             log: Callable[[str], None] | None = None, *,
-            youtube_lang: str | None = None) -> list[VideoRef]:
+            youtube_lang: str | None = None, approximate_date: bool = False) -> list[VideoRef]:
     refs: list[VideoRef] = []
     failed: list[str] = []
     first_error: ResolveError | None = None
@@ -283,6 +284,8 @@ def resolve(engine: Engine, urls: list[str], limit: int | None = None,
         cmd = engine.base_args() + ["--flat-playlist", "--dump-json"]
         if youtube_lang:
             cmd += ["--extractor-args", f"youtube:lang={youtube_lang}"]
+        if approximate_date:  # yt-dlp 文件：youtubetab 的 approximate_date 會在清單模式補上近似的 upload_date／timestamp
+            cmd += ["--extractor-args", "youtubetab:approximate_date"]
         if _is_single_video(url):
             cmd.append("--no-playlist")  # a watch URL with &list= means this video, not the whole list
         if limit:
@@ -321,7 +324,9 @@ def resolve(engine: Engine, urls: list[str], limit: int | None = None,
             seen.add(vid)
             duration = entry.get("duration")
             duration = int(duration) if isinstance(duration, (int, float)) and not isinstance(duration, bool) else None
-            refs.append(VideoRef(vid, title, address, duration))
+            stamp = entry.get("timestamp") or entry.get("release_timestamp")
+            uploaded = int(stamp) if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and stamp > 0 else None
+            refs.append(VideoRef(vid, title, address, duration, uploaded))
     if not refs and first_error:
         raise first_error
     refs = refs[:limit] if limit else refs

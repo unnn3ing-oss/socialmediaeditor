@@ -1,6 +1,6 @@
 import { isYouTubeUrl } from '../ytdl/ext/lib/urls.js';
 import * as fx from '../../ui/fx.js';
-import { durText } from './util.js';
+import { durText, uploadedText } from './util.js';
 
 export const TEMP_DIR = 'tbx-company-youtube';
 const READ_SIZE = 512 * 1024;
@@ -76,10 +76,9 @@ function helperMessage(error, fallback) {
   return error?.message || fallback;
 }
 
-export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, onActive = () => {}, cleanTitle = (t) => t }) {
+export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, setPending = () => {}, onActive = () => {}, cleanTitle = (t) => t }) {
   const $ = (id) => document.getElementById('companyYt' + id);
   const bar = $('Bar'), source = $('Source'), load = $('Load'), sourceNote = $('Note'), catalog = $('Videos');
-  const pending = $('Jobs');
   const folder = $('Folder'), folderForm = $('FolderForm'), folderPath = $('FolderPath'), folderSave = $('FolderSave'), folderNote = $('FolderNote');
   const jobs = new Map();
   const cards = new Map();
@@ -209,7 +208,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     cards.clear();
     const rows = [];
     for (const item of items) {
-      const { id, duration } = item ?? {};
+      const { id, duration, uploaded } = item ?? {};
       if (typeof id !== 'string' || !YOUTUBE_ID.test(id) || cards.has(id)) continue;
       const title = typeof item.title === 'string' && item.title.trim() || id;
       const url = 'https://www.youtube.com/watch?v=' + id;
@@ -232,6 +231,8 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       heading.id = 'yt-title-' + id;
       const info = text('div', '', 'yt-card-info');
       info.append(heading);
+      const when = uploadedText(uploaded);
+      if (when) { const stamp = text('p', when, 'yt-uploaded'); stamp.title = '上傳時間（YouTube 清單只提供近似值）'; info.append(stamp); }
       const actions = text('div', '', 'yt-actions');
       const button = text('button', '', 'btn yt-queue');
       button.type = 'button';
@@ -289,18 +290,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     let job = jobs.get(video.id);
     if (job && job.phase !== 'failed') return;
     if (!job) {
-      const row = text('li', '', 'yt-pending-item');
-      const note = text('p', '', 'yt-note');
-      note.setAttribute('role', 'status');
-      const progress = document.createElement('progress');
-      progress.setAttribute('aria-label', video.title + '的進度');
-      const retry = text('button', '重試下載', 'btn btn-secondary');
-      retry.type = 'button';
-      retry.addEventListener('click', () => startVideo(video));
-      row.append(text('strong', video.title), note, progress, retry);
-      pending.append(row);
-      pending.hidden = false;
-      job = { ...video, row, note, progressEl: progress, retry };
+      job = { ...video };
       jobs.set(video.id, job);
     }
     void queueDownload(job);
@@ -308,18 +298,12 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
 
   function setJob(job, phase, label, progress = null) {
     Object.assign(job, { phase, label, progress });
-    if (phase === 'ready') {
-      job.row.remove();
-      pending.hidden = !pending.childElementCount;
-    }
-    if (label !== job.note.textContent) job.note.textContent = label;
-    job.note.dataset.error = String(phase === 'failed');
-    job.retry.hidden = phase !== 'failed';
-    job.progressEl.hidden = !progress;
-    if (progress) {
-      job.progressEl.max = progress.max;
-      job.progressEl.value = progress.value;
-    }
+    // 下載中、讀取中、失敗都顯示在上方的影片排序列；加入完成（ready）就換成真的影片列
+    setPending(job.id, phase === 'ready' ? null : {
+      title: cleanTitle(job.title) || job.title, label, progress, failed: phase === 'failed', waiting: true,
+      retry: () => startVideo(job),
+      dismiss: () => { jobs.delete(job.id); renderCardJob(job.id); },
+    });
     renderCardJob(job.id);
     const busy = [...jobs.values()].some((item) => !['ready', 'failed'].includes(item.phase));
     if (busy !== active) {

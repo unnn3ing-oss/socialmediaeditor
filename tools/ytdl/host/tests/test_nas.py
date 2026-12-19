@@ -260,3 +260,36 @@ def test_host_nas_archive_replies_with_what_moved_and_no_local_path(tmp_path):
     h.handle({"type": "nas_archive", "ticket": ticket})
     h.wait()
     assert events[-1]["code"] == "stale_ticket" and str(tmp_path) not in events[-1]["message"]
+
+
+def test_parse_duration_reads_ffmpegs_duration_line():
+    from nas import parse_duration
+    assert parse_duration("  Duration: 00:00:31.04, start: 0.0, bitrate: 2000 kb/s") == 31
+    assert parse_duration("  Duration: 01:02:03.50, start") == 3724
+    assert parse_duration("Duration: N/A") is None and parse_duration("") is None
+
+
+def test_file_info_returns_duration_and_a_small_jpeg_and_skips_what_it_cannot_read(tmp_path):
+    from types import SimpleNamespace
+    from nas import file_info
+    folder, files, items = listed(tmp_path)
+    ticket = items["甲.mp4"]["ticket"]
+    jpeg = b"\xff\xd8\xff\xe0frame"
+    calls = []
+
+    def fake(cmd, binary):
+        calls.append(cmd)
+        if "-frames:v" in cmd:
+            return SimpleNamespace(returncode=0, stdout=jpeg, stderr=b"")
+        return SimpleNamespace(returncode=1, stdout=b"", stderr="Duration: 00:00:31.04, start".encode())
+
+    out = file_info(files, "ffmpeg", ticket, run=fake)
+    assert out["duration"] == 31 and out["thumb"] == __import__("base64").b64encode(jpeg).decode()
+    assert str(folder / "甲.mp4") in calls[0]
+    # 沒有 ffmpeg：不報錯，只是沒有欄位
+    def missing(cmd, binary):
+        raise FileNotFoundError("ffmpeg")
+    assert file_info(files, "ffmpeg", ticket, run=missing) == {}
+    with pytest.raises(NasError) as err:
+        file_info(files, "ffmpeg", "0" * 32, run=fake)
+    assert err.value.code == "stale_ticket"
