@@ -66,7 +66,19 @@ test('沒密碼：輸出格式、位置切換不清空照片與 Logo', async () 
   await frame.click('#wmFormat button[data-fmt="auto"]');
   assert.equal(await photos(frame), 1);
   assert.equal(await frame.evaluate(() => !!window.Watermark.state.custom), true);
-  await frame.click('#wmResetBtn'); await frame.click('#tbxCfYes');
+  // 全部清除：不再跳確認框，先清、出現「復原」；按復原照片與浮水印圖回來
+  await frame.click('#wmResetBtn');
+  assert.equal(await frame.locator('#tbxConfirm[open]').count(), 0);
+  assert.equal(await photos(frame), 0);
+  assert.equal(await frame.evaluate(() => !!window.Watermark.state.custom), false);
+  await frame.waitForSelector('.tbx-toast.in');
+  await frame.click('.tbx-toast .t-act');
+  assert.equal(await photos(frame), 1);
+  assert.equal(await frame.evaluate(() => !!window.Watermark.state.custom), true);
+  await frame.click('#wmResetBtn');
+  assert.equal(await photos(frame), 0);
+  await frame.click('.tbx-toast .t-x');
+  await frame.waitForFunction(() => !document.querySelector('.tbx-toast'), null, { timeout: 2000 });
   assert.equal(await photos(frame), 0);
 });
 

@@ -14,6 +14,7 @@ import * as compose from '../../ui/compose/render.js';
 import { createFxKit } from '../../ui/compose/fx.js';
 import { loadComposeAssets } from '../../ui/compose/assets.js';
 import '../../ui/fx.js';   // 按鈕回饋：一般腳本（app.js、quickfill.js）用 window.tbxFx
+import '../../ui/toast.js';   // 提醒 toast 與「復原」：一般腳本（app.js）用 window.tbxToast
 
 tb.init('pattern');
 

@@ -10,6 +10,7 @@ import { lumaTable, meanLuma } from '../../ui/watermark-luma.js';
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
 import { askConfirm, isImageFile } from '../../ui/imgtool/confirm.js';
+import { toastUndo } from '../../ui/toast.js';
 
 tb.init('watermark');
 
@@ -538,19 +539,35 @@ tb.init('watermark');
     statusEl.textContent = `已下載 ${list.length} 張（${items[0].name} ～ ${items[items.length - 1].name}）${notes.join('')}`;
   }));
 
-  $('wmResetBtn').addEventListener('click', async () => {
-    if (!(await askConfirm())) return;
-    for (const p of st.photos) URL.revokeObjectURL(p.url);
-    if (st.customUrl) URL.revokeObjectURL(st.customUrl);
-    Object.assign(st, { photos: [], cur: 0, fmt: 'auto', custom: null, customUrl: null, logoMode: defaultMode, ...DEFAULTS });
+  // 全部清除：先清、再給 6 秒「復原」（取代確認框）。照片與浮水印圖的 objectURL 等定案才釋放；清除後又加了新照片或浮水印圖就不能復原（不蓋掉新內容）
+  const syncResetUi = () => {
     updateHint();
+    for (const [k, el] of Object.entries(sliders)) el.value = st[k];
+    logoToggle.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.logo === st.logoMode));
+    syncFormat();
+    schedule();
+  };
+  let resetUndo = null;
+  $('wmResetBtn').addEventListener('click', () => {
+    if (resetUndo) resetUndo.commitNow();
+    const prev = { st: { ...st }, hint: logoHint.textContent, dropHidden: logoDrop.hidden, textHidden: logoText.hidden, thumbHidden: logoThumb.hidden, thumbSrc: logoThumb.getAttribute('src') };
+    Object.assign(st, { photos: [], cur: 0, fmt: 'auto', custom: null, customUrl: null, logoMode: defaultMode, ...DEFAULTS });
     logoThumb.hidden = true; logoThumb.removeAttribute('src'); logoText.hidden = false;
     logoHint.textContent = LOGO_HINT_DEFAULT;
     logoDrop.hidden = company;
-    logoToggle.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.logo === defaultMode));
-    for (const [k, el] of Object.entries(sliders)) el.value = st[k];
-    syncFormat();
-    schedule();
+    syncResetUi();
+    const n = prev.st.photos.length;
+    resetUndo = toastUndo(n ? `已清除 ${n} 張照片，浮水印設定已重設` : '已重設浮水印設定', {
+      canRestore: () => !st.photos.length && !st.custom,
+      restore() {
+        Object.assign(st, prev.st);
+        if (prev.thumbSrc) logoThumb.setAttribute('src', prev.thumbSrc); else logoThumb.removeAttribute('src');
+        logoThumb.hidden = prev.thumbHidden; logoText.hidden = prev.textHidden;
+        logoHint.textContent = prev.hint; logoDrop.hidden = prev.dropHidden;
+        syncResetUi();
+      },
+      commit() { for (const p of prev.st.photos) URL.revokeObjectURL(p.url); if (prev.st.customUrl) URL.revokeObjectURL(prev.st.customUrl); },
+    });
   });
 
   // 測試與除錯用

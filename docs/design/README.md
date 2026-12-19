@@ -15,6 +15,7 @@
 | 元件 | 檔案 |
 |---|---|
 | 確認框（危險操作紅鈕） | `ui/confirm.js`（`askConfirm`） |
+| 提醒 toast、「先做可復原」 | `ui/toast.js`＋`ui/toast.css`（Token `--toast-*`、`--z-toast`；有底部操作列的工具自己覆寫 `--toast-bottom`）。本地、能完整還原的清除用 `toastUndo`（先清、6 秒內可復原，objectURL 等定案才釋放）；已送到伺服器的操作仍用 `askConfirm`。新提醒不要再自刻 |
 | 按鈕回饋（轉圈、打勾、抖動、收合） | `ui/fx.js`、`ui/fx.css` |
 | 切換鈕滑塊 | `ui/segslide.*` |
 | 捲動提示（取代原生捲軸：還有內容＝邊緣淡出；滑到盡頭才在該側出現 12px 內陰影、3 秒後淡出；放得下＝不顯示） | `ui/scrollfade.css`＋`ui/scrollfade.js`（加 class `sf`，再加 `sf-x`／`sf-y`）。有邊框的卡片把捲動層放在卡片裡面，別把 `sf` 加在有邊框的元素上（mask 會把邊框一起淡出）；沒有框的欄位不要加（陰影會浮在半空）。直向陰影在框底、橫向在左／右對應側 |
@@ -44,6 +45,7 @@
 做完一批就更新這張表。
 
 ## 工具驗收紀錄（AI-01／REVIEW-01）
+- **共用 toast 與「復原」第一批（2026-12-19）**：可操作預覽 `docs/design/previews/2026-12-19-toast-undo.html` 經使用者確認（5 項皆採建議值：復原 6 秒、錯誤不自動消失、底部置中、Ctrl／⌘＋Z、先改圖工具「全部清除」）後實作。新增 `ui/toast.js`、`ui/toast.css`、`ui/tokens.css` 的 `--toast-*`／`--z-toast`；拼圖、尺寸、浮水印、圖片套版的「全部清除」由確認框改為先清、可復原（`toastUndo`），圖片套版原有的自刻 toast 一併換成共用版。以 Playwright（`test/e2e/{collage,resize,watermark,pattern}.e2e.js`，含新增的復原與「清除後又編輯不蓋掉」案例）看實際渲染與操作；1280 與 390 無橫向溢位，toast 在底部工具列上方留 14～17px，手機動作鈕 44px。沿用 Token，無新增例外。**未做**：postlog（`#101828`）、數據報表與影片發布（`#1f2328`）、LINE 推播、外殼 `acct-toast`、fbpost RD 看板仍是各自的 toast，逐工具遷移；fbpost／fbvideo 的清除類確認尚待評估；外掛側欄窄寬下的 toast 位置待遷移外掛內工具時驗證。這 4 個工具不在外掛內，外掛不升版。
 - **頂欄小 Claude（2026-12-19；後續加外掛側邊欄新增發文標題列、游標反應、打字陪伴）**：預覽 `docs/design/previews/2026-12-19-header-claude-buddy.html` 經使用者確認後實作；以 Playwright（`test/e2e/buddy.e2e.js`）看實際渲染與操作，寬度 1280 與 390，390 隱藏、無橫向溢位，下拉選單不被蓋住。與預覽一致；顏色 `#d97757` 為吉祥物專用寫死色（非 Token，裝飾用，例外）。
 - **影片發布「NAS 資料夾」（2026-12-19）**：預覽 `docs/design/previews/2026-12-19-fbvideo-nas-folder.html` 經使用者確認後實作；以 Playwright（`test/e2e/fbvideo.e2e.js`）看實際渲染與操作，寬度 1280 與 390，390 無橫向溢位。沿用 `ui/tokens.css` Token 與既有 `.dlg`、`.seg`、`.btn`、`yt-pending` 樣式，無新增例外。與預覽差異：依使用者後續要求，由對話框改為頂部獨立分頁（YouTube 影片與發佈列表之間，加入後跳到發佈列表）；根目錄不寫死（改存瀏覽器、「恢復預設」改「清除」）、讀取進度放左欄。未做：鍵盤方向鍵切午間／晚間。
 - **發文紀錄 `tools/postlog/`（2026-12-17）**：可操作預覽 `docs/design/previews/2026-12-17-postlog.html` 於 2026-12-17 經使用者確認後實作；實作後以 Playwright（`test/e2e/postlog.e2e.js`）看實際渲染與操作，寬度 1280 與 390，390 無橫向溢位。沿用 `ui/tokens.css` 的間距與字級 Token。**例外**：`tools/postlog/postlog.css` 的 `.toast` 底色 `#101828` 為寫死色碼（未用 Token）；站內其他工具的 toast 也各自寫死（`tools/fbreports/fbreports.css`、`tools/fbvideo/fbvideo.css` 用 `#1f2328`），沒有共用 toast Token，屬既有慣例，待日後統一 toast 時一併換。未做：頁籤方向鍵操作（a11y）。
