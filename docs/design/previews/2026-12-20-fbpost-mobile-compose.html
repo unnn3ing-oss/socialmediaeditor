@@ -95,7 +95,14 @@ ol, ul.l { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .dots { display: flex; justify-content: center; gap: 6px; margin-top: 8px; } .dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--line-strong); opacity: .45; } .dots i.on { opacity: 1; background: var(--accent); width: 18px; }
 .fr-name { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.5); color: #fff; font-size: 12px; padding: 2px 10px; border-radius: 10px; }
 .gear { position: absolute; right: 8px; bottom: 8px; width: 44px; height: 44px; border-radius: 12px; border: 0; background: rgba(255,255,255,.95); box-shadow: 0 1px 4px rgba(16,24,40,.3); display: grid; place-items: center; cursor: pointer; z-index: 3; }
-.pop { grid-auto-rows: 44px; align-content: start; color: var(--text); text-align: left; position: absolute; right: 8px; bottom: 60px; z-index: 4; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-menu); padding: 8px; display: grid; gap: 4px; min-width: 190px; }
+.tool-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.tl { display: grid; gap: 4px; justify-items: start; } .tl .hint { font-size: var(--fs-xs); }
+.dots { margin-top: 0; justify-content: flex-start; }
+.tbtn { height: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; color: var(--text); }
+.tbtn[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.pop .po { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line-strong); background: var(--surface); }
+.pop .po[aria-pressed="true"] b { color: var(--ok-text); } .pop .po b { font-size: var(--fs-sm); }
+.pop { grid-auto-rows: 44px; align-content: start; color: var(--text); text-align: left; position: absolute; right: 0; bottom: 52px; z-index: 4; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-menu); padding: 8px; display: grid; gap: 4px; min-width: 240px; }
 .pop button { color: var(--text); height: 44px; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 0 10px; font-size: var(--fs-base); cursor: pointer; } .pop button:hover { background: var(--fill); }
 .cap[contenteditable] { outline: none; cursor: text; } .cap[contenteditable]:focus { background: rgba(0,0,0,.62); }
 .urlchip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-size: var(--fs-sm); max-width: 150px; cursor: pointer; } .urlchip.miss { border-color: var(--danger); color: var(--danger); font-weight: 700; }
@@ -197,22 +204,23 @@ const syncMsg = () => { const one = nS.title.replace(/\n/g, ' ').trim(); const m
 const validUrl = (u) => /^https?:\/\/\S+\.\S+/.test(u.trim());
 function buildN() {
   $('#meter').textContent = '方案 A′：進入先跳「文章網址」toast；預覽區左右滑切版型；右下角圖示開更多設定；標題與貼文內容雙向同步。';
-  stage.innerHTML = `<div class="phone"><div class="hd"><button type="button" class="ib" data-x aria-label="取消發文">✕</button><h2>新增發文</h2><button type="button" class="urlchip miss" id="uc"><span>🔗</span><span id="ucT" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">網址必填</span></button><button type="button" class="btn sm pri" id="nx">下一步</button></div>
+  stage.innerHTML = `<div class="phone"><div class="hd"><button type="button" class="ib" data-x aria-label="取消發文">✕</button><h2>新增發文</h2><button type="button" class="urlchip miss" id="uc"><span>🔗</span><span id="ucT" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">網址必填</span></button></div>
   <div class="body" id="nb">${modeBtns()}
     <div class="nwrap"><div class="cvs n" id="cv" tabindex="0" aria-label="預覽：左右滑切換版型，拖曳移動、滾輪縮放照片，點標題直接輸入"><span class="rib" id="rib"></span><span class="fr-name" id="frn"></span><div class="ph" id="ph" hidden>🏙️</div><div id="emp" style="text-align:center"><b>連點兩下選照片</b><span>或拖曳、Ctrl+V 貼上</span></div><div class="cap" id="cp" contenteditable="plaintext-only" role="textbox" aria-label="標題（直接在預覽上輸入）"></div>
-      <button type="button" class="gear" id="gr" aria-label="更多圖片設定" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" style="width:22px;height:22px;fill:none;stroke:#182230;stroke-width:2;stroke-linecap:round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
-      <div class="pop" id="pp" hidden><button type="button">底色…</button><button type="button">T寶／馬賽克…</button><button type="button" id="wm">✓ 自動套用浮水印</button><button type="button" id="ph2">模擬放上一張照片（試拖曳／縮放）</button></div></div>
-      <div class="dots" id="dt" aria-hidden="true"><i></i><i></i><i></i></div><p class="hint" style="text-align:center" id="dh">← 左右滑動預覽可切換版型 →</p></div>
-    <div style="display:grid;gap:4px"><label class="lbl" for="ms">貼文內容 <small>【標題】行與預覽標題同步</small></label><textarea id="ms" rows="5" placeholder="小編文（第一行）&#10;【標題】&#10;#hashtag"></textarea></div>
+</div>
+      <div class="tool-row"><span class="tl"><span class="dots" id="dt" aria-hidden="true"><i></i><i></i><i></i></span><span class="hint">左右滑動預覽切換版型</span></span>
+      <button type="button" class="tbtn" id="gr" aria-label="更多圖片設定" aria-expanded="false"><svg viewBox="0 0 24 24" style="width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>圖片設定</button>
+      <div class="pop" id="pp" hidden><button type="button" class="po">底色…</button><button type="button" class="po">T寶／馬賽克…</button><button type="button" class="po" id="wm" aria-pressed="true"><span>自動套用浮水印</span><b>開</b></button><button type="button" class="po" id="ph2">（預覽用）放上一張照片</button></div></div></div>
+    <div style="display:grid;gap:4px"><label class="lbl" for="ms">貼文內容 <small>【標題】行與預覽標題同步</small></label><textarea id="ms" rows="3" placeholder="小編文（第一行）&#10;【標題】&#10;#hashtag"></textarea></div>
     <div style="display:grid;gap:4px"><label class="lbl" for="ld">留言內容 <small>發布後第一則留言，自動接文章連結＋UTM</small></label><input type="text" id="ld" maxlength="200" placeholder="看更多新聞內容（沒輸入就用這句）"><div class="chips" style="margin-top:4px"><button class="chip" type="button">警語 ▾</button><button class="chip" type="button">＋ 再新增一則留言</button><button class="chip" type="button">移除預覽</button></div></div>
   </div>
-  <div class="ft"><span class="hint" id="nh" style="text-align:center"></span></div>
+  <div class="ft"><span class="hint" id="nh" style="text-align:center" role="status"></span><button type="button" class="btn pri" id="nx">下一步：選擇粉專</button></div>
   <div class="tt" id="tt" role="group" aria-label="文章網址"><label for="tu">文章網址 <span style="color:#fda29b">必填</span>・貼上就自動帶入</label><div class="row"><input id="tu" type="url" inputmode="url" placeholder="https://news.tvbs.com.tw/..." autocomplete="off"><button type="button" class="btn sm" id="tok">確定</button></div><p class="e" id="te" hidden>請貼上完整網址（https://…）</p></div></div>`;
   const ph = $('.phone', stage); ph.style.position = 'relative';
   const $$ = (s) => $(s, ph); const cv = $$('#cv');
   const tt = $$('#tt'); $$('#ft')?.remove();
   const draw = () => { const [k, n] = FR[nS.fi]; cv.classList.toggle('pink', k === 'entertainment'); $$('#rib').textContent = k === 'photo' ? '' : k === 'entertainment' ? '娛樂' : 'TVBS 新聞'; $$('#rib').style.display = k === 'photo' ? 'none' : ''; $$('#frn').textContent = n; $$('#cp').style.display = k === 'photo' ? 'none' : ''; [...$$('#dt').children].forEach((d, i) => d.classList.toggle('on', i === nS.fi)); const p = $$('#ph'); p.hidden = !nS.photo; $$('#emp').hidden = nS.photo; p.style.transform = `translate(${nS.x}px,${nS.y}px) scale(${nS.z})`; };
-  const cp = $$('#cp'); cp.textContent = nS.title; $$('#ms').value = nS.msg; $$('#ld').value = nS.lead;
+  const cp = $$('#cp'); cp.textContent = nS.title; $$('#ms').value = nS.msg; setTimeout(() => $$('#ms').rows = Math.max(3, nS.msg.split('\n').length)); $$('#ld').value = nS.lead;
   const upd = () => { const ok = validUrl(nS.url); $$('#uc').classList.toggle('miss', !ok); $$('#ucT').textContent = ok ? nS.url.replace(/^https?:\/\//, '') : '網址必填'; $$('#nh').textContent = ok ? '' : '尚未輸入文章網址（必填）'; };
   const hideT = () => { tt.classList.add('out'); }; const showT = () => { tt.classList.remove('out'); $$('#tu').value = nS.url; setTimeout(() => $$('#tu').focus(), 50); };
   const commit = () => { const v = $$('#tu').value; if (!validUrl(v)) { $$('#te').hidden = false; return; } nS.url = v.trim(); $$('#te').hidden = true; hideT(); upd(); };
@@ -224,8 +232,9 @@ function buildN() {
   ph.querySelector('[data-x]').onclick = () => alert('（預覽）有內容時沿用現有「確定要放棄嗎」確認');
   ph.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { st.mode = b.dataset.mode; buildN(); });
   // 標題 ⇄ 貼文內容 同步
-  cp.addEventListener('input', () => { nS.title = cp.innerText; syncMsg(); $$('#ms').value = nS.msg; });
-  $$('#ms').addEventListener('input', (e) => { nS.msg = e.target.value; const m = nS.msg.match(/【([^】]*)】/); if (m) { nS.title = m[1]; cp.textContent = nS.title; } });
+  cp.addEventListener('input', () => { nS.title = cp.innerText; syncMsg(); $$('#ms').value = nS.msg; grow(); });
+  const grow = () => { const t = $$('#ms'); t.rows = Math.max(3, t.value.split('\n').length); };
+  $$('#ms').addEventListener('input', (e) => { nS.msg = e.target.value; grow(); const m = nS.msg.match(/【([^】]*)】/); if (m) { nS.title = m[1]; cp.textContent = nS.title; } });
   $$('#ld').addEventListener('input', (e) => nS.lead = e.target.value);
   // 左右滑切版型；放了照片時只有左右 48px 邊緣起滑才切換，內部拖曳＝移動照片
   let d = null;
@@ -235,7 +244,10 @@ function buildN() {
   cv.addEventListener('wheel', (e) => { if (!nS.photo) return; e.preventDefault(); nS.z = Math.min(3, Math.max(.5, nS.z * (e.deltaY < 0 ? 1.1 : .9))); draw(); }, { passive: false });
   cv.addEventListener('keydown', (e) => { if (e.target !== cv) return; if (e.key === 'ArrowLeft') { nS.fi = (nS.fi + 2) % 3; draw(); } if (e.key === 'ArrowRight') { nS.fi = (nS.fi + 1) % 3; draw(); } });
   const gr = $$('#gr'), pp = $$('#pp'); gr.onclick = () => { pp.hidden = !pp.hidden; gr.setAttribute('aria-expanded', !pp.hidden); };
-  $$('#ph2').onclick = () => { nS.photo = true; pp.hidden = true; draw(); }; $$('#wm').onclick = (e) => { e.target.textContent = e.target.textContent.startsWith('✓') ? '　自動套用浮水印' : '✓ 自動套用浮水印'; };
+  const closePop = () => { pp.hidden = true; gr.setAttribute('aria-expanded', 'false'); };
+  ph.addEventListener('pointerdown', (e) => { if (!pp.hidden && !e.target.closest('#pp,#gr')) closePop(); });
+  ph.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pp.hidden) { closePop(); gr.focus(); } });
+  $$('#ph2').onclick = () => { nS.photo = true; pp.hidden = true; draw(); }; $$('#wm').onclick = () => { const w = $$('#wm'), on = w.getAttribute('aria-pressed') !== 'true'; w.setAttribute('aria-pressed', on); w.lastChild.textContent = on ? '開' : '關'; };
   draw(); upd();
 }
 let focusKey = null;
