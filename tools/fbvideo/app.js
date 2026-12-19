@@ -538,7 +538,7 @@ function apply(v, r) {
   if (v.sent) { maybeRd(v); maybeArchiveNas(v); }
   return r;
 }
-// NAS 來的影片：確定上傳完成後，把影片與同名 txt 搬進該日資料夾的 to小編\已傳。失敗只提示，不影響發布，也不重試（避免重複搬）
+// NAS 來的影片：確定上傳完成後，把影片與同名 txt 搬進同一個 TO社群 資料夾裡的「已傳」。失敗只提示，不影響發布，也不重試（避免重複搬）
 let nasApi = null;
 function maybeArchiveNas(v) {
   if (!nasApi || !v.nasTicket || v.nasArchived || !nasApi.archiveEnabled()) return;
@@ -547,7 +547,7 @@ function maybeArchiveNas(v) {
   const name = v.ed.titleText() || v.name;
   nasApi.archive(v.nasTicket).then((r) => {
     v.nasArchived = 'done';
-    toast(`已把「${name}」${r?.moved?.length > 1 ? '和文字檔' : ''}移到「${r?.to || 'to小編\\已傳'}」`, null, 6000);
+    toast(`已把「${name}」${r?.moved?.length > 1 ? '和文字檔' : ''}移到「${r?.to || '已傳'}」`, null, 6000);
   }).catch((e) => {
     v.nasArchived = 'failed';
     toast(`「${name}」已上傳，但沒有移到「已傳」：${nasMessage(e)}`, null, 12000);

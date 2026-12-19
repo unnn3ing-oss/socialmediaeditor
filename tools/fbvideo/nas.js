@@ -45,7 +45,7 @@ export function saveRoot(store, root) {
   } catch { /* 瀏覽器不讓存就只用這次 */ }
 }
 
-// 上傳完成後自動把影片與 txt 搬進 to小編\已傳；預設開，取消勾選存 '0'
+// 上傳完成後自動把影片與 txt 搬進同資料夾的「已傳」；預設開，取消勾選存 '0'
 export function loadArchive(store) {
   try { return store?.getItem(ARCHIVE_KEY) !== '0'; } catch { return true; }
 }

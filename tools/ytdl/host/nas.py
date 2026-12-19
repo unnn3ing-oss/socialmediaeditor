@@ -170,8 +170,7 @@ def scan_folder(files: CompanyFiles, root: object, month: object, day: object, p
     return {"folder": str(folder), "items": items, "truncated": truncated}
 
 
-SENT_PARENT = "to小編"
-SENT_FOLDER = "已傳"
+SENT_FOLDER = "已傳"   # 與影片同一層：…\網新自製純影\TO社群\已傳
 DAY_FOLDER = re.compile(r"\d{4}(?:午間|晚間)")
 
 
@@ -185,7 +184,7 @@ def _dest_dir(parent: Path, name: str) -> Path:
 
 
 def archive_ticket(files: CompanyFiles, ticket: object) -> dict:
-    """上傳完成後，把「從 NAS 列出的那支影片」和它的同名 txt 搬到該日資料夾的 to小編／已傳（沒有就建立）。
+    """上傳完成後，把「從 NAS 列出的那支影片」和它的同名 txt 搬到同一個 TO社群 資料夾裡的「已傳」（沒有就建立）。
 
     只搬這張票證列出的影片與它配對的 txt；同名檔不覆蓋，只要有一個名稱被佔用就一個都不搬。
     """
@@ -209,7 +208,7 @@ def archive_ticket(files: CompanyFiles, ticket: object) -> dict:
         except OSError:
             pass
     try:
-        target = _dest_dir(_dest_dir(day, SENT_PARENT), SENT_FOLDER)
+        target = _dest_dir(source, SENT_FOLDER)
         taken = {entry.name.casefold() for entry in os.scandir(target)}
         if any(unicodedata.normalize("NFC", name).casefold() in {unicodedata.normalize("NFC", t) for t in taken} for name in names):
             raise NasError("nas_dest_exists", "「已傳」資料夾裡已有同名檔案，沒有移動")
@@ -229,4 +228,4 @@ def archive_ticket(files: CompanyFiles, ticket: object) -> dict:
     except OSError:
         raise NasError("nas_move_failed", "無法移動檔案，請確認 NAS 連線") from None
     files.forget(ticket)
-    return {"moved": moved, "to": SENT_PARENT + "\\" + SENT_FOLDER}
+    return {"moved": moved, "to": SENT_FOLDER}

@@ -347,7 +347,7 @@ export const nas_list = companyOp(async ({ root, month, day, period }, _controll
   return result;
 }, () => host.nasFolder());
 
-// 上傳完成後把影片與同名 txt 搬進 to小編／已傳：只接受這個分頁文件自己列出的 NAS 票證，搬完票證即失效。
+// 上傳完成後把影片與同名 txt 搬進同一個 TO社群 資料夾裡的「已傳」：只接受這個分頁文件自己列出的 NAS 票證，搬完票證即失效。
 export const nas_archive = companyOp(async ({ ticket }, _controller, { tabId, documentId }) => {
   const grant = nasGrants.get(tabId);
   if (typeof ticket !== "string" || !(grant?.documentId === documentId && grant.tickets.has(ticket))) {

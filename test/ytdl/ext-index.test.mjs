@@ -314,8 +314,8 @@ test("nas_archive only moves a ticket this document listed, and only once", asyn
     await settle();
     const request = native.sent.find((message) => message.type === "nas_archive");
     assert.deepEqual({ ...request, reqId: undefined }, { type: "nas_archive", ticket: "nas-ticket", reqId: undefined });
-    receive({ type: "nas_archive_result", reqId: request.reqId, moved: ["片.mov"], to: "to小編\\已傳" });
-    assert.deepEqual(await moved, { ok: true, data: { moved: ["片.mov"], to: "to小編\\已傳" } });
+    receive({ type: "nas_archive_result", reqId: request.reqId, moved: ["片.mov"], to: "已傳" });
+    assert.deepEqual(await moved, { ok: true, data: { moved: ["片.mov"], to: "已傳" } });
     assert.equal((await mod.nas_archive({ ticket: "nas-ticket" }, sender)).code, "stale_ticket");
     native.listeners.disconnect[0]();
   } finally { globalThis.fetch = oldFetch; delete globalThis.chrome; }

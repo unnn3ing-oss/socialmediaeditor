@@ -226,7 +226,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
         case 'ytdl.nas_archive': {
           window.nasArchives.push(payload.ticket);
           if (window.nasScenario === 'archive_fail') return reply(false, null, { code: 'nas_dest_exists', error: 'x' });
-          return reply(true, { moved: ['a.mp4', '備註_a.txt'], to: 'to小編\\\\已傳' });
+          return reply(true, { moved: ['a.mp4', '備註_a.txt'], to: '已傳' });
         }
         default:
       }

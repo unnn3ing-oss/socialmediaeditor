@@ -224,7 +224,7 @@ class Host:
         self._background(msg, work)
 
     def _on_nas_archive(self, msg: dict) -> None:
-        # 上傳完成後把影片與同名 txt 搬到 to小編／已傳。這會改動 NAS，所以只接受 nas_list 列出的票證。
+        # 上傳完成後把影片與同名 txt 搬到同一個 TO社群 資料夾裡的「已傳」。這會改動 NAS，所以只接受 nas_list 列出的票證。
         def work() -> None:
             try:
                 result = archive_ticket(self.runner.company_files, msg.get("ticket"))

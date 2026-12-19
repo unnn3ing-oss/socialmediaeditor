@@ -173,7 +173,7 @@ def test_scan_finds_folders_whatever_their_letter_case(tmp_path):
     assert err.value.code == "nas_folder_missing"
 
 
-# ---- 上傳完成後搬到 to小編／已傳 ----
+# ---- 上傳完成後搬到同一個 TO社群 資料夾裡的「已傳」 ----
 def listed(tmp_path, **kw):
     folder = make_day(tmp_path)
     (folder / "甲.mp4").write_bytes(b"video-a")
@@ -188,13 +188,12 @@ def listed(tmp_path, **kw):
 def test_archive_moves_the_video_and_its_note_into_a_new_sent_folder(tmp_path):
     from nas import archive_ticket
     folder, files, items = listed(tmp_path)
-    day = folder.parent.parent
     out = archive_ticket(files, items["甲.mp4"]["ticket"])
-    sent = day / "to小編" / "已傳"
+    sent = folder / "已傳"          # 和影片同一層
     assert out["moved"] == ["甲.mp4", "備註_甲.txt"]
     assert sorted(p.name for p in sent.iterdir()) == sorted(["備註_甲.txt", "甲.mp4"])
     assert (sent / "甲.mp4").read_bytes() == b"video-a"
-    assert sorted(p.name for p in folder.iterdir()) == sorted(["備註_乙.txt", "乙.mp4"])   # 另一支不動
+    assert sorted(p.name for p in folder.iterdir() if p.is_file()) == sorted(["備註_乙.txt", "乙.mp4"])   # 另一支不動
     with pytest.raises(NasError) as err:                                           # 票證用過就失效
         archive_ticket(files, items["甲.mp4"]["ticket"])
     assert err.value.code == "stale_ticket"
@@ -203,19 +202,19 @@ def test_archive_moves_the_video_and_its_note_into_a_new_sent_folder(tmp_path):
 def test_archive_reuses_existing_folders_in_any_letter_case_and_moves_a_video_without_note(tmp_path):
     from nas import archive_ticket
     folder, files, items = listed(tmp_path)
-    existing = folder.parent.parent / "TO小編" / "已傳"
-    existing.mkdir(parents=True)
+    existing = folder / "已傳"        # 使用者的資料夾本來就有「已傳」
+    existing.mkdir()
     (folder / "備註_乙.txt").unlink()
     archive_ticket(files, items["乙.mp4"]["ticket"])
     assert [p.name for p in existing.iterdir()] == ["乙.mp4"]
-    assert not (folder.parent.parent / "to小編").exists()
+    assert [p.name for p in folder.iterdir() if p.is_dir()] == ["已傳"]   # 沒有另外建資料夾
 
 
 def test_archive_never_overwrites_and_moves_nothing_when_a_name_is_taken(tmp_path):
     from nas import archive_ticket
     folder, files, items = listed(tmp_path)
-    sent = folder.parent.parent / "to小編" / "已傳"
-    sent.mkdir(parents=True)
+    sent = folder / "已傳"
+    sent.mkdir()
     (sent / "備註_甲.txt").write_text("舊的", encoding="utf-8")
     with pytest.raises(NasError) as err:
         archive_ticket(files, items["甲.mp4"]["ticket"])
@@ -257,7 +256,7 @@ def test_host_nas_archive_replies_with_what_moved_and_no_local_path(tmp_path):
     ticket = events[-1]["items"][0]["ticket"]
     h.handle({"type": "nas_archive", "ticket": ticket, "reqId": 3})
     h.wait()
-    assert events[-1] == {"type": "nas_archive_result", "reqId": 3, "moved": ["片.mov", "備註_片.txt"], "to": "to小編\\已傳"}
+    assert events[-1] == {"type": "nas_archive_result", "reqId": 3, "moved": ["片.mov", "備註_片.txt"], "to": "已傳"}
     h.handle({"type": "nas_archive", "ticket": ticket})
     h.wait()
     assert events[-1]["code"] == "stale_ticket" and str(tmp_path) not in events[-1]["message"]

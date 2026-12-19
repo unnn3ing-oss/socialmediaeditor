@@ -283,7 +283,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, onActive = () => {}
 
   return {
     archiveEnabled: () => archiveBox.checked,
-    // 上傳確定完成後：把這支影片與同名 txt 搬進 to小編\已傳
+    // 上傳確定完成後：把這支影片與同名 txt 搬進同資料夾的「已傳」
     archive: (ticket) => request('nas_archive', { ticket }, 60000),
   };
 }
