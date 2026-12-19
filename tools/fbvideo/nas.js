@@ -55,11 +55,14 @@ export function saveArchive(store, on) {
 
 // 確定上傳完成：臉書每個工作都已被接受（處理中／已排程／已發布／草稿，或已上傳且已送出），沒有還在傳的，Instagram 也都結束且沒失敗
 const DONE_STATES = new Set(['processing', 'scheduled', 'published', 'draft']);
+//   送出時勾選的每個平台（video.expectPages，臉書粉專＋IG）都必須有對應的工作；少一個（例如 IG 沒建起來）就不算完成
 export function uploadConfirmed(video, igJobs = []) {
   const jobs = Array.isArray(video?.jobs) ? video.jobs : [];
   if (!video?.sent || !(jobs.length || igJobs.length)) return false;
   const ok = (j) => DONE_STATES.has(j.state) || (j.state === 'uploaded' && j.sent === true);
-  return jobs.every(ok) && igJobs.every(ok);
+  const expected = Array.isArray(video.expectPages) ? video.expectPages : [];
+  const have = new Set([...jobs, ...igJobs].map((j) => j.page));
+  return expected.every((page) => have.has(page)) && jobs.every(ok) && igJobs.every(ok);
 }
 
 // 授權狀態：ok＝帶入 txt 內容；none＝沒有同名 txt；warn＝有問題，不自動配對

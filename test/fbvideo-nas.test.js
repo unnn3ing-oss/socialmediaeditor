@@ -102,6 +102,13 @@ test('自動搬到已傳：預設開、可關；只在確定上傳完成才搬',
   assert.equal(uploadConfirmed(fb('scheduled'), [{ state: 'published' }]), true);
   assert.equal(uploadConfirmed({ sent: true, jobs: [] }, [{ state: 'published' }]), true, '只發 IG');
   assert.equal(uploadConfirmed({ sent: true, jobs: [] }, []), false);
+  // 勾了 FB＋IG：IG 的工作還沒建起來（或沒建成功）時，臉書成功也不能搬／清
+  const both = { ...fb('scheduled'), expectPages: ['111', 'ig:9001'] };
+  both.jobs[0].page = '111';
+  assert.equal(uploadConfirmed(both, []), false, 'IG 沒有工作');
+  assert.equal(uploadConfirmed(both, [{ page: 'ig:9001', state: 'uploading' }]), false);
+  assert.equal(uploadConfirmed(both, [{ page: 'ig:9001', state: 'processing' }]), true);
+  assert.equal(uploadConfirmed({ ...both, jobs: [] }, [{ page: 'ig:9001', state: 'published' }]), false, '臉書沒有工作');
 });
 
 test('搬檔錯誤的說明', async () => {

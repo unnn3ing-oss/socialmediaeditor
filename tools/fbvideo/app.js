@@ -838,6 +838,7 @@ $('sendBtn').addEventListener('click', async () => {
         body.uploadId = v.uploadId;
         await sendCover(v);
         v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId; v.rdDone = true;
+        v.expectPages = ig.map((x) => x.page);
         if ($('rdOn').checked) toast(`「${name}」只發 Instagram，不寫 RD`, null, 8000);   // 本來就不寫，但不要讓人以為漏了
         v.ed.lock();
         okN++;
@@ -850,6 +851,7 @@ $('sendBtn').addEventListener('click', async () => {
       try {
         const r = await publishVideo(body, taiwanOnly);
         v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId;
+        v.expectPages = [...body.pages.map((x) => x.page), ...ig.map((x) => x.page)];   // 搬檔／清除要等這些平台都上傳完成
         v.sentTaiwanOnly = taiwanOnly;
         v.ed.lock();
         apply(v, r);
