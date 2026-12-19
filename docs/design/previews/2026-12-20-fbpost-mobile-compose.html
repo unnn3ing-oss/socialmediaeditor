@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預覽｜新增發文手機版：減少層級，功能全保留（模擬資料）</title>
+<style>
+/* 預覽用：Token 抄自 ui/tokens.css（正式實作改引用該檔）。全部資料為虛構示範，尚未改任何正式程式。 */
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --stage: #f5f7fa; --fill: #eef2f6; --line: #dce2ea; --line-strong: #7d8da3;
+  --text: #182230; --muted: #526175; --accent: #155eef; --accent-strong: #004eeb; --accent-soft: #eaf1ff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04); --shadow-menu: 0 8px 24px rgba(16, 24, 40, .14), 0 2px 6px rgba(16, 24, 40, .06);
+  --radius-control: 12px; --radius-card: 18px; --radius-dialog: 20px;
+  --ok-bg: #ecfdf3; --ok-text: #067647; --warn-bg: #fffaeb; --warn-text: #93370d; --bad-bg: #fef3f2; --bad-text: #b42318; --danger: #d92d20;
+  --space-micro: 4px; --space-tight: 8px; --space-snug: 12px; --space-default: 16px; --space-comfortable: 24px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 15px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px;
+  --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(--text); background: var(--stage); }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; } h1 { font-size: var(--fs-2xl); } h2 { font-size: var(--fs-xl); } h3 { font-size: var(--fs-lg); }
+button { font: inherit; color: inherit; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.page { max-width: 1240px; margin: 0 auto; padding: 24px 16px 56px; display: grid; gap: 20px; }
+.lead { color: var(--muted); margin-top: 6px; }
+.note { background: var(--warn-bg); color: var(--warn-text); border-radius: 12px; padding: 10px 16px; font-size: var(--fs-sm); }
+.cols { display: grid; gap: 24px; grid-template-columns: 430px minmax(0, 1fr); align-items: start; }
+@media (max-width: 960px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.sw { display: inline-flex; padding: 3px; gap: 2px; background: var(--fill); border-radius: 12px; flex-wrap: wrap; }
+.sw button { height: 36px; padding-inline: 14px; border: 0; border-radius: 9px; background: transparent; font-size: 14px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.sw button[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.phone { position: relative; width: 390px; max-width: 100%; height: 780px; margin-inline: auto; overflow: hidden; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 28px; box-shadow: var(--shadow-menu); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.vtabs { display: flex; gap: 8px; flex-wrap: wrap; } .vtabs button { height: 40px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); cursor: pointer; font-size: var(--fs-base); }
+.vtabs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.hd { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); min-height: 56px; }
+.hd h2 { flex: 1; font-size: var(--fs-lg); }
+.ib { width: 44px; height: 44px; border: 0; background: transparent; border-radius: 12px; font-size: 22px; cursor: pointer; color: var(--muted); }
+.body { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+.body > * { min-width: 0; flex: none; }
+.ft { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.ft.two { grid-template-columns: 1fr 1fr; }
+.btn { height: 48px; border-radius: var(--radius-control); border: 1px solid var(--line-strong); background: var(--surface); font-size: var(--fs-md); font-weight: 700; cursor: pointer; }
+.btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.sm { height: 36px; font-size: var(--fs-sm); font-weight: 600; padding: 0 12px; }
+.seg3 { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; gap: 2px; background: var(--fill); border-radius: 12px; }
+.seg3 button { height: 40px; border: 0; border-radius: 9px; background: transparent; font-size: var(--fs-base); font-weight: 500; color: var(--muted); cursor: pointer; }
+.seg3 button[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.cvs { position: relative; aspect-ratio: 1; width: min(100%, 236px); margin-inline: auto; border-radius: 12px; overflow: hidden; background: linear-gradient(160deg, #cfd8e6, #9fb0c8); display: grid; place-items: center; text-align: center; color: #fff; }
+.cvs.short { aspect-ratio: 16/9; }
+.cvs .rib { position: absolute; top: 0; left: 0; padding: 4px 14px; background: #155eef; color: #fff; font-size: 12px; font-weight: 700; border-bottom-right-radius: 10px; }
+.cvs.pink .rib { background: #e0457b; }
+.cvs b { font-size: var(--fs-md); } .cvs span { display: block; font-size: var(--fs-xs); opacity: .9; }
+.cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px; background: rgba(0,0,0,.45); font-size: 15px; font-weight: 700; text-align: left; white-space: pre-line; }
+.lbl { font-size: var(--fs-sm); font-weight: 600; color: var(--muted); display: flex; gap: 6px; align-items: baseline; }
+.req { color: var(--danger); font-size: var(--fs-xs); font-weight: 600; } .lbl small { font-weight: 400; font-size: var(--fs-xs); }
+input[type=text], input[type=url], textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--text); }
+input[aria-invalid="true"] { border-color: var(--danger); }
+textarea { resize: none; min-height: 88px; }
+.chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: var(--fs-base); cursor: pointer; }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.acc { border: 1px solid var(--line); border-radius: var(--radius-control); overflow: hidden; }
+.acc > button.h { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 0; background: var(--surface); text-align: left; cursor: pointer; }
+.acc > button.h .t { font-weight: 700; font-size: var(--fs-base); flex: none; }
+.acc > button.h .v { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc > button.h .v.empty { color: #8a97a8; }
+.acc > button.h .c { transition: transform .15s; color: var(--muted); } .acc.open > button.h .c { transform: rotate(180deg); }
+.acc .in { display: none; padding: 0 12px 12px; gap: 8px; } .acc.open .in { display: grid; }
+.ok { color: var(--ok-text); font-size: var(--fs-xs); }
+.tabbar { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: var(--surface); }
+.tabbar button { height: 52px; border: 0; background: transparent; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); cursor: pointer; border-top: 3px solid transparent; }
+.tabbar button[aria-selected="true"] { color: var(--accent); border-top-color: var(--accent); }
+.tabbar i { display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: var(--ok-text); margin-left: 4px; }
+.lvl { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 10px; background: var(--fill); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.cur .stack { display: grid; gap: 8px; }
+.cols { display: grid; gap: 24px; grid-template-columns: 430px minmax(0, 1fr); align-items: start; }
+@media (max-width: 960px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.page { max-width: 1240px; margin: 0 auto; padding: 24px 16px 56px; display: grid; gap: 20px; }
+.lead { color: var(--muted); margin-top: 6px; }
+.note { background: var(--warn-bg); color: var(--warn-text); border-radius: 12px; padding: 10px 16px; font-size: var(--fs-sm); }
+table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); } th, td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; } th { color: var(--muted); font-weight: 600; }
+.map td:first-child { white-space: nowrap; font-weight: 600; }
+ol, ul.l { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.hint { color: var(--muted); font-size: var(--fs-sm); }
+.meter { font-size: var(--fs-sm); color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header><h1>新增發文（手機版）：減少層級、功能全保留</h1>
+  <p class="lead">可操作預覽，資料全為虛構；尚未改任何正式程式。≤820px、非外掛側邊欄才套用；電腦版不動。</p></header>
+  <p class="note">此預覽只動「第 ① 步 編輯」；第 ② 步（選粉專＋RD＋送出）維持現況。頁面上所有控制項都有對應，見右側「功能對照」。</p>
+  <div class="vtabs" id="vt" role="group" aria-label="切換方案">
+    <button type="button" data-v="cur" aria-pressed="false">現況（示意）</button>
+    <button type="button" data-v="A" aria-pressed="true">方案 A：單頁精簡（建議）</button>
+    <button type="button" data-v="B">方案 B：底部三分頁</button>
+  </div>
+  <div class="cols">
+    <div id="stage"></div>
+    <div style="display:grid;gap:16px">
+      <section class="card"><h2>層級比較</h2><div id="meter" class="meter"></div>
+        <table><thead><tr><th></th><th>現況</th><th>A 單頁精簡</th><th>B 三分頁</th></tr></thead><tbody>
+          <tr><td>頂部固定列</td><td>標題＋模式＋✕（2 層）</td><td>✕＋標題＋下一步（1 層）</td><td>同 A</td></tr>
+          <tr><td>首屏堆疊區塊</td><td>約 7 塊</td><td>約 4 塊</td><td>約 3 塊</td></tr>
+          <tr><td>底部固定列</td><td>取消＋下一步</td><td>下一步（取消改 ✕）</td><td>分頁列＋下一步</td></tr>
+          <tr><td>一次要捲動</td><td>多</td><td>中（欄位摺疊）</td><td>少（分頁切換）</td></tr>
+          <tr><td>缺點</td><td>擁擠</td><td>摺疊列需多點一下</td><td>三處來回切，易漏填網址</td></tr>
+        </tbody></table></section>
+      <section class="card"><h2>功能對照（現況 → 新位置）</h2>
+        <table class="map"><tbody>
+          <tr><td>模式 照片套版／純文字圖／純文字</td><td>維持頂部下方整列三等分（不再擠進標題列）</td></tr>
+          <tr><td>純照片、圖片 按鈕</td><td>併入「版型」晶片列最後一顆「純照片」</td></tr>
+          <tr><td>新聞藍框／娛樂粉框／套版</td><td>「版型」晶片列（可橫滑）</td></tr>
+          <tr><td>底色、T寶／馬賽克、浮水印</td><td>「更多圖片設定」摺疊列</td></tr>
+          <tr><td>文章網址（必填）</td><td>固定顯示在畫面最上，不摺疊</td></tr>
+          <tr><td>標題、貼文內容、留言、警語、再新增留言、移除預覽</td><td>各一列摺疊（顯示摘要，已填會標 ✓）</td></tr>
+          <tr><td>取消發文</td><td>左上 ✕（有內容時沿用現有確認）</td></tr>
+          <tr><td>下一步</td><td>底部全寬主按鈕（A）；B 同</td></tr>
+        </tbody></table></section>
+      <section class="card"><h2>請你決定</h2><ol>
+        <li><b>方案</b>：A（建議）／B／維持現況微調。</li>
+        <li><b>取消發文</b>：改成左上 ✕、底部只留「下一步」（建議），或底部仍保留兩顆。</li>
+        <li><b>欄位摺疊</b>：標題／內容／留言預設全展開（捲動較長），還是預設摺疊只顯示摘要（建議，已填欄位顯示 ✓）。</li>
+        <li><b>套用範圍</b>：只手機網頁，或外掛側邊欄也一併。</li></ol>
+        <p class="hint">實作要點（確認後）：沿用既有元素 id 與事件，只改手機 CSS／少量搬移；不動畫布輸出；必填網址的 aria-invalid、鍵盤順序、44px 觸控區沿用。</p></section>
+    </div>
+  </div>
+</div>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const stage = $('#stage');
+let V = 'A';
+const st = { mode: 'image', frame: 'news', link: '', title: '颱風外圍環流\n北部轉雨、各地低溫', msg: '', lead: '', open: { title: false, msg: false, lead: false, more: false }, tab: 'img' };
+const modeBtns = () => `<div class="seg3" role="group" aria-label="模式">${[['image','照片套版'],['color','純文字圖'],['text','純文字']].map(([k,t]) => `<button type="button" data-mode="${k}" aria-pressed="${st.mode===k}">${t}</button>`).join('')}</div>`;
+const frameChips = () => `<div class="chips" role="group" aria-label="版型">${[['news','新聞（藍框）'],['entertainment','娛樂（粉框）'],['generic','套版'],['photo','純照片']].map(([k,t]) => `<button type="button" class="chip" data-frame="${k}" aria-pressed="${st.frame===k}">${t}</button>`).join('')}</div>`;
+const canvas = (short) => st.mode === 'text' ? `<p class="hint" style="padding:16px;background:var(--fill);border-radius:12px">純文字：這則貼文不附圖，只發貼文內容。</p>` :
+  `<div class="cvs ${st.frame==='entertainment'?'pink':''}" tabindex="0"><span class="rib">${st.frame==='photo'?'純照片':st.frame==='entertainment'?'娛樂':'TVBS 新聞'}</span><div><b>連點兩下選照片</b><span>也可拖曳或 Ctrl+V 貼上</span></div>${st.mode==='image'&&st.frame!=='photo'?`<div class="cap">${esc(st.title)}</div>`:''}</div>`;
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const linkF = () => `<div style="display:grid;gap:4px"><label class="lbl" for="lk">文章網址 <span class="req">必填</span><small>貼上就自動帶入</small></label><input id="lk" type="url" inputmode="url" placeholder="https://news.tvbs.com.tw/..." value="${esc(st.link)}" ${st.link?'':'aria-invalid="false"'}></div>`;
+const acc = (k, t, summary, inner) => `<div class="acc ${st.open[k]?'open':''}"><button type="button" class="h" data-acc="${k}" aria-expanded="${st.open[k]}"><span class="t">${t}</span><span class="v ${summary?'':'empty'}">${summary?'<span class="ok">✓</span> '+esc(summary.replace(/\s+/g,' ')):'未填'}</span><span class="c">⌄</span></button><div class="in">${inner}</div></div>`;
+const fieldsAcc = () => acc('title', st.mode==='text'?'內容':'標題', st.title, `<textarea data-f="title" rows="3" placeholder="帶入時自動換行">${esc(st.title)}</textarea><p class="hint">每行 15 字（沿用現有字數提示）</p>`) +
+  acc('msg', '貼文內容', st.msg, `<textarea data-f="msg" rows="4" placeholder="小編文（第一行）&#10;【標題】&#10;#hashtag">${esc(st.msg)}</textarea>`) +
+  acc('lead', '留言', st.lead, `<input type="text" data-f="lead" maxlength="200" placeholder="看更多新聞內容（沒輸入就用這句）" value="${esc(st.lead)}"><p class="hint">發布後第一則留言，自動接文章連結＋各粉專 UTM</p><div class="chips"><button type="button" class="chip">警語 ▾</button><button type="button" class="chip">＋ 再新增一則留言（最多 3 則）</button><button type="button" class="chip">移除預覽</button></div>`);
+const more = () => acc('more', '更多圖片設定', '底色・T寶／馬賽克・浮水印', `<div class="chips"><button type="button" class="chip">底色</button><button type="button" class="chip">T寶／馬賽克</button><button type="button" class="chip" aria-pressed="true">自動套用浮水印</button></div>`);
+const head = (right) => `<div class="hd"><button type="button" class="ib" data-close aria-label="取消發文">✕</button><h2>新增發文</h2>${right||''}</div>`;
+function render() {
+  let h = '';
+  if (V === 'cur') {
+    h = `<div class="phone"><div class="hd" style="flex-wrap:wrap;padding-bottom:4px"><h2 style="flex:none">新增發文</h2><span style="flex:1"></span><button type="button" class="ib" aria-label="關閉">✕</button><div style="flex-basis:100%">${modeBtns()}</div></div>
+    <div class="body cur">${linkF()}${canvas()}<div style="display:grid;gap:4px"><label class="lbl">標題</label><textarea rows="3" data-f="title">${esc(st.title)}</textarea></div>
+    <div style="display:grid;grid-template-columns:1fr auto;gap:8px"><div class="seg3"><button type="button" aria-pressed="true">新聞（藍框）</button><button type="button">娛樂（粉框）</button></div><button class="btn sm" type="button">圖片</button></div>
+    <p class="hint">（其餘：貼文內容、留言、底色、T寶…需繼續往下捲）</p></div>
+    <div class="ft two"><button type="button" class="btn">取消發文</button><button type="button" class="btn pri">下一步</button></div></div>`;
+  } else if (V === 'A') {
+    h = `<div class="phone">${head('<button type="button" class="btn sm pri" data-next>下一步</button>')}
+    <div class="body">${modeBtns()}${linkF()}${st.mode==='image'?frameChips():''}${canvas()}${st.mode!=='text'?more():''}${fieldsAcc()}</div>
+    <div class="ft"><button type="button" class="btn pri" data-next>下一步：選擇粉專</button></div></div>`;
+  } else {
+    const p = { img: `${modeBtns()}${st.mode==='image'?frameChips():''}${canvas()}${st.mode!=='text'?more():''}`,
+      txt: `${acc('title', st.mode==='text'?'內容':'標題', st.title, `<textarea data-f="title" rows="3">${esc(st.title)}</textarea>`).replace('acc','acc open').replace('class="acc open open','class="acc open')}<div style="display:grid;gap:4px"><label class="lbl">貼文內容</label><textarea data-f="msg" rows="5" placeholder="小編文（第一行）&#10;【標題】&#10;#hashtag">${esc(st.msg)}</textarea></div>`,
+      cmt: `<div style="display:grid;gap:4px"><label class="lbl">留言內容 <small>發布後第一則留言</small></label><input type="text" data-f="lead" placeholder="看更多新聞內容（沒輸入就用這句）" value="${esc(st.lead)}"></div><div class="chips"><button type="button" class="chip">警語 ▾</button><button type="button" class="chip">＋ 再新增留言</button><button type="button" class="chip">移除預覽</button></div>` }[st.tab];
+    h = `<div class="phone">${head()}<div class="body">${linkF()}${p}</div>
+    <div><div class="tabbar" role="tablist">${[['img','圖片',1],['txt','文字',st.msg||st.title],['cmt','留言',st.lead]].map(([k,t,d]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${st.tab===k}">${t}${d?'<i></i>':''}</button>`).join('')}</div><div class="ft"><button type="button" class="btn pri" data-next>下一步：選擇粉專</button></div></div></div>`;
+  }
+  stage.innerHTML = h;
+  const body = $('.body', stage);
+  $('#meter').textContent = V === 'cur' ? '現況：首屏只看得到網址、畫布、標題、框型；貼文內容／留言／底色要往下捲。' : V === 'A' ? '方案 A：模式→網址→版型→畫布→更多設定→3 列摺疊欄位，全部在一條捲動軸上。' : '方案 B：網址常駐；圖片／文字／留言三分頁切換（隱藏切換，內容保留）。';
+}
+let focusKey = null;
+stage.addEventListener('click', (e) => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.mode) st.mode = t.dataset.mode;
+  else if (t.dataset.frame) st.frame = t.dataset.frame;
+  else if (t.dataset.acc) st.open[t.dataset.acc] = !st.open[t.dataset.acc];
+  else if (t.dataset.tab) st.tab = t.dataset.tab;
+  else if (t.hasAttribute('data-next')) { const l = $('#lk'); if (!st.link) { l.setAttribute('aria-invalid', 'true'); l.focus(); l.placeholder = '請先貼上文章網址（必填）'; return; } alert('（預覽）進入第 ② 步：選擇粉專'); return; }
+  else if (t.hasAttribute('data-close')) { alert('（預覽）有內容時沿用現有「確定要放棄嗎」確認'); return; }
+  else return;
+  render();
+});
+stage.addEventListener('input', (e) => { const f = e.target; if (f.id === 'lk') st.link = f.value; else if (f.dataset.f) { st[f.dataset.f] = f.value; } });
+stage.addEventListener('change', () => render());
+$('#vt').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; V = b.dataset.v; [...$('#vt').children].forEach((x) => x.setAttribute('aria-pressed', x === b)); render(); });
+render();
+</script>
+</body>
+</html>
