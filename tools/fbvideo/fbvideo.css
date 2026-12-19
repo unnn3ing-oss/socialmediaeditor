@@ -122,14 +122,15 @@ main.off { min-height: 100vh; display: flex; align-items: center; justify-conten
   transform: translateY(-1px) rotate(-45deg);
 }
 .pg-open {
+  position: relative;
   border: 0;
-  border-inline-start: 1px solid rgba(255, 255, 255, .4);
   border-radius: 0 var(--radius-control) var(--radius-control) 0;
   background: none;
   color: inherit;
   font-weight: 500;
   text-align: start;
 }
+.pg-open::before { content: ''; position: absolute; inset-block: 8px; inset-inline-start: 0; inline-size: 1px; background: rgba(255, 255, 255, .4); }   /* 中間分隔線上下留間隔，不貼到膠囊邊 */
 .pg-open:focus-visible { outline-color: var(--surface); outline-offset: -4px; }
 .pg-open:disabled { cursor: default; }
 .pg { position: relative; }
