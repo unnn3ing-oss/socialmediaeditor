@@ -541,6 +541,15 @@ export async function saveCover(env, uploadId, bytes) {
   return result(env, uploadId);
 }
 
+// IG 預傳（draft）用：預傳容器建立時就要有封面，但這時還沒有臉書上傳紀錄，所以只存進同一個 KV 鍵（startIg 的 prepareCover 讀它）。
+// 只收 JPEG（Instagram 只收 JPEG），大小上限同 IG（8MB），不動任何臉書工作。
+export async function saveIgCover(env, ref, bytes) {
+  if (!(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)) return { error: 'bad_request' };
+  if (!env.CACHE) return { error: 'misconfigured' };
+  try { await env.CACHE.put(coverKey(ref), bytes, { expirationTtl: COVER_TTL, metadata: { type: 'image/jpeg' } }); } catch { return { error: 'cache_unavailable' }; }
+  return { ok: true };
+}
+
 // 換封面：失敗不影響發布；最多試 5 次（發布後馬上一次，之後查狀態時再試）
 async function applyCover(env, r, token) {
   if (r.cover !== 'pending' || !r.video_id) return;

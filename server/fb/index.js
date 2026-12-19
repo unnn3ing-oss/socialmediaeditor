@@ -22,7 +22,7 @@ import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk
 import { dropLists } from './listcache.js';
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
-import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, saveCover, MAX_COVER } from './video.js';
+import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, saveCover, saveIgCover, MAX_COVER } from './video.js';
 import { getVideoSettings, normalizeYouTubeSource, normalizeYouTubeSources, validVideoSettings, saveVideoSettings } from './videoset.js';
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
@@ -210,6 +210,14 @@ route('POST', /^\/fb\/video\/cover$/, async (request, env) => {
   if (!buf) return fail(request, env, 'too_large');
   if (buf.length < 4) return fail(request, env, 'bad_request');
   return vout(request, env, await saveCover(env, u, buf));
+}, 'vpost');
+route('POST', /^\/fb\/ig\/cover$/, async (request, env) => {
+  const u = new URL(request.url).searchParams.get('u') || '';
+  if (!validUploadId(u)) return fail(request, env, 'bad_request');
+  const buf = await readBody(request, 8 * 1024 * 1024);
+  if (!buf) return fail(request, env, 'too_large');
+  if (buf.length < 4) return fail(request, env, 'bad_request');
+  return vout(request, env, await saveIgCover(env, u, buf));
 }, 'vpost');
 // 獨立路徑讓尚未更新的 Worker 拒絕請求，避免把地區限制當成沒看過的欄位忽略。
 route('POST', /^\/fb\/video\/publish(?:\/(tw))?$/, async (request, env, ctx, m, me) => {

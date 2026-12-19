@@ -536,7 +536,7 @@ export function createEditor(v, ctx) {
     coverBtn.textContent = v.cover && !uploaded ? '更換封面' : '從影片選封面';
     coverUp.textContent = uploaded ? '換一張圖片' : '上傳圖片';
     coverNote.hidden = !uploaded;
-    coverNote.textContent = uploaded ? `已上傳 ${v.cover.file}（JPG／PNG，最大 10MB）` : v.cover?.auto ? '已帶入 YouTube 原圖封面（Facebook 套用；Instagram 預傳的影片沿用自動封面，要套用請按「更換封面」）' : '';
+    coverNote.textContent = uploaded ? `已上傳 ${v.cover.file}（JPG／PNG，最大 10MB）` : v.cover?.auto ? '已帶入 YouTube 原圖封面（臉書與 Instagram 都會套用，可按「更換封面」改）' : '';
   }
   coverBtn.addEventListener('click', () => ctx.pickCover(v));
   // 手動上傳封面圖：JPG／PNG、最大 10MB（臉書封面上限；後端也會再檢查檔頭）

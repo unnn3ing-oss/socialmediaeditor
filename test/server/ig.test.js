@@ -640,3 +640,15 @@ test('公司 IG 尚未發布的影片只允許上傳者操作，容器到期不�
   assert.equal(result.body.code, 'fb_bad_time');
   assert.equal(env.FB_TIMER.instances.has('job:' + JID), false);
 });
+
+test('POST /fb/ig/cover：預傳用，只存 JPEG 到封面暫存，不需要臉書上傳紀錄', async (t) => {
+  const { env, headers } = await setup(t, {});
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  assert.equal((await call(env, headers, '/fb/ig/cover?u=' + UID, undefined, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2]))).status, 400, 'PNG 不收');
+  assert.equal((await call(env, headers, '/fb/ig/cover?u=bad', undefined, jpg)).status, 400, 'ref 格式不對');
+  const r = await call(env, headers, '/fb/ig/cover?u=' + UID, undefined, jpg);
+  assert.equal(r.status, 200);
+  const got = await env.CACHE.getWithMetadata('fbv:cover:' + UID, 'arrayBuffer');
+  assert.deepEqual([...new Uint8Array(got.value)], [...jpg]);
+  assert.equal(got.metadata.type, 'image/jpeg');
+});

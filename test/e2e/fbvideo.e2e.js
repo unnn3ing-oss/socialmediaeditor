@@ -21,7 +21,7 @@ const file = (name, src = 'wide') => ({ name, mimeType: 'video/mp4', buffer: fs.
 
 async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, opts = {}) {
   const page = await browser.newPage({ viewport });
-  const errors = [], api = { start: [], retry: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igStart: [], igChunk: [], igRelease: [], igCancel: [] };
+  const errors = [], api = { start: [], retry: [], chunk: [], publish: [], publishPaths: [], stop: [], drop: [], rundown: [], cover: [], igCover: [], igStart: [], igChunk: [], igRelease: [], igCancel: [] };
   const igJobs = new Map();   // Instagram 替身：ref:page -> 工作
   const ups = new Map();
   let hold = null;   // 設成 Promise 時，分段請求等它（測試上傳中）
@@ -75,6 +75,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       finish(u);
       return json(opts.noMs ? view(id) : { ...view(id), ms: { read: 0, fwd: 0 } });
     }
+    if (p === '/fb/ig/cover') { const b = req.postDataBuffer(); api.igCover.push([url.searchParams.get('u'), b.length]); return json({ ok: true }); }
     if (p === '/fb/video/cover') { const b = req.postDataBuffer(); api.cover.push([url.searchParams.get('u'), b.length, b[0] === 0xff && b[1] === 0xd8]); return json(view(url.searchParams.get('u'))); }
     if (p === '/fb/video/publish' || (p === '/fb/video/publish/tw' && opts.taiwanOnly)) {
       const b = JSON.parse(req.postData()); api.publish.push(b);
@@ -539,6 +540,7 @@ test('公司影片：YouTube 下載的影片自動帶入封面，確定上傳完
     assert.deepEqual(await page.evaluate(() => window.companyCleanups), [], '上傳完成但還沒送出，檔案還要用');
     await page.click('#sendBtn');
     assert.ok(await until(async () => (await page.evaluate(() => window.companyCleanups.length)) === 1, 10000));
+    assert.equal(api.igStart.length, 0, '沒勾 IG，不碰 IG 預傳');
     assert.deepEqual(await page.evaluate(() => window.companyCleanups), ['ticket']);
     await page.waitForFunction(() => /已清掉助手下載/.test(document.getElementById('toast').textContent));
     assert.ok(await until(() => api.cover.length === 1), '封面照常送到後端');
@@ -1295,6 +1297,8 @@ test('公司影片：窄版切換頻道、鍵盤加入排序，下載完成後�
     assert.ok(okRel);
     assert.equal(api.publish[0].pages[0].draft, true);
     assert.equal(api.igStart.length, 1, '沿用已上傳的 Instagram 容器');
+    assert.deepEqual(api.igCover, [[api.igStart[0].ref, api.igCover[0]?.[1]]], 'YouTube 封面在預傳前就存給 IG 預傳容器');
+    assert.ok(api.igCover[0][1] > 0);
     assert.deepEqual(api.igRelease[0], { ref: api.igStart[0].ref, page: '111', at: null });
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

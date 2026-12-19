@@ -816,6 +816,15 @@ function retryableDrafts(v) {
   const selected = new Set(v.ed.selected());
   return (v.igDraft?.jobs || []).filter((j) => ['failed', 'stopped'].includes(j.state) && selected.has(j.page) && !j.ineligible);
 }
+// 預傳的 IG 容器建立時就要有封面（Instagram 只能在建立時指定）：先把目前封面存到這份預傳的 ref，再開始預傳。
+// 送出時封面沒變才沿用這份預傳（見 ig.js runIg），否則重傳。失敗（例如 PNG）不擋預傳，只是送出時改走一般上傳。
+async function sendDraftCover(v, draft) {
+  if (!v.cover?.blob || draft.coverBlob) return;
+  try {
+    await tb.api.call('/fb/ig/cover?u=' + draft.ref, { method: 'POST', body: v.cover.blob, binary: true });
+    draft.coverBlob = v.cover.blob;
+  } catch { /* 送出時封面不一致，會重傳 */ }
+}
 function queueIgDraft(v, j) {
   const draft = v.igDraft;
   const task = igChain.then(async () => {
@@ -829,6 +838,7 @@ function queueIgDraft(v, j) {
     }
     j.waiting = false;
     drawIg(v);
+    await sendDraftCover(v, draft);
     await uploadIgDraft(tb, v, draft, j, () => drawIg(v));
   });
   j.pending = task;
