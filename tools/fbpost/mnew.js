@@ -45,7 +45,11 @@ export function initMobileNew() {
   link.addEventListener('change', () => { sync(); if (valid()) setOpen(false); });
   link.addEventListener('keydown', (e) => { if (e.key === 'Enter' && valid()) { e.preventDefault(); setOpen(false); } });
   const onOpen = () => { sync(); if (stepMode()) setOpen(!valid()); };
-  new MutationObserver(() => { if (!veil.hidden) onOpen(); else setOpen(false); }).observe(veil, { attributes: true, attributeFilter: ['hidden'] });
+  // 新增發文全螢幕編輯時，請外殼收起最上方的工具列（外殼不在或舊版沒這個 API 就略過）
+  const chrome = () => { try { window.parent !== window && window.parent.tbxShell?.setChrome?.('fbpost', !veil.hidden && stepMode()); } catch { /* 跨來源：略過 */ } };
+  new MutationObserver(() => { if (!veil.hidden) onOpen(); else setOpen(false); chrome(); }).observe(veil, { attributes: true, attributeFilter: ['hidden'] });
+  matchMedia('(max-width: 820px)').addEventListener('change', chrome);
+  addEventListener('pagehide', () => { try { window.parent.tbxShell?.setChrome?.('fbpost', false); } catch { /* 略過 */ } });
   document.addEventListener('fbpost:cleared', () => setTimeout(onOpen, 0));
   setInterval(() => { if (!veil.hidden) sync(); }, 800);   // 程式帶入網址（再發一次、列表帶入）沒有 input 事件
   sync();

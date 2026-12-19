@@ -404,3 +404,21 @@ test('外部帶入：網址參數不再有作用（不能用做連結偽造）',
   assert.equal(await page.isVisible('#showcase'), true);
   assert.deepEqual(await ids(page), []);
 });
+
+test('專注編輯 setChrome：手機寬度收起頂部工具列，換工具／回首頁自動還原；電腦寬度不收', async () => {
+  const page = await open();
+  await pick(page, 'alpha');
+  await page.waitForSelector('#work .pane:not([hidden])');
+  await page.evaluate(() => window.tbxShell.setChrome('alpha', true));
+  assert.equal(await page.isVisible('#top'), true, '電腦寬度頂欄照常');
+  await page.setViewportSize({ width: 390, height: 800 });
+  assert.equal(await page.isVisible('#top'), false, '手機寬度收起');
+  await pick(page, 'beta').catch(async () => { await page.evaluate(() => { location.hash = '#beta'; }); });
+  await page.evaluate(() => window.tbxShell.focusTool('beta'));
+  assert.equal(await page.isVisible('#top'), true, '換到別的工具自動還原');
+  await page.evaluate(() => { window.tbxShell.focusTool('alpha'); });
+  assert.equal(await page.isVisible('#top'), false, '回到該工具又收起');
+  await page.evaluate(() => window.tbxShell.setChrome('alpha', false));
+  assert.equal(await page.isVisible('#top'), true, '工具離開專注編輯就還原');
+  await page.close();
+});

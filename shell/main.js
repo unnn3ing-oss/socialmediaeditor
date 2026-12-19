@@ -17,6 +17,10 @@ const showcaseEl = $('showcase');
 const workEl = $('work');
 
 let state = L.initial();
+// 專注編輯：工具進入全螢幕編輯（例：手機新增發文）時請外殼收起頂部工具列；只在手機寬度生效（shell.css），換工具／回首頁自動還原
+const focusChrome = new Set();
+function applyChrome() { document.documentElement.classList.toggle('tbx-focus', state.view === 'work' && focusChrome.has(state.tool)); }
+
 let catalog = [];           // 目錄裡全部的工具
 let loaded = false;
 
@@ -157,6 +161,7 @@ function render() {
   // 瀏覽器分頁與歷史紀錄看得出目前在哪個工具
   const cur = showing ? byId(state.tool) : null;
   document.title = cur && cur.name ? cur.name + '｜小編工具箱' : '小編工具箱';
+  applyChrome();
 }
 
 function renderCatalog() {
@@ -199,6 +204,7 @@ window.tbxShell = {
   onCompany(fn) { companySubs.add(fn); return () => companySubs.delete(fn); },
   focusTool: (id) => { if (byId(id)) set(L.open(state, id)); },
   openInstall: () => openInstall(),
+  setChrome(id, hidden) { if (hidden) focusChrome.add(String(id)); else focusChrome.delete(String(id)); applyChrome(); },
   setBusy(id, msg) { if (msg) busyTools.set(String(id), String(msg)); else busyTools.delete(String(id)); },
   // 內部掛點：給 company.js 等外殼模組使用，不屬於 SDK。
   _internal: {
