@@ -1671,9 +1671,25 @@ test('從 NAS 載入：關掉自動搬移就不搬；搬失敗只提示、不影
   } finally { await Promise.all([off.close(), bad.close()]); }
 });
 
+// 沒有 RD 區段的粉專（擠看看）本來就不寫 RD：不通知，其他粉專照寫
+test('影片發布排入 RD：沒有 RD 區段的粉專（擠看看）不算問題，不跳通知', async () => {
+  const { page, errors } = await newPage('admin', undefined, { pages: [{ id: '111', short: '擠看看', order: 1 }, { id: '222', short: '娛樂', order: 2, rd: 'ent' }] });
+  try {
+    await page.setInputFiles('#fileIn', file('RD測試.mp4'));
+    await page.waitForSelector(ED);
+    await pickPage(page, '111');
+    await pickPage(page, '222');
+    await page.click('.rd-switch .track');
+    await page.click('#sendBtn');
+    await page.waitForFunction(() => /RD 已寫入/.test(document.getElementById('toast').textContent), null, { timeout: 15000 });
+    assert.equal(await page.locator('#rdErr').isHidden(), true);
+    assert.doesNotMatch(await page.textContent('#toast'), /沒有對應的 RD/);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 // RD 填入有任何問題都要通知：toast 之外還要常駐在送出列（#rdErr）
 for (const [name, opts, expected] of [
-  ['粉專沒有對應的 RD 欄位', { pages: [{ id: '111', short: '新聞', order: 1 }, { id: '222', short: '娛樂', order: 2, rd: 'ent' }] }, /新聞沒有對應的 RD 欄位/],
   ['伺服器沒有逐筆回報', { rundownShort: true }, /伺服器只回報 0／1 筆/],
   ['RD 寫入被拒', { rundownBad: true }, /找不到時段/],
 ]) {

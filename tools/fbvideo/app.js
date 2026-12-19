@@ -1002,7 +1002,8 @@ async function maybeRd(v) {
     const label = pageName(j.page) || j.page;
     if (RD_NOT_SENT.includes(j.state)) { skipped.push(`${label}沒有發出（${STATE_TEXT[j.state] || j.state}）`); continue; }
     if (!OK_STATES.includes(j.state)) continue;
-    if (!p || !p.rd) { skipped.push(`${label}沒有對應的 RD 欄位`); continue; }
+    if (!p) { skipped.push(`${label}找不到粉專設定`); continue; }
+    if (!p.rd) continue;   // 管理頁沒設 RD 區段＝這個粉專本來就不寫 RD（例：擠看看），不算問題
     const at = ((v.sentBody && v.sentBody.pages) || []).find((x) => x.page === j.page);
     const ms = at && at.at ? at.at * 1000 : v.sentAt;
     // 放待排 2359：時間＝按送出當下（找最接近的時段），不是 23:59
@@ -1013,7 +1014,8 @@ async function maybeRd(v) {
     if (j.state === 'draft' || at?.at != null) continue; // 等待原片公開的多文不先寫成已處理的 RD
     for (const c of (at && at.cross) || []) {
       const cp = S.pages.find((x) => x.id === c);
-      if (!cp || !cp.rd) { skipped.push(`多文的${pageName(c) || c}沒有對應的 RD 欄位`); continue; }
+      if (!cp) { skipped.push(`多文的${pageName(c) || c}找不到粉專設定`); continue; }
+      if (!cp.rd) continue;   // 同上：沒有 RD 區段的粉專不寫 RD
       addEntry({ page: cp.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), text: rdText('video', slug), style: 'video', slot: 'cross', kind: 'video' });
     }
   }

@@ -4,6 +4,8 @@
 
 ## 目前進度
 
+- **2026-12-19：RD 通知不再把「沒有 RD 區段的粉專」當問題（純網站，分支 `claude/ecstatic-babbage-sk83m9`，尚未併入 main）**：管理頁沒設 RD 區段的粉專（例：擠看看）本來就不寫 RD，`maybeRd` 對它與多文目標直接略過、不跳通知；找不到粉專設定（`S.pages` 沒有）仍會通知。其他 RD 問題通知（無 SLUG、伺服器漏報、寫入被拒）不變。e2e 新增 1 項、RD 相關 7 項過。
+
 - **2026-12-19：網新影卡片＋占位列＋YouTube 上傳時間＋發布方式選單併入按鈕（外掛 4.20、下載助手 0.10.0；分支 `claude/ecstatic-babbage-sk83m9`；純網站＋外掛＋助手，不需部署後端）**：①分頁「NAS 資料夾」改名「網新影」，影片改卡片（預覽｜標題｜片長｜檔案大小｜授權），預覽與片長由新 op `nas_info`（助手用 ffmpeg 讀影片頭、長邊 320 JPEG，列表先出再逐支補，2 支並行）；沒有 ffmpeg／舊助手只顯示文字。②YouTube 卡片顯示上傳時間：助手 `company_list` 加 yt-dlp `youtubetab:approximate_date`（官方文件：清單模式補近似 upload_date／timestamp），顯示「約 N 小時前」或月／日；**只有近似值**，沒有就不顯示。③下載中（YouTube）與讀取中（網新影）改成直接顯示在上方影片排序列的占位列（骨架預覽、進度條、失敗可重試／移除），讀完換成真的影片列；原本底下獨立的進度區移除；「下載資料夾」移到側欄最下方。④發布方式：粉專按鈕右半點開浮在按鈕下方的選單（含發布方式、排程時間、多文發佈），不再獨立排在下面；點外面或 Esc 收起，勾粉專不再自動展開。測試：pytest 764、fbvideo e2e 49、新增單元測試；未實機驗證（YouTube 近似時間實際值、NAS 上 ffmpeg 讀檔速度、Windows 網路路徑）。
 
 - **2026-12-19：YouTube 影片自動帶入封面＋上傳完成清掉助手下載的影片與封面（外掛 4.10、下載助手 0.9.0；分支 `claude/ecstatic-babbage-sk83m9`，尚未併入 main；純網站＋外掛＋助手＋後端，後端需部署）**：外掛新 op `company_cover`（用外掛權限抓 `i.ytimg.com` 最大尺寸原圖，回 base64 JPEG，僅限影片發布頁）；網頁加入影片時帶進封面欄（`cover.auto`，可「更換封面」）。助手新 op `company_cleanup`（`ready.companyCleanup`）：只接受助手自己下載、本分頁文件取得的票證，檔案身分（dev／inode／大小／mtime）沒變才刪，連同 `.ytdl-covers.json` 登記的同支影片封面（僅限同資料夾的普通 .jpg、不跟連結），之後票證失效。網頁在「確定上傳完成」（與 NAS 歸檔同一判斷）後呼叫一次，失敗只提示、不重試。**IG 也套用封面且不重傳**：後端新增 `POST /fb/ig/cover?u=<預傳 ref>`（權限同 `/fb/video/cover`，只收 JPEG、≤8MB，存進同一個 KV 鍵 `fbv:cover:<ref>`，不需臉書上傳紀錄）；網頁在預傳 IG 前先存封面，送出時封面沒變才沿用預傳（`draft.coverBlob`），使用者更換封面或 PNG 則重傳。**後端需重新部署（正式＋測試）**，沒部署前 IG 預傳存封面會失敗、送出時改重傳（不會壞）。測試：pytest 760、ext-index 12、fbvideo e2e 46、server ig 新增 1 項；未實機驗證（真實 YouTube 封面抓取、Windows／Mac 刪檔）。
