@@ -19,7 +19,7 @@ import { forProfile, profileId, tokenProfile, DEFAULT_PROFILE } from './tokensto
 import { ruploadPart, ruploadError, validUploadId, errText } from './video.js';
 import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
 import { putPublic, dropPublic } from '../core/pubimg.js';
-import { fullVideo, videoUrl, dropVideo } from '../core/pubvideo.js';
+import { fullVideo, videoUrl, dropVideo, keepChunk } from '../core/pubvideo.js';
 
 export const IG_CHUNK = 16 * 1024 * 1024;          // 一段最多 16MB（使用者指定；每次請求短、記憶體少、失敗重傳量小）
 export const IG_MAX_SIZE = 300 * 1024 * 1024;      // 文件：Reels 檔案上限 300MB
@@ -276,8 +276,9 @@ export async function startIg(env, form, who, origin = '', admin = false) {
   }
   if (old?.cover_name && old.cover_name !== row.cover_name) await dropCover(env, old);
   // 影片只傳一次：臉書上傳時已把整支存在 R2 → 叫 Instagram 用 file_url 自己來抓；失敗或沒有完整暫存才改回瀏覽器分段（noUrl＝前端「重新上傳 IG」指定不用網址）
-  if (row.state === 'uploading' && !form.draft && !form.noUrl && origin) {
-    const done = await uploadByUrl(env, row, t.token, origin);
+  const staged = row.size > IG_CHUNK;   // 超過一段：只能走網址（見 chunkIg），不再有「改回瀏覽器分段」
+  if (row.state === 'uploading' && !form.draft && (!form.noUrl || staged) && origin) {
+    const done = await uploadByUrl(env, row, t.token, origin, { staged });
     if (done) return done;
   }
   return partReply(row);
@@ -306,10 +307,13 @@ const statusLabel = (s) => typeof s === 'string' && /^[a-z_-]{1,40}$/i.test(s) ?
 const igCanResume = (s) => !['ERROR', 'EXPIRED'].includes(s.status) && s.phase !== 'error';
 export async function igTransferred(env, container, token) { return (await igUploadStatus(env, container, token)).bytes; }
 // file_url：rupload 不帶本文、header file_url＝Worker 公開網址（/pubv/<tok>.mp4），Instagram 自己下載
-async function uploadByUrl(env, r, token, origin) {
+// staged＝超過一段的影片（瀏覽器分段存 R2）：Instagram 不累計多次 POST，所以網址上傳失敗不能再改回瀏覽器分段 → 直接標失敗並說明原因，
+//   暫存還在，按「重新上傳 IG」會直接重試網址上傳，不用重傳影片。final＝最後一段到了，暫存卻不完整也算失敗。
+//   done＝上傳成功後接什麼（預設排工作；預傳草稿只標已上傳）。
+async function uploadByUrl(env, r, token, origin, { staged = false, final = false, done = finishUploaded } = {}) {
   let got;
   try { got = await fullVideo(env, r.ref, r.size); } catch { got = null; }
-  if (!got) return null;
+  if (!got) return final ? updateUpload(env, r, { state: 'failed', error: 'Instagram 影片暫存不完整，請按「重新上傳 IG」。' }) : null;
   let res, data;
   try {
     res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, file_url: videoUrl(origin, got.tok) } });
@@ -317,11 +321,12 @@ async function uploadByUrl(env, r, token, origin) {
   } catch { data = null; res = null; }
   if (!res || !res.ok || !data || data.error || data.success === false) {
     const why = res ? ruploadError(res.status, data).message : '連不上臉書';
+    if (staged) return updateUpload(env, r, { state: 'failed', url_error: '', error: ('Instagram 從伺服器取片失敗：' + why + '（影片已暫存，可按「重新上傳 IG」重試）').slice(0, 300) });
     await upd(env, r, { error: '', url_error: ('改由瀏覽器上傳（網址上傳失敗：' + why + '）').slice(0, 300) });
     return null;
   }
   await upd(env, r, { via: 'url' });
-  return finishUploaded(env, r);
+  return done(env, r);
 }
 // 整支傳完：排工作（at＝現在起先輪詢處理進度，到點才發布）
 async function finishUploaded(env, r, at = r.at ?? null) {
@@ -391,7 +396,7 @@ async function releaseIg(env, ref, page, at, me) {
 
 // ===== chunk：offset 相符才轉給 rupload；最後一段傳完自動排工作 =====
 const retryable = (e) => e instanceof GraphError && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
-export async function chunkIg(env, ref, page, start, bytes, me) {
+export async function chunkIg(env, ref, page, start, bytes, me, origin = '') {
   const r = (await rows(env, ref, page))[0];
   if (!r) return { error: 'not_found' };
   if (!mayUseDraft(r, me)) return { error: 'forbidden' };
@@ -402,6 +407,16 @@ export async function chunkIg(env, ref, page, start, bytes, me) {
   const t = (await pageTokens(env).catch(() => new Map())).get(r.page);
   if (!t) return updateUpload(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' });
   const end = start + bytes.length;
+  // 超過一段的影片：官方文件只寫「整檔單次 POST」或「file_url」，沒有寫同一容器分多次 POST；
+  //   實測（2026-12-19）前面各段都被接受，但 Instagram 在最後一段回 400／412 並說已收到 0 位元組＝不累計。
+  //   所以每段先存 R2，最後一段到了再用 file_url 叫 Instagram 自己來抓（/pubv）。只有一段（≤16MB）照舊單次 POST。
+  if (r.size > IG_CHUNK && env.FILES && env.SESSION_SECRET && origin) {
+    let kept = false;
+    try { kept = await keepChunk(env, r.ref, start, bytes); } catch { kept = false; }
+    if (!kept) return updateUpload(env, r, { state: 'failed', error: 'Instagram 影片暫存失敗（檔案超過 300MB 或儲存空間不可用）' });
+    if (end < r.size) return updateUpload(env, r, { next_start: end });
+    return uploadByUrl(env, r, t.token, origin, { staged: true, final: true, done: completeUpload });
+  }
   try {
     try { await ruploadPart(r, t.token, start, bytes); } catch (e) { if (!retryable(e)) throw e; await ruploadPart(r, t.token, start, bytes); }
   } catch (e) {
@@ -550,7 +565,7 @@ export function registerIg(route) {
     if (!buf) return fail(request, env, 'too_large');
     if (!buf.length) return fail(request, env, 'bad_request');
     const t1 = Date.now();
-    const r = await chunkIg(env, ref, page, start, buf, me);
+    const r = await chunkIg(env, ref, page, start, buf, me, selfBase(request));
     return out(request, env, r && !r.error ? { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } } : r);
   }), 'vpost');
   route('POST', /^\/fb\/ig\/release$/, guarded(async (request, env, ctx, m, me) => {

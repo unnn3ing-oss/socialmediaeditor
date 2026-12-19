@@ -508,6 +508,57 @@ test('影片只傳一次：暫存不完整、網址上傳失敗、noUrl → 改�
   assert.equal(r.body.data.jobs[0].urlError, '');
 });
 
+test('IG 超過一段：各段先存 R2、不逐段轉給 rupload；最後一段到了才用 file_url 叫 Instagram 抓；網址失敗標失敗，重新上傳 IG 直接重試不重傳', async (t) => {
+  const { IG_CHUNK } = await import('../../server/fb/ig.js');
+  const size = IG_CHUNK + 4;
+  let ok = false, fetched = null;
+  const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: async (c) => {
+      if (!ok) return DBG(false, 'cannot fetch');
+      const w = await load();
+      const res = await w.fetch(new Request(c.headers.file_url, { method: 'HEAD' }), env, { waitUntil() {} });
+      fetched = { status: res.status, length: res.headers.get('content-length') };
+      return { success: true };
+    } });
+  const igv = () => [...env.FILES.store.keys()].filter((k) => k.startsWith('tmp/igv/')).length;
+  let r = await call(env, headers, '/fb/ig/start', { ...START, size });
+  assert.deepEqual(r.body.data.next, { start: 0, end: IG_CHUNK });
+  r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(IG_CHUNK));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.jobs[0].state, 'uploading');
+  assert.deepEqual(r.body.data.next, { start: IG_CHUNK, end: size });
+  assert.equal(f.calls.filter((c) => c.path === RU).length, 0, '中間段不轉給 Instagram（它不累計分段）');
+  assert.equal(igv(), 1);
+
+  r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=${IG_CHUNK}`, undefined, bytes(4));
+  assert.equal(r.body.data.jobs[0].state, 'failed');
+  assert.match(r.body.data.jobs[0].error, /從伺服器取片失敗.*cannot fetch.*重新上傳 IG/);
+  const up = f.calls.filter((c) => c.path === RU);
+  assert.equal(up.length, 1);
+  assert.match(up[0].headers.file_url, /^https:\/\/api\.test\/pubv\/[0-9a-f]{32}\.mp4$/);
+  assert.equal(up[0].headers.offset, undefined, '用 file_url 不帶 offset／檔案本文');
+  assert.equal(igv(), 2, '失敗後暫存仍在');
+
+  ok = true;
+  r = await call(env, headers, '/fb/ig/start', { ...START, size, noUrl: true });   // 重新上傳 IG：超過一段只能走網址，暫存還在就直接重試
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.next, null, '不用重傳影片');
+  assert.equal(r.body.data.jobs[0].state, 'processing');
+  assert.equal(r.body.data.jobs[0].via, 'url');
+  assert.deepEqual(fetched, { status: 200, length: String(size) });
+});
+
+test('IG 一段以內的影片照舊：單次 POST 帶 offset 0 與 file_size，不經 R2', async (t) => {
+  const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => ({ success: true }) });
+  await call(env, headers, '/fb/ig/start', { ...START, size: 8 });
+  const r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(8));
+  assert.equal(r.body.data.jobs[0].state, 'processing');
+  const up = f.calls.find((c) => c.path === RU);
+  assert.equal(up.headers.offset, '0');
+  assert.equal(up.headers.file_size, '8');
+  assert.equal([...env.FILES.store.keys()].filter((k) => k.startsWith('tmp/igv/')).length, 0);
+});
+
 test('/pubv：缺段或亂碼 404、HEAD 回長度、cron 清超過 1 天的暫存', async () => {
   const pv = await import('../../server/core/pubvideo.js');
   const env = mkEnv();
