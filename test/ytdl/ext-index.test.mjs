@@ -11,7 +11,7 @@ const EXPECTED = [
   "get_status", "start", "set_output_dir", "doctor", "diagnostics", "update_engine", "update_info", "update_apply",
   "queue_get", "queue_add", "queue_remove", "queue_retry", "queue_clear", "queue_start", "queue_stop",
   "queue_copy_text", "queue_download_cover", "settings_set", "current_tab",
-  "company_list", "company_download", "company_file_info", "company_file_read", "nas_list", "nas_archive", "nas_info", "company_cleanup", "company_cover",
+  "company_list", "company_download", "company_file_info", "company_file_read", "nas_list", "nas_archive", "nas_info", "ig_prepare", "company_cleanup", "company_cover",
 ].sort();
 
 test("op 在 init 之前被呼叫：回 {ok:false} 而不是拋例外", async () => {
@@ -241,6 +241,20 @@ test("only the video publishing document that requested a company download can r
     receive({ type: "company_file_info_result", reqId: request.reqId, name: "公司影片.mp4", size: 8 });
     assert.deepEqual(await info, { ok: true, data: { name: "公司影片.mp4", size: 8 } });
 
+    // 整理成 Instagram 格式：舊助手 host_outdated；只處理本文件的票證；新票證也只給本文件
+    assert.equal((await mod.ig_prepare({ ticket: "ticket" }, sender)).code, "host_outdated");
+    receive({ type: "ready", hostVersion: "0.11.0", companyTransfer: true, igPrepare: true, companyCleanup: true, outputDir: "/d" });
+    assert.equal((await mod.ig_prepare({ ticket: "ticket" }, { ...sender, documentId: "doc-2" })).code, "stale_ticket");
+    const prepared = mod.ig_prepare({ ticket: "ticket" }, sender);
+    await settle();
+    const prepRequest = native.sent.find((message) => message.type === "ig_prepare");
+    receive({ type: "ig_prepare_result", reqId: prepRequest.reqId, ticket: "ticket-2", changed: true, actions: ["把影片資訊移到檔頭"] });
+    assert.deepEqual(await prepared, { ok: true, data: { ticket: "ticket-2", changed: true, actions: ["把影片資訊移到檔頭"] } });
+    const second = mod.company_file_info({ ticket: "ticket-2" }, sender);   // 新票證可讀、別的文件不行
+    await settle();
+    receive({ type: "company_file_info_result", reqId: native.sent.filter((m) => m.type === "company_file_info").at(-1).reqId, name: "x.mp4", size: 3 });
+    assert.equal((await second).ok, true);
+    assert.equal((await mod.company_file_info({ ticket: "ticket-2" }, { ...sender, documentId: "doc-2" })).code, "stale_ticket");
     // 清除：新版助手才支援，且只接受這個文件自己下載的票證
     receive({ type: "ready", hostVersion: "0.9.0", companyTransfer: true, companyCleanup: true, outputDir: "/d" });
     assert.equal((await mod.company_cleanup({ ticket: "ticket" }, { ...sender, documentId: "doc-2" })).code, "stale_ticket");

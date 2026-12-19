@@ -1,6 +1,6 @@
 // 影片發布：從 NAS 資料夾載入影片（畫面與互動）。純邏輯在 nas.js，組資料夾與讀檔在下載助手。
 // 檔名、txt 內容都來自 NAS，一律用 textContent 顯示。
-import { appendTemporaryVideo, removeOrphans, TEMP_DIR } from './company-yt.js';
+import { appendTemporaryVideo, prepareForInstagram, removeOrphans, TEMP_DIR } from './company-yt.js';
 import { sizeText, durText } from './util.js';
 import {
   PERIODS, defaultPeriod, dayText, parseDay, folderText, rootProblem, loadRoot, saveRoot, loadArchive, saveArchive, licenseState, nasMessage, itemKey,
@@ -304,8 +304,9 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
             tempDir = await root.getDirectoryHandle(TEMP_DIR, { create: true });
             void removeOrphans(tempDir).catch(() => {});
           }
+          const ready = await prepareForInstagram(request, job.item.ticket, (label) => show(job, { label, progress: null }));
           show(job, { label: '正在從 NAS 讀取影片，請保持網站分頁開啟' });
-          prepared = await appendTemporaryVideo(tempDir, request, job.item.ticket, (value, max) => {
+          prepared = await appendTemporaryVideo(tempDir, request, ready.ticket, (value, max) => {
             show(job, { progress: { value, max } });
           });
           const { key } = job.item;
@@ -313,6 +314,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
             file: prepared.file, license: job.item.license || '', licenseFile: job.item.licenseFile || '', ticket: job.item.ticket,
             async dispose() { added.delete(key); await prepared.dispose(); },
           });
+          if (ready.changed) toast(`已把「${cardTitle(job.item.name)}」整理成 Instagram 收得下的格式（${ready.actions.join('、')}）`, null, 8000);
           finishJob(job, true);
         } catch (error) {
           if (prepared) await prepared.dispose();

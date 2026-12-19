@@ -48,6 +48,7 @@ const host = {
   nasFolder: () => status.ready?.nasFolder === true,
   companyCleanup: () => status.ready?.companyCleanup === true,
   nasInfo: () => status.ready?.nasInfo === true,
+  igPrepare: () => status.ready?.igPrepare === true,
   version: () => status.ready?.hostVersion ?? null,
   outputDir: () => status.ready?.outputDir ?? null,
   send(message) {
@@ -399,6 +400,21 @@ function hasCompanyTicket(controller, { tabId, documentId }, ticket) {
     (item) => item.fileTicket === ticket && grant.grants.has(item.uid),
   );
 }
+// 影片進列表前整理成 Instagram Reels 收得下的格式（助手 igprep）：沒問題回原票證；整理過回指向暫存檔的新票證，
+// 新票證同樣只授權給這個分頁文件（讀完最後一段助手就刪掉暫存檔）。重新編碼可能很久，所以逾時給 30 分鐘。
+export const ig_prepare = companyOp(async ({ ticket }, controller, tab) => {
+  if (!hasCompanyTicket(controller, tab, ticket)) return badTicket;
+  const result = await companyRequest({ type: "ig_prepare", ticket }, "ig_prepare_result", 1800000);
+  if (result.ok === false) return result;
+  if (typeof result.ticket === "string" && result.ticket !== ticket) {
+    const previous = nasGrants.get(tab.tabId);
+    const tickets = previous?.documentId === tab.documentId ? previous.tickets : new Set();
+    tickets.add(result.ticket);
+    while (tickets.size > MAX_NAS_TICKETS) tickets.delete(tickets.values().next().value);
+    nasGrants.set(tab.tabId, { documentId: tab.documentId, tickets });
+  }
+  return result;
+}, () => host.igPrepare());
 const badTicket = { ok: false, code: "stale_ticket", error: "影片讀取期限已結束，請重新準備" };
 export const company_file_info = companyOp(({ ticket }, controller, tab) =>
   hasCompanyTicket(controller, tab, ticket)

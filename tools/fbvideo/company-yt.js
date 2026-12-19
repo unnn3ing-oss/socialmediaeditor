@@ -27,6 +27,18 @@ export async function removeOrphans(dir) {
   }
 }
 
+// 影片進列表前，請助手檢查並整理成 Instagram Reels 收得下的格式（容器：moov 在檔頭、沒有 edit list；編碼：H.264／HEVC＋AAC 48kHz 等）。
+// 沒問題就用原票證；整理過回新票證（助手讀完自動刪暫存）。舊助手、沒有 ffmpeg、整理失敗都退回原檔——影片照常加入，
+// 規格提醒（mp4check）仍會顯示。回 { ticket, actions }。
+export async function prepareForInstagram(request, ticket, onLabel = () => {}) {
+  try {
+    onLabel('正在檢查 Instagram 影片規格…');
+    const done = await request('ig_prepare', { ticket }, 1800000 + 30000);
+    if (typeof done?.ticket === 'string' && done.ticket) return { ticket: done.ticket, actions: Array.isArray(done.actions) ? done.actions : [], changed: done.changed === true };
+  } catch { /* 用原檔 */ }
+  return { ticket, actions: [], changed: false };
+}
+
 // A browser File from OPFS holds a disk-backed snapshot. Keep its entry and lock until
 // the editor removes the video. A later visit removes unlocked entries after an abrupt close.
 export async function appendTemporaryVideo(dir, request, ticket, onProgress) {
@@ -76,7 +88,7 @@ function helperMessage(error, fallback) {
   return error?.message || fallback;
 }
 
-export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, setPending = () => {}, onActive = () => {}, cleanTitle = (t) => t }) {
+export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, setPending = () => {}, onNote = () => {}, onActive = () => {}, cleanTitle = (t) => t }) {
   const $ = (id) => document.getElementById('companyYt' + id);
   const bar = $('Bar'), source = $('Source'), load = $('Load'), sourceNote = $('Note'), catalog = $('Videos');
   const folder = $('Folder'), folderForm = $('FolderForm'), folderPath = $('FolderPath'), folderSave = $('FolderSave'), folderNote = $('FolderNote');
@@ -393,7 +405,8 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
         tempDir = await root.getDirectoryHandle(TEMP_DIR, { create: true });
         void removeOrphans(tempDir).catch(() => {});
       }
-      prepared = await appendTemporaryVideo(tempDir, request, job.ticket,
+      const ready = await prepareForInstagram(request, job.ticket, (label) => setJob(job, 'transferring', label));
+      prepared = await appendTemporaryVideo(tempDir, request, ready.ticket,
         (value, max) => setJob(job, 'transferring', '正在讀取已下載的影片', { value, max }));
       const cover = await fetchCover(job.url);
       await addCompanyVideo({
@@ -408,6 +421,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
         },
       });
       setJob(job, 'ready', '');
+      if (ready.changed) onNote(`已把「${cleanTitle(job.title) || job.title}」整理成 Instagram 收得下的格式（${ready.actions.join('、')}）`);
     } catch (error) {
       if (prepared) await prepared.dispose();
       job.retryFresh = ['company_file_unavailable', 'stale_ticket'].includes(error?.code);

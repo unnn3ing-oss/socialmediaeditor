@@ -191,6 +191,10 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
           }
           data = { name: 'Reels_測試.mp4', size: bytes.length };
           break;
+        case 'ytdl.ig_prepare':
+          window.igPrepares = (window.igPrepares || []).concat(payload.ticket);
+          data = window.prepScenario === 'changed' ? { ticket: payload.ticket, changed: true, actions: ['把影片資訊移到檔頭', '移除 edit list'] } : { ticket: payload.ticket, changed: false, actions: [] };
+          break;
         case 'ytdl.company_cover':
           if (coverFail) { window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: false, code: 'cover_not_found', error: '找不到封面圖片' }, '*'); return; }
           data = { data: btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4)) };
@@ -235,6 +239,10 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
           return item ? reply(true, { name: item.name, size: bytes.length }) : reply(false, null, { code: 'stale_ticket', error: '影片讀取期限已結束' });
         }
         case 'ytdl.company_file_read': return reply(true, { data: btoa(bytes.slice(payload.offset, payload.offset + payload.length)) });
+        case 'ytdl.ig_prepare':
+          window.igPrepares = (window.igPrepares || []).concat(payload.ticket);
+          if (window.nasScenario === 'prep_fail') return reply(false, null, { code: 'prepare_failed', error: '整理影片格式失敗' });
+          return reply(true, window.nasScenario === 'prep' ? { ticket: payload.ticket, changed: true, actions: ['把影片資訊移到檔頭', '移除 edit list'] } : { ticket: payload.ticket, changed: false, actions: [] });
         case 'ytdl.nas_info': {
           window.nasInfos = (window.nasInfos || []).concat(payload.ticket);
           if (window.nasScenario === 'no_info') return reply(false, null, { code: 'host_outdated', error: '舊助手' });
@@ -1630,6 +1638,30 @@ test('影片檔不符合 Instagram 規格（moov 在檔尾）：發佈列表顯�
     assert.equal(await page.locator(`${ED} .pg-ig-hint`).isHidden(), true);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
+});
+
+test('網新影：加入前先請助手整理成 Instagram 格式，整理過會提示；助手整理失敗就用原檔照常加入', async () => {
+  for (const [scenario, expectToast] of [['prep', /整理成 Instagram 收得下的格式（把影片資訊移到檔頭、移除 edit list）/], ['prep_fail', null]]) {
+    const { page, errors } = await newPage('admin', undefined, { nas: true });
+    try {
+      await page.waitForSelector('#app:not([hidden])');
+      await page.evaluate((root) => localStorage.setItem('tbx.fbvideo.nasRoot', root), NAS_ROOT);
+      await page.reload();
+      await page.waitForSelector('#app:not([hidden])');
+      await page.evaluate((name) => { window.nasScenario = name; }, scenario);
+      await nasOpen(page);
+      await page.waitForSelector('#nasBody .nas-card');
+      await page.locator('.nas-item input').nth(1).uncheck();
+      await page.locator('.nas-item input').nth(2).uncheck();
+      await page.locator('.nas-item input').nth(3).uncheck();
+      await page.click('#nasAdd');
+      await page.waitForFunction(() => document.querySelectorAll('.vq-item:not(.vq-pending)').length === 1, null, { timeout: 8000 });
+      assert.equal((await page.evaluate(() => window.igPrepares)).length, 1, scenario + '：讀檔前先整理一次');
+      if (expectToast) assert.match(await page.textContent('#toast'), expectToast);
+      else assert.doesNotMatch(await page.textContent('#toast'), /整理成 Instagram/);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  }
 });
 
 async function nasOneVideo(page) {

@@ -1168,6 +1168,7 @@ updateFoot();
 nasApi = initNas({ tb, addNasVideo, setPending: setPendingVideo, toast, onActive: setNasPreparing, onAdded: () => showTab('new') });
 initCompanyYt({
   setPending: setPendingVideo,
+  onNote: (text) => toast(text, null, 8000),
   tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
   cleanTitle: (t) => titleFromSource(t, S.settings),
   getCompanySources: () => Array.isArray(S.settings.youtubeSources)

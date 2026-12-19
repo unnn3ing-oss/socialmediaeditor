@@ -21,6 +21,7 @@ from company import MAX_CHUNK, CleanupError, cleanup_download, list_url, video_i
 from config import ConfigStore
 from covers import CoverError, save_cover
 from jobs import JobRunner, PLACEHOLDER_TITLES
+from igprep import PrepError, prepare_ticket, purge as purge_prepared
 from nas import NasError, archive_ticket, file_info, scan_folder
 from protocol import BadMessage, ProtocolError, read_message, write_message
 from quality import parse_audio, parse_quality
@@ -33,7 +34,7 @@ from ytdlp import Engine, ResolveError, fetch_meta, resolve, run_capture
 
 HANDLED = {"ping", "resolve", "download", "cancel", "get_config", "set_config", "update_engine",
            "update_check", "update_stage", "update_commit", "update_rollback", "save_cover", "meta", "enqueue", "remove", "doctor", "diagnostics",
-           "company_list", "company_file_info", "company_file_read", "nas_list", "nas_archive", "nas_info", "company_cleanup"}
+           "company_list", "company_file_info", "company_file_read", "nas_list", "nas_archive", "nas_info", "ig_prepare", "company_cleanup"}
 MAX_LIMIT = 1000
 ITEM_KEY = re.compile(r"[A-Za-z0-9_~.-]{1,40}")  # what the extension calls a row: a video id, or `<id>~mp3`
 MAX_COOLDOWN = 300
@@ -68,6 +69,7 @@ class Host:
         self.config = ConfigStore(self.home / "config.json")
         self.runner = JobRunner(self.engine, emit, log=self.log)
         self._threads: list[threading.Thread] = []
+        purge_prepared()   # 上次沒讀完的整理暫存（超過一天）
 
     # -- helpers ---------------------------------------------------------
     def _reply(self, msg: dict, payload: dict) -> None:
@@ -109,7 +111,7 @@ class Host:
         return {"type": "ready", "hostVersion": VERSION, "ytdlpVersion": self._version(),
                 "ffmpegOk": self.engine.ffmpeg_dir is not None,
                 "jsRuntimeOk": self.engine.js_runtime is not None,
-                "outputDir": str(self.config.output_dir), "companyTransfer": True, "nasFolder": True, "companyCleanup": True, "nasInfo": True}
+                "outputDir": str(self.config.output_dir), "companyTransfer": True, "nasFolder": True, "companyCleanup": True, "nasInfo": True, "igPrepare": True}
 
     def wait(self, timeout: float | None = None) -> None:
         for thread in list(self._threads):
@@ -236,6 +238,19 @@ class Host:
 
         self._background(msg, work)
 
+    def _on_ig_prepare(self, msg: dict) -> None:
+        # 影片進列表前整理成 Instagram 收得下的格式（igprep.py）；重新編碼可能要幾分鐘，所以放背景執行
+        def work() -> None:
+            try:
+                from transcode import ffmpeg_path
+                result = prepare_ticket(self.runner.company_files, ffmpeg_path(self.engine), msg.get("ticket"))
+            except PrepError as exc:
+                self._error(msg, exc.code, exc.message)
+                return
+            self._reply(msg, {"type": "ig_prepare_result", **result})
+
+        self._background(msg, work)
+
     def _on_nas_archive(self, msg: dict) -> None:
         # 上傳完成後把影片與同名 txt 搬到同一個 TO社群 資料夾裡的「已傳」。這會改動 NAS，所以只接受 nas_list 列出的票證。
         def work() -> None:
@@ -288,7 +303,19 @@ class Host:
         if data is None:
             self._error(msg, "bad_range", "影片讀取範圍不正確")
             return
+        self._drop_prepared_after_last_read(msg, offset, length)
         self._reply(msg, {"type": "company_file_read_result", "data": base64.b64encode(data).decode("ascii")})
+
+    def _drop_prepared_after_last_read(self, msg: dict, offset: int, length: int) -> None:
+        # 整理過的暫存影片（igprep）讀完最後一段就刪；網頁讀失敗會重新整理一份，不會沿用舊的
+        files = self.runner.company_files
+        entry = files.entry(msg.get("ticket"))
+        if entry and entry[2].get("temp") and offset + length >= entry[1][2]:
+            files.forget(msg["ticket"])
+            try:
+                entry[0].unlink()
+            except OSError:
+                pass
 
     def _company_file_error(self, msg: dict, exc: OSError | ValueError) -> None:
         # OSError can include a full local path. The error numbers suffice for diagnosing access failures.
