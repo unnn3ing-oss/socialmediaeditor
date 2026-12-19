@@ -20,12 +20,14 @@
 .tbx-toast.t-warn .t-ico { color: var(--toast-warn, #fdb022); }
 .tbx-toast.t-error .t-ico { color: var(--toast-bad, #f97066); }
 .tbx-toast .t-text { flex: 1; min-width: 0; padding-block: 6px; overflow-wrap: anywhere; }
-.tbx-toast .t-acts { display: inline-flex; gap: 2px; flex: none; }
+.tbx-toast .t-acts { display: inline-flex; gap: 8px; flex: none; }
+/* 動作鈕（復原／重試／查看…）一律白底按鈕：深底上最直觀，不靠文字顏色分辨能不能按 */
 .tbx-toast .t-act {
-  height: 36px; min-height: 0; padding: 0 12px; border: 0; border-radius: 8px; background: transparent;
-  color: var(--toast-action, #84adff); font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer;
+  height: 36px; min-height: 0; padding: 0 14px; border: 0; border-radius: 8px; background: #ffffff;
+  color: var(--toast-bg, #182230); font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer;
 }
-.tbx-toast .t-act:hover { background: rgba(255, 255, 255, .12); color: var(--toast-action, #84adff); border: 0; }
+.tbx-toast .t-act:hover { background: #eef2f6; color: var(--toast-bg, #182230); border: 0; }
+.tbx-toast .t-act:active { background: #dce2ea; }
 .tbx-toast .t-x {
   position: relative; flex: none; width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
   background: transparent; color: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: .8;
@@ -33,7 +35,8 @@
 .tbx-toast .t-x:hover { background: rgba(255, 255, 255, .12); color: #fff; border: 0; opacity: 1; }
 .tbx-toast .t-x::after { content: ''; position: absolute; inset: -4px; }
 .tbx-toast .t-x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; fill: none; }
-.tbx-toast .t-act:focus-visible, .tbx-toast .t-x:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.tbx-toast .t-act:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.tbx-toast .t-x:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .tbx-toast .t-bar {
   position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: rgba(255, 255, 255, .4);
   transform-origin: left; animation: tbx-toast-bar linear forwards;
@@ -43,7 +46,7 @@
 @media (max-width: 820px) {
   .tbx-toast .t-act { height: 44px; padding: 0 14px; }
   .tbx-toast .t-x { width: 44px; height: 44px; }
-  .tbx-toast { padding-block: 2px; }
+  .tbx-toast { padding-block: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tbx-toast { transition: none; transform: none; }

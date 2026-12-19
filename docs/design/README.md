@@ -15,7 +15,7 @@
 | 元件 | 檔案 |
 |---|---|
 | 確認框（危險操作紅鈕） | `ui/confirm.js`（`askConfirm`） |
-| 提醒 toast、「先做可復原」 | `ui/toast.js`＋`ui/toast.css`（Token `--toast-*`、`--z-toast`；有底部操作列的工具自己覆寫 `--toast-bottom`）。本地、能完整還原的清除用 `toastUndo`（先清、6 秒內可復原，objectURL 等定案才釋放）；已送到伺服器的操作仍用 `askConfirm`。新提醒不要再自刻 |
+| 提醒 toast、「先做可復原」 | `ui/toast.js`＋`ui/toast.css`（Token `--toast-*`、`--z-toast`；有底部操作列的工具自己覆寫 `--toast-bottom`）。本地、能完整還原的清除用 `toastUndo`（先清、6 秒內可復原，objectURL 等定案才釋放）；已送到伺服器的操作仍用 `askConfirm`。toast 內可按的動作鈕（復原／重試／查看）一律白底按鈕，不用藍色文字。新提醒不要再自刻 |
 | 按鈕回饋（轉圈、打勾、抖動、收合） | `ui/fx.js`、`ui/fx.css` |
 | 切換鈕滑塊 | `ui/segslide.*` |
 | 捲動提示（取代原生捲軸：還有內容＝邊緣淡出；滑到盡頭才在該側出現 12px 內陰影、3 秒後淡出；放得下＝不顯示） | `ui/scrollfade.css`＋`ui/scrollfade.js`（加 class `sf`，再加 `sf-x`／`sf-y`）。有邊框的卡片把捲動層放在卡片裡面，別把 `sf` 加在有邊框的元素上（mask 會把邊框一起淡出）；沒有框的欄位不要加（陰影會浮在半空）。直向陰影在框底、橫向在左／右對應側 |
