@@ -38,7 +38,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .vtabs button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .hd { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); min-height: 56px; }
 .hd h2 { flex: 1; font-size: var(--fs-lg); }
-.ib { width: 44px; height: 44px; border: 0; background: transparent; border-radius: 12px; font-size: 22px; cursor: pointer; color: var(--muted); }
+.ib { width: 44px; height: 44px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 50%; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); }
 .body { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
 .body > * { min-width: 0; flex: none; }
 .ft { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--line); background: var(--surface); }
@@ -46,9 +46,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn { height: 48px; border-radius: var(--radius-control); border: 1px solid var(--line-strong); background: var(--surface); font-size: var(--fs-md); font-weight: 700; cursor: pointer; }
 .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.sm { height: 36px; font-size: var(--fs-sm); font-weight: 600; padding: 0 12px; }
-.seg3 { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; gap: 2px; background: var(--fill); border-radius: 12px; }
-.seg3 button { height: 40px; border: 0; border-radius: 9px; background: transparent; font-size: var(--fs-base); font-weight: 500; color: var(--muted); cursor: pointer; }
-.seg3 button[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.seg3 { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 5px; gap: 5px; background: #e7ecf3; border-radius: 18px; }
+.seg3 button { height: 44px; border: 0; border-radius: 13px; background: transparent; font: 500 13px var(--font); color: #475467; cursor: pointer; white-space: nowrap; }
+.seg3 button[aria-pressed="true"] { background: #fff; color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
 .cvs { position: relative; aspect-ratio: 1; width: min(100%, 236px); margin-inline: auto; border-radius: 12px; overflow: hidden; background: linear-gradient(160deg, #cfd8e6, #9fb0c8); display: grid; place-items: center; text-align: center; color: #fff; }
 .cvs.short { aspect-ratio: 16/9; }
 .cvs .rib { position: absolute; top: 0; left: 0; padding: 4px 14px; background: #155eef; color: #fff; font-size: 12px; font-weight: 700; border-bottom-right-radius: 10px; }
@@ -95,12 +95,12 @@ ol, ul.l { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 .dots { display: flex; justify-content: center; gap: 6px; margin-top: 8px; } .dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--line-strong); opacity: .45; } .dots i.on { opacity: 1; background: var(--accent); width: 18px; }
 .fr-name { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.5); color: #fff; font-size: 12px; padding: 2px 10px; border-radius: 10px; }
 .gear { position: absolute; right: 8px; bottom: 8px; width: 44px; height: 44px; border-radius: 12px; border: 0; background: rgba(255,255,255,.95); box-shadow: 0 1px 4px rgba(16,24,40,.3); display: grid; place-items: center; cursor: pointer; z-index: 3; }
-.tool-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.tool-row { position: relative; display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 4px; }
 .tl { display: grid; gap: 4px; justify-items: start; } .tl .hint { font-size: var(--fs-xs); }
-.dots { margin-top: 0; justify-content: flex-start; }
-.tbtn { height: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; color: var(--text); }
+.dots { margin-top: 0; justify-content: center; }
+.tbtn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-control); background: rgba(21, 94, 239, .06); cursor: pointer; color: var(--text); }
 .tbtn[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-.pop .po { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line-strong); background: var(--surface); }
+.pop .po { font: 600 13px var(--font); display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line-strong); background: var(--surface); }
 .pop .po[aria-pressed="true"] b { color: var(--ok-text); } .pop .po b { font-size: var(--fs-sm); }
 .pop { grid-auto-rows: 44px; align-content: start; color: var(--text); text-align: left; position: absolute; right: 0; bottom: 52px; z-index: 4; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow-menu); padding: 8px; display: grid; gap: 4px; min-width: 240px; }
 .pop button { color: var(--text); height: 44px; text-align: left; border: 0; background: transparent; border-radius: 8px; padding: 0 10px; font-size: var(--fs-base); cursor: pointer; } .pop button:hover { background: var(--fill); }
@@ -208,8 +208,8 @@ function buildN() {
   <div class="body" id="nb">${modeBtns()}
     <div class="nwrap"><div class="cvs n" id="cv" tabindex="0" aria-label="預覽：左右滑切換版型，拖曳移動、滾輪縮放照片，點標題直接輸入"><span class="rib" id="rib"></span><span class="fr-name" id="frn"></span><div class="ph" id="ph" hidden>🏙️</div><div id="emp" style="text-align:center"><b>連點兩下選照片</b><span>或拖曳、Ctrl+V 貼上</span></div><div class="cap" id="cp" contenteditable="plaintext-only" role="textbox" aria-label="標題（直接在預覽上輸入）"></div>
 </div>
-      <div class="tool-row"><span class="tl"><span class="dots" id="dt" aria-hidden="true"><i></i><i></i><i></i></span><span class="hint">左右滑動預覽切換版型</span></span>
-      <button type="button" class="tbtn" id="gr" aria-label="更多圖片設定" aria-expanded="false"><svg viewBox="0 0 24 24" style="width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>圖片設定</button>
+      <div class="tool-row"><span class="dots" id="dt" role="status" aria-label="版型 1／3"><i></i><i></i><i></i></span>
+      <button type="button" class="tbtn" id="gr" title="圖片設定（底色、T寶／馬賽克、浮水印）" aria-label="圖片設定" aria-expanded="false"><svg viewBox="0 0 24 24" style="width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
       <div class="pop" id="pp" hidden><button type="button" class="po">底色…</button><button type="button" class="po">T寶／馬賽克…</button><button type="button" class="po" id="wm" aria-pressed="true"><span>自動套用浮水印</span><b>開</b></button><button type="button" class="po" id="ph2">（預覽用）放上一張照片</button></div></div></div>
     <div style="display:grid;gap:4px"><label class="lbl" for="ms">貼文內容 <small>【標題】行與預覽標題同步</small></label><textarea id="ms" rows="3" placeholder="小編文（第一行）&#10;【標題】&#10;#hashtag"></textarea></div>
     <div style="display:grid;gap:4px"><label class="lbl" for="ld">留言內容 <small>發布後第一則留言，自動接文章連結＋UTM</small></label><input type="text" id="ld" maxlength="200" placeholder="看更多新聞內容（沒輸入就用這句）"><div class="chips" style="margin-top:4px"><button class="chip" type="button">警語 ▾</button><button class="chip" type="button">＋ 再新增一則留言</button><button class="chip" type="button">移除預覽</button></div></div>
@@ -219,7 +219,7 @@ function buildN() {
   const ph = $('.phone', stage); ph.style.position = 'relative';
   const $$ = (s) => $(s, ph); const cv = $$('#cv');
   const tt = $$('#tt'); $$('#ft')?.remove();
-  const draw = () => { const [k, n] = FR[nS.fi]; cv.classList.toggle('pink', k === 'entertainment'); $$('#rib').textContent = k === 'photo' ? '' : k === 'entertainment' ? '娛樂' : 'TVBS 新聞'; $$('#rib').style.display = k === 'photo' ? 'none' : ''; $$('#frn').textContent = n; $$('#cp').style.display = k === 'photo' ? 'none' : ''; [...$$('#dt').children].forEach((d, i) => d.classList.toggle('on', i === nS.fi)); const p = $$('#ph'); p.hidden = !nS.photo; $$('#emp').hidden = nS.photo; p.style.transform = `translate(${nS.x}px,${nS.y}px) scale(${nS.z})`; };
+  const draw = () => { const [k, n] = FR[nS.fi]; cv.classList.toggle('pink', k === 'entertainment'); $$('#rib').textContent = k === 'photo' ? '' : k === 'entertainment' ? '娛樂' : 'TVBS 新聞'; $$('#rib').style.display = k === 'photo' ? 'none' : ''; $$('#frn').textContent = n; $$('#cp').style.display = k === 'photo' ? 'none' : ''; [...$$('#dt').children].forEach((d, i) => d.classList.toggle('on', i === nS.fi)); $$('#dt').setAttribute('aria-label', '版型 ' + (nS.fi + 1) + '／3：' + n); const p = $$('#ph'); p.hidden = !nS.photo; $$('#emp').hidden = nS.photo; p.style.transform = `translate(${nS.x}px,${nS.y}px) scale(${nS.z})`; };
   const cp = $$('#cp'); cp.textContent = nS.title; $$('#ms').value = nS.msg; setTimeout(() => $$('#ms').rows = Math.max(3, nS.msg.split('\n').length)); $$('#ld').value = nS.lead;
   const upd = () => { const ok = validUrl(nS.url); $$('#uc').classList.toggle('miss', !ok); $$('#ucT').textContent = ok ? nS.url.replace(/^https?:\/\//, '') : '網址必填'; $$('#nh').textContent = ok ? '' : '尚未輸入文章網址（必填）'; };
   const hideT = () => { tt.classList.add('out'); }; const showT = () => { tt.classList.remove('out'); $$('#tu').value = nS.url; setTimeout(() => $$('#tu').focus(), 50); };
