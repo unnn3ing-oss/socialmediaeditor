@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預覽｜頂欄空白處：小 Claude 跑來跑去（模擬資料）</title>
+<style>
+/* 預覽用：Token 抄自 ui/tokens.css（正式實作改引用該檔）。導覽項目為模擬，不連任何後端。 */
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --stage: #f5f7fa; --fill: #eef2f6; --line: #dce2ea; --line-strong: #7d8da3;
+  --text: #182230; --muted: #526175; --accent: #155eef; --accent-soft: #eaf1ff;
+  --radius-control: 12px;
+  --space-micro: 4px; --space-tight: 8px; --space-default: 16px; --space-comfortable: 24px; --space-section: 32px;
+  --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --buddy: #d97757;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(--text); background: var(--stage); padding: var(--space-comfortable); }
+h1 { font-size: 18px; margin: 0 0 var(--space-tight); }
+p.note { margin: 0 0 var(--space-default); color: var(--muted); font-size: 14px; max-width: 70ch; }
+.bar { display: flex; flex-wrap: wrap; gap: var(--space-tight); margin-bottom: var(--space-default); }
+.bar button { height: 36px; padding: 0 14px; font: 500 14px var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-control); cursor: pointer; }
+.bar button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.frame { max-width: 100%; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--stage); overflow: hidden; transition: width .2s; }
+.page { height: 160px; }
+
+/* ---- 模擬頁首（對應 shell/shell.css 的 #top：64px、左右 24px、gap 24px） ---- */
+#top { display: flex; align-items: center; gap: 12px 24px; min-height: 64px; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand { font: 700 20px var(--font); white-space: nowrap; flex: none; }
+.brand b { color: var(--accent); }
+.nav { display: flex; gap: 4px; flex: none; }
+.nav span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font: 500 15px var(--font); white-space: nowrap; }
+.nav span.on { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+.status { flex: none; white-space: nowrap; color: var(--muted); font-weight: 500; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #17b26a; }
+
+/* ---- 小 Claude 跑道：夾在導覽與狀態之間的空白，自己不擋任何點擊 ---- */
+.lane { position: relative; flex: 1 1 0; min-width: 0; height: 64px; pointer-events: none; overflow: hidden; }
+.buddy { position: absolute; left: 0; bottom: 8px; width: 32px; height: 24px; pointer-events: auto; cursor: pointer; border: 0; padding: 0; background: none; will-change: transform; }
+.buddy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.buddy svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
+.buddy .flip { transform-origin: 50% 50%; }
+.buddy[data-dir="-1"] .flip { transform: scaleX(-1); }
+.buddy .legA, .buddy .legB { display: none; }
+.buddy[data-state=walk] .legA { display: inline; animation: stepA .32s steps(1) infinite; }
+.buddy[data-state=walk] .legB { display: inline; animation: stepB .32s steps(1) infinite; }
+.buddy:not([data-state=walk]) .legA { display: inline; }
+@keyframes stepA { 0%, 100% { opacity: 1 } 50% { opacity: 0 } }
+@keyframes stepB { 0%, 100% { opacity: 0 } 50% { opacity: 1 } }
+.buddy[data-state=walk] .body { animation: bob .32s steps(1) infinite; }
+@keyframes bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-1px) } }
+.buddy[data-state=hop] .flip { animation: hop .5s ease-out; }
+@keyframes hop { 0% { transform: translateY(0) } 40% { transform: translateY(-16px) } 100% { transform: translateY(0) } }
+.buddy[data-state=hop][data-dir="-1"] .flip { animation-name: hopL; }
+@keyframes hopL { 0% { transform: scaleX(-1) translateY(0) } 40% { transform: scaleX(-1) translateY(-16px) } 100% { transform: scaleX(-1) translateY(0) } }
+.buddy[data-state=sleep] .eye { transform: translateY(1px) scaleY(.35); transform-box: fill-box; transform-origin: center; }
+.bubble { position: absolute; bottom: 36px; left: 0; padding: 2px 8px; font: 500 12px/1.5 var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+.bubble.on { opacity: 1; }
+.zzz { position: absolute; bottom: 30px; font: 700 12px var(--font); color: var(--muted); pointer-events: none; opacity: 0; }
+.zzz.on { animation: zzz 1.8s ease-out infinite; }
+@keyframes zzz { 0% { opacity: 0; transform: translate(0, 0) } 30% { opacity: 1 } 100% { opacity: 0; transform: translate(6px, -10px) } }
+.lane[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .buddy *, .buddy { animation: none !important; }
+}
+</style>
+</head>
+<body>
+<h1>頂欄空白處：小 Claude 跑來跑去（預覽）</h1>
+<p class="note">模擬資料。小 Claude 會在「導覽」和「外掛已連線」之間的空白左右散步、偶爾停下來發呆或睡著；<b>點牠</b>會跳一下並冒出一句話。換寬度可看窄螢幕的行為。</p>
+<div class="bar" role="group" aria-label="預覽寬度與選項">
+  <button type="button" data-w="100%" aria-pressed="true">桌面（全寬）</button>
+  <button type="button" data-w="1000px" aria-pressed="false">1000px</button>
+  <button type="button" data-w="390px" aria-pressed="false">手機 390px</button>
+  <button type="button" id="rm" aria-pressed="false">模擬「減少動態效果」</button>
+</div>
+<div class="frame" id="frame">
+  <header id="top">
+    <div class="brand">小編<b>工具箱</b></div>
+    <nav class="nav" aria-label="工具導覽（模擬）"><span>工具首頁</span><span>做圖 ⌄</span><span class="on">發文與素材 ⌄</span></nav>
+    <div class="lane" id="lane" aria-hidden="true">
+      <button type="button" class="buddy" id="buddy" data-state="idle" data-dir="1" tabindex="-1">
+        <svg viewBox="0 0 16 12" aria-hidden="true"><g class="flip">
+          <g class="body">
+            <rect x="2" y="1" width="12" height="8" fill="var(--buddy)"/>
+            <rect x="0" y="4" width="2" height="2" fill="var(--buddy)"/><rect x="14" y="4" width="2" height="2" fill="var(--buddy)"/>
+            <rect class="eye" x="5" y="3" width="1" height="3" fill="#182230"/><rect class="eye" x="10" y="3" width="1" height="3" fill="#182230"/>
+          </g>
+          <g class="legA" fill="var(--buddy)"><rect x="3" y="9" width="1" height="2"/><rect x="6" y="9" width="1" height="2"/><rect x="9" y="9" width="1" height="2"/><rect x="12" y="9" width="1" height="2"/></g>
+          <g class="legB" fill="var(--buddy)"><rect x="4" y="9" width="1" height="2"/><rect x="7" y="9" width="1" height="2"/><rect x="8" y="9" width="1" height="2"/><rect x="11" y="9" width="1" height="2"/></g>
+        </g></svg>
+      </button>
+      <div class="bubble" id="bubble"></div>
+      <div class="zzz" id="zzz">z z</div>
+    </div>
+    <div class="status">外掛已連線</div>
+  </header>
+  <div class="page"></div>
+</div>
+
+<script>
+// 預覽用：邏輯正式實作會放 shell/buddy.js。位置只用 transform，不觸發重排；分頁隱藏時暫停。
+(() => {
+  const lane = document.getElementById('lane'), buddy = document.getElementById('buddy');
+  const bubble = document.getElementById('bubble'), zzz = document.getElementById('zzz');
+  const frame = document.getElementById('frame');
+  const W = 32, SPEED = 28; // px/秒，慢慢逛
+  const LINES = ['今天發文了嗎？', '標題再順一下～', '喝口水再繼續', '數據看了嗎？', '外掛連線中，放心', '休息一下也沒關係'];
+  let reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let x = 40, dir = 1, state = 'idle', until = 0, target = 0, last = 0, walks = 0;
+  const set = (s) => { state = s; buddy.dataset.state = s; zzz.classList.toggle('on', s === 'sleep'); };
+  const place = () => {
+    buddy.style.transform = `translateX(${x}px)`;
+    bubble.style.transform = `translateX(${Math.min(Math.max(0, x - 8), Math.max(0, lane.clientWidth - bubble.offsetWidth))}px)`;
+    zzz.style.transform = ''; zzz.style.left = (x + 20) + 'px';
+  };
+  const pick = (now) => {
+    const room = Math.max(0, lane.clientWidth - W);
+    if (walks >= 3) { walks = 0; set('sleep'); until = now + 4000 + Math.random() * 2000; return; }
+    if (Math.random() < .35) { set('idle'); until = now + 1200 + Math.random() * 1500; return; }
+    target = Math.random() * room; dir = target >= x ? 1 : -1; buddy.dataset.dir = dir; walks++; set('walk');
+  };
+  const tick = (now) => {
+    requestAnimationFrame(tick);
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    if (lane.hidden || document.hidden) return;
+    if (reduce) { set('idle'); place(); return; }
+    if (state === 'walk') {
+      x += dir * SPEED * dt;
+      if ((dir > 0 && x >= target) || (dir < 0 && x <= target)) { x = target; set('idle'); until = now + 800 + Math.random() * 1200; }
+    } else if (state === 'hop') {
+      if (now >= until) { set('idle'); until = now + 600; }
+    } else if (now >= until) pick(now);
+    x = Math.min(Math.max(0, x), Math.max(0, lane.clientWidth - W));
+    place();
+  };
+  let bt = 0;
+  buddy.addEventListener('click', () => {
+    if (reduce) return;
+    set('hop'); until = performance.now() + 500;
+    bubble.textContent = LINES[Math.floor(Math.random() * LINES.length)]; bubble.classList.add('on');
+    clearTimeout(bt); bt = setTimeout(() => bubble.classList.remove('on'), 2200);
+  });
+  // 窄螢幕（≤820px）頁首已塞滿、空白消失：整隻隱藏。預覽用外框寬度判斷；正式版用 matchMedia。
+  const fit = () => { lane.hidden = frame.clientWidth <= 820; };
+  new ResizeObserver(fit).observe(frame); fit();
+  document.querySelectorAll('[data-w]').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-w]').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+    frame.style.width = b.dataset.w;
+  }));
+  const rm = document.getElementById('rm');
+  rm.addEventListener('click', () => { reduce = !reduce; rm.setAttribute('aria-pressed', String(reduce)); document.documentElement.style.setProperty('--x', ''); if (reduce) bubble.classList.remove('on'); });
+  requestAnimationFrame((t) => { last = t; tick(t); });
+})();
+</script>
+</body>
+</html>
