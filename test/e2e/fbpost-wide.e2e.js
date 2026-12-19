@@ -351,6 +351,16 @@ test('外掛側邊欄：新增發文標題列的空白有小 Claude；網頁版�
   assert.ok(b.l >= t - 1, '在標題右邊');
   if (lv != null) assert.ok(b.r <= lv + 1, '不壓到即時狀態');
   assert.equal(await s.page.$eval('#postBuddy', (e) => getComputedStyle(e).pointerEvents), 'none');
+  // 點牠：對話泡泡完整留在頁面裡（上方是外掛自己的分頁列，超出去會被切掉）
+  await s.page.click('#postBuddy .buddy', { force: true });
+  await s.page.waitForSelector('#postBuddy .bubble.on');
+  if (SHOT) for (let i = 0; i < 4; i++) { await s.page.screenshot({ path: path.join(SHOT, `hop-${i}.png`), clip: { x: 0, y: 0, width: 366, height: 70 } }); await s.page.waitForTimeout(110); }
+  await s.page.waitForTimeout(250);
+  const bb = await s.page.$eval('#postBuddy .bubble', (e) => { const r = e.getBoundingClientRect(); return { t: r.top, l: r.left, r: r.right }; });
+  assert.ok(bb.t >= 0 && bb.l >= 0 && bb.r <= 366, '泡泡不超出頁面：' + JSON.stringify(bb));
+  if (process.env.BUDDY_DEBUG) console.log(JSON.stringify(await s.page.evaluate(() => { const out = []; let e = document.querySelector('#postBuddy'); while (e && e !== document.documentElement) { const c = getComputedStyle(e), r = e.getBoundingClientRect(); out.push([e.id || e.className, c.overflow, Math.round(r.top), Math.round(r.height)]); e = e.parentElement; } const b = document.querySelector('#postBuddy .buddy').getBoundingClientRect(); return { buddyTop: b.top, out }; })));
+  const hop = await s.page.$eval('#postBuddy .buddy', (e) => e.getBoundingClientRect().top);
+  assert.ok(hop >= -1, '跳起來頭不被切掉：' + hop);
   if (SHOT) { await s.page.screenshot({ path: path.join(SHOT, 'side-buddy-1.png'), clip: { x: 0, y: 0, width: 366, height: 130 } }); await s.page.keyboard.press('a'); await s.page.waitForTimeout(400); await s.page.screenshot({ path: path.join(SHOT, 'side-buddy-2.png'), clip: { x: 0, y: 0, width: 366, height: 130 } }); }
   // 關掉視窗後跑道寬度 0 → 暫停
   await s.page.click('#dlgClose');

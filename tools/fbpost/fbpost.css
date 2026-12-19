@@ -387,7 +387,11 @@ body.no-scroll { overflow: hidden; }
 
 /* 新增發文標題列的空白放小 Claude（只有外掛側邊欄；ui/buddy.js 第一次開視窗才載入）。跑道不裁切，跳起來／泡泡可以超出一點 */
 .is-side .post-head #postBuddy { flex: 1 1 0; min-width: 0; height: 36px; }
-.is-side .post-head .bd-lane { overflow: visible; }
+.is-side .post-head .bd-lane { overflow: visible; --bd-hop: -10px; }
+/* 標題列貼在側邊欄最上緣（上方是外掛自己的分頁列，網頁裡的東西不能超出去）：小 Claude 貼底、跳得矮一點，對話泡泡改往下冒、z z 放旁邊 */
+.is-side .post-head .bd-rig { bottom: 2px; }
+.is-side .post-head .bd-rig .bubble { bottom: auto; top: calc(100% + 2px); }
+.is-side .post-head .bd-rig .zzz { bottom: 6px; }
 
 /* ==== 外掛側邊欄（html.is-side，被 chrome-extension:// 嵌入）：按鈕對照 YT 下載縮小；網頁版不受影響 ==== */
 .is-side .fp { padding: var(--space-snug) var(--space-snug) var(--space-comfortable); }

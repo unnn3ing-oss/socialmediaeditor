@@ -1,11 +1,11 @@
 /* 小 Claude（ui/buddy.js）：共用於網頁頂欄與外掛側邊欄。跑道（.bd-lane）自己不擋點擊，只有小 Claude 按鈕可點。 */
 .bd-lane { position: relative; overflow: hidden; overflow: clip; pointer-events: none; --buddy: #d97757; }
-.bd-rig { position: absolute; left: 0; bottom: 8px; width: 32px; height: 24px; will-change: transform; pointer-events: none; }
-.buddy { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+.bd-rig { z-index: 2; position: absolute; left: 0; bottom: 8px; width: 32px; height: 24px; will-change: transform; pointer-events: none; }
+.buddy { overflow: visible; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
 /* 全站按鈕按下會 scale .97（ui/fx.css）；小 Claude 用位移擺位置，縮放會把位置一起縮、右端會被推開 20px，所以關掉 */
 .bd-lane .buddy:active { scale: none; }
 .buddy:focus-visible { outline: 2px solid var(--accent, #155eef); outline-offset: 2px; border-radius: 4px; }
-.buddy svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
+.buddy svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; overflow: visible; }   /* SVG 預設裁掉框外：不開的話跳起來／前傾時身體會被切掉只剩腳 */
 .buddy .b-fill, .buddy .legA, .buddy .legB { fill: var(--buddy); }
 .buddy .eye { fill: var(--text, #182230); }
 .buddy .flip { transform-origin: 50% 50%; }
@@ -22,8 +22,8 @@
 @keyframes bd-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-1px) } }
 .bd-rig[data-state=hop] .flip { animation: bd-hop .5s ease-out; }
 .bd-rig[data-state=hop][data-dir="-1"] .flip { animation-name: bd-hop-l; }
-@keyframes bd-hop { 0% { transform: translateY(0) } 40% { transform: translateY(-16px) } 100% { transform: translateY(0) } }
-@keyframes bd-hop-l { 0% { transform: scaleX(-1) translateY(0) } 40% { transform: scaleX(-1) translateY(-16px) } 100% { transform: scaleX(-1) translateY(0) } }
+@keyframes bd-hop { 0% { transform: translateY(0) } 40% { transform: translateY(var(--bd-hop, -16px)) } 100% { transform: translateY(0) } }
+@keyframes bd-hop-l { 0% { transform: scaleX(-1) translateY(0) } 40% { transform: scaleX(-1) translateY(var(--bd-hop, -16px)) } 100% { transform: scaleX(-1) translateY(0) } }
 /* 打瞌睡：眼睛瞇成線、身體一點一點往前栽再彈回 */
 .bd-rig[data-state=doze] .eye { transform: translateY(1px) scaleY(.35); transform-box: fill-box; transform-origin: center; }
 .bd-rig[data-state=doze] .flip { transform-box: fill-box; transform-origin: 50% 100%; animation: bd-nod 2.4s ease-in-out infinite; }
