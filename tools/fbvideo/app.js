@@ -188,7 +188,7 @@ function addFiles(files) {
   renderQueue();
 }
 
-export async function addCompanyVideo({ file, title, duration, destinations = [], dispose }) {
+export async function addCompanyVideo({ file, title, duration, destinations = [], dispose, ticket = '', cover = null }) {
   if (!(file instanceof File) || !file.size) throw new Error('下載檔案是空的。');
   const problem = fileProblem(file);
   if (problem) throw new Error(problem);
@@ -200,6 +200,8 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
   const sourceTitle = titleFromSource(raw, S.settings) || raw;   // 依管理頁「影片設定」後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
   const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false });
   v.igDraft = { ref: newId(), caption: v.ed.descriptionText(), jobs: [] };
+  if (ticket) v.ytTicket = ticket;   // 上傳完成後用它清掉助手下載的影片與封面
+  if (cover?.blob && cover.url) { v.cover = cover; v.ed.renderCover(); }   // YouTube 原圖封面先帶入，可在編輯區更換
   const pages = [...new Set(destinations)].map((page) => ({ page, cross: [] }));
   v.ed.setPages(pages);
   prepareCompanyIg(v, pages.filter(({ page }) => isIg(page)).map(({ page }) => page));
@@ -420,7 +422,7 @@ async function sendCover(v) {
   catch (e) { toast(`「${v.ed.titleText()}」封面沒有送出（${errText(e)}），會用臉書自動封面`); }
 }
 function renderQueue() {
-  S.videos.forEach(maybeArchiveNas);   // Instagram 結束不經 apply，這裡補檢查（有旗標，每支只搬一次）
+  S.videos.forEach(afterUpload);   // Instagram 結束不經 apply，這裡補檢查（有旗標，每支只搬一次）
   const list = $('vqList'); list.textContent = '';
   $('emptyHint').hidden = !!S.videos.length;
   S.videos.forEach((v, i) => {
@@ -535,11 +537,26 @@ function apply(v, r) {
   v.ed.renderUpload();
   renderQueue();
   updateBusy();
-  if (v.sent) { maybeRd(v); maybeArchiveNas(v); }
+  if (v.sent) { maybeRd(v); afterUpload(v); }
   return r;
 }
 // NAS 來的影片：確定上傳完成後，把影片與同名 txt 搬進同一個 TO社群 資料夾裡的「已傳」。失敗只提示，不影響發布，也不重試（避免重複搬）
 let nasApi = null;
+// 上傳確定完成後的收尾：NAS 影片搬到「已傳」，YouTube 下載的影片清掉助手那份的影片與封面（各自一支只做一次）
+function afterUpload(v) { maybeArchiveNas(v); maybeCleanupDownload(v); }
+function maybeCleanupDownload(v) {
+  if (!v.ytTicket || v.ytCleaned) return;
+  if (!uploadConfirmed(v, igJobs(v)) || isUploading(v) || igBusy(v)) return;
+  v.ytCleaned = 'running';
+  const name = v.ed.titleText() || v.name;
+  tb.ext.call('ytdl.company_cleanup', { ticket: v.ytTicket }, { timeout: 35000 }).then((r) => {
+    v.ytCleaned = 'done';
+    toast(`已清掉助手下載的「${name}」影片${r?.removed?.length > 1 ? '與封面' : ''}`, null, 6000);
+  }).catch((e) => {
+    v.ytCleaned = 'failed';
+    toast(`「${name}」已上傳，但沒有清掉助手下載的檔案：${e?.message || '請到下載資料夾手動刪除'}`, null, 12000);
+  });
+}
 function maybeArchiveNas(v) {
   if (!nasApi || !v.nasTicket || v.nasArchived || !nasApi.archiveEnabled()) return;
   if (!uploadConfirmed(v, igJobs(v)) || isUploading(v) || igBusy(v)) return;

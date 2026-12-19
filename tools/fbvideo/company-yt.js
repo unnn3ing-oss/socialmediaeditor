@@ -411,8 +411,10 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       }
       prepared = await appendTemporaryVideo(tempDir, request, job.ticket,
         (value, max) => setJob(job, 'transferring', '正在讀取已下載的影片', { value, max }));
+      const cover = await fetchCover(job.url);
       await addCompanyVideo({
         file: prepared.file, title: job.title, duration: job.duration, destinations: [],
+        ticket: job.ticket, cover,
         async dispose() {
           if (job.phase === 'ready') {
             jobs.delete(job.id);
@@ -430,6 +432,18 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       transferring = false;
       void transferNext();
     }
+  }
+
+  // 影片進發佈列表時順便帶入 YouTube 原圖封面；抓不到就維持臉書自動封面，不擋影片加入
+  async function fetchCover(url) {
+    try {
+      const id = new URL(url).searchParams.get('v');
+      if (!YOUTUBE_ID.test(id || '')) return null;
+      const { data } = await request('company_cover', { id }, 20000);
+      const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
+      const blob = new Blob([bytes], { type: 'image/jpeg' });
+      return { blob, url: URL.createObjectURL(blob), t: null, auto: true };
+    } catch { return null; }
   }
 
   async function queueDownload(job) {

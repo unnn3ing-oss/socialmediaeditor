@@ -17,7 +17,7 @@ from typing import BinaryIO, Callable
 import diagnostics
 import hostlog
 import selfupdate
-from company import MAX_CHUNK, list_url, video_id
+from company import MAX_CHUNK, CleanupError, cleanup_download, list_url, video_id
 from config import ConfigStore
 from covers import CoverError, save_cover
 from jobs import JobRunner, PLACEHOLDER_TITLES
@@ -33,7 +33,7 @@ from ytdlp import Engine, ResolveError, fetch_meta, resolve, run_capture
 
 HANDLED = {"ping", "resolve", "download", "cancel", "get_config", "set_config", "update_engine",
            "update_check", "update_stage", "update_commit", "update_rollback", "save_cover", "meta", "enqueue", "remove", "doctor", "diagnostics",
-           "company_list", "company_file_info", "company_file_read", "nas_list", "nas_archive"}
+           "company_list", "company_file_info", "company_file_read", "nas_list", "nas_archive", "company_cleanup"}
 MAX_LIMIT = 1000
 ITEM_KEY = re.compile(r"[A-Za-z0-9_~.-]{1,40}")  # what the extension calls a row: a video id, or `<id>~mp3`
 MAX_COOLDOWN = 300
@@ -109,7 +109,7 @@ class Host:
         return {"type": "ready", "hostVersion": VERSION, "ytdlpVersion": self._version(),
                 "ffmpegOk": self.engine.ffmpeg_dir is not None,
                 "jsRuntimeOk": self.engine.js_runtime is not None,
-                "outputDir": str(self.config.output_dir), "companyTransfer": True, "nasFolder": True}
+                "outputDir": str(self.config.output_dir), "companyTransfer": True, "nasFolder": True, "companyCleanup": True}
 
     def wait(self, timeout: float | None = None) -> None:
         for thread in list(self._threads):
@@ -232,6 +232,18 @@ class Host:
                 self._error(msg, exc.code, exc.message)
                 return
             self._reply(msg, {"type": "nas_archive_result", **result})
+
+        self._background(msg, work)
+
+    def _on_company_cleanup(self, msg: dict) -> None:
+        # 上傳完成後清掉助手自己下載的那支影片與封面；只接受助手下載產生的票證。
+        def work() -> None:
+            try:
+                result = cleanup_download(self.runner.company_files, msg.get("ticket"))
+            except CleanupError as exc:
+                self._error(msg, exc.code, exc.message)
+                return
+            self._reply(msg, {"type": "company_cleanup_result", **result})
 
         self._background(msg, work)
 

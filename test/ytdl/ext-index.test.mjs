@@ -11,7 +11,7 @@ const EXPECTED = [
   "get_status", "start", "set_output_dir", "doctor", "diagnostics", "update_engine", "update_info", "update_apply",
   "queue_get", "queue_add", "queue_remove", "queue_retry", "queue_clear", "queue_start", "queue_stop",
   "queue_copy_text", "queue_download_cover", "settings_set", "current_tab",
-  "company_list", "company_download", "company_file_info", "company_file_read", "nas_list", "nas_archive",
+  "company_list", "company_download", "company_file_info", "company_file_read", "nas_list", "nas_archive", "company_cleanup", "company_cover",
 ].sort();
 
 test("op 在 init 之前被呼叫：回 {ok:false} 而不是拋例外", async () => {
@@ -222,6 +222,8 @@ test("only the video publishing document that requested a company download can r
     const receive = native.listeners.message[0];
     receive({ type: "ready", hostVersion: "0.7.11", companyTransfer: true, outputDir: "/d" });
     const selection = { url: "https://www.youtube.com/watch?v=abcdefghijk", title: "公司影片" };
+    // 舊助手（沒有 companyCleanup）不會被要求清除，也不會碰票證
+    assert.equal((await mod.company_cleanup({ ticket: "ticket" }, sender)).code, "host_outdated");
     assert.equal((await mod.company_download(selection, { ...sender, url: "http://localhost/tools/fbvideo/index.html" })).code, "forbidden");
     const added = mod.company_download(selection, sender);
     await settle();
@@ -238,6 +240,17 @@ test("only the video publishing document that requested a company download can r
     const request = native.sent.find((message) => message.type === "company_file_info");
     receive({ type: "company_file_info_result", reqId: request.reqId, name: "公司影片.mp4", size: 8 });
     assert.deepEqual(await info, { ok: true, data: { name: "公司影片.mp4", size: 8 } });
+
+    // 清除：新版助手才支援，且只接受這個文件自己下載的票證
+    receive({ type: "ready", hostVersion: "0.9.0", companyTransfer: true, companyCleanup: true, outputDir: "/d" });
+    assert.equal((await mod.company_cleanup({ ticket: "ticket" }, { ...sender, documentId: "doc-2" })).code, "stale_ticket");
+    assert.equal((await mod.company_cleanup({ ticket: "other" }, sender)).code, "stale_ticket");
+    const cleaned = mod.company_cleanup({ ticket: "ticket" }, sender);
+    await settle();
+    const cleanup = native.sent.find((message) => message.type === "company_cleanup");
+    assert.deepEqual({ ...cleanup, reqId: undefined }, { type: "company_cleanup", ticket: "ticket", reqId: undefined });
+    receive({ type: "company_cleanup_result", reqId: cleanup.reqId, removed: ["公司影片.mp4", "公司影.jpg"] });
+    assert.deepEqual(await cleaned, { ok: true, data: { removed: ["公司影片.mp4", "公司影.jpg"] } });
     native.listeners.disconnect[0]();
   } finally { globalThis.fetch = oldFetch; delete globalThis.chrome; }
 });
@@ -319,4 +332,23 @@ test("nas_archive only moves a ticket this document listed, and only once", asyn
     assert.equal((await mod.nas_archive({ ticket: "nas-ticket" }, sender)).code, "stale_ticket");
     native.listeners.disconnect[0]();
   } finally { globalThis.fetch = oldFetch; delete globalThis.chrome; }
+});
+
+test("company_cover gives the original cover as base64 JPEG, only to the video publishing page", async () => {
+  const oldFetch = globalThis.fetch;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(url);
+    return url.includes("maxresdefault") ? { ok: false } : { ok: true, arrayBuffer: async () => jpeg.buffer };
+  };
+  const site = "https://unnn3ing-oss.github.io/socialmediaeditor/tools/fbvideo/index.html";
+  const sender = { tab: { id: 5 }, documentId: "d", url: site };
+  try {
+    assert.equal((await mod.company_cover({ id: "abcdefghijk" }, { ...sender, url: "http://localhost/x.html" })).code, "forbidden");
+    assert.equal((await mod.company_cover({ id: "../etc" }, sender)).code, "bad_request");
+    const reply = await mod.company_cover({ id: "abcdefghijk" }, sender);
+    assert.deepEqual(reply, { ok: true, data: { data: Buffer.from(jpeg).toString("base64") } });
+    assert.match(asked.at(-1), /i\.ytimg\.com\/vi\/abcdefghijk\/hq720\.jpg$/);
+  } finally { globalThis.fetch = oldFetch; }
 });

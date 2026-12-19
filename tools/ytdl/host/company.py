@@ -139,3 +139,43 @@ class CompanyFiles:
             yield path.name, before.st_size, file
             if _identity(os.fstat(file.fileno())) != expected:
                 raise ValueError("transfer file changed")
+
+
+class CleanupError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def cleanup_download(files: "CompanyFiles", ticket: object) -> dict:
+    """After the video has been uploaded, delete the file this helper downloaded and the cover saved next to it.
+
+    Only a ticket made for a download of ours (not one listed from a NAS folder) is accepted, the file must still be the
+    one that was downloaded (same identity), and only that file and the registered cover of the same video are removed."""
+    from covers import forget_cover  # imported here: covers is not needed by anything else in this module
+
+    entry = files.entry(ticket)
+    if not entry:
+        raise CleanupError("stale_ticket", "影片讀取期限已結束，無法清除")
+    path, identity, meta = entry
+    video = meta.get("download")
+    if not isinstance(video, str) or not video:
+        raise CleanupError("bad_request", "這支影片不是助手下載的，不會清除")
+    current_path, current = _completed_file(path.parent, path.name)
+    if current is None or current != identity:
+        raise CleanupError("download_changed", "下載的檔案已被改動或移走，不自動清除")
+    removed = []
+    try:
+        current_path.unlink()
+        removed.append(path.name)
+    except OSError as exc:
+        raise CleanupError("cleanup_failed", f"無法刪除下載的影片：{exc}") from exc
+    files.forget(ticket)
+    try:
+        cover = forget_cover(path.parent, video)
+    except OSError:
+        cover = None
+    if cover:
+        removed.append(cover)
+    return {"removed": removed}

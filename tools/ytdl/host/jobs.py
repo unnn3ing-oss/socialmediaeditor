@@ -390,7 +390,7 @@ class JobRunner:
         existing = archive.lookup(key)
         if existing:
             identity = archive.completed_identity(key, existing) if company_transfer else None
-            ticket = self.company_files.remember(output_dir, existing, identity) if identity else None
+            ticket = self.company_files.remember(output_dir, existing, identity, meta={"download": vid}) if identity else None
             if ticket or not company_transfer:
                 event = {"type": "item_done", "jobId": job_id, "itemId": eid,
                          "file": str(output_dir / existing), "height": None, "codec": None,
@@ -477,7 +477,7 @@ class JobRunner:
                  "height": info.height if info else None, "codec": codec,
                  "audio": audio, "skipped": False}
         if company_transfer and identity:
-            ticket = self.company_files.remember(target.parent, target.name, identity)
+            ticket = self.company_files.remember(target.parent, target.name, identity, meta={"download": vid})
             if ticket:
                 event["fileTicket"] = ticket
         self._emit(event)

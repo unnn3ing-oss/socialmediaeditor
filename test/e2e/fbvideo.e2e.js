@@ -143,7 +143,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
   });
   if (!opts.noToken) await page.addInitScript(() => { try { localStorage.setItem('tbx.company', JSON.stringify({ token: 't', exp: Math.floor(Date.now() / 1000) + 3600 })); } catch {} });
-  if (opts.companyYt) await page.addInitScript(({ content, failTicket }) => {
+  if (opts.companyYt) await page.addInitScript(({ content, failTicket, coverFail, cleanupFail }) => {
     const id = 'abcdefghijk';
     const bytes = atob(content);
     const state = { running: false, hostConnected: true, items: [] };
@@ -151,6 +151,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     window.companyFolderChanges = [];
     window.companyDownloadRequests = 0;
     window.companySources = [];
+    window.companyCleanups = [];
     window.addEventListener('message', ({ data: message }) => {
       if (message?.source !== 'tbx-web' || !message.nonce) return;
       let data;
@@ -189,12 +190,22 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
           }
           data = { name: 'Reels_測試.mp4', size: bytes.length };
           break;
+        case 'ytdl.company_cover':
+          if (coverFail) { window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: false, code: 'cover_not_found', error: '找不到封面圖片' }, '*'); return; }
+          data = { data: btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4)) };
+          window.companyCovers = (window.companyCovers || []).concat(payload.id);
+          break;
+        case 'ytdl.company_cleanup':
+          window.companyCleanups.push(payload.ticket);
+          if (cleanupFail) { window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: false, code: 'download_changed', error: '下載的檔案已被改動或移走，不自動清除' }, '*'); return; }
+          data = { removed: ['Reels_測試.mp4', '公司影.jpg'] };
+          break;
         case 'ytdl.company_file_read': data = { data: btoa(bytes.slice(payload.offset, payload.offset + payload.length)) }; break;
         default: return;
       }
       window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: true, data }, '*');
     });
-  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64'), failTicket: Boolean(opts.failTicket) });
+  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64'), failTicket: Boolean(opts.failTicket), coverFail: Boolean(opts.coverFail), cleanupFail: Boolean(opts.cleanupFail) });
   if (opts.nas) await page.addInitScript(({ content }) => {
     const bytes = atob(content);
     const now = Date.now();
@@ -505,6 +516,52 @@ test('上傳中可取消誤選的 Facebook 粉專，保留其他粉專的上傳�
     assert.deepEqual(api.publish[0].pages.map((entry) => entry.page), ['222']);
     assert.deepEqual(errors, []);
   } finally { release(); await page.close(); }
+});
+
+async function addYoutubeVideo(page) {
+  await page.getByRole('tab', { name: 'YouTube 影片' }).click();
+  await page.locator('.yt-card').filter({ hasText: '公司影片測試' }).getByRole('button', { name: '＋ 加入排序' }).click();
+  await page.getByRole('tab', { name: '發佈列表' }).click();
+  await page.waitForSelector('.vq-item', { timeout: 10000 });
+  await page.locator('.vq-pick').first().click();
+}
+
+test('公司影片：YouTube 下載的影片自動帶入封面，確定上傳完成後清掉助手下載的影片與封面（一支一次）', async () => {
+  const { page, api, errors } = await newPage('admin', undefined, { companyYt: true, youtubeSource: 'https://www.youtube.com/@company/videos' });
+  try {
+    await addYoutubeVideo(page);
+    assert.equal(await page.locator(`${ED} .cover-img img`).count(), 1, '封面欄已帶入');
+    assert.deepEqual(await page.evaluate(() => window.companyCovers), ['abcdefghijk']);
+    assert.match(await page.textContent(`${ED} .cover-btn`), /更換封面/);
+    await pickPage(page, '111');
+    assert.deepEqual(await page.evaluate(() => window.companyCleanups), [], '還沒送出不清');
+    await page.waitForSelector('#stText:has-text("上傳完成")');
+    assert.deepEqual(await page.evaluate(() => window.companyCleanups), [], '上傳完成但還沒送出，檔案還要用');
+    await page.click('#sendBtn');
+    assert.ok(await until(async () => (await page.evaluate(() => window.companyCleanups.length)) === 1, 10000));
+    assert.deepEqual(await page.evaluate(() => window.companyCleanups), ['ticket']);
+    await page.waitForFunction(() => /已清掉助手下載/.test(document.getElementById('toast').textContent));
+    assert.ok(await until(() => api.cover.length === 1), '封面照常送到後端');
+    await new Promise((r) => setTimeout(r, 800));
+    assert.equal(await page.evaluate(() => window.companyCleanups.length), 1);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('公司影片：抓不到封面照樣加入影片；清除失敗只提示、不影響發布', async () => {
+  const { page, errors } = await newPage('admin', undefined, { companyYt: true, youtubeSource: 'https://www.youtube.com/@company/videos', coverFail: true, cleanupFail: true });
+  try {
+    await addYoutubeVideo(page);
+    assert.equal(await page.locator(`${ED} .cover-img img`).count(), 0);
+    assert.match(await page.textContent(`${ED} .cover-btn`), /從影片選封面/);
+    await pickPage(page, '111');
+    await page.click('#sendBtn');
+    await page.waitForFunction(() => /沒有清掉助手下載的檔案/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
+    assert.match(await page.textContent('#toast'), /不自動清除/);
+    await new Promise((r) => setTimeout(r, 800));
+    assert.equal(await page.evaluate(() => window.companyCleanups.length), 1, '失敗不重試');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 test('上傳中可取消公司影片的 Instagram 預傳，Facebook 仍可完成', async () => {
@@ -1234,7 +1291,8 @@ test('公司影片：窄版切換頻道、鍵盤加入排序，下載完成後�
     assert.equal(api.publish.length, 0);
     assert.equal(api.igRelease.length, 0);
     await tool.getByRole('button', { name: '全部送出' }).click();
-    assert.ok(await until(() => api.igRelease.length === 1 && api.publish.length === 1, 12000));
+    const okRel = await until(() => api.igRelease.length === 1 && api.publish.length === 1, 12000); if (!okRel) console.log('DBG', api.igRelease.length, api.publish.length, JSON.stringify(api.igStart.map((j) => j.page)), await page.evaluate(() => window.companyCleanups));
+    assert.ok(okRel);
     assert.equal(api.publish[0].pages[0].draft, true);
     assert.equal(api.igStart.length, 1, '沿用已上傳的 Instagram 容器');
     assert.deepEqual(api.igRelease[0], { ref: api.igStart[0].ref, page: '111', at: null });

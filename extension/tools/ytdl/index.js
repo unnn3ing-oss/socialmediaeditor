@@ -11,6 +11,8 @@ import { NOT_CONNECTED_TEXT, diagnosticsReply } from "./lib/diagnostics.js";
 import { injectBridge } from "./lib/inject.js";
 import { describeTab } from "./lib/page.js";
 import { isYouTubeUrl } from "./lib/urls.js";
+import { findCover } from "./lib/cover.js";
+import { toBase64 } from "./lib/base64.js";
 
 const NOT_READY = { ok: false, code: "not_ready", error: "下載功能還沒啟動，請重新整理頁面或重新載入外掛" };
 const NOT_CONNECTED = "尚未連線下載助手";
@@ -44,6 +46,7 @@ const host = {
   connected: () => Boolean(port) && status.state === "running",
   companyTransfer: () => status.ready?.companyTransfer === true,
   nasFolder: () => status.ready?.nasFolder === true,
+  companyCleanup: () => status.ready?.companyCleanup === true,
   version: () => status.ready?.hostVersion ?? null,
   outputDir: () => status.ready?.outputDir ?? null,
   send(message) {
@@ -357,6 +360,25 @@ export const nas_archive = companyOp(async ({ ticket }, _controller, { tabId, do
   if (result.ok !== false) grant.tickets.delete(ticket);
   return result;
 }, () => host.nasFolder());
+
+// 上傳完成後清掉助手自己下載的影片與封面：只接受「這個分頁文件自己下載」的票證（NAS 列出的不行，那邊走 nas_archive）。
+const downloadTicket = (controller, { tabId, documentId }, ticket) => {
+  const grant = companyGrants.get(tabId);
+  return typeof ticket === "string" && ticket.length > 0 && grant?.documentId === documentId
+    && controller.getState().items.some((item) => item.fileTicket === ticket && grant.grants.has(item.uid));
+};
+export const company_cleanup = companyOp(({ ticket }, controller, tab) =>
+  downloadTicket(controller, tab, ticket)
+    ? companyRequest({ type: "company_cleanup", ticket }, "company_cleanup_result", 30000)
+    : badTicket, () => host.companyCleanup());
+
+// YouTube 原圖封面（最大尺寸）：外掛有 i.ytimg.com 的權限，網頁自己抓會被跨來源擋住。只回 base64 的 JPEG。
+export const company_cover = async ({ id } = {}, sender) => {
+  if (!companyDocument(sender)) return { ok: false, code: "forbidden", error: "請從小編工具箱的影片發布使用" };
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id)) return { ok: false, code: "bad_request", error: "影片編號不正確" };
+  const cover = await findCover(id);
+  return cover ? { ok: true, data: { data: toBase64(cover.bytes) } } : { ok: false, code: "cover_not_found", error: "找不到封面圖片" };
+};
 
 function hasCompanyTicket(controller, { tabId, documentId }, ticket) {
   if (typeof ticket !== "string" || ticket.length === 0) return false;

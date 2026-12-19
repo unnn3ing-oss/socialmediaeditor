@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import unicodedata
 from pathlib import Path
 
@@ -97,3 +98,34 @@ def save_cover(directory: Path, video_id: str, title: str, data: bytes, name: st
     except (ValueError, OSError) as exc:
         raise CoverError("bad_path", f"無法儲存封面：{exc}") from exc
     return target
+
+
+def forget_cover(directory: Path, video_id: str) -> str | None:
+    """Delete the cover this module saved for `video_id` and drop it from the registry; returns the deleted file name.
+
+    Only a plain .jpg name from the registry, as a regular file (never a link) directly inside `directory`, is removed."""
+    directory = Path(directory)
+    registry = _registry(directory)
+    name = registry.get(video_id)
+    if not name:
+        return None
+    removed = None
+    try:
+        target = safe_output_path(directory, name)
+        info = target.lstat()
+        if stat.S_ISREG(info.st_mode):
+            target.unlink()
+            removed = target.name
+    except (ValueError, OSError):
+        pass  # already gone, or not something we wrote: leave it
+    still_there = (directory / name).exists()
+    if not still_there:
+        registry.pop(video_id, None)
+        tmp = directory / (REGISTRY + ".tmp")
+        try:
+            tmp.write_text(json.dumps(registry, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, directory / REGISTRY)
+            hide(directory / REGISTRY)
+        except OSError:
+            pass
+    return removed

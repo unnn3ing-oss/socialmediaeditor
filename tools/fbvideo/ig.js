@@ -49,7 +49,9 @@ export async function loadIgPages(tb, pages) {
 export async function runIg(tb, v, items, { caption, onChange, waitFb }) {
   v.igCaption = caption;
   const draft = v.igDraft;
-  const reuse = draft && draft.caption === caption && !v.cover;
+  // 預傳的容器建立時沒帶封面（IG 只能在建立時指定，後端封面暫存又要先有臉書上傳紀錄）：使用者自己選的封面要重傳；
+  // 從 YouTube 自動帶入的封面（auto）只套臉書，IG 沿用預傳，不為了預設封面把影片再傳一次
+  const reuse = draft && draft.caption === caption && (!v.cover || v.cover.auto);
   v.ig = items.map((x) => {
     const source = reuse && !x.collaborators?.length && draft.jobs.find((j) => j.page === x.page && j.state === 'uploaded');
     return { ...igJob(v, x.page), at: x.at || null, collaborators: x.collaborators, sent: true, waiting: !!waitFb,

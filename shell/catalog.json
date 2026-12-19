@@ -94,7 +94,7 @@
       },
       "icon": "tools/fbvideo/icon.svg",
       "thumb": "tools/fbvideo/thumb.svg",
-      "entry": "tools/fbvideo/index.html?v=96a2e96890"
+      "entry": "tools/fbvideo/index.html?v=5a4f19e722"
     },
     {
       "id": "fbreports",
@@ -134,7 +134,7 @@
       ],
       "icon": "tools/ytdl/icon.svg",
       "thumb": "tools/ytdl/thumb.svg",
-      "entry": "tools/ytdl/index.html?v=f07f9a2a1d"
+      "entry": "tools/ytdl/index.html?v=b620438fc2"
     },
     {
       "id": "postlog",
