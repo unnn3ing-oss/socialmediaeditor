@@ -1,6 +1,6 @@
 // 手機版「新增發文」① 編輯的互動補強（≤820px、不是外掛側邊欄；樣式在 fbpost.css「手機新增發文」段）
 //   · 文章網址：進來先在下方跳出輸入卡片，填好收起，頂部留網址膠囊可再打開
-//   · 預覽區左右滑：切換版型（新聞／娛樂／套版／圖片），下方圓點置中；放了照片後只有左右邊緣起滑，內部拖曳仍是移動照片
+//   · 版型切換：左右滑預覽下方的圓點列（輕點圓點也行），預覽區本身不搶手勢（留給拖曳照片、連點兩下選照片）
 //   · 圖片設定：預覽下方一顆圖示鈕，展開原本的底色、T寶／馬賽克（沿用原元件，不重做）
 //   · 貼文內容裡的【標題】改了，預覽標題跟著換（電腦版原本只有標題→貼文內容單向）
 // 只加外層互動，不改 compose.js 的資料流；一律點原本的按鈕／觸發原本的事件。
@@ -69,36 +69,39 @@ export function initMobileNew() {
     const list = frames(), cur = list.findIndex((b) => b.classList.contains('is-on'));
     dots.hidden = frameRow.hidden || list.length < 2;
     dots.replaceChildren(...list.map((_, i) => Object.assign(document.createElement('i'), { className: i === cur ? 'on' : '' })));
-    dots.setAttribute('aria-label', cur >= 0 ? `版型 ${cur + 1}／${list.length}：${frameName(list[cur])}，左右滑動預覽可切換` : '');
+    dots.setAttribute('aria-label', cur >= 0 ? `版型 ${cur + 1}／${list.length}：${frameName(list[cur])}，左右滑動圓點列可切換` : '');
   };
   new MutationObserver(drawDots).observe(frameRow, { attributes: true, subtree: true, attributeFilter: ['class', 'hidden'] });
   drawDots();
   more.addEventListener('click', () => { const o = !post.classList.contains('m-more'); post.classList.toggle('m-more', o); more.setAttribute('aria-expanded', String(o)); });
 
-  // ---- 預覽左右滑切版型 ----
+  // ---- 左右滑「圓點列」切版型（預覽區本身留給拖曳照片、點兩下選照片，不搶手勢）----
   const go = (dir) => {
     const list = frames(), cur = list.findIndex((b) => b.classList.contains('is-on')), next = list[cur + dir];
     if (cur >= 0 && next) next.click();
   };
   let sw = null;
-  wrap.addEventListener('pointerdown', (e) => {
+  tools.addEventListener('pointerdown', (e) => {
     sw = null;
-    if (!stepMode() || frameRow.hidden || !e.isPrimary || e.button !== 0 || e.target.closest('textarea, input, button, [contenteditable]')) return;
-    const r = wrap.getBoundingClientRect(), edge = e.clientX - r.left < 48 || r.right - e.clientX < 48;
-    const hasPhoto = !wrap.classList.contains('is-blank');
-    if (hasPhoto && !edge) return;                 // 內部拖曳＝移動照片（compose.js），不攔
+    if (!stepMode() || frameRow.hidden || !e.isPrimary || e.button !== 0 || e.target.closest('button')) return;
     sw = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    if (hasPhoto) e.stopPropagation();             // 邊緣起滑：不讓畫布當成拖照片
-  }, true);
+  });
   const end = (e) => {
     if (!sw || e.pointerId !== sw.id) return;
     const dx = e.clientX - sw.x, dy = e.clientY - sw.y; sw = null;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 32 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {              // 輕點：點到哪個點就切到哪個版型
+      const list = frames(), pts = [...dots.children].map((d) => d.getBoundingClientRect());
+      if (!pts.length) return;
+      const k = pts.reduce((best, r, n) => Math.abs(e.clientX - (r.left + r.width / 2)) < Math.abs(e.clientX - (pts[best].left + pts[best].width / 2)) ? n : best, 0);
+      if (list[k] && !list[k].classList.contains('is-on')) list[k].click();
+    }
   };
   document.addEventListener('pointerup', end);
   document.addEventListener('pointercancel', () => { sw = null; });
-  wrap.addEventListener('keydown', (e) => {       // 鍵盤替代：預覽框有焦點時左右鍵
-    if (e.target !== wrap || !stepMode() || frameRow.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  dots.tabIndex = 0;                                                // 鍵盤替代：圓點列有焦點時左右鍵
+  dots.addEventListener('keydown', (e) => {
+    if (!stepMode() || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } else if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
   });
 

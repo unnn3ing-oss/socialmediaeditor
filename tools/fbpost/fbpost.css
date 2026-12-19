@@ -1121,7 +1121,9 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
   /* 預覽：版型改左右滑（原版型鈕列隱藏但仍是資料來源），圓點置中，圖片設定圖示鈕靠右 */
   html:not(.is-side) #frameRow { display: none; }
   html:not(.is-side) .canvas-wrap { margin-inline: auto; }   /* 高度不夠時預覽縮小，置中（圓點、圖示鈕也跟著對齊） */
-  html:not(.is-side) .m-tools { display: flex; align-items: center; justify-content: center; position: relative; min-height: 44px; margin-top: var(--space-micro); }
+  html:not(.is-side) .m-dots { align-self: stretch; padding: 0 var(--space-comfortable); }
+  html:not(.is-side) .m-dots:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+  html:not(.is-side) .m-tools { touch-action: pan-y; user-select: none; -webkit-user-select: none; display: flex; align-items: center; justify-content: center; position: relative; min-height: 44px; margin-top: var(--space-micro); }
   html:not(.is-side) .m-more-btn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   html:not(.is-side) .post:not(.m-more) :is(.tools-row, .fx-bar, .swatch-box) { display: none; }
   html:not(.is-side) .post:not(.step2) .m-row { grid-template-columns: 1fr 2fr; }

@@ -68,6 +68,17 @@ async function openFb({ side = false, noWide = true, width = 390, open = true } 
   return { page, frame, posts, errors, articles };
 }
 
+// 有明暗變化的假照片（純色圖縮放看不出差異）：64x64 灰階斜向漸層 PNG
+function gradientPng() {
+  const zlib = require('node:zlib'), W = 64, H = 64, raw = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = y * (W * 3 + 1) + 1 + x * 3, v = Math.round(((x + y) / (W + H - 2)) * 255); raw[o] = v; raw[o + 1] = 255 - v; raw[o + 2] = (x * 4) & 255; }
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = 0xffffffff; for (const v of b) c = crcT[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]), c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
 test('手機列表：控制項收成一排，抽屜改篩選會送原本的 select；電腦版不變', async () => {
   const { page, frame, errors } = await openFb({ open: false });
   assert.equal(await frame.isVisible('.lb'), true);
@@ -110,6 +121,7 @@ test('手機列表：控制項收成一排，抽屜改篩選會送原本的 sele
 
 test('手機新增發文：網址卡片、左右滑版型、圖片設定鈕、【標題】反向同步', async () => {
   const { page, frame, errors } = await openFb();
+  await page.route('**/fetch/image*', (r) => r.fulfill({ headers: { 'access-control-allow-origin': '*', 'content-type': 'image/png' }, body: gradientPng() }));
   assert.equal(await frame.isVisible('.link-box.m-toast.is-open'), true, '進來先跳文章網址卡片');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'm-new-toast.png') });
   assert.equal(await frame.evaluate(() => document.querySelector('.link-box').parentElement.id), 'tab-new', '卡片搬到 .post 底下，不在有漸層遮罩的捲動欄位裡');
@@ -127,18 +139,35 @@ test('手機新增發文：網址卡片、左右滑版型、圖片設定鈕、�
   await frame.click('#mUrlChip');
   assert.equal(await frame.isVisible('.link-box.m-toast.is-open'), true, '膠囊可再打開');
   await frame.click('.m-link-ok');
-  const swipe = async (fromLeft, dx) => {
-    const b = await frame.locator('#cvWrap').boundingBox(), y = b.y + b.height / 2, x0 = fromLeft ? b.x + 20 : b.x + b.width - 20;
+  const swipe = async (dx) => {   // 左右滑預覽下方的圓點列
+    const b = await frame.locator('.m-dots').boundingBox(), y = b.y + b.height / 2, x0 = b.x + b.width / 2;
     await page.mouse.move(x0, y); await page.mouse.down(); await page.mouse.move(x0 + dx, y, { steps: 6 }); await page.mouse.up();
   };
   assert.equal(await frame.getAttribute('#frameSeg [data-frame=entertainment]', 'aria-pressed'), 'true');
-  await swipe(true, 120);   // 有照片：左邊緣起滑，往右＝上一個版型
+  await swipe(120);   // 往右滑＝上一個版型
   assert.equal(await frame.getAttribute('#frameSeg [data-frame=news]', 'aria-pressed'), 'true');
-  await swipe(false, -120); await swipe(false, -120);
+  await swipe(-120); await swipe(-120);
   assert.equal(await frame.getAttribute('#frameRow [data-frame=photo]', 'aria-pressed'), 'true', '往左滑到圖片（到底不循環）');
-  await swipe(false, -120);
+  await swipe(-120);
   assert.equal(await frame.getAttribute('#frameRow [data-frame=photo]', 'aria-pressed'), 'true');
-  await frame.evaluate(() => document.querySelector('#frameRow [data-frame=news]').click());
+  const d0 = await frame.locator('.m-dots i').first().boundingBox(); await page.mouse.click(d0.x + d0.width / 2, d0.y + d0.height / 2);   // 輕點第 1 個圓點＝新聞
+  assert.equal(await frame.getAttribute('#frameSeg [data-frame=news]', 'aria-pressed'), 'true', '點圓點切版型');
+  // 雙指縮放：兩指拉開→畫面改變（放大），再收攏→回到原樣；單指仍是拖曳
+  const hash = () => frame.evaluate(async () => { const d = document.getElementById('cv').getContext('2d').getImageData(0, 0, 1080, 1080).data; return [...new Uint8Array(await crypto.subtle.digest('SHA-256', d))].map((b) => b.toString(16).padStart(2, '0')).join(''); });
+  const pe = (type, id, x, y) => frame.evaluate(([t, i, px, py]) => document.getElementById('cv').dispatchEvent(new PointerEvent(t, { pointerId: i, pointerType: 'touch', isPrimary: i === 1, button: 0, clientX: px, clientY: py, bubbles: true })), [type, id, x, y]);
+  const cb = await frame.locator('#cv').boundingBox(), cx = cb.x + cb.width / 2, cy = cb.y + cb.height / 2;
+  const h0 = await hash();
+  await pe('pointerdown', 1, cx - 30, cy); await pe('pointerdown', 2, cx + 30, cy);
+  await pe('pointermove', 1, cx - 90, cy); await pe('pointermove', 2, cx + 90, cy);
+  await pe('pointerup', 2, cx + 90, cy); await pe('pointerup', 1, cx - 90, cy);
+  await frame.waitForTimeout(200);
+  const h1 = await hash();
+  assert.notEqual(h1, h0, '雙指拉開：預覽放大');
+  await pe('pointerdown', 1, cx - 90, cy); await pe('pointerdown', 2, cx + 90, cy);
+  await pe('pointermove', 1, cx - 30, cy); await pe('pointermove', 2, cx + 30, cy);
+  await pe('pointerup', 2, cx + 30, cy); await pe('pointerup', 1, cx - 30, cy);
+  await frame.waitForTimeout(200);
+  assert.equal(await hash(), h0, '雙指收攏：回到原樣');
   await frame.click('#mMore');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'm-new-more.png') });
   assert.equal(await frame.isVisible('.tools-row'), true, '圖示鈕展開原本的 T寶／馬賽克');

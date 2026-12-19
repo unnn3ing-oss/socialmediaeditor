@@ -1255,13 +1255,13 @@ test('外掛側邊欄（is-side，360px）：按鈕縮小、RD 開關與 SLUG �
   await page.close();
 });
 
-test('網頁版：窄版網址在最上面，電腦版回右欄最上面；按鈕維持原尺寸', async () => {
+test('網頁版：窄版網址是底部輸入卡片（在 .post 底下、不在漸層遮罩欄位），電腦版回右欄最上面；按鈕維持原尺寸', async () => {
   const { page, errors } = await newPage('admin', { width: 1280, height: 900 });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   assert.equal(await page.$eval('.link-box', (e) => e.parentElement.classList.contains('right') && !e.previousElementSibling), true);
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.waitForFunction(() => document.querySelector('.link-box').nextElementSibling?.classList.contains('compose'));
+  await page.waitForFunction(() => document.querySelector('.link-box').parentElement.id === 'tab-new');
   await page.click('#mNext');
   assert.ok(await page.$eval('#pages .chip', (e) => Math.round(e.getBoundingClientRect().height)) >= 44, '網頁版手機膠囊 ≥44');
   await page.click('#mBack');

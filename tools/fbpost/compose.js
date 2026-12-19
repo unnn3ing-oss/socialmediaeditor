@@ -256,19 +256,38 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
 
   // ---- 照片拖曳移動、滾輪縮放 ----
   let drag = null;
+  const ptrs = new Map();   // 手機雙指縮放：同時按住兩點（pointer events），單指仍是拖曳
+  let pinch = null;
+  const applyZoom = (zoom) => {
+    const before = coverGeometry(st.photo, st.view).s;
+    st.view.zoom = Math.min(MAX_ZOOM, Math.max(1, zoom));
+    const f = coverGeometry(st.photo, st.view).s / before;
+    st.view.x *= f; st.view.y *= f;
+    clampView(st.photo, st.view); draw();
+  };
+  const startDrag = (id, x, y) => { drag = { id, sx: x, sy: y, x: st.view.x, y: st.view.y }; };
   canvas.addEventListener('pointerdown', (e) => {
     if (st.mode !== 'image' || isRaw() || !st.photo || e.button !== 0) return;
-    drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: st.view.x, y: st.view.y };
-    canvas.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件或已放開：不影響 */ }
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = null; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: st.view.zoom }; return; }
+    if (ptrs.size === 1) startDrag(e.pointerId, e.clientX, e.clientY);
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; applyZoom(pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); return; }
     if (!drag || e.pointerId !== drag.id) return;
     const k = SIZE / canvas.clientWidth;
     st.view.x = drag.x + (e.clientX - drag.sx) * k;
     st.view.y = drag.y + (e.clientY - drag.sy) * k;
     clampView(st.photo, st.view); draw();
   });
-  const endDrag = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+  const endDrag = (e) => {
+    ptrs.delete(e.pointerId);
+    if (drag && e.pointerId === drag.id) drag = null;
+    if (ptrs.size < 2) pinch = null;
+    if (ptrs.size === 1 && !drag) { const [id, pt] = [...ptrs.entries()][0]; startDrag(id, pt.x, pt.y); }   // 放開一指：剩下那指接著拖曳
+  };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener('wheel', (e) => {
