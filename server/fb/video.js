@@ -13,6 +13,7 @@ import { armTimer, CROSS_WATCH_SEC, timerStatus } from './timer.js';
 import { summaryOf, parseWarn } from './post.js';
 import { audit } from '../core/staff.js';
 import { logEvent } from '../core/logs.js';
+import { fullVideo, videoUrl, keepChunk } from '../core/pubvideo.js';
 
 class StartError extends Error {}
 
@@ -264,12 +265,31 @@ async function withRetry(fn) {
 
 // 收到一段 [start, start+bytes.length)：轉給下一段剛好從 start 開始的粉專（多個粉專同時轉送）
 //   同樣長度的分段共用一個 Blob，記憶體不會隨粉專數倍增
-export async function receiveChunk(env, uploadId, start, bytes) {
+// Reels 超過一段：官方文件只寫「整檔單次 POST」或 header file_url，沒有寫同一支影片分多次 POST；
+//   實測（2026-12-19）rupload 對分段回 412 OffsetInvalidError「Maximum accepted offset: 0」＝不累計。
+//   所以和 Instagram 一樣：每段先存 R2，最後一段到了再用 file_url 讓臉書自己來抓（/pubv）。一段以內的照舊直接 POST。
+export const reelStaged = (env, r, origin) => r.kind === 'reel' && r.size > reelChunk(r.size) && !!(env.FILES && env.SESSION_SECRET && origin);
+async function ruploadByUrl(env, r, token, origin) {
+  const got = await fullVideo(env, r.upload_id, r.size).catch(() => null);
+  if (!got) throw new GraphError(-1, '影片暫存不完整，請按「重新上傳」', 0);
+  let res, data;
+  try {
+    res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, file_url: videoUrl(origin, got.tok) } });
+    data = await res.json().catch(() => null);
+  } catch { throw new GraphError(-1, '連不上臉書', 0, undefined, true); }
+  if (!res.ok || !data || data.error || data.success === false) {
+    console.warn('fb reel file_url rejected', { page: r.page, status: res.status, size: r.size, response: JSON.stringify(data).slice(0, 600) });
+    throw ruploadError(res.status, data);
+  }
+}
+export async function receiveChunk(env, uploadId, start, bytes, { origin = '', keep = false } = {}) {
   const list = await rows(env, uploadId);
   if (!list.length) return { error: 'not_found' };
   const end = start + bytes.length;
   const tokens = await pageTokens(env);
   const blobs = new Map();
+  let stagedOk = null;   // 這段是否已存進 R2（Reels 超過一段、或有勾 Instagram 時存；只存一次）
+  const stage = async () => { if (stagedOk === null) stagedOk = await keepChunk(env, uploadId, start, bytes).catch(() => false); return stagedOk; };
   const blobOf = (want) => { if (!blobs.has(want)) blobs.set(want, new Blob([bytes.subarray(0, want - start)])); return blobs.get(want); };
   const one = async (r) => {
     const t = tokens.get(r.page);
@@ -290,6 +310,11 @@ export async function receiveChunk(env, uploadId, start, bytes) {
         if (!Number.isFinite(ns) || !Number.isFinite(ne)) throw new GraphError(-1, '臉書沒有回傳下一段位置', 200);
         if (ns >= r.size || ns === ne) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
         else await updateIf(env, r, { next_start: ns, next_end: ne }, 'uploading', start);
+      } else if (reelStaged(env, r, origin)) {
+        if (!(await stage())) { await updateIf(env, r, { state: 'failed', error: '影片暫存失敗（檔案超過 300MB 或儲存空間不可用）' }, 'uploading', start); return; }
+        if (end < r.size) { await updateIf(env, r, { next_start: end, next_end: end }, 'uploading', start); return; }
+        await withRetry(() => ruploadByUrl(env, r, t.token, origin));
+        await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
       } else {
         await withRetry(() => ruploadPart(r, t.token, start, bytes));
         if (end >= r.size) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
@@ -297,11 +322,13 @@ export async function receiveChunk(env, uploadId, start, bytes) {
       }
     } catch (e) {
       if (!(e instanceof GraphError)) throw e;
+      if (reelStaged(env, r, origin)) { await updateIf(env, r, { state: 'failed', error: `臉書從伺服器取片失敗：${errText(e)}（影片已暫存；若是影片規格不符，重試無效，見影片下方提醒）`.slice(0, 300) }, 'uploading', start); return; }
       if (await recoverReelOffset(env, r, t.token, start, e)) return;
       await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', start);
     }
   };
   await Promise.all(list.filter((r) => r.state === 'uploading' && r.next_start === start).map(one));
+  if (keep && stagedOk === null && !list.some((r) => r.state === 'failed')) await stage();   // 有勾 Instagram：其他情況照舊每段順便存一份
   await finishReady(env, uploadId);
   return result(env, uploadId);
 }

@@ -1,6 +1,6 @@
 import { readWarnings, saveWarnings, validWarnings } from './warnings.js';
 // 排程發布後端：/fb/*（權限見 access.js：管理頁切換只開放管理員／開放公司帳號）與管理路由 /admin/fb/*、/admin/rundown*
-import { ok, fail, readBody, corsHeaders } from '../core/http.js';
+import { ok, fail, readBody, corsHeaders, selfBase } from '../core/http.js';
 import { fbAccess, accessMode, accessState, setAccessState, ACCESS_MODES, MAX_REASON } from './access.js';
 import { audit } from '../core/staff.js';
 import { listPages, validPages, savePages, clearPageCache, tokenStatus, connectToken, refreshPages, quickWarn, FbSetupError, activePageTokens, pageTokens } from './pages.js';
@@ -13,7 +13,6 @@ import { postlogAdd } from './postlog.js';
 import { postlogSearch, postlogConfigGet, postlogConfigSet } from './postlog-search.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
 import { commentOpts, saveCommentOpts, validOpts, npOpts, saveNpOpts, validNpOpts, npApplies } from './comment.js';
-import { keepChunk } from '../core/pubvideo.js';
 import { videoOpts, saveVideoOpts, validVideoOpts, streamApplies, receiveChunkStream } from './videostream.js';
 import { ensureStaff } from '../core/staff.js';
 import { listBackgrounds, findBackground } from './bgpresets.js';
@@ -22,7 +21,7 @@ import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk
 import { dropLists } from './listcache.js';
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
-import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, saveCover, saveIgCover, MAX_COVER } from './video.js';
+import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, rows, reelStaged, saveCover, saveIgCover, MAX_COVER } from './video.js';
 import { getVideoSettings, normalizeYouTubeSource, normalizeYouTubeSources, validVideoSettings, saveVideoSettings } from './videoset.js';
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
@@ -187,7 +186,8 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   console.log('fb video chunk in', JSON.stringify(diag));
   // 實驗功能「影片串流上傳」：有開、上傳的人適用、Content-Length 合理才串流；不能串流（回 null）照現行做法
   const len = Number(request.headers.get('content-length'));
-  if (!keep && request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid)) {
+  if (!keep && request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid)
+      && !(await rows(env, u)).some((r) => reelStaged(env, r, selfBase(request)))) {   // Reels 超過一段要先存 R2，不能邊收邊轉
     const t0 = Date.now();
     const r = await receiveChunkStream(env, request, u, start, len);
     if (r) { console.log('fb video chunk out', JSON.stringify({ ...diag, path: 'stream', ms: Date.now() - t0 })); return vout(request, env, r.error ? r : { ...r, ms: { fwd: Date.now() - t0, stream: true } }); }
@@ -198,8 +198,7 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   if (!buf) return fail(request, env, 'too_large');
   if (!buf.length) return fail(request, env, 'bad_request');
   const t1 = Date.now();
-  const r = await receiveChunk(env, u, start, buf);
-  if (keep && !r.error) await keepChunk(env, u, start, buf).catch(() => false);   // 只存有影片工作的段；存失敗不影響臉書，IG 會改回瀏覽器分段
+  const r = await receiveChunk(env, u, start, buf, { origin: selfBase(request), keep });   // keep：順便存一份給 IG；Reels 超過一段也靠這份 R2 暫存（file_url）
   console.log('fb video chunk out', JSON.stringify({ ...diag, path: 'buffer', read: t1 - t0, fwd: Date.now() - t1 }));
   return vout(request, env, r.error ? r : { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } });
 }, 'vpost');

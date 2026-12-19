@@ -592,3 +592,36 @@ test('reelChunk：Reels 分段依檔案大小，約 8 段、每段 8～32MB、1M
   assert.deepEqual(nextRange([{ state: 'uploading', kind: 'reel', next_start: 17 * MB, next_end: 17 * MB }], 134632725), { start: 17 * MB, end: 34 * MB });
   assert.deepEqual(nextRange([{ state: 'uploading', kind: 'reel', next_start: 119 * MB, next_end: 119 * MB }], 134632725), { start: 119 * MB, end: 134632725 });
 });
+
+test('Reels 超過一段：各段先存 R2、不逐段轉給 rupload；最後一段到了才用 file_url 叫臉書抓（每個粉專各一次）；網址失敗標失敗', async (t) => {
+  const { REEL_CHUNK } = await import('../../server/fb/video.js');
+  const size = REEL_CHUNK + 4;
+  const ru = (id) => 'https://rupload.facebook.com/video-upload/v27.0/' + id;
+  let reject = false;
+  const { f, env, headers } = await setup(t, {
+    'POST /111/video_reels': (c) => c.body.upload_phase === 'start' ? { video_id: 'R1', upload_url: ru('R1') } : { success: true },
+    'POST /222/video_reels': (c) => c.body.upload_phase === 'start' ? { video_id: 'R2', upload_url: ru('R2') } : { success: true },
+    ['POST ' + ru('R1')]: () => ({ success: true }),
+    ['POST ' + ru('R2')]: () => (reject ? Response.json({ debug_info: { retriable: false, type: 'ProcessingFailedError', message: 'Request processing failed' } }, { status: 400 }) : { success: true })
+  });
+  const staged = () => [...env.FILES.store.keys()].filter((k) => k.startsWith('tmp/igv/')).length;
+  await call(env, headers, '/fb/video/start', { uploadId: UID, name: 'Reels_x.mp4', size, kind: 'reel', pages: ['111', '222'] });
+  let r = await call(env, headers, '/fb/video/chunk?u=' + UID + '&start=0', undefined, bytes(REEL_CHUNK));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(states(r), [['111', 'uploading'], ['222', 'uploading']]);
+  assert.equal(f.calls.filter((c) => c.path.includes('rupload')).length, 0, '中間段不轉給臉書（rupload 不累計分段）');
+  assert.equal(staged(), 1, '兩個粉專共用同一份暫存');
+  reject = true;
+  r = await call(env, headers, '/fb/video/chunk?u=' + UID + '&start=' + REEL_CHUNK, undefined, bytes(4));
+  assert.equal(staged(), 2);
+  const ups = f.calls.filter((c) => c.path.includes('rupload'));
+  assert.equal(ups.length, 2);
+  for (const u of ups) {
+    assert.match(u.headers.file_url, /^https:\/\/api\.test\/pubv\/[0-9a-f]{32}\.mp4$/);
+    assert.equal(u.headers.offset, undefined, '用 file_url 不帶 offset');
+  }
+  const byPage = Object.fromEntries(r.body.data.jobs.map((j) => [j.page, j]));
+  assert.equal(byPage['111'].state, 'uploaded');
+  assert.equal(byPage['222'].state, 'failed');
+  assert.match(byPage['222'].error, /臉書從伺服器取片失敗.*Request processing failed/);
+});
