@@ -65,7 +65,7 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .login{max-width:480px;margin:56px auto;padding:28px}
 .layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:var(--space-section);max-width:1320px;margin:0 auto;padding:var(--space-comfortable) var(--space-comfortable) 64px}
 nav.side{position:sticky;top:88px;align-self:start;display:flex;flex-direction:column;gap:2px}
-@media (min-width:821px){nav.side{max-height:calc(100vh - 104px);overflow-y:auto}}
+@media (min-width:821px){nav.side{max-height:calc(100vh - 104px); max-height:calc(100dvh - 104px);overflow-y:auto}}
 /* 固定頁首不遮住鍵盤聚焦的欄位 */
 html{scroll-padding-top:88px}
 @media (max-width:820px){html{scroll-padding-top:140px}}
@@ -398,15 +398,15 @@ table.col-fixed td input[type=text],table.col-fixed td input[type=number],table.
 /* 設定搜尋（Ctrl/⌘ + K） */
 .adm-bar{display:flex;justify-content:flex-end;margin-bottom:var(--space-tight)}
 .adm-bar kbd{margin-left:var(--space-tight);padding:0 6px;border:1px solid var(--line-strong);border-radius:6px;background:var(--fill);font:inherit;font-size:var(--fs-xs,12px);color:var(--muted)}
-dialog.srch{width:min(560px,92vw);max-height:70vh;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-menu);margin-top:12vh;overflow:hidden}
+dialog.srch{width:min(560px,92vw);max-height:70vh; max-height:70dvh;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text);box-shadow:var(--shadow-menu);margin-top:12vh;overflow:hidden}
 dialog.srch::backdrop{background:rgba(16,24,40,.45)}
 dialog.srch input{width:100%;height:52px;padding:0 var(--space-default);border:0;border-bottom:1px solid var(--line);border-radius:0;font-size:16px;box-sizing:border-box}
-dialog.srch ul{list-style:none;margin:0;padding:var(--space-micro);max-height:50vh;overflow:auto}
+dialog.srch ul{list-style:none;margin:0;padding:var(--space-micro);max-height:50vh; max-height:50dvh;overflow:auto}
 dialog.srch li{display:flex;gap:var(--space-tight);padding:var(--space-tight) var(--space-snug);border-radius:10px;cursor:pointer;min-height:40px;align-items:center}
 dialog.srch li[aria-selected=true]{background:var(--accent-soft);color:var(--accent)}
 dialog.srch li small{margin-left:auto;color:var(--muted)}
 dialog.srch li.none{cursor:default;color:var(--muted)}
 
 /* 進階設定頁首提醒：這裡的改動會影響所有人或讓功能失效 */
-.adv-warn { margin: 0 0 var(--space-4, 16px); padding: 10px 14px; border-radius: 10px; border: 1px solid #fedf89; background: #fffaeb; color: #93370d; font-size: 13px; }
+.adv-warn { margin: 0 0 var(--space-default); padding: 10px 14px; border-radius: 10px; border: 1px solid #fedf89; background: #fffaeb; color: #93370d; font-size: 13px; }
 .adv-warn b { margin-right: 4px; }

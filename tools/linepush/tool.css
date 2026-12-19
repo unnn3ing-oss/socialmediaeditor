@@ -28,7 +28,7 @@ body {
     font-family: "Noto Sans TC", system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
     background: var(--stage);
     color: var(--text);
-    min-height: 100vh;
+    min-height: 100vh; min-height: 100dvh;
   }
 h1 { font-size: 16px; font-weight: 700; margin: 0; white-space: nowrap; }
 p.sub { margin: 0; color: var(--muted); font-size: 13px; }
@@ -96,7 +96,7 @@ p.sub { margin: 0; color: var(--muted); font-size: 13px; }
 .step-line.done { background: var(--success); }
 .stage {
     position: relative;
-    min-height: calc(100vh - 56px);
+    min-height: calc(100vh - 56px); min-height: calc(100dvh - 56px);
     padding: 12px 20px 128px;
   }
 .center-col {
@@ -108,7 +108,7 @@ p.sub { margin: 0; color: var(--muted); font-size: 13px; }
 .float-stack {
     display: flex; flex-direction: column; gap: 12px;
     width: 336px;
-    max-height: calc(100vh - 56px - 8px - 110px);
+    max-height: calc(100vh - 56px - 8px - 110px); max-height: calc(100dvh - 56px - 8px - 110px);
     overflow-y: auto;
     /* side/bottom padding leaves room for the panels' shadows inside the scroll box */
     padding: 8px 4px 28px;
@@ -225,7 +225,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .seg-row .swatch-label { width: 78px; flex-shrink: 0; }
 .seg-row .seg { flex: 1; }
 .dock {
-    position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
     z-index: 45;
     display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px 14px;
     width: max-content;
@@ -243,7 +243,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .dock .sticker-btn { flex: none; width: 46px; height: 46px; padding: 3px; border-radius: 10px; background: #fff; border-color: var(--border); }
 .dock .sticker-btn:hover { border-color: var(--accent); }
 @media (min-width: 901px) and (max-height: 820px) {
-    .dock { bottom: 12px; padding: 8px 16px; }
+    .dock { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding: 8px 16px; }
     .dock .sticker-btn { width: 40px; height: 40px; }
   }
 #downloadRow { position: relative; display: flex; align-items: center; gap: 10px; }
@@ -529,7 +529,7 @@ canvas {
     box-shadow: 0 16px 48px rgba(0, 0, 0, .25);
     max-width: 560px;
     width: 100%;
-    max-height: 85vh;
+    max-height: 85vh; max-height: 85dvh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -636,7 +636,7 @@ canvas {
   .pg-row { width: 100%; justify-content: space-between; }
   .pg-row .page-tab { min-height: 40px; }
   .pg-row .dock-switch .sw-label { font-size: 14px; }
-  .dock { left: 8px; right: 8px; bottom: 8px; transform: none; width: auto; max-width: none; padding: 8px; }
+  .dock { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); transform: none; width: auto; max-width: none; padding: 8px; }
   #downloadRow { flex-wrap: nowrap; width: 100%; gap: 8px; }
   .dock.checking #downloadRow { flex-wrap: wrap; }
   #downloadRow button { min-height: 44px; padding: 8px 12px; }
@@ -684,6 +684,7 @@ canvas {
   border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: #fff; color: inherit;
 }
 .s8p textarea { min-height: 72px; resize: vertical; line-height: 1.5; }
+.s8p input[aria-invalid='true'] { border-color: #d92d20; box-shadow: 0 0 0 1px #d92d20; }
 .s8p input:focus-visible, .s8p textarea:focus-visible, .s8p button:focus-visible { outline: 2px solid var(--accent, #155EEF); outline-offset: 1px; }
 .s8p-row { display: flex; gap: 8px; align-items: center; }
 .s8p-row > input { flex: 1 1 auto; min-width: 0; }
@@ -717,7 +718,7 @@ canvas {
 @media (min-width: 1200px) {
   .stage.has-s8p { padding-right: 348px; }
   .stage.has-s8p .center-col { min-width: 0; }
-  .stage.has-s8p .s8p { position: absolute; right: 8px; top: 16px; width: 332px; max-height: calc(100vh - 56px - 16px - 110px); overflow-y: auto; z-index: 20; }
+  .stage.has-s8p .s8p { position: absolute; right: 8px; top: 16px; width: 332px; max-height: calc(100vh - 56px - 16px - 110px); max-height: calc(100dvh - 56px - 16px - 110px); overflow-y: auto; z-index: 20; }
   .s8p-foot { position: sticky; bottom: -16px; }
 }
 @media (min-width: 901px) and (max-width: 1199px) {

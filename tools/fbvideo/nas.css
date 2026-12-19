@@ -63,7 +63,7 @@
 
 /* 網新影影片卡片：預覽｜標題、片長／大小／修改時間、授權 */
 .nas-card { align-items: center; }
-.nas-thumb { position: relative; flex: none; inline-size: 96px; aspect-ratio: 16 / 9; border-radius: var(--radius-tight, 8px); background: var(--fill); overflow: hidden; }
+.nas-thumb { position: relative; flex: none; inline-size: 96px; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--fill); overflow: hidden; }
 .nas-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
 .nas-dur { position: absolute; inset-inline-end: 4px; inset-block-end: 4px; padding: 0 5px; border-radius: 4px; background: rgba(0,0,0,.72); color: #fff; font-size: 11px; line-height: 16px; }
 @media (max-width: 520px) { .nas-thumb { inline-size: 72px; } }

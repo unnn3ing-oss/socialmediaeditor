@@ -96,7 +96,7 @@ body { margin: 0; background: var(--stage); color: var(--text); font-family: var
 
 /* 電腦版（≥1024px）左右兩欄：左＝①貼上需求單（原稿一直看得到），右＝②成品＋③底列；一個畫面放得下 */
 @media (min-width: 1024px) {
-  .lr { max-width: 1440px; height: 100vh; min-height: 560px; box-sizing: border-box; padding: 20px 24px;
+  .lr { max-width: 1440px; height: 100vh; height: 100dvh; min-height: 560px; box-sizing: border-box; padding: 20px 24px;
     display: grid; grid-template-columns: 460px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 16px 20px; }
   .lr > .tool-h1 { grid-column: 1 / -1; margin: 0; }
   .lr-top { grid-column: 1; grid-row: 2 / 4; min-height: 0; display: grid; gap: 10px;

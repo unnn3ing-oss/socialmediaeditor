@@ -6,7 +6,7 @@
   border: 1px solid var(--line-strong, #c3ccd8); background: var(--surface, #fff);
   color: var(--text, #1f2328); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap;
 }
-.warn-btn:hover { background: var(--hover, #f2f4f7); }
+.warn-btn:hover { background: var(--fill, #f2f4f7); }
 .warn-btn.on { border-color: var(--accent, #155eef); color: var(--accent, #155eef); background: #eaf1ff; }
 .warn-btn:disabled { opacity: .5; cursor: not-allowed; }
 .warn-menu {

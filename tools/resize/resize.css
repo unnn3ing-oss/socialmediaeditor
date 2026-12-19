@@ -13,7 +13,7 @@
 .rs-swap { flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: var(--radius-control); font-size: 16px; line-height: 1; }
 #rsCanvas {
   display: block; width: auto; height: auto; aspect-ratio: auto; background: none;     /* 蓋掉 style.css 給正方形預覽圖的設定 */
-  max-width: 100%; max-height: max(260px, calc(100vh - 300px));
+  max-width: 100%; max-height: max(260px, calc(100vh - 300px)); max-height: max(260px, calc(100dvh - 300px));
   border-radius: var(--radius-control); box-shadow: none; outline: 1px solid var(--border);
   touch-action: none; cursor: default;
 }
