@@ -310,7 +310,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
             show(job, { progress: { value, max } });
           });
           const { key } = job.item;
-          addNasVideo({
+          await addNasVideo({
             file: prepared.file, license: job.item.license || '', licenseFile: job.item.licenseFile || '', ticket: job.item.ticket,
             async dispose() { added.delete(key); await prepared.dispose(); },
           });

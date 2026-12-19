@@ -181,6 +181,13 @@ function addVideo(f, { title = '', duration = NaN, dispose = null, selectOnAdd =
   return v;
 }
 
+// 檔案進列表前的最後一關（不論從哪裡來：手動、YouTube、NAS）：容器不合 Instagram 規格就在瀏覽器內修好，改不了回原檔
+async function repairContainer(file) {
+  const { file: fixed, actions } = await fixMp4(file);
+  if (fixed) toast(`已整理成 Instagram 收得下的格式（不重新編碼）：${file.name}（${actions.join('、')}）`, null, 6000);
+  return fixed || file;
+}
+
 async function addFiles(files) {
   const bad = [];
   const fixed = [];
@@ -210,6 +217,7 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
   }
   const raw = String(title || '').replace(/\s+/g, ' ').trim();
   const sourceTitle = titleFromSource(raw, S.settings) || raw;   // 依管理頁「影片設定」後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
+  file = await repairContainer(file);
   const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false });
   v.igDraft = { ref: newId(), caption: v.ed.descriptionText(), jobs: [] };
   if (ticket) v.ytTicket = ticket;   // 上傳完成後用它清掉助手下載的影片與封面
@@ -224,10 +232,11 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
 }
 
 // NAS 資料夾來的影片：和手動加影片一樣進列表；同名 txt 的內容各自填進那支影片的授權欄
-export function addNasVideo({ file, license = '', licenseFile = '', ticket = '', dispose = null }) {
+export async function addNasVideo({ file, license = '', licenseFile = '', ticket = '', dispose = null }) {
   if (!(file instanceof File) || !file.size) throw new Error('NAS 影片是空的。');
   const problem = fileProblem(file);
   if (problem) throw new Error(problem);
+  file = await repairContainer(file);
   const v = addVideo(file, { dispose, selectOnAdd: false });
   if (ticket) v.nasTicket = ticket;
   if (license) v.ed.setLicenseNote(license, licenseFile || '同名 txt');

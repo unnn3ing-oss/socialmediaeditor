@@ -1669,7 +1669,7 @@ test('網新影：加入前先請助手整理成 Instagram 格式，整理過會
       await page.waitForFunction(() => document.querySelectorAll('.vq-item:not(.vq-pending)').length === 1, null, { timeout: 8000 });
       assert.equal((await page.evaluate(() => window.igPrepares)).length, 1, scenario + '：讀檔前先整理一次');
       if (expectToast) assert.match(await page.textContent('#toast'), expectToast);
-      else assert.doesNotMatch(await page.textContent('#toast'), /整理成 Instagram/);
+      else assert.match(await page.textContent('#toast'), /不重新編碼/);   // 助手沒整理：瀏覽器內補修容器（這支範例檔 moov 在檔尾）
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   }
