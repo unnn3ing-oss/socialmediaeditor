@@ -185,3 +185,23 @@ test('手機新增發文：網址卡片、左右滑版型、圖片設定鈕、�
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('手機：新增發文鈕是右下角懸浮鈕；開／關新增發文時請外殼收起／還原頂部工具列', async () => {
+  const { page, frame, errors } = await openFb({ open: false });
+  await page.evaluate(() => { window.__chrome = []; window.tbxShell = window.tbxShell || {}; window.tbxShell.setChrome = (id, h) => window.__chrome.push([id, h]); });
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'm-fab.png') });
+  const r = await frame.$eval('#newBtn', (e) => { const b = e.getBoundingClientRect(); return { pos: getComputedStyle(e).position, right: innerWidth - b.right, bottom: innerHeight - b.bottom, h: b.height }; });
+  assert.equal(r.pos, 'fixed');
+  assert.ok(r.right >= 8 && r.right <= 32 && r.bottom >= 8 && r.bottom <= 40 && r.h >= 44, '右下角、≥44px：' + JSON.stringify(r));
+  await frame.click('#newBtn');
+  await frame.waitForSelector('#postDlg:not([hidden])');
+  assert.deepEqual(await page.evaluate(() => window.__chrome.at(-1)), ['fbpost', true], '進入新增發文：收起外殼頂欄');
+  await frame.click('#dlgClose');
+  await frame.waitForSelector('#postDlg', { state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.__chrome.at(-1)), ['fbpost', false], '關閉：還原');
+  assert.deepEqual(errors, []);
+  await page.close();
+  const wide = await openFb({ open: false, width: 1100, noWide: true });
+  assert.equal(await wide.frame.$eval('#newBtn', (e) => getComputedStyle(e).position), 'static', '電腦版維持原位');
+  await wide.page.close();
+});
