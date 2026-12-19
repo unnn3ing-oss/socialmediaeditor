@@ -61,8 +61,8 @@ def _identity(info: os.stat_result) -> tuple:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def _completed_file(directory: Path, name: str):
-    if "/" in name or "\\" in name or not name.lower().endswith(".mp4"):
+def _completed_file(directory: Path, name: str, extensions: tuple = (".mp4",)):
+    if "/" in name or "\\" in name or not name.lower().endswith(extensions):
         return None, None
     try:
         path = directory.resolve(strict=True) / name
@@ -74,25 +74,47 @@ def _completed_file(directory: Path, name: str):
     return path, _identity(info)
 
 
-def completed_identity(directory: Path, name: str) -> tuple | None:
-    return _completed_file(directory, name)[1]
+def completed_identity(directory: Path, name: str, extensions: tuple = (".mp4",)) -> tuple | None:
+    return _completed_file(directory, name, extensions)[1]
 
 
 class CompanyFiles:
     def __init__(self):
         self._files = OrderedDict()
+        self._meta = {}
         self._lock = threading.Lock()
 
-    def remember(self, directory: Path, name: str, expected: tuple) -> str | None:
-        path, identity = _completed_file(directory, name)
+    def remember(self, directory: Path, name: str, expected: tuple, extensions: tuple = (".mp4",), meta: dict | None = None) -> str | None:
+        path, identity = _completed_file(directory, name, extensions)
         if not path or expected != identity:
             return None
         ticket = secrets.token_hex(16)
         with self._lock:
             self._files[ticket] = (path, identity)
+            if meta:
+                self._meta[ticket] = dict(meta)
             if len(self._files) > MAX_TICKETS:
-                self._files.popitem(last=False)
+                old, _ = self._files.popitem(last=False)
+                self._meta.pop(old, None)
         return ticket
+
+    def entry(self, ticket: object):
+        """(path, identity, meta) of a remembered file, or None."""
+        if not isinstance(ticket, str) or not _TICKET.fullmatch(ticket):
+            return None
+        with self._lock:
+            found = self._files.get(ticket)
+            return (*found, dict(self._meta.get(ticket, {}))) if found else None
+
+    def set_meta(self, ticket: str, meta: dict) -> None:
+        with self._lock:
+            if ticket in self._files:
+                self._meta[ticket] = dict(meta)
+
+    def forget(self, ticket: str) -> None:
+        with self._lock:
+            self._files.pop(ticket, None)
+            self._meta.pop(ticket, None)
 
     @contextmanager
     def open(self, ticket: object):

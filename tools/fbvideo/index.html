@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="../../ui/connpill.css">
 <link rel="stylesheet" href="fbvideo.css">
 <link rel="stylesheet" href="company-yt.css">
+<link rel="stylesheet" href="nas.css">
 <link rel="stylesheet" href="../../ui/segslide.css">
 <script src="../../ui/segslide.js" defer></script>
 </head>
@@ -91,6 +92,7 @@
           <input type="file" id="fileIn" accept="video/mp4,video/quicktime,.mp4,.mov" multiple hidden>
           <button type="button" class="btn btn-secondary btn-sm" id="clearBtn" disabled>清除列表</button>
           <button type="button" class="btn btn-secondary btn-sm btn-lead" id="pickBtn">＋ 加影片</button>
+          <button type="button" class="btn btn-secondary btn-sm btn-lead" id="nasOpen">📁 從 NAS 載入</button>
         </div>
         <p class="drop-hint">拖曳影片到這裡（mp4／mov，可多支）</p>
         <details class="yt-folder" id="companyYtFolder">
@@ -105,6 +107,20 @@
           </form>
           <p class="yt-note" id="companyYtFolderNote" role="status"></p>
         </details>
+        <details class="nas-folder" id="nasSet">
+          <summary>NAS 路徑設定</summary>
+          <div class="nas-body">
+            <p class="hint">根目錄之後自動接 <b>{M}月\{MM}{DD}午間／晚間\網新自製純影\TO社群</b>。路徑由下載助手讀取，所以這台電腦要能連到 NAS。這個設定只存在這台電腦的這個瀏覽器。</p>
+            <form class="nas-row" id="nasRootForm">
+              <label class="field" for="nasRoot"><span>NAS 根目錄</span><input type="text" id="nasRoot" spellcheck="false" autocomplete="off" placeholder="\\伺服器\資料夾"></label>
+              <button type="submit" class="btn btn-primary btn-sm" id="nasApply">套用路徑</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="nasClear">清除</button>
+            </form>
+            <p class="yt-note" id="nasRootNote" role="status"></p>
+            <label class="nas-check"><input type="checkbox" id="nasArchiveOn"> 確定上傳完成後，把影片和同名 txt 移到該日資料夾的「to小編\已傳」（沒有就新增，不覆蓋同名檔）</label>
+          </div>
+        </details>
+        <ul class="yt-pending" id="nasJobs" aria-label="NAS 影片讀取進度" hidden></ul>
         <ul class="vq-list" id="vqList"></ul>
         <ul class="yt-pending" id="companyYtJobs" aria-label="公司影片下載進度" hidden></ul>
       </aside>
@@ -132,6 +148,7 @@
       </div>
       <p class="hint" id="footMsg"></p>
       <p class="send-err" id="sendErr" role="alert" hidden></p>
+      <p class="send-err" id="rdErr" role="alert" hidden></p>
       <span class="grow"></span>
       <label class="rd-switch"><input type="checkbox" id="rdOn"><span class="track" aria-hidden="true"></span><span class="rd-lbl">排入 RD</span></label>
       <button type="button" class="btn btn-secondary" id="stopBtn" hidden>停止上傳</button>
@@ -199,6 +216,11 @@
         <button type="button" class="btn btn-secondary btn-sm btn-lead tag-add-btn">＋ 加入</button>
       </div>
       <label class="lbl">授權<input type="text" class="lic" placeholder="照原樣放在 hashtag 下一行，空白＝不放"></label>
+      <div class="lic-src" hidden>
+        <span class="lic-src-chip"></span>
+        <span class="lic-src-edited" hidden>已手動修改</span>
+        <button type="button" class="btn btn-secondary btn-sm lic-src-restore" hidden>還原成 txt 內容</button>
+      </div>
       <div class="cm-lbl-row"><span class="lbl">留言（選填）</span><span class="warn-anchor"><button type="button" class="warn-btn">警語 ▾</button></span></div>
       <p class="cm-note hint" hidden></p>
       <div class="cm-list"></div>
@@ -229,6 +251,28 @@
     <span class="grow"></span>
     <button type="button" class="btn btn-secondary" id="coverCancel">取消</button>
     <button type="button" class="btn btn-primary" id="coverUse">使用這一格</button>
+  </div>
+</dialog>
+
+<dialog class="dlg nas-dlg" id="nasDlg" aria-labelledby="nasDlgTitle">
+  <h2 id="nasDlgTitle">從 NAS 載入影片</h2>
+  <div class="nas-ctl">
+    <label class="field" for="nasDate"><span>日期</span><input type="text" id="nasDate" inputmode="numeric" maxlength="10" spellcheck="false" autocomplete="off" placeholder="YYYY-MM-DD"></label>
+    <div class="field"><span id="nasPerLbl">時段</span>
+      <div class="seg" role="group" aria-labelledby="nasPerLbl" id="nasPer">
+        <button type="button" data-per="午間" aria-pressed="false">午間</button>
+        <button type="button" data-per="晚間" aria-pressed="false">晚間</button>
+      </div>
+    </div>
+    <button type="button" class="btn btn-secondary" id="nasReload">重新讀取</button>
+  </div>
+  <p class="nas-path" id="nasPath"></p>
+  <div class="nas-list-box" id="nasBody" aria-live="polite"></div>
+  <div class="actions">
+    <span class="hint" id="nasSum"></span>
+    <span class="grow"></span>
+    <button type="button" class="btn btn-secondary" id="nasCancel">取消</button>
+    <button type="button" class="btn btn-primary" id="nasAdd" disabled>加入列表</button>
   </div>
 </dialog>
 

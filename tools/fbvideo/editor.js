@@ -98,10 +98,23 @@ export function createEditor(v, ctx) {
   q('.tag-add-btn').addEventListener('click', addCustom);
   tagIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addCustom(); } });
   msg.addEventListener('input', () => { syncTags(); fallback(false); });
+  // 授權文字來自 NAS 的 txt 時，顯示來源檔，手動改過會標示並可還原
+  const licSrc = q('.lic-src'), licChip = q('.lic-src-chip'), licEdited = q('.lic-src-edited'), licRestore = q('.lic-src-restore');
+  let licNote = null;
+  function renderLicSrc() {
+    licSrc.hidden = !licNote;
+    if (!licNote) return;
+    licChip.textContent = '來自 NAS：' + licNote.file;
+    const edited = lic.value.replace(/[\r\n]+/g, ' ').trim() !== licNote.text;
+    licEdited.hidden = !edited; licRestore.hidden = !edited;
+  }
   lic.addEventListener('input', () => {
     const r = setLicense(msg.value, lic.value, prevLic, layout);
     msg.value = r.text; prevLic = lic.value.replace(/[\r\n]+/g, ' ').trim(); fallback(r.fallback);
+    renderLicSrc();
   });
+  const putLicense = (text) => { lic.value = text; lic.dispatchEvent(new Event('input')); };
+  licRestore.addEventListener('click', () => { if (licNote) putLicense(licNote.text); });
   renderTags();
 
   // ===== 類型 =====
@@ -543,6 +556,8 @@ export function createEditor(v, ctx) {
     el,
     kindInfo() { kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover, renderTaiwanOption,
     setMeta() { renderCover(); },
+    // NAS 同名 txt 的內容當授權：填進授權欄（內文照現有規則放在 hashtag 下一行）
+    setLicenseNote(text, file) { licNote = { text, file }; putLicense(text); },
     refreshPresets() { cmList.querySelectorAll('select.preset').forEach(presetOptions); },
     titleText: () => title.value.trim(),
     descriptionText,

@@ -51,8 +51,10 @@
 | `company_download` | `{ url, title, retry? }` | `{ uid }`，背景排入單支 YouTube 影片；完成時佇列項目帶 `fileTicket` | 25000 |
 | `company_file_info` | `{ ticket }` | `{ name, size }` | 30000 |
 | `company_file_read` | `{ ticket, offset, length }` | `{ data }`，單段最多 512 KiB，base64 編碼 | 30000 |
+| `nas_list` | `{ root, month, day, period }`（`period`＝`午間`／`晚間`） | `{ folder, items:[{ name, size, mtime, ticket, license, licenseFile, licenseNote }], truncated }`；資料夾由助手組成 `根目錄\{M}月\{MM}{DD}午間\網新自製純影\TO社群`（每層大小寫不拘），最多 50 支；`licenseNote`：`name_conflict`／`many_notes`／`unreadable`／`null` | 60000 |
+| `nas_archive` | `{ ticket }` | `{ moved, to }`：把該票證的影片與同名 txt 移到該日資料夾的 `to小編\已傳`（沒有就建立、不覆蓋，任一名稱被占用就都不移） | 60000 |
 
-公司影片 op 僅接受正式網站的影片發布頁，檔案限由要求該筆下載的瀏覽器分頁讀取。下載助手重啟後舊票證失效，可重新排入以沿用本機封存。下載助手的 `ready.companyTransfer` 表示支援這些操作。
+公司影片 op 僅接受正式網站的影片發布頁，檔案限由要求該筆下載的瀏覽器分頁讀取。下載助手重啟後舊票證失效，可重新排入以沿用本機封存。下載助手的 `ready.companyTransfer` 表示支援這些操作；`ready.nasFolder` 表示支援 NAS 資料夾（`nas_list`、`nas_archive`，助手 0.8.0 起）。NAS 影片票證只授權給發出 `nas_list` 的分頁文件，讀檔沿用 `company_file_info`／`company_file_read`；`nas_archive` 只接受該文件列出的票證，搬完即失效。
 
 拿掉：`ping`（用核心的 `ping`）、`deploy_installer`（網頁直接連到安裝檔）、`update_check/stage/commit/rollback`（只在背景內部用）、外掛資料夾相關（`extupdate`、`deploy`、`folder-store`、`installer`）。
 

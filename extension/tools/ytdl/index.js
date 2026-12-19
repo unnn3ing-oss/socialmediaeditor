@@ -28,6 +28,8 @@ let checkedOnConnect = false;
 let requestSeq = 0;
 const waiting = new Map();
 const companyGrants = new Map(); // browser tab -> document and rows explicitly requested there
+const nasGrants = new Map(); // browser tab -> document and NAS video tickets that document listed
+const MAX_NAS_TICKETS = 300;
 
 const snapshot = () => ({ type: "status", ...status });
 const emit = (data) => { try { ctx?.push(data); } catch { /* 沒人訂閱 */ } };
@@ -41,6 +43,7 @@ function setStatus(next) {
 const host = {
   connected: () => Boolean(port) && status.state === "running",
   companyTransfer: () => status.ready?.companyTransfer === true,
+  nasFolder: () => status.ready?.nasFolder === true,
   version: () => status.ready?.hostVersion ?? null,
   outputDir: () => status.ready?.outputDir ?? null,
   send(message) {
@@ -297,11 +300,11 @@ function companyDocument(sender) {
   return toolPath !== null && [toolPath, toolPath + "index.html"].includes(address.pathname)
     ? { tabId: sender.tab.id, documentId: sender.documentId } : null;
 }
-const companyOp = (op) => async (payload = {}, sender) => withController(async (controller) => {
+const companyOp = (op, supported = () => host.companyTransfer()) => async (payload = {}, sender) => withController(async (controller) => {
   const document = companyDocument(sender);
   if (!document) return { ok: false, code: "forbidden", error: "請從小編工具箱的影片發布使用" };
   if (!host.connected()) return { ok: false, code: "host_disconnected", error: "請先連線下載助手" };
-  if (!host.companyTransfer()) return { ok: false, code: "host_outdated", error: "請先在 YT 批量下載更新下載助手" };
+  if (!supported()) return { ok: false, code: "host_outdated", error: "請先在 YT 批量下載更新下載助手" };
   return fromReply(await op(payload, controller, document));
 });
 
@@ -331,9 +334,36 @@ export const company_download = companyOp(({ url, title, retry }, controller, { 
   });
 });
 
+// NAS 資料夾：資料夾由下載助手依「根目錄、月、日、時段」組出，外掛只轉送這四個欄位；
+// 列出的影片票證只授權給發出列表請求的那個分頁與文件。
+export const nas_list = companyOp(async ({ root, month, day, period }, _controller, { tabId, documentId }) => {
+  const result = await companyRequest({ type: "nas_list", root, month, day, period }, "nas_list_result", 55000);
+  if (result.ok === false) return result;
+  const previous = nasGrants.get(tabId);
+  const tickets = previous?.documentId === documentId ? previous.tickets : new Set();
+  for (const item of Array.isArray(result.items) ? result.items : []) if (typeof item?.ticket === "string") tickets.add(item.ticket);
+  while (tickets.size > MAX_NAS_TICKETS) tickets.delete(tickets.values().next().value);
+  nasGrants.set(tabId, { documentId, tickets });
+  return result;
+}, () => host.nasFolder());
+
+// 上傳完成後把影片與同名 txt 搬進 to小編／已傳：只接受這個分頁文件自己列出的 NAS 票證，搬完票證即失效。
+export const nas_archive = companyOp(async ({ ticket }, _controller, { tabId, documentId }) => {
+  const grant = nasGrants.get(tabId);
+  if (typeof ticket !== "string" || !(grant?.documentId === documentId && grant.tickets.has(ticket))) {
+    return { ok: false, code: "stale_ticket", error: "影片讀取期限已結束，請重新讀取資料夾" };
+  }
+  const result = await companyRequest({ type: "nas_archive", ticket }, "nas_archive_result", 55000);
+  if (result.ok !== false) grant.tickets.delete(ticket);
+  return result;
+}, () => host.nasFolder());
+
 function hasCompanyTicket(controller, { tabId, documentId }, ticket) {
+  if (typeof ticket !== "string" || ticket.length === 0) return false;
+  const nas = nasGrants.get(tabId);
+  if (nas?.documentId === documentId && nas.tickets.has(ticket)) return true;
   const grant = companyGrants.get(tabId);
-  return grant?.documentId === documentId && typeof ticket === "string" && ticket.length > 0 && controller.getState().items.some(
+  return grant?.documentId === documentId && controller.getState().items.some(
     (item) => item.fileTicket === ticket && grant.grants.has(item.uid),
   );
 }
@@ -412,7 +442,7 @@ export function init(context) {
     chrome.runtime.onStartup?.addListener(() => { injectBridge(chrome); checks?.trigger(); });
     chrome.alarms?.onAlarm?.addListener((alarm) => { if (alarm.name === UPDATE_ALARM) checks?.trigger(); });
     chrome.tabs?.onActivated?.addListener(pushTab);
-    chrome.tabs?.onRemoved?.addListener((tab) => companyGrants.delete(tab));
+    chrome.tabs?.onRemoved?.addListener((tab) => { companyGrants.delete(tab); nasGrants.delete(tab); });
     chrome.windows?.onFocusChanged?.addListener(pushTab);
     chrome.tabs?.onUpdated?.addListener((_id, change, tab) => { if (tab?.active && (change.url || change.title || change.status === "complete")) pushTab(); });
   }

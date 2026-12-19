@@ -11,7 +11,7 @@ const EXPECTED = [
   "get_status", "start", "set_output_dir", "doctor", "diagnostics", "update_engine", "update_info", "update_apply",
   "queue_get", "queue_add", "queue_remove", "queue_retry", "queue_clear", "queue_start", "queue_stop",
   "queue_copy_text", "queue_download_cover", "settings_set", "current_tab",
-  "company_list", "company_download", "company_file_info", "company_file_read",
+  "company_list", "company_download", "company_file_info", "company_file_read", "nas_list", "nas_archive",
 ].sort();
 
 test("op 在 init 之前被呼叫：回 {ok:false} 而不是拋例外", async () => {
@@ -238,6 +238,85 @@ test("only the video publishing document that requested a company download can r
     const request = native.sent.find((message) => message.type === "company_file_info");
     receive({ type: "company_file_info_result", reqId: request.reqId, name: "公司影片.mp4", size: 8 });
     assert.deepEqual(await info, { ok: true, data: { name: "公司影片.mp4", size: 8 } });
+    native.listeners.disconnect[0]();
+  } finally { globalThis.fetch = oldFetch; delete globalThis.chrome; }
+});
+
+test("nas_list needs an updated helper and hands ticket access only to the video publishing document that listed it", async () => {
+  const env = fakeChrome();
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, status: 500, headers: { get: () => null } });
+  globalThis.chrome = env.chromeStub;
+  const site = "https://unnn3ing-oss.github.io/socialmediaeditor/tools/fbvideo/index.html";
+  const sender = { tab: { id: 81 }, documentId: "doc-1", url: site };
+  const query = { root: "/nas", month: 12, day: 19, period: "午間", extra: "不會轉送" };
+  try {
+    mod.init(fakeCtx().ctx);
+    await mod.start();
+    const native = env.nativePorts[0];
+    const receive = native.listeners.message[0];
+    receive({ type: "ready", hostVersion: "0.7.13", companyTransfer: true, outputDir: "/d" });
+    assert.equal((await mod.nas_list(query, sender)).code, "host_outdated");
+    receive({ type: "ready", hostVersion: "0.8.0", companyTransfer: true, nasFolder: true, outputDir: "/d" });
+    assert.equal((await mod.nas_list(query, { ...sender, url: "http://localhost/tools/fbvideo/index.html" })).code, "forbidden");
+
+    const listed = mod.nas_list(query, sender);
+    await settle();
+    const request = native.sent.find((message) => message.type === "nas_list");
+    assert.deepEqual({ ...request, reqId: undefined }, { type: "nas_list", root: "/nas", month: 12, day: 19, period: "午間", reqId: undefined });
+    receive({ type: "nas_list_result", reqId: request.reqId, folder: "/nas/12月", truncated: false,
+      items: [{ name: "片.mov", size: 8, mtime: 1, ticket: "nas-ticket", license: "影音授權：測試", licenseFile: "備註_片.txt", licenseNote: null }] });
+    const reply = await listed;
+    assert.equal(reply.ok, true);
+    assert.equal(reply.data.items[0].ticket, "nas-ticket");
+
+    const payload = { ticket: "nas-ticket" };
+    assert.equal((await mod.company_file_info(payload, { ...sender, tab: { id: 82 } })).code, "stale_ticket");
+    assert.equal((await mod.company_file_info(payload, { ...sender, documentId: "doc-2" })).code, "stale_ticket");
+    assert.equal((await mod.company_file_info({ ticket: "not-listed" }, sender)).code, "stale_ticket");
+    const info = mod.company_file_info(payload, sender);
+    await settle();
+    const infoRequest = native.sent.find((message) => message.type === "company_file_info");
+    receive({ type: "company_file_info_result", reqId: infoRequest.reqId, name: "片.mov", size: 8 });
+    assert.deepEqual(await info, { ok: true, data: { name: "片.mov", size: 8 } });
+
+    const failed = mod.nas_list(query, sender);
+    await settle();
+    const second = native.sent.filter((message) => message.type === "nas_list")[1];
+    receive({ type: "error", reqId: second.reqId, code: "nas_folder_missing", message: "找不到這一天的資料夾" });
+    assert.deepEqual(await failed, { ok: false, error: "找不到這一天的資料夾", code: "nas_folder_missing" });
+    native.listeners.disconnect[0]();
+  } finally { globalThis.fetch = oldFetch; delete globalThis.chrome; }
+});
+
+test("nas_archive only moves a ticket this document listed, and only once", async () => {
+  const env = fakeChrome();
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, status: 500, headers: { get: () => null } });
+  globalThis.chrome = env.chromeStub;
+  const site = "https://unnn3ing-oss.github.io/socialmediaeditor/tools/fbvideo/index.html";
+  const sender = { tab: { id: 91 }, documentId: "doc-1", url: site };
+  try {
+    mod.init(fakeCtx().ctx);
+    await mod.start();
+    const native = env.nativePorts[0];
+    const receive = native.listeners.message[0];
+    receive({ type: "ready", hostVersion: "0.8.0", companyTransfer: true, nasFolder: true, outputDir: "/d" });
+    const listed = mod.nas_list({ root: "/nas", month: 12, day: 19, period: "午間" }, sender);
+    await settle();
+    const listRequest = native.sent.find((message) => message.type === "nas_list");
+    receive({ type: "nas_list_result", reqId: listRequest.reqId, folder: "x", truncated: false, items: [{ name: "片.mov", ticket: "nas-ticket" }] });
+    await listed;
+
+    assert.equal((await mod.nas_archive({ ticket: "nas-ticket" }, { ...sender, documentId: "doc-2" })).code, "stale_ticket");
+    assert.equal((await mod.nas_archive({ ticket: "not-listed" }, sender)).code, "stale_ticket");
+    const moved = mod.nas_archive({ ticket: "nas-ticket" }, sender);
+    await settle();
+    const request = native.sent.find((message) => message.type === "nas_archive");
+    assert.deepEqual({ ...request, reqId: undefined }, { type: "nas_archive", ticket: "nas-ticket", reqId: undefined });
+    receive({ type: "nas_archive_result", reqId: request.reqId, moved: ["片.mov"], to: "to小編\\已傳" });
+    assert.deepEqual(await moved, { ok: true, data: { moved: ["片.mov"], to: "to小編\\已傳" } });
+    assert.equal((await mod.nas_archive({ ticket: "nas-ticket" }, sender)).code, "stale_ticket");
     native.listeners.disconnect[0]();
   } finally { globalThis.fetch = oldFetch; delete globalThis.chrome; }
 });

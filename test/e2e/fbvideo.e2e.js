@@ -134,7 +134,12 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     }
     if (p === '/fb/ig/status') { const id = url.searchParams.get('ids'); return json({ jobs: [...igJobs.values()].filter((j) => j.uploadId === id).map((j) => { if (j.state === 'processing') { j.state = 'published'; j.permalink = 'https://www.instagram.com/reel/abc/'; } return { ...j, uploaded: j.size }; }), next: null }); }
     if (p === '/fb/ig/jobs') return json([...igJobs.values()].map((j) => ({ ...j, uploaded: j.size })));
-    if (p === '/rundown') { const b = JSON.parse(req.postData()); api.rundown.push(b); return json({ results: b.entries.map((e) => ({ ok: true, page: e.page, time: e.time })) }); }
+    if (p === '/rundown') {
+      const b = JSON.parse(req.postData()); api.rundown.push(b);
+      if (opts.rundownShort) return json({ results: [] });
+      if (opts.rundownBad) return json({ results: b.entries.map((e) => ({ ok: false, page: e.page, error: '找不到時段' })) });
+      return json({ results: b.entries.map((e) => ({ ok: true, page: e.page, time: e.time })) });
+    }
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
   });
   if (!opts.noToken) await page.addInitScript(() => { try { localStorage.setItem('tbx.company', JSON.stringify({ token: 't', exp: Math.floor(Date.now() / 1000) + 3600 })); } catch {} });
@@ -190,6 +195,43 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: true, data }, '*');
     });
   }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64'), failTicket: Boolean(opts.failTicket) });
+  if (opts.nas) await page.addInitScript(({ content }) => {
+    const bytes = atob(content);
+    const now = Date.now();
+    const items = [
+      { name: 'Reels_甲「測試」.mp4', size: bytes.length, mtime: now - 60000, ticket: 't1', license: '影音授權：Threads／甲', licenseFile: '備註_Reels_甲_測試.txt', licenseNote: null },
+      { name: '乙.mp4', size: bytes.length, mtime: now - 50000, ticket: 't2', license: null, licenseFile: null, licenseNote: null },
+      { name: '丙.mp4', size: bytes.length, mtime: now - 40000, ticket: 't3', license: '影音授權：民眾 丙', licenseFile: '備註_丙.txt', licenseNote: null },
+      { name: '丁.mp4', size: bytes.length, mtime: now - 30000, ticket: 't4', license: null, licenseFile: null, licenseNote: 'many_notes' },
+    ];
+    window.nasLists = [];
+    window.nasArchives = [];
+    window.nasScenario = 'ok';
+    window.addEventListener('message', ({ data: message }) => {
+      if (message?.source !== 'tbx-web' || !message.nonce) return;
+      const reply = (ok, data, extra) => window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok, ...(ok ? { data } : extra) }, '*');
+      const payload = message.payload;
+      switch (message.op) {
+        case 'ytdl.get_status': return reply(true, { state: 'running', ready: { companyTransfer: true, nasFolder: window.nasScenario !== 'old' } });
+        case 'ytdl.nas_list':
+          window.nasLists.push(payload);
+          if (window.nasScenario === 'missing') return reply(false, null, { code: 'nas_folder_missing', error: '找不到這一天的資料夾' });
+          if (window.nasScenario === 'empty') return reply(true, { folder: 'x', items: [], truncated: false });
+          return reply(true, { folder: 'x\\' + payload.month + '\\' + payload.day + payload.period, items, truncated: false });
+        case 'ytdl.company_file_info': {
+          const item = items.find((entry) => entry.ticket === payload.ticket);
+          return item ? reply(true, { name: item.name, size: bytes.length }) : reply(false, null, { code: 'stale_ticket', error: '影片讀取期限已結束' });
+        }
+        case 'ytdl.company_file_read': return reply(true, { data: btoa(bytes.slice(payload.offset, payload.offset + payload.length)) });
+        case 'ytdl.nas_archive': {
+          window.nasArchives.push(payload.ticket);
+          if (window.nasScenario === 'archive_fail') return reply(false, null, { code: 'nas_dest_exists', error: 'x' });
+          return reply(true, { moved: ['a.mp4', '備註_a.txt'], to: 'to小編\\\\已傳' });
+        }
+        default:
+      }
+    });
+  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64') });
   await page.goto(srv.url + (opts.shell ? '#fbvideo' : 'tools/fbvideo/index.html'));
   return { page, errors, api, ups, setHold: (pr) => { hold = pr; }, setStopHold: (pr) => { stopHold = pr; }, failChunk: (n = 3) => { failN = n; } };
 }
@@ -1308,3 +1350,205 @@ test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發�
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+const NAS_ROOT = '\\\\nas\\共用';
+const nasOpen = async (page) => { await page.click('#nasOpen'); };
+
+test('從 NAS 載入：未設定根目錄先引導，套用後讀資料夾，每支影片各自帶自己的授權', async () => {
+  const { page, errors } = await newPage('admin', undefined, { nas: true });
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await nasOpen(page);
+    assert.match(await page.textContent('#nasBody'), /尚未設定 NAS 根目錄/);
+    assert.equal(await page.evaluate(() => window.nasLists.length), 0);
+    await page.click('#nasBody .btn');
+    assert.equal(await page.locator('#nasSet').getAttribute('open') !== null, true);
+    await page.fill('#nasRoot', '共用資料夾');
+    await page.click('#nasApply');
+    assert.match(await page.textContent('#nasRootNote'), /完整路徑/);
+    await page.fill('#nasRoot', NAS_ROOT);
+    await page.click('#nasApply');
+    assert.match(await page.textContent('#nasRootNote'), /已套用/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('tbx.fbvideo.nasRoot')), NAS_ROOT);
+
+    await nasOpen(page);
+    await page.waitForSelector('#nasBody .nas-item');
+    const today = await page.evaluate(() => { const d = new Date(); return { month: d.getMonth() + 1, day: d.getDate(), noon: d.getHours() < 16 }; });
+    const first = await page.evaluate(() => window.nasLists.at(-1));
+    assert.deepEqual(first, { root: NAS_ROOT, month: today.month, day: today.day, period: today.noon ? '午間' : '晚間' });
+
+    await page.click('#nasPer [data-per="晚間"]');
+    await until(async () => (await page.evaluate(() => window.nasLists.at(-1).period)) === '晚間');
+    assert.match(await page.textContent('#nasPath'), new RegExp(`${String(today.month).padStart(2, '0')}${String(today.day).padStart(2, '0')}晚間\\\\網新自製純影\\\\TO社群$`));
+    await page.waitForSelector('#nasBody .nas-item');
+    const rows = await page.locator('.nas-item').count();
+    assert.equal(rows, 4);
+    assert.match(await page.locator('.nas-item').nth(0).textContent(), /影音授權：Threads／甲/);
+    assert.match(await page.locator('.nas-item').nth(1).textContent(), /沒有同名 \.txt/);
+    assert.match(await page.locator('.nas-item').nth(3).textContent(), /對到多個 txt/);
+    if (SHOT) await page.screenshot({ path: SHOT + '/nas-dialog-desktop.png' });
+    assert.equal(await page.locator('#nasAdd').textContent(), '加入 4 支');
+    await page.locator('.nas-item input').nth(1).uncheck();   // 乙不加
+    assert.equal(await page.locator('#nasAdd').textContent(), '加入 3 支');
+    assert.match(await page.textContent('#nasSum'), /其中 2 支會帶入授權文字/);
+    await page.click('#nasAdd');
+    await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 3, null, { timeout: 8000 });
+    await page.waitForSelector('#nasJobs', { state: 'hidden' });
+
+    const names = await page.locator('.vq-name').allTextContents();
+    assert.deepEqual(names, ['甲「測試」', '丙', '丁']);   // 列表顯示去掉 Reels_ 與副檔名的標題，和手動加影片一致
+    await page.locator('.vq-pick').nth(0).click();
+    if (SHOT) await page.screenshot({ path: SHOT + '/nas-added-desktop.png' });
+    assert.equal(await page.locator(`${ED} .lic`).inputValue(), '影音授權：Threads／甲');
+    assert.match(await msg(page), /\n影音授權：Threads／甲(\n|$)/);
+    assert.match(await page.textContent(`${ED} .lic-src-chip`), /備註_Reels_甲_測試\.txt/);
+    await page.locator('.vq-pick').nth(1).click();
+    assert.equal(await page.locator(`${ED} .lic`).inputValue(), '影音授權：民眾 丙');
+    assert.doesNotMatch(await msg(page), /Threads／甲/);
+    await page.locator('.vq-pick').nth(2).click();
+    assert.equal(await page.locator(`${ED} .lic`).inputValue(), '');
+    assert.equal(await page.locator(`${ED} .lic-src`).isHidden(), true);
+
+    await page.locator('.vq-pick').nth(1).click();
+    await page.fill(`${ED} .lic`, '影音授權：改過');
+    assert.equal(await page.locator(`${ED} .lic-src-edited`).isVisible(), true);
+    assert.match(await msg(page), /影音授權：改過/);
+    await page.click(`${ED} .lic-src-restore`);
+    assert.equal(await page.locator(`${ED} .lic`).inputValue(), '影音授權：民眾 丙');
+    assert.doesNotMatch(await msg(page), /改過/);
+
+    await nasOpen(page);   // 重開預設今天與依時間判斷的時段；切回加入時的「晚間」才是同一個資料夾
+    await page.click('#nasPer [data-per="晚間"]');
+    await page.waitForSelector('#nasBody .nas-item');
+    await until(async () => (await page.evaluate(() => window.nasLists.at(-1).period)) === '晚間');
+    assert.equal(await page.locator('.nas-item.is-added').count(), 3);
+    assert.equal(await page.locator('.nas-item input:disabled').count(), 3);
+    assert.equal(await page.locator('#nasAdd').textContent(), '加入 1 支');   // 只剩先前沒勾的乙
+    await page.click('#nasCancel');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('從 NAS 載入：找不到資料夾、沒有影片、助手過舊都顯示原因，不留空白', async () => {
+  const { page, errors } = await newPage('admin', undefined, { nas: true });
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await page.evaluate((root) => localStorage.setItem('tbx.fbvideo.nasRoot', root), NAS_ROOT);
+    await page.reload();
+    await page.waitForSelector('#app:not([hidden])');
+    for (const [scenario, text] of [['missing', /找不到這一天的資料夾/], ['empty', /資料夾裡沒有 mp4／mov/], ['old', /更新下載助手/]]) {
+      await page.evaluate((name) => { window.nasScenario = name; }, scenario);
+      await nasOpen(page);
+      await page.waitForFunction(() => !document.querySelector('#nasBody [role=status]'));
+      assert.match(await page.textContent('#nasBody'), text, scenario);
+      assert.equal(await page.locator('#nasAdd').isDisabled(), true);
+      await page.click('#nasCancel');
+    }
+    await nasOpen(page);
+    await page.fill('#nasDate', '2026-13-40');
+    assert.match(await page.textContent('#nasPath'), /日期格式/);
+    await page.click('#nasCancel');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('從 NAS 載入：手機寬度沒有橫向溢位', async () => {
+  const { page, errors } = await newPage('admin', { width: 390, height: 844 }, { nas: true });
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await page.evaluate((root) => localStorage.setItem('tbx.fbvideo.nasRoot', root), NAS_ROOT);
+    await page.reload();
+    await page.waitForSelector('#app:not([hidden])');
+    await nasOpen(page);
+    await page.waitForSelector('#nasBody .nas-item');
+    if (SHOT) await page.screenshot({ path: SHOT + '/nas-dialog-mobile.png' });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('nasDlg').scrollWidth <= document.getElementById('nasDlg').clientWidth), true);
+    await page.click('#nasAdd');
+    await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 4, null, { timeout: 8000 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+async function nasOneVideo(page) {
+  await page.waitForSelector('#app:not([hidden])');
+  await page.evaluate((root) => localStorage.setItem('tbx.fbvideo.nasRoot', root), NAS_ROOT);
+  await page.reload();
+  await page.waitForSelector('#app:not([hidden])');
+  await nasOpen(page);
+  await page.waitForSelector('#nasBody .nas-item');
+  await page.locator('.nas-item input').nth(1).uncheck();
+  await page.locator('.nas-item input').nth(2).uncheck();
+  await page.locator('.nas-item input').nth(3).uncheck();
+  await page.click('#nasAdd');
+  await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 1, null, { timeout: 8000 });
+}
+
+test('從 NAS 載入：確定上傳完成後才把影片搬到「已傳」，一支只搬一次', async () => {
+  const { page, errors } = await newPage('admin', undefined, { nas: true });
+  try {
+    await nasOneVideo(page);
+    assert.equal(await page.locator('#nasArchiveOn').isChecked(), true, '預設開啟');
+    await page.locator('.vq-pick').first().click();
+    await pickPage(page, '111');
+    assert.equal(await page.evaluate(() => window.nasArchives.length), 0, '還沒送出不搬');
+    await page.click('#sendBtn');
+    assert.ok(await until(async () => (await page.evaluate(() => window.nasArchives.length)) === 1, 10000));
+    assert.deepEqual(await page.evaluate(() => window.nasArchives), ['t1']);
+    await page.waitForFunction(() => /移到/.test(document.getElementById('toast').textContent));
+    await new Promise((r) => setTimeout(r, 800));
+    assert.equal(await page.evaluate(() => window.nasArchives.length), 1);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('從 NAS 載入：關掉自動搬移就不搬；搬失敗只提示、不影響發布', async () => {
+  const { page: off, errors: offErrors } = await newPage('admin', undefined, { nas: true });
+  const { page: bad, errors: badErrors } = await newPage('admin', undefined, { nas: true });
+  try {
+    await nasOneVideo(off);
+    await off.locator('#nasSet summary').click();
+    await off.uncheck('#nasArchiveOn');
+    assert.equal(await off.evaluate(() => localStorage.getItem('tbx.fbvideo.nasArchive')), '0');
+    await off.locator('.vq-pick').first().click();
+    await pickPage(off, '111');
+    await off.click('#sendBtn');
+    await off.waitForFunction(() => /已送出/.test(document.getElementById('sendBtn').textContent), null, { timeout: 10000 });
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal(await off.evaluate(() => window.nasArchives.length), 0);
+
+    await nasOneVideo(bad);
+    await bad.evaluate(() => { window.nasScenario = 'archive_fail'; });
+    await bad.locator('.vq-pick').first().click();
+    await pickPage(bad, '111');
+    await bad.click('#sendBtn');
+    await bad.waitForFunction(() => /沒有移到「已傳」/.test(document.getElementById('toast').textContent), null, { timeout: 10000 });
+    assert.match(await bad.textContent('#toast'), /同名檔案/);
+    assert.equal(await bad.evaluate(() => window.nasArchives.length), 1, '失敗不重試');
+    assert.deepEqual([...offErrors, ...badErrors], []);
+  } finally { await Promise.all([off.close(), bad.close()]); }
+});
+
+// RD 填入有任何問題都要通知：toast 之外還要常駐在送出列（#rdErr）
+for (const [name, opts, expected] of [
+  ['粉專沒有對應的 RD 欄位', { pages: [{ id: '111', short: '新聞', order: 1 }, { id: '222', short: '娛樂', order: 2, rd: 'ent' }] }, /新聞沒有對應的 RD 欄位/],
+  ['伺服器沒有逐筆回報', { rundownShort: true }, /伺服器只回報 0／1 筆/],
+  ['RD 寫入被拒', { rundownBad: true }, /找不到時段/],
+]) {
+  test('影片發布排入 RD：' + name + '時常駐通知', async () => {
+    const { page, errors } = await newPage('admin', undefined, opts);
+    try {
+      await page.setInputFiles('#fileIn', file('RD測試.mp4'));
+      await page.waitForSelector(ED);
+      await pickPage(page, '111');
+      if (opts.pages) await pickPage(page, '222');
+      await page.click('.rd-switch .track');
+      assert.equal(await page.isChecked('#rdOn'), true);
+      await page.click('#sendBtn');
+      await page.waitForFunction(() => !document.getElementById('rdErr').hidden, null, { timeout: 15000 });
+      assert.match(await page.textContent('#rdErr'), expected);
+      assert.match(await page.textContent('#rdErr'), /^RD 有問題：/);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}

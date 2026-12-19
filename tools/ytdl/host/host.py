@@ -21,6 +21,7 @@ from company import MAX_CHUNK, list_url, video_id
 from config import ConfigStore
 from covers import CoverError, save_cover
 from jobs import JobRunner, PLACEHOLDER_TITLES
+from nas import NasError, archive_ticket, scan_folder
 from protocol import BadMessage, ProtocolError, read_message, write_message
 from quality import parse_audio, parse_quality
 from security import VIDEO_ID, is_allowed_url
@@ -32,7 +33,7 @@ from ytdlp import Engine, ResolveError, fetch_meta, resolve, run_capture
 
 HANDLED = {"ping", "resolve", "download", "cancel", "get_config", "set_config", "update_engine",
            "update_check", "update_stage", "update_commit", "update_rollback", "save_cover", "meta", "enqueue", "remove", "doctor", "diagnostics",
-           "company_list", "company_file_info", "company_file_read"}
+           "company_list", "company_file_info", "company_file_read", "nas_list", "nas_archive"}
 MAX_LIMIT = 1000
 ITEM_KEY = re.compile(r"[A-Za-z0-9_~.-]{1,40}")  # what the extension calls a row: a video id, or `<id>~mp3`
 MAX_COOLDOWN = 300
@@ -108,7 +109,7 @@ class Host:
         return {"type": "ready", "hostVersion": VERSION, "ytdlpVersion": self._version(),
                 "ffmpegOk": self.engine.ffmpeg_dir is not None,
                 "jsRuntimeOk": self.engine.js_runtime is not None,
-                "outputDir": str(self.config.output_dir), "companyTransfer": True}
+                "outputDir": str(self.config.output_dir), "companyTransfer": True, "nasFolder": True}
 
     def wait(self, timeout: float | None = None) -> None:
         for thread in list(self._threads):
@@ -207,6 +208,30 @@ class Host:
                      for r in refs if isinstance(r.id, str) and VIDEO_ID.fullmatch(r.id) and video_id(r.url) == r.id
                      and isinstance(r.title, str) and r.title.strip().lower() not in PLACEHOLDER_TITLES]
             self._reply(msg, {"type": "company_list_result", "items": items})
+
+        self._background(msg, work)
+
+    def _on_nas_list(self, msg: dict) -> None:
+        # 資料夾由 nas.folder_for 組：網頁只能給根目錄、月、日、時段。NAS 可能很慢，所以放背景執行。
+        def work() -> None:
+            try:
+                result = scan_folder(self.runner.company_files, msg.get("root"), msg.get("month"), msg.get("day"), msg.get("period"))
+            except NasError as exc:
+                self._error(msg, exc.code, exc.message)
+                return
+            self._reply(msg, {"type": "nas_list_result", **result})
+
+        self._background(msg, work)
+
+    def _on_nas_archive(self, msg: dict) -> None:
+        # 上傳完成後把影片與同名 txt 搬到 to小編／已傳。這會改動 NAS，所以只接受 nas_list 列出的票證。
+        def work() -> None:
+            try:
+                result = archive_ticket(self.runner.company_files, msg.get("ticket"))
+            except NasError as exc:
+                self._error(msg, exc.code, exc.message)
+                return
+            self._reply(msg, {"type": "nas_archive_result", **result})
 
         self._background(msg, work)
 

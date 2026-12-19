@@ -16,6 +16,8 @@ import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy, 
 import { fbPostUrl } from '../../shell/notices.js';
 import { newTiming, addChunk } from './timing.js';
 import { initCompanyYt } from './company-yt.js';
+import { initNas } from './nas-ui.js';
+import { nasMessage, uploadConfirmed } from './nas.js';
 const KEEP_ON = false;   // 影片只傳一次（後端存 R2、IG 用 file_url）：暫停中
 
 tb.init('fbvideo');
@@ -33,9 +35,13 @@ const wantPages = (v) => (v.checked ? v.ed.selected().filter((p) => !isIg(p)) : 
 const isUploading = (v) => v.jobs.some((j) => j.state === 'uploading') && v.upload !== 'stopped' && v.upload !== 'error';
 const anyUploading = () => S.videos.some((v) => isUploading(v) || igBusy(v));
 const companyIgBusy = (v) => !!v.igDraft && !v.sent && igBusy(v);
-let companyPreparing = false;
+let companyPreparing = false, nasPreparing = false;
 function setCompanyPreparing(active) {
   companyPreparing = active;
+  updateBusy();
+}
+function setNasPreparing(active) {
+  nasPreparing = active;
   updateBusy();
 }
 
@@ -200,6 +206,19 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
   syncRd();
   renderQueue();
   void sync();
+  return v;
+}
+
+// NAS 資料夾來的影片：和手動加影片一樣進列表；同名 txt 的內容各自填進那支影片的授權欄
+export function addNasVideo({ file, license = '', licenseFile = '', ticket = '', dispose = null }) {
+  if (!(file instanceof File) || !file.size) throw new Error('NAS 影片是空的。');
+  const problem = fileProblem(file);
+  if (problem) throw new Error(problem);
+  const v = addVideo(file, { dispose, selectOnAdd: false });
+  if (ticket) v.nasTicket = ticket;
+  if (license) v.ed.setLicenseNote(license, licenseFile || '同名 txt');
+  syncRd();
+  renderQueue();
   return v;
 }
 
@@ -401,6 +420,7 @@ async function sendCover(v) {
   catch (e) { toast(`「${v.ed.titleText()}」封面沒有送出（${errText(e)}），會用臉書自動封面`); }
 }
 function renderQueue() {
+  S.videos.forEach(maybeArchiveNas);   // Instagram 結束不經 apply，這裡補檢查（有旗標，每支只搬一次）
   const list = $('vqList'); list.textContent = '';
   $('emptyHint').hidden = !!S.videos.length;
   S.videos.forEach((v, i) => {
@@ -515,8 +535,23 @@ function apply(v, r) {
   v.ed.renderUpload();
   renderQueue();
   updateBusy();
-  if (v.sent) maybeRd(v);
+  if (v.sent) { maybeRd(v); maybeArchiveNas(v); }
   return r;
+}
+// NAS 來的影片：確定上傳完成後，把影片與同名 txt 搬進該日資料夾的 to小編\已傳。失敗只提示，不影響發布，也不重試（避免重複搬）
+let nasApi = null;
+function maybeArchiveNas(v) {
+  if (!nasApi || !v.nasTicket || v.nasArchived || !nasApi.archiveEnabled()) return;
+  if (!uploadConfirmed(v, igJobs(v)) || isUploading(v) || igBusy(v)) return;
+  v.nasArchived = 'running';
+  const name = v.ed.titleText() || v.name;
+  nasApi.archive(v.nasTicket).then((r) => {
+    v.nasArchived = 'done';
+    toast(`已把「${name}」${r?.moved?.length > 1 ? '和文字檔' : ''}移到「${r?.to || 'to小編\\已傳'}」`, null, 6000);
+  }).catch((e) => {
+    v.nasArchived = 'failed';
+    toast(`「${name}」已上傳，但沒有移到「已傳」：${nasMessage(e)}`, null, 12000);
+  });
 }
 // 開工作階段（便宜，全部影片一起）；分段上傳一次一支
 function ensureStarted(v) {
@@ -651,7 +686,7 @@ $('stopBtn').addEventListener('click', async () => {
 
 function updateBusy() {
   const busy = anyUploading() || S.videos.some((v) => v.starting && !v.stopReq);
-  tb.busy(busy ? BUSY_MSG : companyPreparing ? '公司影片下載或準備中，離開會中斷這次工作。' : null);
+  tb.busy(busy ? BUSY_MSG : companyPreparing ? '公司影片下載或準備中，離開會中斷這次工作。' : nasPreparing ? 'NAS 影片讀取中，離開會中斷這次工作。' : null);
   $('stopBtn').hidden = !S.videos.some(canStopUpload);
 }
 
@@ -691,6 +726,7 @@ function updateFoot() {
 function sendErr(text) { const e = $('sendErr'); e.textContent = text || ''; e.hidden = !text; }
 $('sendBtn').addEventListener('click', async () => {
   sendErr('');
+  rdProblemsClear();
   const list = S.videos.filter((v) => v.checked && !v.sent);
   if (sending || !list.length || list.some((v) => v.dropping)) return;
   const forms = [];
@@ -719,6 +755,7 @@ $('sendBtn').addEventListener('click', async () => {
         body.uploadId = v.uploadId;
         await sendCover(v);
         v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId; v.rdDone = true;
+        if ($('rdOn').checked) toast(`「${name}」只發 Instagram，不寫 RD`, null, 8000);   // 本來就不寫，但不要讓人以為漏了
         v.ed.lock();
         okN++;
         startIg(v, ig, body.description);
@@ -858,14 +895,26 @@ async function poll() {
 // 草稿：slot 'draft'（今天欄右邊「純影已上傳／草稿內／2359」下的預留格）；
 // 被多文的粉專：原粉專發布成功就寫，slot 'cross'（「多文／多文內」下的「純影/」），時間＝按送出當下
 const OK_STATES = ['processing', 'scheduled', 'published', 'draft'];
+// RD 填入有任何問題都要讓人看到：toast 幾秒就消失，所以同時留在送出列（#rdErr），下次按送出才清掉
+const rdProblems = [];
+function rdProblemsClear() { rdProblems.length = 0; const e = $('rdErr'); e.textContent = ''; e.hidden = true; }
+function rdProblem(text) {
+  rdProblems.push(text);
+  const e = $('rdErr');
+  e.textContent = 'RD 有問題：' + rdProblems.join('；');
+  e.hidden = false;
+}
+const RD_NOT_SENT = ['failed', 'unknown', 'stopped', 'canceled'];
 async function maybeRd(v) {
   if (v.rdDone || !$('rdOn').checked) return;
   const sent = v.jobs.filter((j) => j.sent);
   if (!sent.length || sent.some((j) => ['uploading', 'uploaded', 'finishing'].includes(j.state))) return;
   v.rdDone = true;
+  const title = v.ed.titleText() || v.name;
   const slug = v.ed.slugText();
-  if (!slug) { toast(`「${v.ed.titleText()}」沒有 SLUG，RD 未寫入`); return; }
+  if (!slug) { rdProblem(`「${title}」沒有 SLUG，RD 未寫入`); toast(`「${title}」沒有 SLUG，RD 未寫入`, null, 12000); return; }
   const entries = [];
+  const skipped = [];
   const attempted = v.rdEntries ||= new Set();
   const addEntry = (entry) => {
     const key = `${entry.page}:${entry.date}:${entry.time}:${entry.slot || ''}`;
@@ -875,7 +924,10 @@ async function maybeRd(v) {
   };
   for (const j of sent) {
     const p = S.pages.find((x) => x.id === j.page);
-    if (!OK_STATES.includes(j.state) || !p || !p.rd) continue;
+    const label = pageName(j.page) || j.page;
+    if (RD_NOT_SENT.includes(j.state)) { skipped.push(`${label}沒有發出（${STATE_TEXT[j.state] || j.state}）`); continue; }
+    if (!OK_STATES.includes(j.state)) continue;
+    if (!p || !p.rd) { skipped.push(`${label}沒有對應的 RD 欄位`); continue; }
     const at = ((v.sentBody && v.sentBody.pages) || []).find((x) => x.page === j.page);
     const ms = at && at.at ? at.at * 1000 : v.sentAt;
     // 放待排 2359：時間＝按送出當下（找最接近的時段），不是 23:59
@@ -886,24 +938,33 @@ async function maybeRd(v) {
     if (j.state === 'draft' || at?.at != null) continue; // 等待原片公開的多文不先寫成已處理的 RD
     for (const c of (at && at.cross) || []) {
       const cp = S.pages.find((x) => x.id === c);
-      if (!cp || !cp.rd) continue;
+      if (!cp || !cp.rd) { skipped.push(`多文的${pageName(c) || c}沒有對應的 RD 欄位`); continue; }
       addEntry({ page: cp.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), text: rdText('video', slug), style: 'video', slot: 'cross', kind: 'video' });
     }
+  }
+  if (skipped.length) {
+    const why = `「${title}」${skipped.join('、')}，這部分 RD 不會寫入`;
+    rdProblem(why);
+    toast(why, null, 12000);
   }
   if (!entries.length) return;
   // 失敗時複製的文字：第一個失敗粉專那筆的（放待排 2359 可能是 Shorts/）
   const textOf = (bad) => (entries.find((e) => bad.some((x) => x.page === e.page)) || entries[0]).text;
   try {
     const d = await tb.api.call('/rundown', { method: 'POST', body: { entries } });
-    const bad = (d.results || []).filter((x) => !x.ok);
-    if (bad.length) rdFail(textOf(bad), bad.map((x) => (rdPageName(x.page) ? rdPageName(x.page) + '：' : '') + (x.error || '失敗')).join('；'));
+    const results = Array.isArray(d?.results) ? d.results : [];
+    const bad = results.filter((x) => !x.ok);
+    if (results.length < entries.length) {   // 伺服器沒有逐筆回報：不能當成功
+      rdFail(entries[0].text, `伺服器只回報 ${results.length}／${entries.length} 筆，請到 RD 確認`, title);
+    } else if (bad.length) rdFail(textOf(bad), bad.map((x) => (rdPageName(x.page) ? rdPageName(x.page) + '：' : '') + (x.error || '失敗')).join('；'), title);
     else toast(`RD 已寫入：${[...new Set(entries.map((e) => e.text))].join('、')}`);
-  } catch (e) { rdFail(entries[0].text, errText(e)); }
+  } catch (e) { rdFail(entries[0].text, errText(e), title); }
 }
 const RD_NAMES = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉' };
 const rdPageName = (k) => RD_NAMES[k] || '';
 // RD 失敗：顯示原因＋一鍵複製，讓使用者手動貼
-function rdFail(text, why) {
+function rdFail(text, why, title = '') {
+  rdProblem(`${title ? `「${title}」` : ''}RD 沒有寫入（${why}），請手動貼「${text}」`);
   toast(`RD 沒有寫入（${why}），請手動貼「${text}」`, {
     label: '複製',
     async onClick(e) { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = '已複製'; } catch { b.textContent = '複製失敗'; } }
@@ -1024,6 +1085,7 @@ async function loadLog() {
 $('logReload').addEventListener('click', loadLog);
 updateFoot();
 
+nasApi = initNas({ tb, addNasVideo, toast, onActive: setNasPreparing });
 initCompanyYt({
   tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
   cleanTitle: (t) => titleFromSource(t, S.settings),

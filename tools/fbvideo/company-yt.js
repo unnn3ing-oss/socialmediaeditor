@@ -2,7 +2,7 @@ import { isYouTubeUrl } from '../ytdl/ext/lib/urls.js';
 import * as fx from '../../ui/fx.js';
 import { durText } from './util.js';
 
-const TEMP_DIR = 'tbx-company-youtube';
+export const TEMP_DIR = 'tbx-company-youtube';
 const READ_SIZE = 512 * 1024;
 const LIST_LIMIT = 30;
 const MAX_VIDEO_SIZE = 10 * 1024 * 1024 * 1024;
@@ -18,7 +18,7 @@ function text(tag, content, className) {
   return node;
 }
 
-async function removeOrphans(dir) {
+export async function removeOrphans(dir) {
   for await (const id of dir.keys()) {
     if (!TEMP_ID.test(id)) continue;
     await navigator.locks.request(lockName(id), { ifAvailable: true }, async (lock) => {
@@ -29,7 +29,7 @@ async function removeOrphans(dir) {
 
 // A browser File from OPFS holds a disk-backed snapshot. Keep its entry and lock until
 // the editor removes the video. A later visit removes unlocked entries after an abrupt close.
-async function appendTemporaryVideo(dir, request, ticket, onProgress) {
+export async function appendTemporaryVideo(dir, request, ticket, onProgress) {
   const { name, size } = await request('company_file_info', { ticket });
   if (typeof name !== 'string' || !/\.(mp4|mov)$/i.test(name) || !Number.isSafeInteger(size) || size <= 0 || size > MAX_VIDEO_SIZE) {
     throw new Error('只支援 10 GB 以內的 MP4 或 MOV 影片。');
