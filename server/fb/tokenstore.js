@@ -18,6 +18,23 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = (u8) => btoa(String.fromCharCode(...u8));
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
+// 粉專權杖結果的短記憶體快取（pageTokens 每段影片上傳都會呼叫，省掉每段重讀 D1、解密）：依 D1 綁定＋組別分開，60 秒過期；
+//   權杖／組別有變動時 dropTokenMemo 立刻清掉（同一執行個體；其他執行個體最多慢 60 秒）。只存成功的結果，不存錯誤
+const TOKEN_MEMO_MS = 60000;
+const tokenMemo = new WeakMap();   // env.DB → Map<組別, { at, v }>
+const memoHost = (env) => (env && env.DB) || env;
+export function getTokenMemo(env, now = Date.now()) {
+  const e = tokenMemo.get(memoHost(env))?.get(env.__fbProfile || '');
+  return e && now - e.at < TOKEN_MEMO_MS ? e.v : undefined;
+}
+export function putTokenMemo(env, v, now = Date.now()) {
+  const host = memoHost(env);
+  let m = tokenMemo.get(host);
+  if (!m) tokenMemo.set(host, m = new Map());
+  m.set(env.__fbProfile || '', { at: now, v });
+}
+export function dropTokenMemo(env) { tokenMemo.delete(memoHost(env)); }
+
 const PROFILES_KEY = 'profiles';
 export const DEFAULT_PROFILE = 'p1';
 export const MAX_PROFILES = 5;
@@ -77,7 +94,7 @@ export async function readProfiles(env) {
     return { active, list };
   } catch { return fallback; }
 }
-async function writeProfiles(env, st) { await writeRow(env, PROFILES_KEY, JSON.stringify(st)); }
+async function writeProfiles(env, st) { dropTokenMemo(env); await writeRow(env, PROFILES_KEY, JSON.stringify(st)); }
 
 // 名稱：1～20 字、不能和其他組重複；不合格回錯誤訊息（字串），合格回 null
 export function profileNameError(name, list, selfId = null) {
@@ -152,9 +169,10 @@ export async function userToken(env) {
   return { token: null, source: null };
 }
 
-export async function saveToken(env, token) { await writeRow(env, kOf(KEY, await profileId(env)), await encryptToken(env, token)); }
+export async function saveToken(env, token) { dropTokenMemo(env); await writeRow(env, kOf(KEY, await profileId(env)), await encryptToken(env, token)); }
 // 改回 Secret（p1）／清空這一組：使用者權杖、粉專權杖、失效旗標一起刪
 export async function clearToken(env) {
+  dropTokenMemo(env);
   const pid = await profileId(env);
   await deleteRow(env, kOf(KEY, pid));
   await deleteRow(env, kOf(PAGES_KEY, pid));
@@ -178,6 +196,7 @@ export async function storedPageTokens(env) {
   } catch { return null; }
 }
 export async function savePageTokens(env, rec) {
+  dropTokenMemo(env);
   const pid = await profileId(env);
   await writeRow(env, kOf(PAGES_KEY, pid), await encryptToken(env, JSON.stringify({ ...rec, savedAt: Date.now() })));
   await deleteRow(env, kOf(BROKEN_KEY, pid));

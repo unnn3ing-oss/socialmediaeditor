@@ -4,7 +4,7 @@
 //   ＋ D1 fb_pages 的顯示設定
 //   權杖組別（tokenstore.js）：粉專清單只列「使用中」那組；pageTokens 另外補上其他組存好的粉專（方案 A：切換後已排程的留言、封面、改時間仍可用）
 import { graph, isTokenError, exchangeToken } from './graph.js';
-import { userToken, storedPageTokens, savePageTokens, notePageTokens, brokenAt, appCred, profileId, otherPageTokens, DEFAULT_PROFILE } from './tokenstore.js';
+import { getTokenMemo, putTokenMemo, dropTokenMemo, userToken, storedPageTokens, savePageTokens, notePageTokens, brokenAt, appCred, profileId, otherPageTokens, DEFAULT_PROFILE } from './tokenstore.js';
 
 const CACHE_KEY = 'fb:accounts';
 const CACHE_TTL = 3600;
@@ -80,6 +80,8 @@ export async function cachedPageNames(env) {
 // 發文／留言／改時間／刪除／影片用：使用中那組優先，沒有的粉專再從其他組補（方案 A）
 //   使用中那組讀不到（沒權杖、沒粉專、權杖壞）但其他組有存好的粉專時，就只用其他組；都沒有才丟原本的錯
 export async function pageTokens(env) {
+  const memo = getTokenMemo(env);
+  if (memo) return new Map(memo);   // 60 秒內同一執行個體的上傳分段共用，不重讀 D1
   let map = null, err = null;
   try { map = await activePageTokens(env); } catch (e) { if (!(e instanceof FbSetupError)) throw e; err = e; }
   const others = await otherPageTokens(env).catch(() => []);
@@ -90,7 +92,8 @@ export async function pageTokens(env) {
     for (const p of o.pages) if (!out.has(p.id)) out.set(p.id, p);
   }
   if (!out.size && err) throw err;
-  return out;
+  putTokenMemo(env, out);
+  return new Map(out);
 }
 
 // 用指定的使用者權杖換出各粉專 token：[{ id, name, token }]；權杖壞了丟 fb_token
@@ -122,6 +125,7 @@ export async function fetchPages(env, ut) {
 }
 
 export async function clearPageCache(env) {
+  dropTokenMemo(env);
   const keys = cacheKeys(await profileId(env));
   for (const k of keys) memDrop(env, k);
   if (!env.CACHE) return;
