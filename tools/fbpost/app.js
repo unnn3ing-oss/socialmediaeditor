@@ -195,7 +195,14 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
       try { await ensureCompose(); queue.resume(); } catch (e) { await queue.hold('載入新增發文失敗：' + errText(e)); }
     } else await queue.hold('尚未送出（重新開啟時選擇先不要）');
   });
-  const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { bgq.close(); placeLive(); if (steps) steps.reset(); live.refresh(); },
+  // 外掛側邊欄：新增發文標題列的空白放小 Claude。第一次開視窗才載入；視窗關著（跑道寬度 0）、分頁在背景時自己停住，不佔資源
+  let buddyStarted = false;
+  function startBuddy() {
+    if (buddyStarted || !document.documentElement.classList.contains('is-side') || !$('postBuddy')) return;
+    buddyStarted = true;
+    import('../../ui/buddy.js').then(({ createBuddy }) => { const b = createBuddy($('postBuddy')); b.attachTyping(document); }).catch(() => { buddyStarted = false; });
+  }
+  const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { startBuddy(); bgq.close(); placeLive(); if (steps) steps.reset(); live.refresh(); },
     onClose: () => { placeLive(); live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
   // 寬版：進入＝新增發文常駐中欄（載入時骨架）；離開（變窄、變側邊欄）＝收起來，內容保留
   wide.onChange((on) => { if (on) { dialog.useWideImageToolbar(); dialog.enterWide(); } else { dialog.leaveWide(); placeLive(); } });
