@@ -6,6 +6,13 @@ import { BG_MAX } from './compose.js';
 import { stepMode } from './steps.js';
 import { busy, idle, fail, ok } from '../../ui/fx.js';
 import { newJobId } from './queue.js';
+
+// 欄位層級錯誤：標 aria-invalid 並指向 #sendErr，讓螢幕閱讀器知道是哪一格有問題；使用者再輸入就解除
+function flagField(el) {
+  if (!el) return;
+  el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', 'sendErr');
+  el.addEventListener('input', () => { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); }, { once: true });
+}
 import { writePostlog } from './postlog.js';
 import { check, timeStr } from './time.js';
 
@@ -91,7 +98,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     if (c.error) { err.textContent = c.error; return; }
     const extra = comments.collect();
     if (extra.error) { err.textContent = extra.error; return; }
-    if (!/^https?:\/\/\S+$/i.test($('link').value.trim())) { err.textContent = '請貼上文章網址（第 1 則留言和排入 RD 都要用到）。'; return; }
+    if (!/^https?:\/\/\S+$/i.test($('link').value.trim())) { err.textContent = '請貼上文章網址（第 1 則留言和排入 RD 都要用到）。'; flagField($('link')); return; }
     if (!c.targets.length) return;
     if (composer.needsPhoto()) { err.textContent = '照片套圖需要照片，請貼上或選一張照片，或改用純文字'; return; }
     if (targets.threadsOn() && threadsLen(composer.text()) > TH_MAX) { err.textContent = `Threads 最多 ${TH_MAX} 字，請縮短內容或取消勾選 Threads`; return; }
@@ -101,7 +108,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       const images = await composer.images();   // 照片框可多張；其他 0 或 1 張
       const image = images[0] || null;
       const msg = composer.text();   // 純文字＝標題框；其他＝貼文內容（開頭空行已拿掉）
-      if (!msg.trim() && !image) { err.textContent = composer.mode() === 'text' ? '請在預覽上輸入貼文內容。' : '請輸入貼文內容，或貼上網址帶入照片。'; failed = true; return; }
+      if (!msg.trim() && !image) { err.textContent = composer.mode() === 'text' ? '請在預覽上輸入貼文內容。' : '請輸入貼文內容，或貼上網址帶入照片。'; if (composer.mode() !== 'text') flagField($('msg')); failed = true; return; }
       const bg = image ? '' : composer.bg();
       if (bg && [...msg].length > BG_MAX) { err.textContent = `有文字背景的貼文最多 ${BG_MAX} 字（目前 ${[...msg].length} 字），請縮短內容或把背景改成「無」。`; failed = true; return; }
       // 純文字（沒附圖）用各粉專的「文字」UTM；沒設定的提醒一下（留言連結不會加 UTM）

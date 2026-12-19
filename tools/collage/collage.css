@@ -18,7 +18,7 @@
 /* 預覽大小：寬度不超過容器、高度不超過視窗，保持畫布比例（長圖會縮小） */
 #cgCanvas {
   display: block; width: auto; height: auto; background: none;                 /* 蓋掉 style.css 給正方形預覽圖的設定 */
-  max-width: 100%; max-height: max(260px, calc(100vh - 300px));
+  max-width: 100%; max-height: max(260px, calc(100vh - 300px)); max-height: max(260px, calc(100dvh - 300px));
   border-radius: var(--radius-control); box-shadow: none; outline: 1px solid var(--border);
   touch-action: none; cursor: default;
 }

@@ -29,11 +29,11 @@ body {
   color: var(--text);
   background: var(--bg);
   padding: 24px 24px 48px;
-  min-height: 100vh;
+  min-height: 100vh; min-height: 100dvh;
 }
 .wrap { max-width: 1180px; margin: 0 auto; }
 .layout { display: grid; grid-template-columns: 380px 1fr; gap: 28px; align-items: start; }
-.preview-col { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; scrollbar-width: none; }
+.preview-col { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow-y: auto; scrollbar-width: none; }
 .preview-col::-webkit-scrollbar { display: none; }
 .card {
   background: var(--card-bg); border-radius: var(--radius-card); padding: 20px;
@@ -134,7 +134,7 @@ canvas { width: 100%; max-width: 520px; background: #ddd repeating-conic-gradien
 /* 確認視窗（全部清除前） */
 .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, .5); align-items: center; justify-content: center; padding: 20px; z-index: 100; }
 .modal-overlay.open { display: flex; }
-.modal { background: #fff; border-radius: var(--radius-dialog); max-width: 560px; width: 100%; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
+.modal { background: #fff; border-radius: var(--radius-dialog); max-width: 560px; width: 100%; max-height: 85vh; max-height: 85dvh; display: flex; flex-direction: column; overflow: hidden; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); }
 .modal-head h2 { font-size: 18px; margin: 0; }
 .modal-body { padding: 16px 20px 20px; overflow-y: auto; font-size: 15px; line-height: 1.6; }

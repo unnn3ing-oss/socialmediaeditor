@@ -2966,11 +2966,13 @@ function syncS8Panel() {
   }
 }
 s8Name.addEventListener('input', () => {
+  s8Name.removeAttribute('aria-invalid');
   s8Count(s8Name, document.getElementById('s8pNameCount'), S8_NAME_MAX);
   s8Panel.querySelectorAll('.s8p-seg button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
 });
 s8Panel.querySelectorAll('.s8p-seg button').forEach((b) => b.addEventListener('click', () => {
   s8Name.value = s8DateName(b.dataset.slot);
+  s8Name.removeAttribute('aria-invalid');
   s8Count(s8Name, document.getElementById('s8pNameCount'), S8_NAME_MAX);
   s8Panel.querySelectorAll('.s8p-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
 }));
@@ -3028,6 +3030,7 @@ async function s8Run(method, button) {
   if (!draftName) {
     if (window.matchMedia('(max-width: 900px)').matches) s8Name.scrollIntoView({ block: 'center' });
     s8Name.focus();
+    s8Name.setAttribute('aria-invalid', 'true');
     statusEl.show('請先填群發訊息名稱，可按「早」或「晚」帶入今天日期。', 'error');
     return;
   }
