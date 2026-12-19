@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預覽｜影片發布：從 NAS 資料夾載入影片與授權文字（模擬資料）</title>
+<style>
+/* 預覽用：Token 抄自 ui/tokens.css（正式實作改引用該檔）。檔名、授權文字、時間、大小全部為模擬資料，沒有連任何 NAS 或下載助手。 */
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --stage: #f5f7fa; --fill: #eef2f6; --line: #dce2ea; --line-strong: #7d8da3;
+  --text: #182230; --muted: #526175; --accent: #155eef; --accent-strong: #004eeb; --accent-soft: #eaf1ff;
+  --placeholder: #637083; --shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  --shadow-menu: 0 8px 24px rgba(16, 24, 40, .14), 0 2px 6px rgba(16, 24, 40, .06);
+  --radius-control: 12px; --radius-card: 18px; --radius-menu: 14px; --radius-dialog: 20px;
+  --ok-bg: #ecfdf3; --ok-line: #abefc6; --ok-text: #067647;
+  --warn-bg: #fffaeb; --warn-line: #fedf89; --warn-text: #93370d;
+  --bad-bg: #fef3f2; --bad-line: #fecdca; --bad-text: #b42318;
+  --space-micro: 4px; --space-tight: 8px; --space-snug: 12px; --space-default: 16px; --space-comfortable: 24px; --space-section: 32px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 15px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px;
+  --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(--text); background: var(--stage); }
+[hidden] { display: none !important; }
+.num { font-variant-numeric: tabular-nums; }
+.grow { flex: 1 1 auto; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; min-width: 44px; padding-inline: var(--space-default);
+  font: 500 15px/1 var(--font); border-radius: var(--radius-control); border: 1px solid var(--line-strong); cursor: pointer; background: var(--surface); color: var(--text); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover:not([disabled]) { background: var(--accent-strong); }
+.btn-secondary:hover:not([disabled]) { border-color: var(--accent); color: var(--accent); }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.btn-sm { height: 36px; padding-inline: 14px; font-size: 14px; }
+.btn-lead { padding-inline-start: 10px; }
+.btn:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-base); font-weight: 600; min-width: 0; }
+.field input, .field select, .field textarea { font: 400 15px/1.5 var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control); padding: 10px 12px; min-height: 44px; min-width: 0; max-width: 100%; }
+.field textarea { resize: vertical; }
+.field input::placeholder { color: var(--placeholder); }
+.hint { color: var(--muted); font-size: var(--fs-sm); margin: 0; }
+.seg { display: inline-flex; background: var(--fill); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: transparent; font: 500 14px/1 var(--font); height: 36px; padding-inline: 14px; border-radius: 999px; cursor: pointer; color: var(--muted); }
+.seg button.is-on { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); font-weight: 700; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding-inline: 12px; border-radius: 999px; font-size: var(--fs-sm); font-weight: 500; border: 1px solid var(--ok-line); background: var(--ok-bg); color: var(--ok-text); }
+.chip { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-xs); border: 1px solid var(--line); background: var(--fill); color: var(--muted); }
+.chip.ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-text); }
+.chip.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
+.chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 預覽控制列（正式版沒有） */
+.pv { position: sticky; top: 0; z-index: 30; background: #101828; color: #fff; padding: var(--space-tight) var(--space-default); display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-default); align-items: center; font-size: var(--fs-sm); }
+.pv b { font-weight: 700; }
+.pv select, .pv button { font: inherit; height: 32px; border-radius: 8px; border: 1px solid #667085; background: #1d2939; color: #fff; padding: 0 10px; cursor: pointer; }
+.pv label { display: inline-flex; gap: 6px; align-items: center; }
+.pv .tag { background: #f79009; color: #101828; border-radius: 999px; padding: 1px 10px; font-weight: 700; }
+
+/* 以下仿影片發布頁（tools/fbvideo/fbvideo.css 的 .fv／.side／.vq-*） */
+.fv { max-width: 1280px; margin: 0 auto; padding: var(--space-default); }
+.fv-head { display: flex; align-items: center; gap: var(--space-snug); margin-bottom: var(--space-default); flex-wrap: wrap; }
+.fv-head h1 { margin: 0; font-size: var(--fs-2xl); }
+.fv-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-default); align-items: start; }
+.side { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 10px; }
+.side-head { display: flex; align-items: center; gap: var(--space-tight); padding: 2px 4px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.drop-hint { margin: 8px 0; padding: 10px; border: 2px dashed var(--line-strong); border-radius: var(--radius-control); text-align: center; color: var(--muted); font-size: var(--fs-sm); }
+.nas-folder { margin: 0 0 var(--space-tight); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--fill); }
+.nas-folder > summary { cursor: pointer; padding: 10px 12px; font-weight: 600; font-size: var(--fs-base); list-style: none; display: flex; align-items: center; gap: 8px; }
+.nas-folder > summary::before { content: '▸'; color: var(--muted); }
+.nas-folder[open] > summary::before { content: '▾'; }
+.nas-body { padding: 0 12px 12px; display: flex; flex-direction: column; gap: var(--space-tight); }
+.nas-row { display: flex; gap: var(--space-tight); align-items: flex-end; }
+.nas-row .field { flex: 1 1 auto; }
+.vq-list { list-style: none; margin: 0; padding: 0; }
+.vq-item { display: flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: var(--radius-control); padding: 4px; margin-bottom: 4px; }
+.vq-item.is-cur { background: var(--accent-soft); border-color: var(--accent); }
+.vq-pick { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 4px; text-align: left; cursor: pointer; font: inherit; color: inherit; border-radius: 10px; }
+.thumb { flex: none; width: 112px; height: 63px; border-radius: 8px; background: linear-gradient(135deg, #2a3038, #3a414b); position: relative; overflow: hidden; }
+.thumb .dur { position: absolute; right: 4px; bottom: 4px; background: rgba(0,0,0,.72); color: #fff; font-size: 11px; padding: 0 4px; border-radius: 4px; }
+.vq-text { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+.vq-name { font-weight: 500; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.vq-meta { color: var(--muted); font-size: var(--fs-xs); display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.empty-side { padding: 16px 8px; text-align: center; color: var(--muted); font-size: var(--fs-sm); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-default); box-shadow: var(--shadow); }
+.ed { display: flex; flex-direction: column; gap: var(--space-snug); }
+.ed h2 { margin: 0; font-size: var(--fs-lg); }
+.lic-from { display: flex; gap: var(--space-tight); align-items: center; flex-wrap: wrap; min-height: 24px; }
+.msg-preview { margin: 0; white-space: pre-wrap; font: 400 var(--fs-base)/1.7 var(--font); background: var(--fill); border: 1px solid var(--line); border-radius: var(--radius-control); padding: var(--space-snug); }
+.msg-preview mark { background: var(--accent-soft); color: var(--accent-strong); border-radius: 4px; padding: 0 2px; }
+.mock-note { font-size: var(--fs-xs); color: var(--muted); margin: 0; }
+
+/* 對話框（沿用 fbvideo 的 .dlg 樣式慣例：圓角 20、細線） */
+dialog.dlg { border: 1px solid var(--line); border-radius: var(--radius-dialog); padding: 0; width: min(680px, calc(100vw - 24px)); max-height: calc(100vh - 32px); color: var(--text); background: var(--surface); box-shadow: var(--shadow-menu); }
+dialog.dlg::backdrop { background: rgba(16, 24, 40, .45); }
+.dlg-in { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.dlg-head { padding: var(--space-default) var(--space-comfortable) var(--space-tight); }
+.dlg-head h2 { margin: 0; font-size: var(--fs-xl); }
+.dlg-ctl { display: flex; flex-wrap: wrap; gap: var(--space-snug); align-items: flex-end; padding: 0 var(--space-comfortable) var(--space-snug); }
+.dlg-ctl .field { flex: 0 1 170px; }
+.dlg-path { margin: 0 var(--space-comfortable) var(--space-snug); padding: 8px 12px; background: var(--fill); border: 1px solid var(--line); border-radius: var(--radius-control); font: 400 var(--fs-sm)/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; word-break: break-all; }
+.dlg-path b { color: var(--accent-strong); font-weight: 600; }
+.dlg-body { padding: 0 var(--space-comfortable); overflow: auto; min-height: 120px; flex: 1 1 auto; }
+.fl { list-style: none; margin: 0; padding: 0; }
+.fl-all { display: flex; align-items: center; gap: var(--space-tight); padding: 6px 4px; font-size: var(--fs-base); font-weight: 600; border-bottom: 1px solid var(--line); }
+.fl li.row { display: flex; align-items: center; gap: var(--space-snug); padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.fl li.row.added { opacity: .6; }
+.fl input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.state { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: var(--space-default); border-radius: var(--radius-control); border: 1px solid var(--line); background: var(--fill); }
+.state.bad { background: var(--bad-bg); border-color: var(--bad-line); color: var(--bad-text); }
+.state.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
+.state b { font-size: var(--fs-md); }
+.state p { margin: 0; font-size: var(--fs-base); }
+.spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: sp .8s linear infinite; display: inline-block; vertical-align: -3px; margin-right: 6px; }
+@keyframes sp { to { transform: rotate(360deg); } }
+.dlg-foot { display: flex; gap: var(--space-tight); align-items: center; padding: var(--space-snug) var(--space-comfortable) var(--space-default); border-top: 1px solid var(--line); margin-top: var(--space-snug); flex-wrap: wrap; }
+
+@media (max-width: 820px) {
+  .fv-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .field input, .field select, .field textarea { font-size: 16px; }
+  .nas-row { flex-direction: column; align-items: stretch; }
+  .dlg-ctl .field { flex: 1 1 100%; }
+  .fl li.row { align-items: flex-start; }
+  .thumb { width: 84px; height: 47px; }
+  .dlg { width: calc(100vw - 16px); }
+  .dlg-head, .dlg-ctl, .dlg-body, .dlg-foot { padding-inline: var(--space-default); }
+  .dlg-path { margin-inline: var(--space-default); }
+}
+</style>
+</head>
+<body>
+
+<div class="pv" role="region" aria-label="預覽控制（正式版沒有）">
+  <b>預覽控制</b><span class="tag">模擬資料</span>
+  <label>情境
+    <select id="scn">
+      <option value="ok">正常：3 支影片（2 支有 txt）</option>
+      <option value="loading">讀取中</option>
+      <option value="nofolder">找不到資料夾</option>
+      <option value="empty">資料夾裡沒有影片</option>
+      <option value="old">下載助手未安裝或版本過舊</option>
+      <option value="noaccess">助手連不到 NAS（沒權限）</option>
+    </select>
+  </label>
+  <span>按左側「從 NAS 載入」開對話框；「NAS 路徑設定」可改根目錄。</span>
+</div>
+
+<main class="fv">
+  <header class="fv-head">
+    <h1>影片發布</h1>
+    <span class="pill">已連線</span>
+    <span class="grow"></span>
+    <div class="seg" role="tablist" aria-label="分頁">
+      <button type="button" role="tab" aria-selected="false">YouTube 影片</button>
+      <button type="button" role="tab" class="is-on" aria-selected="true">發佈列表</button>
+      <button type="button" role="tab" aria-selected="false">送出紀錄</button>
+    </div>
+  </header>
+
+  <div class="fv-grid">
+    <aside class="side" aria-label="影片列表">
+      <div class="side-head">
+        <b id="sum">影片 0 支</b>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-secondary btn-sm">清除列表</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-lead">＋ 加影片</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-lead" id="openNas">📁 從 NAS 載入</button>
+      </div>
+      <p class="drop-hint">拖曳影片到這裡（mp4／mov，可多支）</p>
+
+      <details class="nas-folder" id="nasSet">
+        <summary>NAS 路徑設定</summary>
+        <div class="nas-body">
+          <p class="hint">根目錄之後自動接 <b>{M}月\{MM}{DD}午間／晚間\網新自製純影\TO社群</b>。路徑由下載助手讀取，所以這台電腦要能連到 NAS。</p>
+          <div class="nas-row">
+            <label class="field"><span>NAS 根目錄</span><input type="text" id="rootIn" spellcheck="false" autocomplete="off"></label>
+            <button type="button" class="btn btn-primary btn-sm" id="rootApply">套用路徑</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="rootReset">恢復預設</button>
+          </div>
+          <p class="hint" id="rootNote" role="status"></p>
+        </div>
+      </details>
+
+      <ul class="vq-list" id="vq"></ul>
+      <p class="empty-side" id="vqEmpty">還沒有影片。</p>
+    </aside>
+
+    <section aria-label="影片內容">
+      <div class="card ed" id="ed" hidden>
+        <h2 id="edName"></h2>
+        <label class="field"><span>影片標題（臉書標題欄位）</span><input type="text" id="edTitle" value="（模擬）颱風外圍環流影響　東北部防大雨"></label>
+        <label class="field"><span>影片內文</span><textarea id="edMsg" rows="3">（模擬）東北季風加上颱風外圍環流，北部、東北部明天雨勢明顯。</textarea></label>
+        <label class="field"><span>授權</span><input type="text" id="edLic" placeholder="照原樣放在 hashtag 下一行，空白＝不放"></label>
+        <div class="lic-from" id="licFrom" role="status"></div>
+        <div>
+          <span class="hint">送出時的內文（預覽）</span>
+          <pre class="msg-preview" id="msgPrev"></pre>
+        </div>
+      </div>
+      <p class="hint" id="edEmpty">還沒有影片。加影片並勾選粉專後會在背景開始上傳，上傳時可以繼續填文案。</p>
+      <p class="mock-note">其餘欄位（粉專、類型、封面、留言、RD）沿用現有影片發布頁，本預覽省略。</p>
+    </section>
+  </div>
+</main>
+
+<dialog class="dlg" id="dlg" aria-labelledby="dlgT">
+  <div class="dlg-in">
+    <div class="dlg-head"><h2 id="dlgT">從 NAS 載入影片</h2></div>
+    <div class="dlg-ctl">
+      <label class="field"><span>日期</span><input type="text" id="dDate" inputmode="numeric" maxlength="10" spellcheck="false" autocomplete="off" aria-describedby="dDateHint"></label>
+      <div class="field"><span id="perLbl">時段</span>
+        <div class="seg" role="group" aria-labelledby="perLbl" id="per">
+          <button type="button" data-p="午間" class="is-on" aria-pressed="true">午間</button>
+          <button type="button" data-p="晚間" aria-pressed="false">晚間</button>
+        </div>
+      </div>
+      <button type="button" class="btn btn-secondary" id="reload">重新讀取</button>
+    </div>
+    <p class="dlg-path" id="dPath" aria-label="目前讀取的資料夾"></p>
+    <div class="dlg-body" id="dBody" aria-live="polite"></div>
+    <div class="dlg-foot">
+      <span class="hint" id="dSum"></span>
+      <span class="grow"></span>
+      <button type="button" class="btn btn-secondary" id="dCancel">取消</button>
+      <button type="button" class="btn btn-primary" id="dAdd" disabled>加入列表</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  // ===== 模擬資料（全部虛構） =====
+  const DEFAULT_ROOT = '\\\\newmedianas1\\即時新聞組';
+  const FILES = [
+    { name: '1219午間_颱風外圍環流.mp4', size: '186 MB', dur: '02:14', mtime: '12:41', lic: '畫面提供：民眾 王小明（模擬）' },
+    { name: '1219午間_市場物價調查.mp4', size: '92 MB', dur: '01:48', mtime: '12:55', lic: '畫面提供：TVBS 新聞台自製（模擬）' },
+    { name: '1219午間_交通管制路段.mov', size: '240 MB', dur: '00:56', mtime: '13:08', lic: null }
+  ];
+  const state = { root: DEFAULT_ROOT, per: '午間', added: new Map(), cur: null, picked: new Set() };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ===== 路徑組合：{M}月\{MM}{DD}午間／晚間\網新自製純影\TO社群 =====
+  function parseDate(v) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());
+    if (!m) return null;
+    const d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? { M: +m[2], MM: m[2], DD: m[3] } : null;
+  }
+  function buildPath() {
+    const d = parseDate($('dDate').value);
+    if (!d) return null;
+    const root = state.root.replace(/[\\\/]+$/, '');
+    return { root, month: d.M + '月', day: d.MM + d.DD + state.per, tail: '網新自製純影\\TO社群' };
+  }
+  function renderPath() {
+    const p = buildPath();
+    $('dPath').innerHTML = p
+      ? esc(p.root) + '\\<b>' + esc(p.month) + '</b>\\<b>' + esc(p.day) + '</b>\\' + esc(p.tail)
+      : '<span style="color:var(--bad-text)">日期格式請填 YYYY-MM-DD</span>';
+    return p;
+  }
+
+  // ===== 對話框內容 =====
+  function stateBox(cls, title, msg, extra) {
+    return '<div class="state ' + cls + '"><b>' + title + '</b><p>' + msg + '</p>' + (extra || '') + '</div>';
+  }
+  function renderList() {
+    const scn = $('scn').value, body = $('dBody'), p = renderPath();
+    $('dAdd').disabled = true; $('dSum').textContent = '';
+    if (!p) { body.innerHTML = stateBox('warn', '日期不正確', '請填 YYYY-MM-DD，例如 2026-12-19。'); return; }
+    if (scn === 'loading') { body.innerHTML = '<div class="state"><p><span class="spin" aria-hidden="true"></span>正在透過下載助手讀取資料夾…</p></div>'; return; }
+    if (scn === 'old') { body.innerHTML = stateBox('warn', '需要更新下載助手', '請到「YT 批量下載」確認小編工具箱外掛已安裝，並更新下載助手到支援讀取資料夾的版本。'); return; }
+    if (scn === 'noaccess') { body.innerHTML = stateBox('bad', '助手連不到這個資料夾', '助手在這台電腦上沒有權限讀取 NAS。請先在檔案總管開啟同一路徑確認可以進入，再按「重新讀取」。'); return; }
+    if (scn === 'nofolder') { body.innerHTML = stateBox('warn', '找不到這一天的資料夾', '資料夾還沒建立，或根目錄不對。可以改日期、換午間／晚間，或到「NAS 路徑設定」檢查根目錄。'); return; }
+    if (scn === 'empty') { body.innerHTML = stateBox('warn', '資料夾裡沒有 mp4／mov', '資料夾存在但還沒有影片。檔案放進去後按「重新讀取」。'); return; }
+    const dayTag = p.day.replace(/午間|晚間/, '');
+    const rows = FILES.map((f, i) => {
+      const nm = f.name.replace(/^\d{4}(午間|晚間)/, dayTag + state.per);
+      const key = nm, done = state.added.has(key);
+      const chk = state.picked.has(key) || (!done && !state.touched);
+      return '<li class="row' + (done ? ' added' : '') + '"><input type="checkbox" data-k="' + esc(key) + '" data-i="' + i + '" aria-label="選取 ' + esc(nm) + '"' + (done ? ' disabled' : chk ? ' checked' : '') + '>' +
+        '<span class="thumb" aria-hidden="true"><span class="dur num">' + f.dur + '</span></span>' +
+        '<span class="vq-text"><span class="vq-name">' + esc(nm) + '</span>' +
+        '<span class="vq-meta num">' + f.size + '　修改 ' + f.mtime + (done ? '　<span class="chip">已加入列表</span>' : '') + '</span>' +
+        '<span class="vq-meta">' + (f.lic
+          ? '<span class="chip ok" title="' + esc(f.lic) + '">✓ 授權：<span>' + esc(f.lic) + '</span></span>'
+          : '<span class="chip warn">沒有同名 .txt，授權欄留空</span>') + '</span></span></li>';
+    }).join('');
+    body.innerHTML = '<ul class="fl"><li class="fl-all"><input type="checkbox" id="all" aria-label="全選"><label for="all">全選</label><span class="hint">共 ' + FILES.length + ' 支</span></li>' + rows + '</ul>';
+    syncSel();
+  }
+  function selected() { return [...$('dBody').querySelectorAll('li.row input:checked:not(:disabled)')]; }
+  function syncSel() {
+    const boxes = [...$('dBody').querySelectorAll('li.row input:not(:disabled)')];
+    const n = selected().length;
+    $('dAdd').disabled = !n; $('dAdd').textContent = n ? '加入 ' + n + ' 支' : '加入列表';
+    const withLic = selected().filter((c) => FILES[+c.dataset.i].lic).length;
+    $('dSum').textContent = n ? '其中 ' + withLic + ' 支會帶入授權文字' : '';
+    const all = $('all'); if (all) { all.checked = boxes.length > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
+  }
+
+  // ===== 左側列表與右側編輯 =====
+  function renderQueue() {
+    const items = [...state.added.values()];
+    $('sum').textContent = '影片 ' + items.length + ' 支';
+    $('vqEmpty').hidden = items.length > 0;
+    $('vq').innerHTML = items.map((v) => '<li class="vq-item' + (v.name === state.cur ? ' is-cur' : '') + '"><button type="button" class="vq-pick" data-k="' + esc(v.name) + '">' +
+      '<span class="thumb" aria-hidden="true"><span class="dur num">' + v.dur + '</span></span><span class="vq-text"><span class="vq-name">' + esc(v.name) + '</span>' +
+      '<span class="vq-meta">' + (v.fromNas ? '<span class="chip">NAS</span>' : '') + (v.lic ? '<span class="chip ok">已帶授權</span>' : '<span class="chip">無授權</span>') + '</span></span></button></li>').join('');
+    const v = state.added.get(state.cur);
+    $('ed').hidden = !v; $('edEmpty').hidden = !!v;
+    if (!v) return;
+    $('edName').textContent = v.name;
+    $('edLic').value = v.licValue;
+    renderLicFrom(v); renderPreview(v);
+  }
+  function renderLicFrom(v) {
+    const edited = v.licValue !== (v.lic || '');
+    $('licFrom').innerHTML = v.lic
+      ? '<span class="chip ok">來自 NAS：' + esc(v.name.replace(/\.[^.]+$/, '')) + '.txt</span>' + (edited ? '<span class="chip warn">已手動修改</span><button type="button" class="btn btn-secondary btn-sm" id="licRestore">還原成 txt 內容</button>' : '')
+      : '<span class="chip">NAS 資料夾沒有同名 .txt，可自行填寫</span>';
+  }
+  function renderPreview(v) {
+    const lic = v.licValue.trim();
+    $('msgPrev').innerHTML = '【' + esc($('edTitle').value) + '】\n' + esc($('edMsg').value) + '\n\n#颱風 #東北部\n' + (lic ? '<mark>' + esc(lic) + '</mark>' : '<span style="color:var(--muted)">（授權空白，不放）</span>');
+  }
+
+  // ===== 事件 =====
+  $('openNas').addEventListener('click', () => { state.touched = false; state.picked.clear(); renderList(); $('dlg').showModal(); });
+  $('dCancel').addEventListener('click', () => $('dlg').close());
+  $('reload').addEventListener('click', () => { const s = $('scn').value; $('scn').value = 'loading'; renderList(); setTimeout(() => { $('scn').value = s; renderList(); }, 700); });
+  $('scn').addEventListener('change', renderList);
+  $('dDate').addEventListener('input', renderList);
+  $('per').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.per = b.dataset.p;
+    [...$('per').children].forEach((x) => { const on = x === b; x.classList.toggle('is-on', on); x.setAttribute('aria-pressed', on); });
+    renderList();
+  });
+  $('dBody').addEventListener('change', (e) => {
+    if (e.target.id === 'all') { state.touched = true; $('dBody').querySelectorAll('li.row input:not(:disabled)').forEach((c) => { c.checked = e.target.checked; }); }
+    else if (e.target.matches('li.row input')) { state.touched = true; }
+    state.picked = new Set([...$('dBody').querySelectorAll('li.row input:checked')].map((c) => c.dataset.k));
+    syncSel();
+  });
+  $('dAdd').addEventListener('click', () => {
+    selected().forEach((c) => {
+      const f = FILES[+c.dataset.i], k = c.dataset.k;
+      state.added.set(k, { name: k, dur: f.dur, lic: f.lic, licValue: f.lic || '', fromNas: true });
+      if (!state.cur) state.cur = k;
+    });
+    $('dlg').close(); renderQueue();
+  });
+  $('vq').addEventListener('click', (e) => { const b = e.target.closest('.vq-pick'); if (b) { state.cur = b.dataset.k; renderQueue(); } });
+  $('edLic').addEventListener('input', () => { const v = state.added.get(state.cur); v.licValue = $('edLic').value; renderLicFrom(v); renderPreview(v); });
+  ['edTitle', 'edMsg'].forEach((id) => $(id).addEventListener('input', () => renderPreview(state.added.get(state.cur))));
+  $('licFrom').addEventListener('click', (e) => { if (e.target.id === 'licRestore') { const v = state.added.get(state.cur); v.licValue = v.lic; $('edLic').value = v.lic; renderLicFrom(v); renderPreview(v); } });
+
+  function applyRoot() {
+    const v = $('rootIn').value.trim();
+    if (!/^\\\\[^\\]+\\.+/.test(v) && !/^[A-Za-z]:\\/.test(v)) { $('rootNote').textContent = '請填 \\\\伺服器\\資料夾 或 X:\\ 開頭的路徑。'; $('rootNote').style.color = 'var(--bad-text)'; return; }
+    state.root = v; $('rootNote').style.color = ''; $('rootNote').textContent = '已套用：' + v;
+    if ($('dlg').open) renderList();
+  }
+  $('rootApply').addEventListener('click', applyRoot);
+  $('rootReset').addEventListener('click', () => { $('rootIn').value = DEFAULT_ROOT; state.root = DEFAULT_ROOT; $('rootNote').style.color = ''; $('rootNote').textContent = '已恢復預設。'; });
+
+  $('rootIn').value = DEFAULT_ROOT;
+  $('dDate').value = '2026-12-19';
+  renderQueue();
+})();
+</script>
+</body>
+</html>
