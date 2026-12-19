@@ -5,6 +5,7 @@ import { renderSkeleton, renderShowcase } from './showcase.js';
 import { createToolbar } from './toolbar.js';
 import { createPanes } from './panes.js';
 import { initStatus } from './status.js';
+import { createBuddy } from './buddy.js';
 import { initCompany } from './company.js';
 import { initApiEnv } from './apienv.js';
 import { API_BASE } from './config.js';
@@ -229,6 +230,7 @@ async function start() {
 }
 
 // ---- 狀態列與安裝教學 ----
+createBuddy($('buddy-lane'));
 const status = initStatus({ root: $('status'), shell: window.tbxShell, openInstall });
 // 手機狀態收在「工具」面板裡：有需要注意的狀態時在「工具」鈕上加提示點
 window.tbxShell.onStatus(() => toolbar.setAlert(statuses.get('company')?.state === 'warn'));

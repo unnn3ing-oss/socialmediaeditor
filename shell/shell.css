@@ -31,6 +31,35 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #status .pill[data-status=apienv] { background: #fef0c7; color: #93370d; font-weight: 700; padding: 0 12px; min-height: 36px; border-radius: 99px; }
 #status button.pill[data-status=apienv]:hover { background: #fedf89; }
 
+/* ---- 頂欄小 Claude（shell/buddy.js）：夾在導覽與狀態之間的空白，跑道本身不擋點擊 ---- */
+#buddy-lane { position: relative; flex: 1 1 0; min-width: 0; height: 64px; pointer-events: none; overflow: hidden; --buddy: #d97757; }
+.buddy { position: absolute; left: 0; bottom: 8px; width: 32px; height: 24px; pointer-events: auto; cursor: pointer; border: 0; padding: 0; background: none; will-change: transform; }
+.buddy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.buddy svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
+.buddy .b-fill, .buddy .legA, .buddy .legB { fill: var(--buddy); }
+.buddy .eye { fill: var(--text); }
+.buddy .flip { transform-origin: 50% 50%; }
+.buddy[data-dir="-1"] .flip { transform: scaleX(-1); }
+.buddy .legA, .buddy .legB { display: none; }
+.buddy[data-state=walk] .legA { display: inline; animation: buddy-a .32s steps(1) infinite; }
+.buddy[data-state=walk] .legB { display: inline; animation: buddy-b .32s steps(1) infinite; }
+.buddy:not([data-state=walk]) .legA { display: inline; }
+@keyframes buddy-a { 0%, 100% { opacity: 1 } 50% { opacity: 0 } }
+@keyframes buddy-b { 0%, 100% { opacity: 0 } 50% { opacity: 1 } }
+.buddy[data-state=walk] .body { animation: buddy-bob .32s steps(1) infinite; }
+@keyframes buddy-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-1px) } }
+.buddy[data-state=hop] .flip { animation: buddy-hop .5s ease-out; }
+.buddy[data-state=hop][data-dir="-1"] .flip { animation-name: buddy-hop-l; }
+@keyframes buddy-hop { 0% { transform: translateY(0) } 40% { transform: translateY(-16px) } 100% { transform: translateY(0) } }
+@keyframes buddy-hop-l { 0% { transform: scaleX(-1) translateY(0) } 40% { transform: scaleX(-1) translateY(-16px) } 100% { transform: scaleX(-1) translateY(0) } }
+.buddy[data-state=sleep] .eye { transform: translateY(1px) scaleY(.35); transform-box: fill-box; transform-origin: center; }
+#buddy-lane .bubble { position: absolute; bottom: 36px; left: 0; padding: 2px 8px; font: 500 12px/1.5 var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; box-shadow: var(--shadow); }
+#buddy-lane .bubble.on { opacity: 1; }
+#buddy-lane .zzz { position: absolute; bottom: 30px; font: 700 12px var(--font); color: var(--muted); pointer-events: none; opacity: 0; }
+#buddy-lane .zzz.on { animation: buddy-zzz 1.8s ease-out infinite; }
+@keyframes buddy-zzz { 0% { opacity: 0; transform: translate(0, 0) } 30% { opacity: 1 } 100% { opacity: 0; transform: translate(6px, -10px) } }
+@media (prefers-reduced-motion: reduce) { .buddy, .buddy *, #buddy-lane .zzz { animation: none !important; } }
+
 .ico { width: 20px; height: 20px; flex: none; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
 
 /* ---- 導覽 ---- */
@@ -135,6 +164,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
   #brand { font-size: 17px; gap: 8px; }
   #brand .logo { width: 28px; height: 28px; font-size: 15px; }
   #toolbar { position: static; margin-left: auto; }
+  #buddy-lane { display: none; }
   .nav-tools { display: inline-flex; position: relative; border: 1px solid var(--line-strong); padding: 0 14px; }
   .nav-tools.alert::before { content: ''; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #f79009; }
   #company-btn { min-height: 44px; height: 44px; }
