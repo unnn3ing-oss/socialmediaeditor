@@ -1,6 +1,6 @@
 // 窗格：每個開過的工具只建立一次 iframe，不可見時隱藏，永不移除。一次只顯示一個（沒有關閉鈕，回櫥窗點品牌）。
 
-export function createPanes(root) {
+export function createPanes(root, { onFrame } = {}) {
   const panes = new Map(); // id -> { pane, frame }
 
   function ensure(tool) {
@@ -14,6 +14,7 @@ export function createPanes(root) {
     frame.title = tool.name;
     frame.dataset.created = String(performance.now());
     frame.src = tool.entry;
+    if (onFrame) onFrame(frame);
     pane.append(frame);
     root.appendChild(pane);
     p = { pane, frame };

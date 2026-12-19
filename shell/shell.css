@@ -31,62 +31,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #status .pill[data-status=apienv] { background: #fef0c7; color: #93370d; font-weight: 700; padding: 0 12px; min-height: 36px; border-radius: 99px; }
 #status button.pill[data-status=apienv]:hover { background: #fedf89; }
 
-/* ---- 頂欄小 Claude（shell/buddy.js）：夾在導覽與狀態之間的空白，跑道本身不擋點擊 ---- */
-#buddy-lane { position: relative; flex: 1 1 0; min-width: 0; height: 64px; pointer-events: none; overflow: hidden; overflow: clip; --buddy: #d97757; }
-.buddy { position: absolute; left: 0; bottom: 8px; width: 32px; height: 24px; pointer-events: auto; cursor: pointer; border: 0; padding: 0; background: none; will-change: transform; }
-/* 全站按鈕按下會 scale .97（ui/fx.css）；小 Claude 用 translateX 擺位置，縮放會把位置一起縮、右端會被推開 20px，所以關掉 */
-#buddy-lane .buddy:active { scale: none; }
-.buddy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.buddy svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
-.buddy .b-fill, .buddy .legA, .buddy .legB { fill: var(--buddy); }
-.buddy .eye { fill: var(--text); }
-.buddy .flip { transform-origin: 50% 50%; }
-.buddy[data-dir="-1"] .flip { transform: scaleX(-1); }
-.buddy .legA, .buddy .legB { display: none; }
-.buddy[data-state=walk] .legA, .buddy[data-state=run] .legA, .buddy[data-state=dash] .legA { display: inline; animation: buddy-a .32s steps(1) infinite; }
-.buddy[data-state=walk] .legB, .buddy[data-state=run] .legB, .buddy[data-state=dash] .legB { display: inline; animation: buddy-b .32s steps(1) infinite; }
-.buddy[data-state=run] .legA, .buddy[data-state=run] .legB, .buddy[data-state=dash] .legA, .buddy[data-state=dash] .legB { animation-duration: .2s; }
-.buddy:not([data-state=walk]):not([data-state=run]):not([data-state=dash]) .legA { display: inline; }
-@keyframes buddy-a { 0%, 100% { opacity: 1 } 50% { opacity: 0 } }
-@keyframes buddy-b { 0%, 100% { opacity: 0 } 50% { opacity: 1 } }
-.buddy[data-state=walk] .body { animation: buddy-bob .32s steps(1) infinite; }
-.buddy[data-state=run] .body, .buddy[data-state=dash] .body { animation: buddy-bob .2s steps(1) infinite; }
-@keyframes buddy-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-1px) } }
-.buddy[data-state=hop] .flip { animation: buddy-hop .5s ease-out; }
-.buddy[data-state=hop][data-dir="-1"] .flip { animation-name: buddy-hop-l; }
-@keyframes buddy-hop { 0% { transform: translateY(0) } 40% { transform: translateY(-16px) } 100% { transform: translateY(0) } }
-@keyframes buddy-hop-l { 0% { transform: scaleX(-1) translateY(0) } 40% { transform: scaleX(-1) translateY(-16px) } 100% { transform: scaleX(-1) translateY(0) } }
-/* 打瞌睡：眼睛瞇成線、身體一點一點往前栽再彈回 */
-.buddy[data-state=doze] .eye { transform: translateY(1px) scaleY(.35); transform-box: fill-box; transform-origin: center; }
-.buddy[data-state=doze] .flip { transform-box: fill-box; transform-origin: 50% 100%; animation: buddy-nod 2.4s ease-in-out infinite; }
-.buddy[data-state=doze][data-dir="-1"] .flip { animation-name: buddy-nod-l; }
-@keyframes buddy-nod { 0%, 55%, 100% { transform: rotate(0) } 25% { transform: rotate(9deg) translateY(1px) } 40% { transform: rotate(3deg) } }
-@keyframes buddy-nod-l { 0%, 55%, 100% { transform: scaleX(-1) rotate(0) } 25% { transform: scaleX(-1) rotate(9deg) translateY(1px) } 40% { transform: scaleX(-1) rotate(3deg) } }
-/* 打字：兩隻手輪流往下敲 */
-.buddy[data-state=type] .armL { animation: buddy-tap .3s steps(1) infinite; }
-.buddy[data-state=type] .armR { animation: buddy-tap .3s steps(1) infinite .15s; }
-@keyframes buddy-tap { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(2px) } }
-/* 游標反應：揮手（靠游標那側的手上下揮）、好奇（眼睛睜大） */
-.buddy[data-state=wave] .armR { animation: buddy-wave .4s steps(1) infinite; }
-@keyframes buddy-wave { 0%, 100% { transform: translateY(-3px) } 50% { transform: translateY(-1px) } }
-.buddy[data-state=peek] .eye { transform: scale(1.6, 1.25); transform-box: fill-box; transform-origin: center; }
-/* 喝水：靠杯子那隻手舉起來，杯中水慢慢變少 */
-.buddy[data-state=drink] .armR { transform: translateY(-2px); }
-#buddy-lane .prop { position: absolute; bottom: 8px; left: 0; display: none; pointer-events: none; shape-rendering: crispEdges; }
-#buddy-lane .laptop { width: 24px; height: 16px; }
-#buddy-lane .cup { width: 12px; height: 16px; }
-#buddy-lane[data-act=type] .laptop, #buddy-lane[data-act=cup] .cup, #buddy-lane[data-act=sip] .cup { display: block; }
-.lp-frame { fill: #3b4658; } .lp-screen { fill: #9ec5ff; } .lp-base { fill: #98a2b3; } .lp-cursor { fill: #fff; animation: buddy-blink .8s steps(1) infinite; }
-@keyframes buddy-blink { 0%, 100% { opacity: 1 } 50% { opacity: 0 } }
-.cup-glass { fill: #dbeafe; } .cup-water { fill: #53a8ff; transform-box: fill-box; transform-origin: 50% 100%; }
-#buddy-lane[data-act=sip] .cup-water { animation: buddy-sip 3.4s ease-in-out forwards; }
-@keyframes buddy-sip { 0% { transform: scaleY(1) } 100% { transform: scaleY(.25) } }
-#buddy-lane .bubble { position: absolute; bottom: 36px; left: 0; padding: 2px 8px; font: 500 12px/1.5 var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; box-shadow: var(--shadow); }
-#buddy-lane .bubble.on { opacity: 1; }
-#buddy-lane .zzz { position: absolute; bottom: 30px; font: 700 12px var(--font); color: var(--muted); pointer-events: none; opacity: 0; }
-#buddy-lane .zzz.on { animation: buddy-zzz 1.8s ease-out infinite; }
-@keyframes buddy-zzz { 0% { opacity: 0; transform: translate(0, 0) } 30% { opacity: 1 } 100% { opacity: 0; transform: translate(6px, -10px) } }
-@media (prefers-reduced-motion: reduce) { .buddy, .buddy *, #buddy-lane .zzz, #buddy-lane .prop * { animation: none !important; } }
+/* ---- 頂欄小 Claude（ui/buddy.js、ui/buddy.css）：夾在導覽與狀態之間的空白；跑道本身不擋點擊 ---- */
+#buddy-lane { flex: 1 1 0; min-width: 0; height: 64px; }
 
 .ico { width: 20px; height: 20px; flex: none; background: currentColor; -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
 

@@ -1,0 +1,66 @@
+/* 小 Claude（ui/buddy.js）：共用於網頁頂欄與外掛側邊欄。跑道（.bd-lane）自己不擋點擊，只有小 Claude 按鈕可點。 */
+.bd-lane { position: relative; overflow: hidden; overflow: clip; pointer-events: none; --buddy: #d97757; }
+.bd-rig { position: absolute; left: 0; bottom: 8px; width: 32px; height: 24px; will-change: transform; pointer-events: none; }
+.buddy { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+/* 全站按鈕按下會 scale .97（ui/fx.css）；小 Claude 用位移擺位置，縮放會把位置一起縮、右端會被推開 20px，所以關掉 */
+.bd-lane .buddy:active { scale: none; }
+.buddy:focus-visible { outline: 2px solid var(--accent, #155eef); outline-offset: 2px; border-radius: 4px; }
+.buddy svg { display: block; width: 100%; height: 100%; shape-rendering: crispEdges; }
+.buddy .b-fill, .buddy .legA, .buddy .legB { fill: var(--buddy); }
+.buddy .eye { fill: var(--text, #182230); }
+.buddy .flip { transform-origin: 50% 50%; }
+.bd-rig[data-dir="-1"] .flip { transform: scaleX(-1); }
+.buddy .legA, .buddy .legB { display: none; }
+.bd-rig[data-state=walk] .legA, .bd-rig[data-state=run] .legA, .bd-rig[data-state=dash] .legA { display: inline; animation: bd-a .32s steps(1) infinite; }
+.bd-rig[data-state=walk] .legB, .bd-rig[data-state=run] .legB, .bd-rig[data-state=dash] .legB { display: inline; animation: bd-b .32s steps(1) infinite; }
+.bd-rig[data-state=run] .legA, .bd-rig[data-state=run] .legB, .bd-rig[data-state=dash] .legA, .bd-rig[data-state=dash] .legB { animation-duration: .2s; }
+.bd-rig:not([data-state=walk]):not([data-state=run]):not([data-state=dash]) .legA { display: inline; }
+@keyframes bd-a { 0%, 100% { opacity: 1 } 50% { opacity: 0 } }
+@keyframes bd-b { 0%, 100% { opacity: 0 } 50% { opacity: 1 } }
+.bd-rig[data-state=walk] .body { animation: bd-bob .32s steps(1) infinite; }
+.bd-rig[data-state=run] .body, .bd-rig[data-state=dash] .body { animation: bd-bob .2s steps(1) infinite; }
+@keyframes bd-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-1px) } }
+.bd-rig[data-state=hop] .flip { animation: bd-hop .5s ease-out; }
+.bd-rig[data-state=hop][data-dir="-1"] .flip { animation-name: bd-hop-l; }
+@keyframes bd-hop { 0% { transform: translateY(0) } 40% { transform: translateY(-16px) } 100% { transform: translateY(0) } }
+@keyframes bd-hop-l { 0% { transform: scaleX(-1) translateY(0) } 40% { transform: scaleX(-1) translateY(-16px) } 100% { transform: scaleX(-1) translateY(0) } }
+/* 打瞌睡：眼睛瞇成線、身體一點一點往前栽再彈回 */
+.bd-rig[data-state=doze] .eye { transform: translateY(1px) scaleY(.35); transform-box: fill-box; transform-origin: center; }
+.bd-rig[data-state=doze] .flip { transform-box: fill-box; transform-origin: 50% 100%; animation: bd-nod 2.4s ease-in-out infinite; }
+.bd-rig[data-state=doze][data-dir="-1"] .flip { animation-name: bd-nod-l; }
+@keyframes bd-nod { 0%, 55%, 100% { transform: rotate(0) } 25% { transform: rotate(9deg) translateY(1px) } 40% { transform: rotate(3deg) } }
+@keyframes bd-nod-l { 0%, 55%, 100% { transform: scaleX(-1) rotate(0) } 25% { transform: scaleX(-1) rotate(9deg) translateY(1px) } 40% { transform: scaleX(-1) rotate(3deg) } }
+/* 打字：兩隻手輪流往下敲 */
+.bd-rig[data-state=type] .armL { animation: bd-tap .3s steps(1) infinite; }
+.bd-rig[data-state=type] .armR { animation: bd-tap .3s steps(1) infinite .15s; }
+@keyframes bd-tap { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(2px) } }
+/* 游標反應：揮手（靠游標那側的手上下揮）、好奇（眼睛睜大） */
+.bd-rig[data-state=wave] .armR { animation: bd-wave .4s steps(1) infinite; }
+@keyframes bd-wave { 0%, 100% { transform: translateY(-3px) } 50% { transform: translateY(-1px) } }
+.bd-rig[data-state=peek] .eye { transform: scale(1.6, 1.25); transform-box: fill-box; transform-origin: center; }
+/* 陪使用者看：戴眼鏡、視線往下看螢幕 */
+.glasses { display: none; }
+.bd-rig[data-state=watch] .glasses { display: inline; }
+.bd-rig[data-state=watch] .eye { transform: translateY(1px); }
+.gl-lens { fill: rgba(255, 255, 255, .55); stroke: #182230; stroke-width: 1; }
+.gl-bridge { fill: #182230; }
+/* 喝水：靠杯子那隻手舉起來，杯中水慢慢變少 */
+.bd-rig[data-state=drink] .armR { transform: translateY(-2px); }
+.bd-lane .prop { position: absolute; display: none; pointer-events: none; shape-rendering: crispEdges; }
+.bd-lane .laptop { bottom: 0; left: 30px; width: 24px; height: 16px; }
+.bd-rig[data-dir="-1"] .laptop { left: -22px; }
+.bd-lane > .cup { bottom: 8px; right: 0; width: 12px; height: 16px; }
+.bd-lane[data-act=type] .laptop, .bd-lane[data-act=cup] > .cup, .bd-lane[data-act=sip] > .cup { display: block; }
+.lp-frame { fill: #3b4658; } .lp-screen { fill: #9ec5ff; } .lp-base { fill: #98a2b3; } .lp-cursor { fill: #fff; animation: bd-blink .8s steps(1) infinite; }
+@keyframes bd-blink { 0%, 100% { opacity: 1 } 50% { opacity: 0 } }
+.cup-glass { fill: #dbeafe; } .cup-water { fill: #53a8ff; transform-box: fill-box; transform-origin: 50% 100%; }
+.bd-lane[data-act=sip] .cup-water { animation: bd-sip 3.4s ease-in-out forwards; }
+@keyframes bd-sip { 0% { transform: scaleY(1) } 100% { transform: scaleY(.25) } }
+.bd-rig .bubble { position: absolute; bottom: 28px; left: 0; padding: 2px 8px; font: 500 12px/1.5 var(--font, system-ui, sans-serif); color: var(--text, #182230); background: var(--surface, #fff); border: 1px solid var(--line, #dce2ea); border-radius: 8px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .15s; box-shadow: var(--shadow, 0 1px 2px rgba(16, 24, 40, .04)); }
+.bd-rig .bubble.on { opacity: 1; }
+.bd-rig .zzz { position: absolute; bottom: 22px; left: 20px; font: 700 12px var(--font, system-ui, sans-serif); color: var(--muted, #526175); pointer-events: none; opacity: 0; }
+.bd-rig[data-state=doze] .zzz { animation: bd-zzz 1.8s ease-out infinite; }
+@keyframes bd-zzz { 0% { opacity: 0; transform: translate(0, 0) } 30% { opacity: 1 } 100% { opacity: 0; transform: translate(6px, -10px) } }
+/* 暫停（看不到、分頁在背景、焦點在工具裡操作）：所有動畫停住，不耗資源 */
+.bd-paused, .bd-paused * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .bd-lane, .bd-lane * { animation: none !important; } }

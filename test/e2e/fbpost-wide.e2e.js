@@ -337,3 +337,27 @@ test('兩側欄寬可拖曳、記住、雙擊恢復；發文形式切換與右�
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('外掛側邊欄：新增發文標題列的空白有小 Claude；網頁版沒有', async () => {
+  const s = await open({ width: 366, height: 900 }, { side: true });
+  assert.equal(await s.page.locator('.bd-rig').count(), 0, '視窗沒開之前不載入');
+  await s.page.click('#newBtn');
+  await s.page.waitForSelector('#postDlg', { state: 'visible' });
+  await s.page.waitForSelector('#postBuddy .bd-rig');
+  await s.page.waitForFunction(() => !document.querySelector('#postBuddy').classList.contains('bd-paused'), null, { timeout: 3000 });
+  const b = await s.page.$eval('#postBuddy .buddy', (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right }; });
+  const t = await s.page.$eval('#postTitle', (e) => e.getBoundingClientRect().right);
+  const lv = (await s.page.isVisible('#liveState')) ? await s.page.$eval('#liveState', (e) => e.getBoundingClientRect().left) : null;
+  assert.ok(b.l >= t - 1, '在標題右邊');
+  if (lv != null) assert.ok(b.r <= lv + 1, '不壓到即時狀態');
+  assert.equal(await s.page.$eval('#postBuddy', (e) => getComputedStyle(e).pointerEvents), 'none');
+  if (SHOT) { await s.page.screenshot({ path: path.join(SHOT, 'side-buddy-1.png'), clip: { x: 0, y: 0, width: 366, height: 130 } }); await s.page.keyboard.press('a'); await s.page.waitForTimeout(400); await s.page.screenshot({ path: path.join(SHOT, 'side-buddy-2.png'), clip: { x: 0, y: 0, width: 366, height: 130 } }); }
+  // 關掉視窗後跑道寬度 0 → 暫停
+  await s.page.click('#dlgClose');
+  await s.page.waitForFunction(() => document.querySelector('#postBuddy').classList.contains('bd-paused'), null, { timeout: 3000 });
+  assert.deepEqual(s.errors, []);
+  await s.page.close();
+  const w = await open({ width: 1280, height: 800 }, { me: { perms: ['view'] } });
+  assert.equal(await w.page.locator('.bd-rig').count(), 0, '網頁版不放');
+  await w.page.close();
+});

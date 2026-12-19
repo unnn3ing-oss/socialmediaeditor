@@ -385,6 +385,10 @@ body.no-scroll { overflow: hidden; }
 .post-body > .link-box { margin-bottom: var(--space-default); }
 .link-box .lbl { margin: 0 0 var(--space-tight); font-size: 13px; color: var(--muted); }
 
+/* 新增發文標題列的空白放小 Claude（只有外掛側邊欄；ui/buddy.js 第一次開視窗才載入）。跑道不裁切，跳起來／泡泡可以超出一點 */
+.is-side .post-head #postBuddy { flex: 1 1 0; min-width: 0; height: 36px; }
+.is-side .post-head .bd-lane { overflow: visible; }
+
 /* ==== 外掛側邊欄（html.is-side，被 chrome-extension:// 嵌入）：按鈕對照 YT 下載縮小；網頁版不受影響 ==== */
 .is-side .fp { padding: var(--space-snug) var(--space-snug) var(--space-comfortable); }
 .is-side .new-btn, .is-side #pagesRefresh { height: 32px; min-height: 32px; padding: 0 var(--space-snug); font-size: 13px; }
