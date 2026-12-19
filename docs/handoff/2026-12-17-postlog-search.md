@@ -58,7 +58,7 @@
 - **權限規則（使用者指定）**：設定頁籤、面板與一切同事帳號資料，只有 `postlog_set` 或系統管理者可見；GET config 只對這些人回 `staff`／`links`（孤兒 links 已過濾）；其他人 POST 回 `fb_no_perm`，UI 不渲染面板。
 - **部署順序：先部署後端，再部署網站**。舊前端不帶 `links` 的 POST，新後端視為保留既有 links（合併後仍驗證，不合法 400），所以「新後端＋舊前端」安全；但「新前端＋舊後端」會靜默丟掉 `links`（畫面顯示已儲存、重新整理後消失），不可。POST 本文上限由 65536 調為 131072 bytes。
 - 前端：`tools/postlog/settings.js` 同事列、自動儲存、單一 Promise 佇列串行（以上一次成功回傳為基底）、失敗只還原該列、前端先擋重複／格式／與代碼衝突、搜尋只切 hidden；`calc.js` 的 `parseAccounts` 與後端規則一致。
-- **Secret 指令文字**：待使用者決定是否改為新站版，本次未動。
+- **Secret 指令文字**：已改為新站版（專案根目錄、`-c wrangler.cloudflare.toml`），見 `docs/postlog-gs/README.md`、`docs/deploy-cloudflare.md`；`docs/deploy.md` 加註指向新站文件。
 - **本次新增的已知限制／延後的小項**：
   - 儲存成功後，其他列沒有以伺服器回傳重新同步。
   - 某列在儲存途中又被編輯時，狀態文字可能不準（僅外觀，輸入保留並由自己的 change 再存）。

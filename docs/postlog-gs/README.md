@@ -51,15 +51,17 @@
 
 ### 接上後端
 
-1. 在 `server` 資料夾執行以下指令，正式與測試後端都要設定（測試加 `--env dev`，建議接測試用試算表）：
+1. 在**專案根目錄**（新站 `toolbox-site`）執行以下指令，設定檔用 `wrangler.cloudflare.toml`：
 
    ```bash
-   npx wrangler secret put POSTLOG_URL
+   npx wrangler secret put POSTLOG_URL -c wrangler.cloudflare.toml
    ```
 
    ```bash
-   npx wrangler secret put POSTLOG_TOKEN
+   npx wrangler secret put POSTLOG_TOKEN -c wrangler.cloudflare.toml
    ```
+
+   > 舊的 `server/` 資料夾與 `server/wrangler.toml` 屬舊版 toolbox-api，不要用。
 
 2. 部署後端與網站，排程發布送出一則，送出清單應出現「發文紀錄：工具箱-NNNN」，試算表多一列。
 

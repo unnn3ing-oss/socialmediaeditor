@@ -68,7 +68,12 @@ npx wrangler secret put SESSION_SECRET -c wrangler.cloudflare.toml
 ```
 
 - `SESSION_SECRET` 要**全新**的長隨機字串，不可沿用舊的。
-- 其餘（`FB_USER_TOKEN`、`RUNDOWN_URL`、`RUNDOWN_TOKEN`、`POSTLOG_URL`、`POSTLOG_TOKEN`）依需要再設，用途同 `docs/deploy.md` 步驟 3。
+- 其餘（`FB_USER_TOKEN`、`RUNDOWN_URL`、`RUNDOWN_TOKEN`、`POSTLOG_URL`、`POSTLOG_TOKEN`）依需要再設，用途同 `docs/deploy.md` 步驟 3；指令一樣在專案根目錄、加 `-c wrangler.cloudflare.toml`，例如：
+
+```
+npx wrangler secret put POSTLOG_URL -c wrangler.cloudflare.toml
+npx wrangler secret put POSTLOG_TOKEN -c wrangler.cloudflare.toml
+```
 
 ## 步驟 4：先建置並自檢（不部署）
 
