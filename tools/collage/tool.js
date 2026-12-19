@@ -11,7 +11,8 @@
 // =====================================================================================
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
-import { askConfirm, isImageFile } from '../../ui/imgtool/confirm.js';
+import { isImageFile } from '../../ui/imgtool/confirm.js';
+import { toastUndo } from '../../ui/toast.js';
 
 tb.init('collage');
 tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分鐘只記一次）
@@ -505,13 +506,21 @@ tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分
     catch (e) { say('複製失敗：瀏覽器不允許寫入剪貼簿，請改用「下載這張」'); return false; }
   }));
 
-  $('cgResetBtn').addEventListener('click', async () => {
-    if (!(await askConfirm())) return;
-    for (const c of cards) if (c.url) URL.revokeObjectURL(c.url);
+  // 全部清除：先清、再給 6 秒「復原」（取代確認框）。照片的 objectURL 等定案才釋放；清除後又加了新照片就不能復原（不蓋掉新內容）
+  let resetUndo = null;
+  $('cgResetBtn').addEventListener('click', () => {
+    if (resetUndo) resetUndo.commitNow();
+    const prev = { cg: { layout: cg.layout, cols: cg.cols, rows: cg.rows, xs: cg.xs, ys: cg.ys, rects: cg.rects, editFrames: cg.editFrames, h: cg.h }, cards, active };
+    const n = cards.filter((c) => c.url).length;
     Object.assign(cg, { layout: 'grid', cols: 2, rows: 1, xs: evenCuts(2), ys: evenCuts(1), rects: [], editFrames: true, h: S });
     cards = []; ensureCards(); active = 0; drag = null;
     say('');
     schedule();
+    resetUndo = toastUndo(n ? `已清除 ${n} 張照片，版面已重設` : '已重設版面', {
+      canRestore: () => !cards.some((c) => c.url),
+      restore() { Object.assign(cg, prev.cg); cards = prev.cards; active = prev.active; drag = null; say(''); schedule(); },
+      commit() { for (const c of prev.cards) if (c.url) URL.revokeObjectURL(c.url); },
+    });
   });
 
   // 測試與除錯用

@@ -467,15 +467,15 @@ test('手機：缺背景按下載這張出現提醒 toast、留在編輯；齊�
   await frame.waitForSelector('.batch-item-block');
   await frame.click('#dlBtn');   // 還沒有背景與標題 -> 提醒
   assert.equal(await frame.getAttribute('#tabEdit', 'aria-selected'), 'true');
-  await frame.waitForSelector('#toastHost .toast.show');
-  assert.match(await frame.textContent('#toastHost'), /還沒有背景/);
-  assert.equal(await frame.getAttribute('#toastHost', 'role'), 'status');
+  await frame.waitForSelector('.tbx-toast.in');
+  assert.match(await frame.textContent('.tbx-toast'), /還沒有背景/);
+  assert.equal(await frame.getAttribute('.tbx-toast', 'role'), 'status');
   // toast 不被底部動作列遮住
-  const r = await frame.evaluate(() => ({ t: document.querySelector('.toast').getBoundingClientRect().bottom, a: document.getElementById('actionBar').getBoundingClientRect().top }));
+  const r = await frame.evaluate(() => ({ t: document.querySelector('.tbx-toast').getBoundingClientRect().bottom, a: document.getElementById('actionBar').getBoundingClientRect().top }));
   assert.ok(r.t <= r.a + 0.5, `toast 底 ${r.t} 動作列頂 ${r.a}`);
   // × 可關閉
-  await frame.click('.toast-close');
-  assert.equal(await frame.locator('.toast').count(), 0);
+  await frame.click('.tbx-toast .t-x');
+  await frame.waitForFunction(() => !document.querySelector('.tbx-toast'), null, { timeout: 2000 });
   await putPhoto(page, frame, '成功後下載');
   const [dl] = await Promise.all([page.waitForEvent('download'), frame.click('#dlBtn')]);
   assert.match(dl.suggestedFilename(), /^\d{10}_1\.png$/);
@@ -632,14 +632,13 @@ test('缺背景按「下載這張」：出現 toast（role=status）並自動消
   await frame.waitForSelector('.batch-item-block');
   await frame.fill('.batch-item-block textarea', '只有標題');
   await frame.click('#dlBtn');
-  await frame.waitForSelector('#toastHost .toast.show');
-  assert.match(await frame.textContent('#toastHost'), /還沒有背景/);
-  assert.equal(await frame.getAttribute('#toastHost', 'role'), 'status');
-  assert.equal(await frame.getAttribute('#toastHost', 'aria-live'), 'polite');
-  await frame.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 7000 });
+  await frame.waitForSelector('.tbx-toast.in');
+  assert.match(await frame.textContent('.tbx-toast'), /還沒有背景/);
+  assert.equal(await frame.getAttribute('.tbx-toast', 'role'), 'status');
+  await frame.waitForFunction(() => !document.querySelector('.tbx-toast'), null, { timeout: 7000 });
   // 全部下載：都不能下載 → 也是 toast
   await frame.click('#batchDownloadAllBtn');
-  await frame.waitForSelector('#toastHost .toast');
+  await frame.waitForSelector('.tbx-toast');
   assert.equal(await frame.locator('.preview-hint, #batchStatus, #mStatus').count(), 0);
   assert.ok(!(await frame.evaluate(() => document.body.textContent)).includes('Ctrl+V 貼上圖片；滾輪縮放'));
   // 標題字在 canvas 上方
@@ -727,4 +726,24 @@ test('快速填入：網址與提示跟著每一張；新增的一張空白；�
   await frame.waitForFunction((u) => document.getElementById('qfUrl').value === u, URL1);
   assert.match(await frame.textContent('#qfHint'), /已帶入/);
   assert.deepEqual(errors, []);
+});
+
+test('全部清除：不跳確認框，先清、出現「復原」；按復原套圖回來；清除後又編輯就不能復原', async () => {
+  const { page, frame } = await openTool(browser, srv.url, 'pattern');
+  await frame.waitForSelector('.batch-item-block');
+  await setupItem(page, frame, '清除前的標題');
+  await frame.click('#batchResetBtn');
+  assert.equal(await frame.locator('#tbxConfirm[open]').count(), 0);
+  assert.equal(await frame.inputValue('.batch-item-block textarea'), '');
+  await frame.waitForSelector('.tbx-toast.in');
+  assert.match(await frame.textContent('.tbx-toast'), /已清除 1 組套圖/);
+  await frame.click('.tbx-toast .t-act');
+  assert.equal(await frame.inputValue('.batch-item-block textarea'), '清除前的標題');
+  // 清除後又編輯了新的一組：復原不蓋掉新內容，改成提示
+  await frame.click('#batchResetBtn');
+  await frame.fill('.batch-item-block textarea', '新的標題');
+  await frame.click('.tbx-toast.t-success .t-act');
+  await frame.waitForSelector('.tbx-toast:has-text("無法復原")');
+  assert.equal(await frame.inputValue('.batch-item-block textarea'), '新的標題');
+  await page.close();
 });

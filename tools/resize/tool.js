@@ -11,7 +11,8 @@
 // =====================================================================================
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
-import { askConfirm, isImageFile } from '../../ui/imgtool/confirm.js';
+import { isImageFile } from '../../ui/imgtool/confirm.js';
+import { toastUndo } from '../../ui/toast.js';
 
 tb.init('resize');
 
@@ -379,15 +380,25 @@ tb.init('resize');
     statusEl.textContent = `已下載 ${list.length} 張（${items[0].name} ～ ${items[items.length - 1].name}）`;
   }));
 
-  $('rsResetBtn').addEventListener('click', async () => {
-    if (!(await askConfirm())) return;
-    for (const p of st.photos) URL.revokeObjectURL(p.url);
-    Object.assign(st, { photos: [], cur: 0, mode: 'cover', fmt: 'auto', w: 1080, h: 1080 });
+  // 全部清除：先清、再給 6 秒「復原」（取代確認框）。照片的 objectURL 等定案才釋放；清除後又加了新照片就不能復原（不蓋掉新內容）
+  const syncResetUi = () => {
     inW.value = st.w; inH.value = st.h;
-    modeToggle.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.mode === 'cover'));
-    fmtToggle.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.fmt === 'auto'));
+    modeToggle.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.mode === st.mode));
+    fmtToggle.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.fmt === st.fmt));
     updateHint();
     schedule();
+  };
+  let resetUndo = null;
+  $('rsResetBtn').addEventListener('click', () => {
+    if (resetUndo) resetUndo.commitNow();
+    const prev = { photos: st.photos, cur: st.cur, mode: st.mode, fmt: st.fmt, w: st.w, h: st.h };
+    Object.assign(st, { photos: [], cur: 0, mode: 'cover', fmt: 'auto', w: 1080, h: 1080 });
+    syncResetUi();
+    resetUndo = toastUndo(prev.photos.length ? `已清除 ${prev.photos.length} 張照片，尺寸設定已重設` : '已重設尺寸設定', {
+      canRestore: () => !st.photos.length,
+      restore() { Object.assign(st, prev); syncResetUi(); },
+      commit() { for (const p of prev.photos) URL.revokeObjectURL(p.url); },
+    });
   });
 
   // 測試與除錯用

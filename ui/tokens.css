@@ -47,6 +47,10 @@
   --fs-lg: 16px;
   --fs-xl: 18px;
   --fs-2xl: 22px;
+  /* 共用 toast（ui/toast.css）：深底，取代各工具寫死的 #1f2328／#101828；有底部操作列的工具自己覆寫 --toast-bottom */
+  --toast-bg: #182230; --toast-text: #ffffff; --toast-action: #84adff;
+  --toast-ok: #47cd89; --toast-warn: #fdb022; --toast-bad: #f97066;
+  --z-toast: 200; --toast-bottom: 24px;
   --danger: #d92d20; --danger-strong: #b42318;
   --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }

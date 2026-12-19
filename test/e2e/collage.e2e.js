@@ -57,8 +57,17 @@ test('工具內切換（等分／自由框、調整框／調整照片）不清�
   // 改等分數也保留已放的照片
   await frame.click('#cgRows button[data-n="2"]');
   assert.equal(await filled(frame), 2);
-  // 「全部清除」才會清空
-  await frame.click('#cgResetBtn'); await frame.click('#tbxCfYes');
+  // 「全部清除」才會清空：不再跳確認框，先清、出現「復原」；按復原照片回來；再清一次、關掉提醒就定案
+  await frame.click('#cgResetBtn');
+  assert.equal(await frame.locator('#tbxConfirm[open]').count(), 0);
+  assert.equal(await filled(frame), 0);
+  await frame.waitForSelector('.tbx-toast.in');
+  await frame.click('.tbx-toast .t-act');
+  assert.equal(await filled(frame), 2);
+  await frame.click('#cgResetBtn');
+  assert.equal(await filled(frame), 0);
+  await frame.click('.tbx-toast .t-x');
+  await frame.waitForFunction(() => !document.querySelector('.tbx-toast'), null, { timeout: 2000 });
   assert.equal(await filled(frame), 0);
 });
 
