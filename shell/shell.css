@@ -180,7 +180,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 @media (max-width: 820px) { html.tbx-focus #top { display: none; } }
 
 /* ---- 瀏海／動態島／Home 指示條安全區（viewport-fit=cover）----
-   由外殼統一留邊，內嵌工具的 iframe 不會碰到不安全區；專注編輯收起頂欄時，舞台頂端補回上方安全區。 */
+   外殼只處理自己的頂欄；舞台內由各工具自行用 env() 留邊（避免重複）。 */
 html { background: var(--stage); }
 #top { padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
 @media (max-width: 820px) {
@@ -189,5 +189,4 @@ html { background: var(--stage); }
 @media (max-width: 360px) {
   #top { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
 }
-#stage { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
-@media (max-width: 820px) { html.tbx-focus #stage { padding-top: env(safe-area-inset-top, 0px); } }
+/* #stage 不再補安全區：iframe 內的 env() 會繼承同一組值，工具（fbpost、linepush、fbvideo、dock 等）自己留邊，外殼再補會重複留邊 */
