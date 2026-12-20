@@ -13,8 +13,8 @@ const crypto = require('node:crypto');
 const ROOT = __dirname;
 
 // ---- 白名單 ----
-const TOP_FILES = ['index.html', 'panel.html', 'favicon.svg', 'legal.css'];
-const TOP_DIRS = ['shell', 'ui', 'sdk', 'admin', 'privacy', 'data-deletion', 'assets-public', 'tools'];
+const TOP_FILES = ['index.html', 'panel.html', 'favicon.svg', 'legal.css', 'manifest.webmanifest'];
+const TOP_DIRS = ['shell', 'ui', 'sdk', 'admin', 'privacy', 'data-deletion', 'assets-public', 'icons', 'tools'];
 // 一般資料夾裡不發布的檔案（Node 測試用的 package.json、文件、原始碼對照）
 const SKIP_FILE = /(^package\.json$|\.md$|\.map$|\.py$|\.ini$|\.tpl$|\.gitattributes$)/;
 // tools/ 底下只發布瀏覽器會載入的副檔名；外掛專用（ext、ext.js）、下載助手原始碼（host、tests、installer-templates）不發布
