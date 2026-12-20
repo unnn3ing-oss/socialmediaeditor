@@ -1136,3 +1136,17 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
   html:not(.is-side) #newBtn { position: fixed; right: var(--space-default); bottom: calc(var(--space-default) + env(safe-area-inset-bottom, 0px)); z-index: 40; height: 56px; min-height: 56px; padding: 0 var(--space-comfortable); border-radius: 28px; font-size: 16px; box-shadow: var(--shadow-menu); }
   html:not(.is-side) #listCard { margin-bottom: 88px; }   /* 最後一則不被懸浮鈕蓋住 */
 }
+
+/* ===== 手機（iPhone 可視高度約 664px）版面再壓縮：固定區只留一排標題＋一排底部按鈕 ===== */
+@media (max-width: 820px) {
+  html:not(.is-side) .post-head { padding: var(--space-tight) var(--space-snug); }
+  html:not(.is-side) .post-body > #modeSeg { display: flex; width: 100%; margin: 0 0 var(--space-tight); }   /* 模式切換跟著內容捲走（mnew.js 搬進內容區） */
+  html:not(.is-side) .post-body > #modeSeg button { flex: 1; }
+  html:not(.is-side) .post:not(.step2) .post-foot { padding: var(--space-tight) var(--space-snug) calc(var(--space-tight) + env(safe-area-inset-bottom, 0px)); }
+  html:not(.is-side) .post:not(.step2) .m-row .btn { height: 44px; min-height: 44px; }
+  html:not(.is-side) .bg-prev { width: min(100%, max(200px, calc(100dvh - 410px))); margin-inline: auto; }   /* 純文字預覽和照片預覽同大小，不獨占整個畫面 */
+  html:not(.is-side) .list .acts .btn, html:not(.is-side) .list .acts button { flex: 1 1 auto; padding: 0 var(--space-tight); }
+  html:not(.is-side) .list .acts { flex-wrap: nowrap; }
+  html:not(.is-side) .list .acts .btn:not(.btn-del), html:not(.is-side) .list .acts button:not(.btn-del) { min-width: 0; font-size: 13px; }
+  html:not(.is-side) .list .acts .btn-del { flex: 0 0 44px; padding: 0; }   /* 五顆鈕一排，「再發一次」不被切字 */
+}
