@@ -84,7 +84,7 @@ test('手機列表：控制項收成一排，抽屜改篩選會送原本的 sele
   assert.equal(await frame.isVisible('.lb'), true);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'm-list.png') });
   assert.equal(await frame.isVisible('#ctl-sched'), false, '原本多排控制項手機隱藏');
-  await frame.waitForFunction(() => /新聞・全部・時間最近/.test(document.querySelector('.lb-st').textContent));
+  await frame.waitForFunction(() => /^新聞$/.test(document.querySelector('.lb-st').textContent));
   await frame.click('#lbSum');
   await frame.waitForSelector('.lb-sheet.in');
   assert.equal(await frame.locator('.lb-sheet [data-g=sort]').count(), 2, '已排程有排序');
@@ -95,7 +95,7 @@ test('手機列表：控制項收成一排，抽屜改篩選會送原本的 sele
   await frame.waitForSelector('.lb-sheet', { state: 'detached' });
   assert.equal(await frame.inputValue('#schedKind'), 'photo');
   assert.equal(await frame.inputValue('#schedSort'), 'far');
-  assert.match(await frame.textContent('.lb-st'), /相片・時間最遠/);
+  assert.match(await frame.textContent('.lb-st'), /新聞・相片・時間最遠/);
   assert.equal(await frame.textContent('.lb-badge'), '2');
   await frame.click('#lbSum');
   await frame.waitForSelector('.lb-sheet.in');

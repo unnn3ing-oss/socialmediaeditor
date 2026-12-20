@@ -178,3 +178,15 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 
 /* 手機專注編輯（tbxShell.setChrome）：工具進入全螢幕編輯時收起頂部工具列，騰出高度 */
 @media (max-width: 820px) { html.tbx-focus #top { display: none; } }
+
+/* ---- 瀏海／動態島／Home 指示條安全區（viewport-fit=cover）----
+   外殼只處理自己的頂欄；舞台內由各工具自行用 env() 留邊（避免重複）。 */
+html { background: var(--stage); }
+#top { padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
+@media (max-width: 820px) {
+  #top { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+}
+@media (max-width: 360px) {
+  #top { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+}
+/* #stage 不再補安全區：iframe 內的 env() 會繼承同一組值，工具（fbpost、linepush、fbvideo、dock 等）自己留邊，外殼再補會重複留邊 */

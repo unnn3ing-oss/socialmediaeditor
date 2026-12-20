@@ -34,8 +34,10 @@ export function initListBar() {
   // ---- 摘要與狀態同步 ----
   const filterCount = (t = tab()) => (sel('Kind', t)?.value !== 'all' ? 1 : 0) + (t === 'sched' && $('schedSort')?.value !== 'near' ? 1 : 0);
   const sync = () => {
-    const t = tab(), parts = [txt(sel('Page', t)) || '粉專', txt(sel('Kind', t))];
-    if (t === 'sched') parts.push(txt($('schedSort')));
+    // 只列出不是預設的項目：「新聞」＝新聞粉專、全部類型；有篩選／排序才多一段，摘要才不會被截掉
+    const t = tab(), parts = [txt(sel('Page', t)) || '粉專'];
+    if (sel('Kind', t)?.value !== 'all') parts.push(txt(sel('Kind', t)));
+    if (t === 'sched' && $('schedSort')?.value !== 'near') parts.push(txt($('schedSort')));
     const st = lb.querySelector('.lb-st');
     st.textContent = parts.filter(Boolean).join('・');
     const n = filterCount(t), badge = lb.querySelector('.lb-badge');
