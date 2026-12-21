@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>預覽｜小編工具箱 視覺換新 V2：兩版比較（模擬資料）</title>
+<title>預覽｜小編工具箱 視覺換新 V2：三版比較（模擬資料）</title>
 <style>
 /* 預覽用：只換 Token 與元件質感，版面與功能沿用 2026-11-18 定案。模擬資料，不連後端。
    正式實作＝改 ui/tokens.css 的值與少量元件樣式，變數名不變。間距只用 4／8／16／24／32／48（12＝--space-snug）。 */
@@ -36,6 +36,19 @@ body[data-theme="b"] {
   --hero-bg: linear-gradient(180deg, #fffdf9 0%, #f4f0e8 100%);
   --tile-a: #e2efe8; --tile-a-ink: #1f5c4a;
   --tile-b: #fbe9df; --tile-b-ink: #b4532f;
+  --fw-title: 700; --track-title: 0;
+}
+body[data-theme="c"] {
+  /* C 陶土橘：米白底＋陶土橘主色。按鈕／連結用較深的 #b8512f 才過 4.5:1；吉祥物橘 #d97757 維持不變 */
+  --surface: #fffdfa; --stage: #f6f1ea; --fill: #eee6db; --line: #e3d9cb; --line-strong: #8f8270;
+  --text: #2a211c; --muted: #675b52; --accent: #b8512f; --accent-strong: #983f21; --accent-soft: #fbeae2;
+  --on-accent: #ffffff; --ok: #1f6b45; --ok-bg: #e6f3ea;
+  --radius-control: 10px; --radius-card: 16px; --radius-menu: 12px;
+  --shadow-card: 0 1px 2px rgba(70,40,20,.05);
+  --shadow-lift: 0 6px 20px rgba(184,81,47,.14), 0 1px 3px rgba(70,40,20,.08);
+  --hero-bg: linear-gradient(180deg, #fffdfa 0%, #f6f1ea 100%);
+  --tile-a: #fbeae2; --tile-a-ink: #b8512f;
+  --tile-b: #ece6dc; --tile-b-ink: #5b4d40;
   --fw-title: 700; --track-title: 0;
 }
 :root {
@@ -158,9 +171,9 @@ body { font-family: var(--font); font-size: var(--fs-md); line-height: 1.6; colo
 <body data-theme="a">
 
 <div class="ctl">
-  <h1>小編工具箱 視覺換新 V2：兩版比較（預覽，模擬資料）</h1>
-  <p>版面、功能、手機規範沿用 2026-11-18 定案，只換 Token 與元件質感。切換下方三組開關比較：方案、頁面、桌面／手機。確認後才會改 <code>ui/tokens.css</code> 與共用元件。</p>
-  <div class="grp" role="group" aria-label="視覺方案"><button data-k="theme" data-v="a" aria-pressed="true">A 藍白精緻</button><button data-k="theme" data-v="b" aria-pressed="false">B 米白墨綠</button></div>
+  <h1>小編工具箱 視覺換新 V2：三版比較（預覽，模擬資料）</h1>
+  <p>版面、功能、手機規範沿用 2026-11-18 定案，只換 Token 與元件質感。切換下方三組開關比較：方案（A／B／C）、頁面、桌面／手機。確認後才會改 <code>ui/tokens.css</code> 與共用元件。</p>
+  <div class="grp" role="group" aria-label="視覺方案"><button data-k="theme" data-v="a" aria-pressed="true">A 藍白精緻</button><button data-k="theme" data-v="b" aria-pressed="false">B 米白墨綠</button><button data-k="theme" data-v="c" aria-pressed="false">C 陶土橘</button></div>
   <div class="grp" role="group" aria-label="頁面"><button data-k="page" data-v="home" aria-pressed="true">工具首頁</button><button data-k="page" data-v="work" aria-pressed="false">工作頁（圖片套版）</button></div>
   <div class="grp" role="group" aria-label="裝置"><button data-k="dev" data-v="d" aria-pressed="true">桌面 1280</button><button data-k="dev" data-v="m" aria-pressed="false">手機 390</button></div>
 </div>
@@ -223,7 +236,7 @@ body { font-family: var(--font); font-size: var(--fs-md); line-height: 1.6; colo
 </div>
 </div>
 
-<p class="legend"><b>與現行差異</b>：A 保留 #155eef，圓角 12→10（控制項）、18→16（卡片），首頁卡片加「圖示底塊」，頁首加品牌標誌，標題字重與字距微調；B 主色改墨綠 #1f5c4a、底色暖米白，陶土橘 #d97757 只留給吉祥物與「新」標示。兩版都不改成品畫布、不做深色。</p>
+<p class="legend"><b>與現行差異</b>：A 保留 #155eef，圓角 12→10（控制項）、18→16（卡片），首頁卡片加「圖示底塊」，頁首加品牌標誌，標題字重與字距微調；B 主色改墨綠 #1f5c4a、底色暖米白，陶土橘 #d97757 只留給吉祥物與「新」標示；C 主色改陶土橘（按鈕／連結用較深的 #b8512f，白字對比約 5:1），底色暖米白，發布類工具底塊改中性沙色避免滿版橘。三版都不改成品畫布、不做深色。</p>
 
 <script>
 const ico = {
