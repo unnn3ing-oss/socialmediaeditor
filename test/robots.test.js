@@ -8,7 +8,8 @@ const ROOT = path.join(__dirname, '..');
 const SKIP = new Set(['node_modules', '.git', 'test', 'docs', 'extension', 'test-results']);
 function pages(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.isDirectory()) { if (!SKIP.has(e.name)) pages(path.join(dir, e.name), out); }
+    if (e.isDirectory()) { // tools/<id>/ext 是外掛專用頁面，build-dist.js 不發布到網站
+      if (!SKIP.has(e.name) && !(e.name === 'ext' && path.relative(ROOT, dir).startsWith('tools'))) pages(path.join(dir, e.name), out); }
     else if (e.name.endsWith('.html')) out.push(path.join(dir, e.name));
   }
   return out;

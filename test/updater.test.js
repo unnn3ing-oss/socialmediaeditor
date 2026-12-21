@@ -163,7 +163,7 @@ test('background：距離上次檢查不到 5 分鐘就不再查', async () => {
   assert.equal(w.calls.filter((c) => c[0] === 'fetch').length, first);
 });
 
-test('sidepanel opens site：按主按鈕用 chrome.tabs.create 開網站', async () => {
+test('sidepanel opens site：按「網頁版」鈕用 chrome.tabs.create 開網站', async () => {
   const browser = await launch();
   try {
     const page = await browser.newPage();
@@ -184,7 +184,7 @@ test('sidepanel opens site：按主按鈕用 chrome.tabs.create 開網站', asyn
     await page.waitForFunction(() => document.getElementById('updateCard').getAttribute('aria-busy') === 'false');
     assert.match(await page.textContent('#upStatus'), /網路連線失敗|連不上/);
     const h = await page.evaluate(() => getComputedStyle(document.getElementById('openSite')).height);
-    assert.equal(h, '44px');
+    assert.equal(h, '32px', '頁首右側的圖示鈕');
   } finally { await browser.close(); }
 });
 

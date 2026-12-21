@@ -21,13 +21,13 @@ test('tokens.css computed styles', async () => {
       };
     });
     const p = await s('#p');
-    assert.equal(p.borderRadius, '12px');
+    assert.equal(p.borderRadius, '10px');
     assert.equal(p.height, '44px');
     assert.equal(p.backgroundColor, 'rgb(21, 94, 239)');
     assert.equal((await s('#s')).borderTopColor, 'rgb(125, 141, 163)');
     assert.equal((await s('#sm')).height, '36px');
     const d = await s('#d');
-    assert.equal(d.backgroundColor, 'rgb(238, 242, 246)');
+    assert.equal(d.backgroundColor, 'rgb(237, 241, 247)');
     assert.equal(d.color, 'rgb(107, 114, 128)');
     const sw = await s('#sw');
     assert.equal(sw.width, '48px');
