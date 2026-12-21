@@ -13,7 +13,7 @@
 | 函式 | 說明 | 範例 |
 |---|---|---|
 | `tb.init(toolId)` | 設定工具 id，日誌、素材、後端呼叫都帶這個 id | `tb.init('sample')` |
-| `tb.files.bind(el, opts)` | 點擊選檔、拖曳放入、Ctrl+V 貼上；`opts = { accept, multiple, max, onFiles(files, { truncated }) }` | `tb.files.bind(drop, { accept: 'image/*', max: 20, onFiles })` |
+| `tb.files.bind(el, opts)` | 點擊選檔、拖曳放入、Ctrl+V 貼上；`opts = { accept, multiple, max, passRejected, onFiles(files, { truncated }) }`；`passRejected` 會把格式不符的檔案也交給 `onFiles`（排在後面），由工具顯示略過原因 | `tb.files.bind(drop, { accept: 'image/*', max: 20, onFiles })` |
 | `tb.stampName(date, n)` | 產生下載檔名 `YYMMDDHHMM_n` | `tb.stampName(new Date(), 1)` |
 | `tb.download(blob, name)` | 下載單一檔案 | `tb.download(blob, tb.stampName(new Date(), 1) + '.png')` |
 | `tb.download.batch(items, { rng })` | 批次下載，每張間隔 500～1000ms | `await tb.download.batch([{ blob, name }])` |

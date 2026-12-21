@@ -198,7 +198,7 @@ tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分
   const cellInput = $('cgCellInput');
   // 貼上由下面的 paste 處理（貼到目前選取的格子），bind 自己的貼上就略過
   let pasting = false;
-  tb.files.bind($('cgDrop'), { accept: 'image/*', multiple: true, max: 100, onFiles: files => { if (!pasting) addFiles(files); } });
+  tb.files.bind($('cgDrop'), { accept: 'image/*', multiple: true, max: 100, passRejected: true, onFiles: files => { if (!pasting) addFiles(files); } });
   $('cgPickBtn').addEventListener('click', () => cellInput.click());
   cellInput.addEventListener('change', () => { addFiles(cellInput.files, active, true); cellInput.value = ''; });
 

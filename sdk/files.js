@@ -12,9 +12,12 @@ export function matchesAccept(file, accept) {
   });
 }
 
-export function bind(el, { accept = '', multiple = true, max = Infinity, onFiles } = {}) {
+// passRejected：不符 accept 的檔案也交給 onFiles（排在符合的後面），讓工具自己顯示「略過」原因
+export function bind(el, { accept = '', multiple = true, max = Infinity, passRejected = false, onFiles } = {}) {
   const deliver = (list) => {
-    let files = Array.from(list).filter((f) => matchesAccept(f, accept));
+    const all = Array.from(list);
+    let files = all.filter((f) => matchesAccept(f, accept));
+    if (passRejected) files = files.concat(all.filter((f) => !matchesAccept(f, accept)));
     if (!multiple) files = files.slice(0, 1);
     const truncated = files.length > max;
     if (truncated) files = files.slice(0, max);

@@ -68,7 +68,7 @@ button:focus-visible, input:focus-visible, .dropzone:focus-visible, .wm-thumb:fo
 }
 .bg-toggle { display: flex; gap: 5px; margin-bottom: 8px; background: #e7ecf3; border-radius: 18px; padding: 5px; }
 .bg-toggle button { flex: 1; border: none; background: transparent; color: #475467; font-size: 13px; font-weight: 500; padding: 0 6px; min-height: 38px; border-radius: 13px; }
-.bg-toggle button.active { background: #fff; color: var(--accent); font-weight: 600; outline: none; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.bg-toggle button.active { background: #fff; color: var(--accent); font-weight: 600; box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
 @media (max-width: 820px) { .bg-toggle button { min-height: 44px; } :root { --toast-bottom: calc(112px + env(safe-area-inset-bottom, 0px)); } }
 
 .canvas-wrap {
