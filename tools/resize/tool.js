@@ -265,7 +265,7 @@ tb.init('resize');
     schedule();
   }
 
-  tb.files.bind($('rsDrop'), { accept: 'image/*', multiple: true, max: MAX_PHOTOS + 1, onFiles: files => addPhotos(files) });
+  tb.files.bind($('rsDrop'), { accept: 'image/*', multiple: true, max: MAX_PHOTOS + 1, passRejected: true, onFiles: files => addPhotos(files) });
 
   const stage = $('rsStage');
   stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drag'); });

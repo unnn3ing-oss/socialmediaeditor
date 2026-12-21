@@ -372,8 +372,8 @@ tb.init('watermark');
     pasting = true; pasteToLogo = document.activeElement === logoDrop && st.logoMode === 'custom';
     setTimeout(() => { pasting = false; }, 0);
   }, true);
-  tb.files.bind($('wmPhotoDrop'), { accept: 'image/*', multiple: true, max: MAX_PHOTOS + 1, onFiles: files => { if (!(pasting && pasteToLogo)) addPhotos(files); } });
-  tb.files.bind(logoDrop, { accept: 'image/*', multiple: false, onFiles: files => { if (!pasting || pasteToLogo) setLogo(files[0]); } });
+  tb.files.bind($('wmPhotoDrop'), { accept: 'image/*', multiple: true, max: MAX_PHOTOS + 1, passRejected: true, onFiles: files => { if (!(pasting && pasteToLogo)) addPhotos(files); } });
+  tb.files.bind(logoDrop, { accept: 'image/*', multiple: false, passRejected: true, onFiles: files => { if (!pasting || pasteToLogo) setLogo(files[0]); } });
 
   // 把照片拖到預覽區也可以
   const stage = $('wmStage');

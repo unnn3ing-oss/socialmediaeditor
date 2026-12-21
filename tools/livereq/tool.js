@@ -1,4 +1,5 @@
 // 直播需求單：畫面。規則都在 parse.js。
+import { toastUndo } from '../../ui/toast.js';
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
 import { PAGES, parse, check, build, weatherNote, dutyExpiry, fmtTime } from './parse.js';
@@ -345,7 +346,26 @@ window.addEventListener('focus', () => {
   const a = document.activeElement;
   if (!a || a === document.body) src.focus({ preventScroll: true });
 });
+let clearUndo = null;
+// 清空前把原稿和卡片（含已手改的內容、勾選、複製進度）整組留著，提醒消失前都能放回去
+function snapshot() {
+  const value = src.value, kept = [...cards], dotEls = [...dots.children], at = cur, collapsed = wantCollapsed;
+  return () => {
+    src.value = value; cards.length = 0; cards.push(...kept);
+    list.replaceChildren(...kept.map((c) => c.el)); dots.replaceChildren(...dotEls);
+    stage.hidden = bar.hidden = !kept.length;
+    markDuty(); show(at);
+    empty.hidden = !!kept.length || !value.trim();
+    count.textContent = kept.length ? `共 ${kept.length} 場` : '';
+    setCollapsed(collapsed);
+  };
+}
 $('clear').addEventListener('click', () => {
+  if (src.value.trim() || cards.length) {
+    if (clearUndo) clearUndo.commitNow();
+    const n = cards.length;
+    clearUndo = toastUndo(n ? `已清除 ${n} 場需求單` : '已清除原稿', { restore: snapshot(), canRestore: () => !src.value.trim() && !cards.length });
+  }
   src.value = ''; cards.length = 0; list.replaceChildren(); dots.replaceChildren(); stBar.replaceChildren();
   stage.hidden = bar.hidden = true; empty.hidden = true; count.textContent = '';
   setCollapsed(false);

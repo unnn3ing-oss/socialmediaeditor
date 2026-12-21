@@ -166,7 +166,7 @@ function render() {
 
 function renderCatalog() {
   const tools = shownTools();
-  renderShowcase(showcaseEl, tools, { onOpen: (id) => set(L.open(state, id)), apiBase: API_BASE });
+  renderShowcase(showcaseEl, tools, { onOpen: (id) => { set(L.open(state, id)); focusTool(); }, apiBase: API_BASE });
   toolbar.render(tools);
   toolbar.setPressed(L.visible(state));
 }

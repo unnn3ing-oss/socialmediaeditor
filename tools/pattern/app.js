@@ -209,6 +209,7 @@ function createBackgroundPicker(opts) {
   const dz = document.createElement('div');
   dz.className = 'dropzone';
   dz.tabIndex = 0;
+  dz.setAttribute('role', 'button');
   const thumb = document.createElement('img');
   thumb.className = 'batch-item-thumb';
   thumb.alt = '';
@@ -335,6 +336,11 @@ function createBackgroundPicker(opts) {
   }
 
   dz.addEventListener('click', () => fi.click());
+  dz.addEventListener('keydown', e => {
+    if (e.target !== dz || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    fi.click();
+  });
   dz.addEventListener('focus', () => { if (opts.onFocus) opts.onFocus(); });
   fi.addEventListener('change', e => handleFile(e.target.files[0]));
   dz.addEventListener('dragover', e => {

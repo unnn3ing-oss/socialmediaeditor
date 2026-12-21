@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **2026-12-21：不改版面的小修（已併入 main，網站待你部署；外掛不動不升版；分支 `claude/beautiful-hopper-mv0riq`）**：直播需求單清空可復原、選中分段鈕保留鍵盤焦點框、圖片套版上傳框可用鍵盤開啟、尺寸／拼圖／浮水印放非圖片檔顯示略過原因、手形游標與浮起只給可點的卡片、首頁卡片進工具後焦點移到工具。`test/e2e/smallfix.e2e.js` 11 項通過；相關既有 e2e 紅燈在改動前同樣失敗。交接 `docs/handoff/2026-12-21-small-fixes.md`。
 - **2026-12-21：登入嘗試限制、未分組帳號權限、管理頁解除鎖定（已併入 main，後端與網站待你部署；外掛不動不升版；分支 `claude/beautiful-hopper-mv0riq`）**：管理密碼登入加次數上限、員工鎖定改為比對前占次數、自行註冊預設關閉（關閉時未分組帳號拿不到公司素材／全體通知／LINE 推播設定）、系統管理員可解鎖。部署前先到授權名單確認未分組帳號。未驗證線上 D1 與來源 IP。交接 `docs/handoff/2026-12-21-login-guard.md`。
 - **2026-12-21：外掛 4.31 側邊欄色值同步網站新版 Token（已併入 main，網站待你部署、外掛需重新打包；分支 `claude/pensive-volta-b5wgpa`）**：`extension/core/sidepanel.css` 只換顏色（主色 `#155eef`、底 `#f4f6fa`、框線 `#7d8da3`、文字 `#121b2b`、危險 `#d92d20`，新增 `--fill`），膠囊按鈕與圓角不動；`extension/changelog.json` 加 4.31。Playwright 看「狀態與更新」頁（380 寬）無橫向溢位；發文與 YT 下載分頁是網站 iframe，吃網站 Token；未在真實 Chrome 外掛環境載入。`npm test` 3 敗與基線相同（環境連不到 `workers.dev`）。
 - **2026-12-21：視覺換新 V2 方案 A「藍白精緻」（已併入 main，網站待你部署；只動網站與組裝產物 `shell/catalog.json` 快取雜湊，外掛不動不升版；分支 `claude/pensive-volta-b5wgpa`）**：預覽 `docs/design/previews/2026-12-21-ui-refresh-v2.html`（A 藍白精緻／B 米白墨綠／C 陶土橘）經使用者選定 A。`ui/tokens.css` 換底色、線條、文字、主色深淺，圓角 控制項 10／卡片 16／選單 12，新增 `--shadow-lift`；首頁工具卡圖示加淡藍底塊。**未做**：首頁搜尋框與「最近用過」（新功能，待確認）、外掛側欄 `extension/core/sidepanel.css` 自有色值尚未同步、各工具內寫死舊色碼待 C 批換 Token。驗證見 `docs/design/README.md`；`npm test` 3 敗與 `shell.e2e.js` 2 項失敗在還原改動後的基線相同（環境連不到 `workers.dev`）。
