@@ -119,7 +119,8 @@ test('游標移過去：隨機反應、有冷卻、觸控不觸發；四種反�
   await page.waitForTimeout(150);
   assert.ok(!REACT.includes(await st()), '冷卻中不重複觸發');
 
-  // 四種反應各自能進入，並在幾秒內自己結束
+  // 四種反應各自能進入，並在幾秒內自己結束（滑鼠先移開：新的小 Claude 出現在游標底下會觸發游標反應，蓋掉 force）
+  await page.mouse.move(5, 400);
   await page.evaluate(async () => {
     const { createBuddy } = await import('/ui/buddy.js');
     const old = document.getElementById('buddy-lane');
@@ -190,4 +191,28 @@ test('暫停：分頁在背景時動畫與計時都停；跑道隱藏（寬度 0
   await page.waitForFunction(() => document.querySelector('.bd-lane').classList.contains('bd-paused'), null, { timeout: 2000 });
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.waitForFunction(() => !document.querySelector('.bd-lane').classList.contains('bd-paused'), null, { timeout: 2000 });
+});
+
+test('節慶／季節裝扮：依台灣日期換造型；點牠說當期台詞；杯子換成季節飲料', async () => {
+  const cases = [
+    { at: '2026-12-21T12:00:00+08:00', key: 'xmas', fall: 5, hold: false, cup: '0 0 6 8', line: /聖誕快樂|準時下班|爆文/ },
+    { at: '2027-02-06T12:00:00+08:00', key: 'cny', fall: 5, hold: true, cup: '0 0 6 8', line: /新年快樂|恭喜發財|開工|年菜/ },
+    { at: '2027-07-20T12:00:00+08:00', key: 'summer', fall: 0, hold: false, cup: '0 0 6 10', line: /珍奶|冷氣/ },
+  ];
+  for (const c of cases) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 } });
+    const page = await ctx.newPage();
+    await page.clock.setFixedTime(new Date(c.at));   // 只固定「現在時間」，計時器照常跑
+    await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: CATALOG }));
+    await page.goto(srv.url + 'index.html');
+    await page.waitForSelector('#buddy-lane .buddy');
+    assert.equal(await page.getAttribute('#buddy-lane', 'data-theme'), c.key, c.at);
+    assert.ok(await page.$$eval('#buddy-lane .bd-wear rect', (l) => l.length) > 0 || c.key === 'lantern', '身上有配件');
+    assert.equal(await page.$$eval('#buddy-lane .bd-fall i', (l) => l.length), c.fall);
+    assert.equal(await page.isVisible('#buddy-lane .bd-hold'), c.hold, '手上道具');
+    assert.equal(await page.getAttribute('#buddy-lane > .cup', 'viewBox'), c.cup);
+    await page.click('.buddy', { force: true });
+    assert.match(await page.textContent('#buddy-lane .bubble'), c.line);
+    await ctx.close();
+  }
 });

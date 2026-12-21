@@ -393,6 +393,9 @@ body.no-scroll { overflow: hidden; }
 .is-side .post-head .bd-rig { bottom: 2px; }
 .is-side .post-head .bd-rig .bubble { bottom: auto; top: calc(100% + 2px); }
 .is-side .post-head .bd-rig .zzz { bottom: 6px; }
+/* 跑道不裁切：飄落物、月亮會蓋到下面的內容，側邊欄不顯示（帽子、道具、飲料照常） */
+.is-side .post-head :is(.bd-fall, .bd-sky) { display: none; }
+.is-side .post-head .bd-lane.bd-hat { --bd-hop: -5px; }   /* 戴帽子：帽子頂到頭上 8px，跳矮一點才不會超出頁面上緣 */
 
 /* ==== 外掛側邊欄（html.is-side，被 chrome-extension:// 嵌入）：按鈕對照 YT 下載縮小；網頁版不受影響 ==== */
 .is-side .fp { padding: var(--space-snug) var(--space-snug) var(--space-comfortable); }

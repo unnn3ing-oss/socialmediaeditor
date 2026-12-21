@@ -361,6 +361,16 @@ test('外掛側邊欄：新增發文標題列的空白有小 Claude；網頁版�
   if (process.env.BUDDY_DEBUG) console.log(JSON.stringify(await s.page.evaluate(() => { const out = []; let e = document.querySelector('#postBuddy'); while (e && e !== document.documentElement) { const c = getComputedStyle(e), r = e.getBoundingClientRect(); out.push([e.id || e.className, c.overflow, Math.round(r.top), Math.round(r.height)]); e = e.parentElement; } const b = document.querySelector('#postBuddy .buddy').getBoundingClientRect(); return { buddyTop: b.top, out }; })));
   const hop = await s.page.$eval('#postBuddy .buddy', (e) => e.getBoundingClientRect().top);
   assert.ok(hop >= -1, '跳起來頭不被切掉：' + hop);
+  // 節慶帽子：整段跳躍取最高點，也不能超出頁面上緣
+  await s.page.waitForTimeout(700);
+  const hatTop = await s.page.evaluate(() => new Promise((done) => {
+    document.querySelector('#postBuddy .buddy').click();
+    let min = Infinity; const t0 = performance.now();
+    const tick = () => { const r = document.querySelector('#postBuddy .bd-wear').getBoundingClientRect(); if (r.height) min = Math.min(min, r.top); if (performance.now() - t0 < 600) requestAnimationFrame(tick); else done(min); };
+    requestAnimationFrame(tick);
+  }));
+  assert.ok(hatTop === null || hatTop >= -1, '節慶帽子跳起來也不被切掉：' + hatTop);
+  assert.equal(await s.page.$eval('#postBuddy .bd-fall', (e) => getComputedStyle(e).display), 'none', '側邊欄不顯示飄落物');
   if (SHOT) { await s.page.screenshot({ path: path.join(SHOT, 'side-buddy-1.png'), clip: { x: 0, y: 0, width: 366, height: 130 } }); await s.page.keyboard.press('a'); await s.page.waitForTimeout(400); await s.page.screenshot({ path: path.join(SHOT, 'side-buddy-2.png'), clip: { x: 0, y: 0, width: 366, height: 130 } }); }
   // 關掉視窗後跑道寬度 0 → 暫停
   await s.page.click('#dlgClose');

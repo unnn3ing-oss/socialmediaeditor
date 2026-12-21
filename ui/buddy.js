@@ -4,6 +4,10 @@
 //   - 看不到就完全停：分頁在背景、跑道被隱藏（寬度 0）、使用者要求減少動態、pauseWhen() 為真（例：焦點在工具 iframe 裡操作）
 //   - 不在每格讀版面：跑道寬度用 ResizeObserver 快取，只在顯示對話泡泡時量一次泡泡寬
 // 行為：散步、發呆、筆電打字、跑去喝水、打瞌睡；游標（滑鼠）移過去隨機反應；使用者打字時（typing()）陪著打字或戴眼鏡盯著看；點牠會跳。
+// 裝扮：依台灣日期換節慶／季節造型（帽子配件、手上道具、杯子換飲料、少量飄落物、台詞），資料與判斷在 ui/buddy-theme.js。
+//   只在建立時與恢復動作時（update）看一次日期，跨日才重畫，不另開計時器。
+import { THEMES, WEARS, HOLDS, CUPS, themeFor, taipeiDay } from './buddy-theme.js';
+
 const W = 32;            // 小 Claude 寬度（px），要和 CSS 一致
 const SPEED = 28;        // 散步 px/秒
 const RUN = 64;          // 跑去喝水、閃開 px/秒
@@ -23,8 +27,11 @@ function el(parent, tag, attrs) {
   return e;
 }
 const rect = (parent, x, y, w, h, cls) => el(parent, 'rect', { x, y, width: w, height: h, class: cls || '' });
+const pix = (parent, list) => list.forEach(([x, y, w, h, fill]) => el(parent, 'rect', { x, y, width: w, height: h, fill }));
+const FALL_N = 5;   // 飄落物預設個數（上限，各主題可再少）
 
-export function createBuddy(lane, { random = Math.random, pauseWhen = null } = {}) {
+// theme：固定某個裝扮（THEMES 的鍵，測試／預覽用）；now：取得現在時間（測試用）
+export function createBuddy(lane, { random = Math.random, pauseWhen = null, theme = null, now = () => new Date() } = {}) {
   const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener() {}, removeEventListener() {} };
   let reduce = mq.matches;
 
@@ -48,6 +55,7 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null } = {
   const glasses = el(body, 'g', { class: 'glasses' });   // 打字陪看時才顯示
   el(glasses, 'rect', { x: 4.5, y: 2.5, width: 3, height: 4, class: 'gl-lens' }); el(glasses, 'rect', { x: 9.5, y: 2.5, width: 3, height: 4, class: 'gl-lens' });
   rect(glasses, 7.5, 4, 2, 1, 'gl-bridge');
+  const wear = el(body, 'g', { class: 'bd-wear' });   // 節慶／季節配件，畫在身體上：跟著走路、跳、轉向
   const legA = el(flip, 'g', { class: 'legA' }); [3, 6, 9, 12].forEach((x) => rect(legA, x, 9, 1, 2));
   const legB = el(flip, 'g', { class: 'legB' }); [4, 7, 8, 11].forEach((x) => rect(legB, x, 9, 1, 2));
   buddy.appendChild(svg);
@@ -59,9 +67,53 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null } = {
   const laptop = el(document.createDocumentFragment(), 'svg', { class: 'prop laptop', viewBox: '0 0 12 8', 'aria-hidden': 'true' });
   rect(laptop, 1, 0, 10, 6, 'lp-frame'); rect(laptop, 2, 1, 8, 4, 'lp-screen'); rect(laptop, 3, 3, 2, 1, 'lp-cursor'); rect(laptop, 0, 6, 12, 2, 'lp-base');
   const cup = el(document.createDocumentFragment(), 'svg', { class: 'prop cup', viewBox: '0 0 6 8', 'aria-hidden': 'true' });
-  rect(cup, 0, 0, 6, 8, 'cup-glass'); rect(cup, 1, 2, 4, 5, 'cup-water');
-  rig.append(buddy, laptop, bubble, zzz);
-  lane.append(cup, rig);
+  const hold = el(document.createDocumentFragment(), 'svg', { class: 'bd-hold', 'aria-hidden': 'true' });
+  const sky = document.createElement('div');
+  sky.className = 'bd-sky';
+  const fall = document.createElement('div');
+  fall.className = 'bd-fall';
+  rig.append(buddy, laptop, hold, bubble, zzz);
+  lane.append(sky, fall, cup, rig);
+
+  // ---- 裝扮（跨日才重畫） ----
+  let themeKey = '', themeDay = '';
+  function dress() {
+    let day = '';
+    try { day = taipeiDay(now()); } catch { /* 沒有時區資料：當天不換 */ }
+    if (day && day === themeDay) return;
+    themeDay = day;
+    const key = theme && THEMES[theme] ? theme : themeFor(now()).key;
+    if (key === themeKey) return;
+    themeKey = key;
+    const t = THEMES[key];
+    lane.dataset.theme = key;
+    lane.classList.toggle('bd-hat', (t.wear || []).some((w) => WEARS[w].some((r) => r[1] < 0)));   // 有戴帽子：泡泡往上讓一點，別蓋住帽子
+    wear.textContent = '';
+    (t.wear || []).forEach((w) => pix(wear, WEARS[w]));
+    const h = HOLDS[t.hold];
+    hold.textContent = '';
+    hold.classList.toggle('on', !!h);
+    hold.classList.toggle('swing', !!(h && h.swing));
+    if (h) { hold.setAttribute('viewBox', h.vb); pix(hold, h.r); }
+    cup.textContent = '';
+    const c = CUPS[t.cup];
+    if (c) { cup.setAttribute('viewBox', c.vb); pix(cup, c.r); }
+    else { cup.setAttribute('viewBox', '0 0 6 8'); rect(cup, 0, 0, 6, 8, 'cup-glass'); rect(cup, 1, 2, 4, 5, 'cup-water'); }
+    sky.classList.toggle('on', !!t.sky);
+    fall.textContent = '';
+    fall.className = 'bd-fall' + (t.up ? ' up' : '');
+    const n = t.fall ? Math.min(FALL_N, t.n || FALL_N) : 0;
+    for (let i = 0; i < n; i++) {
+      const p = document.createElement('i');
+      p.className = t.fall;
+      p.style.left = `${8 + (i * 83) % 90}%`;
+      p.style.animationDelay = `${-((i * 1.37) % 6)}s`;
+      if (t.fall === 'confetti') p.style.background = ['#f04438', '#fdb022', '#2e90fa', '#12b76a', '#ee46bc'][i % 5];
+      fall.appendChild(p);
+    }
+  }
+  const pickLine = () => { const l = THEMES[themeKey]?.lines || LINES; return l[Math.floor(random() * l.length)]; };
+  dress();
 
   let laneW = lane.clientWidth;      // 只在建立時讀一次，之後靠 ResizeObserver
   let x = 40, dir = 1, state = 'idle', since = 0, lastAct = '', hoverOk = 0, lastKey = 0;
@@ -128,7 +180,7 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null } = {
       if (x + W + 24 > laneW) face(-1); else if (x - 24 < 0) face(1);     // 筆電放在有空間的那一側
       setState('type'); schedule(6000 + random() * 3000, endAct);
     } else if (act === 'drink') {
-      move(Math.max(0, laneW - 48), RUN, 'run', () => { face(1); setState('drink'); say('咕嚕咕嚕～', 3000); schedule(3600, endAct); });
+      move(Math.max(0, laneW - 48), RUN, 'run', () => { face(1); setState('drink'); say(THEMES[themeKey]?.sip || '咕嚕咕嚕～', 3000); schedule(3600, endAct); });
     } else { setState('doze'); schedule(6000 + random() * 3000, endAct); }
   }
   function pick() {
@@ -186,6 +238,7 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null } = {
       if (timer) { clearTimeout(timer); timer = 0; remain = Math.max(0, remain - (performance.now() - timerStart)); }
       if (anim) anim.pause();
     } else {
+      dress();                                        // 過了午夜回來：換當天的裝扮
       if (timerFn) arm();
       if (anim) anim.play();
       if (!timerFn && !anim) rest(500);               // 第一次啟動，或減少動態解除後
@@ -218,7 +271,7 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null } = {
     if (paused || reduce) return;
     interrupt();
     setState('hop');
-    say(LINES[Math.floor(random() * LINES.length)], 2200);
+    say(pickLine(), 2200);
     schedule(500, () => rest(600));
   });
 
@@ -240,6 +293,7 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null } = {
       else if (HOVERS.includes(act)) react(act, 1);
     },
     get paused() { return paused; },
+    get theme() { return themeKey; },
     destroy() {
       destroyed = true;
       interrupt(); hideBubble();
