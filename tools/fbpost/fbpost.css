@@ -390,7 +390,7 @@ body.no-scroll { overflow: hidden; }
 .is-side .post-head #postBuddy { flex: 1 1 0; min-width: 0; height: 36px; }
 .is-side .post-head .bd-lane { overflow: visible; --bd-hop: -10px; }
 /* 標題列貼在側邊欄最上緣（上方是外掛自己的分頁列，網頁裡的東西不能超出去）：小 Claude 貼底、跳得矮一點，對話泡泡改往下冒、z z 放旁邊 */
-.is-side .post-head .bd-rig { bottom: 2px; }
+.is-side .post-head :is(.bd-rig, .bd-scene) { bottom: 2px; }
 .is-side .post-head .bd-rig .bubble { bottom: auto; top: calc(100% + 2px); }
 .is-side .post-head .bd-rig .zzz { bottom: 6px; }
 /* 跑道不裁切：飄落物、月亮會蓋到下面的內容，側邊欄不顯示（帽子、道具、飲料照常） */

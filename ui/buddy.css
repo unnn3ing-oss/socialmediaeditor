@@ -88,6 +88,18 @@
 .bd-fall .bat { top: 8px; width: 10px; height: 5px; color: #475467; font: 700 9px/5px system-ui, sans-serif; animation-name: bd-bat; animation-duration: 7s; }
 .bd-fall .bat::before { content: "︶"; }
 @keyframes bd-bat { 0% { opacity: 0; transform: translate(0, 0) } 15% { opacity: .8 } 50% { transform: translate(40px, 6px) } 85% { opacity: .8 } 100% { opacity: 0; transform: translate(80px, -2px) } }
+/* 場景小物：固定站在跑道左邊（小 Claude 起點旁），z-index 0＝在小 Claude 後面；少數有輕微動態 */
+.bd-scene { position: absolute; left: 4px; bottom: 8px; z-index: 0; display: none; pointer-events: none; shape-rendering: crispEdges; }
+.bd-scene.on { display: block; }
+.bd-scene.bob { animation: bd-sc-bob 2.4s ease-in-out infinite; }
+.bd-scene.rise { animation: bd-sc-rise 4s ease-in-out infinite; }
+.bd-scene .tw { animation: bd-sc-tw 1.2s steps(1) infinite; }
+.bd-scene .tw2 { animation: bd-sc-tw 1.2s steps(1) infinite .6s; }
+@keyframes bd-sc-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-3px) } }
+@keyframes bd-sc-rise { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes bd-sc-tw { 0%, 100% { opacity: 1 } 50% { opacity: .25 } }
+/* 白色小物（雪人、玉兔、幽靈）在白底會消失：描一圈淡藍灰邊（靜態濾鏡） */
+.bd-scene.outline { filter: drop-shadow(1px 0 0 #9fb3cc) drop-shadow(-1px 0 0 #9fb3cc) drop-shadow(0 1px 0 #9fb3cc) drop-shadow(0 -1px 0 #9fb3cc); }
 /* 暫停（看不到、分頁在背景、焦點在工具裡操作）：所有動畫停住，不耗資源 */
 .bd-paused, .bd-paused * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { .bd-lane, .bd-lane * { animation: none !important; } .bd-fall { display: none; } }

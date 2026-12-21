@@ -1,5 +1,5 @@
 // 小 Claude 的節慶／季節裝扮：資料與「今天穿什麼」的判斷（純函式，Node 可載入測試）。畫法在 ui/buddy.js。
-// 預覽：docs/design/previews/2026-12-21-buddy-seasonal.html（使用者 2026-12-21 確認）。
+// 預覽：docs/design/previews/2026-12-21-buddy-seasonal.html、2026-12-21-buddy-scenes.html（使用者 2026-12-21 確認）。
 // 優先順序：節慶 → 季節。日期一律用台灣時間。
 //
 // 農曆節日查表（國曆「月-日」：初一、五月初五、七月初七、八月十五）。瀏覽器內建農曆（Intl 的 chinese 曆）
@@ -42,6 +42,57 @@ export const CUPS = {
   cocoa: { vb: '0 0 7 8', r: [[0, 2, 5, 6, C.red], [1, 2, 3, 1, C.brown], [5, 3, 2, 1, C.red], [6, 4, 1, 2, C.red], [5, 5, 2, 1, C.red], [1, 4, 1, 1, C.white], [2, 0, 1, 1, '#98a2b3'], [3, 1, 1, 1, '#98a2b3']] },
   pumpkin: { vb: '0 0 8 8', r: [[3, 0, 2, 1, C.green], [1, 1, 6, 1, C.orange], [0, 2, 8, 5, C.orange], [1, 7, 6, 1, C.orange], [2, 3, 1, 1, C.black], [5, 3, 1, 1, C.black], [2, 5, 4, 1, C.black]] },
   mooncake: { vb: '0 0 8 6', r: [[1, 1, 6, 5, '#c98b3c'], [0, 2, 8, 3, '#c98b3c'], [2, 2, 4, 2, '#e8b66a'], [3, 3, 2, 1, '#c98b3c']] },
+};
+
+// ---- 場景小物（預覽 docs/design/previews/2026-12-21-buddy-scenes.html，使用者 2026-12-21 確認）；鍵和 THEMES 相同 ----
+const K = { black: '#1d2939', white: '#f8fafc', shade: '#c9d8ee', red: '#d92d20', gold: '#f5b700', orange: '#f79009', green: '#3f8f3a', dgreen: '#24622a', brown: '#8a5a2b', pink: '#f0517a', gray: '#98a2b3', blue: '#53a8ff' };
+// 場景小物：固定站在跑道左邊、小 Claude 後面。w／h 為格數（每格 2px）；r＝[x, y, w, h, 顏色, class?]（tw／tw2＝閃爍）；
+// anim：bob＝輕飄、rise＝上下飄；outline：白色小物描淡藍灰邊（白底才看得到）
+export const SCENES = {
+  winter: { name: '雪人', outline: true, w: 12, h: 16, r: [
+    [3, 0, 6, 2, K.black], [2, 2, 8, 1, K.black],
+    [4, 3, 4, 1, K.white], [3, 4, 6, 3, K.white], [3, 6, 1, 1, K.shade], [4, 4, 1, 1, K.black], [7, 4, 1, 1, K.black], [6, 5, 3, 1, K.orange],
+    [3, 7, 6, 1, K.red], [7, 8, 1, 2, K.red],
+    [3, 8, 4, 1, K.white], [2, 9, 8, 5, K.white], [3, 14, 6, 1, K.white], [2, 10, 1, 3, K.shade], [3, 13, 6, 1, K.shade], [3, 14, 6, 1, K.shade],
+    [6, 10, 1, 1, K.black], [6, 12, 1, 1, K.black], [0, 9, 2, 1, K.brown], [10, 9, 2, 1, K.brown], [11, 8, 1, 1, K.brown]] },
+  xmas: { name: '聖誕樹', w: 12, h: 16, r: [
+    [5, 0, 2, 2, K.gold, 'tw'], [5, 2, 2, 2, K.green], [4, 4, 4, 2, K.green], [3, 6, 6, 2, K.green], [2, 8, 8, 2, K.dgreen], [1, 10, 10, 2, K.dgreen],
+    [4, 5, 1, 1, K.red, 'tw'], [7, 7, 1, 1, K.gold, 'tw2'], [3, 9, 1, 1, K.blue, 'tw'], [8, 9, 1, 1, K.red, 'tw2'], [6, 11, 1, 1, K.gold, 'tw'],
+    [5, 12, 2, 2, K.brown], [3, 14, 6, 2, K.red], [5, 14, 2, 2, K.gold]] },
+  newyear: { name: '煙火', w: 12, h: 16, r: [
+    [6, 1, 1, 2, K.gold, 'tw'], [6, 8, 1, 2, K.gold, 'tw'], [2, 5, 2, 1, K.pink, 'tw2'], [9, 5, 2, 1, K.pink, 'tw2'], [5, 4, 3, 3, '#fdd34d'],
+    [3, 2, 1, 1, K.blue, 'tw'], [9, 2, 1, 1, K.blue, 'tw2'], [3, 8, 1, 1, '#12b76a', 'tw2'], [9, 8, 1, 1, '#12b76a', 'tw'],
+    [6, 11, 1, 1, K.gray], [6, 13, 1, 1, K.gray], [5, 15, 3, 1, K.red]] },
+  cny: { name: '鞭炮', w: 8, h: 16, r: [
+    [2, 0, 4, 1, K.gold], [3, 1, 2, 1, K.red], [3, 2, 1, 14, K.brown],
+    ...[3, 6, 9, 12].flatMap((y) => [[0, y, 3, 2, K.red], [0, y, 1, 2, K.gold], [4, y + 1, 3, 2, K.red], [6, y + 1, 1, 2, K.gold]])] },
+  lantern: { name: '天燈', w: 8, h: 11, anim: 'rise', r: [
+    [2, 0, 4, 1, '#f4b860'], [1, 1, 6, 7, '#f4b860'], [2, 2, 4, 5, '#ffd27a'], [3, 3, 2, 1, K.red], [3, 5, 2, 1, K.red], [1, 8, 6, 1, K.brown], [3, 9, 2, 2, K.orange, 'tw']] },
+  valentine: { name: '愛心氣球', w: 8, h: 16, anim: 'bob', r: [
+    [1, 0, 2, 1, K.pink], [5, 0, 2, 1, K.pink], [0, 1, 8, 3, K.pink], [1, 4, 6, 1, K.pink], [2, 5, 4, 1, K.pink], [3, 6, 2, 1, K.pink], [1, 1, 1, 1, '#ffd1dc'],
+    [4, 7, 1, 3, K.gray], [3, 10, 1, 3, K.gray], [4, 13, 1, 3, K.gray]] },
+  dragon: { name: '龍舟', w: 18, h: 9, r: [
+    [0, 8, 18, 1, K.blue], [3, 6, 12, 2, K.red], [2, 5, 14, 1, K.gold],
+    [15, 2, 2, 4, K.green], [16, 1, 2, 2, K.green], [17, 3, 1, 1, K.red], [16, 2, 1, 1, K.black],
+    [1, 3, 1, 3, K.green], [0, 2, 1, 2, K.green], [6, 3, 1, 3, K.brown], [10, 3, 1, 3, K.brown], [5, 2, 2, 1, '#d97757'], [9, 2, 2, 1, '#d97757']] },
+  moon: { name: '玉兔', outline: true, w: 10, h: 12, r: [
+    [2, 0, 2, 4, K.white], [6, 0, 2, 4, K.white], [3, 1, 1, 2, '#f7a8c4'], [6, 1, 1, 2, '#f7a8c4'],
+    [1, 4, 8, 4, K.white], [3, 5, 1, 1, K.red], [6, 5, 1, 1, K.red], [4, 6, 2, 1, '#f7a8c4'],
+    [0, 8, 10, 4, K.white], [0, 11, 10, 1, K.shade], [0, 9, 1, 2, K.shade], [8, 9, 2, 1, K.shade]] },
+  halloween: { name: '小幽靈', outline: true, w: 10, h: 12, anim: 'bob', r: [
+    [2, 0, 6, 1, K.white], [1, 1, 8, 1, K.white], [0, 2, 10, 8, K.white], [0, 10, 2, 2, K.white], [4, 10, 2, 2, K.white], [8, 10, 2, 2, K.white],
+    [0, 7, 1, 3, K.shade], [3, 4, 1, 2, K.black], [6, 4, 1, 2, K.black], [4, 7, 2, 1, K.black]] },
+  spring: { name: '鬱金香盆栽', w: 8, h: 14, r: [
+    [1, 0, 1, 1, '#f04438'], [3, 0, 1, 1, '#f04438'], [1, 1, 3, 2, '#f04438'], [4, 1, 1, 1, K.gold], [6, 1, 1, 1, K.gold], [4, 2, 3, 2, K.gold],
+    [2, 3, 1, 5, K.green], [5, 4, 1, 4, K.green], [1, 5, 1, 2, K.green], [6, 6, 1, 1, K.green],
+    [0, 8, 8, 2, '#c4643a'], [1, 10, 6, 4, '#b4532a']] },
+  summer: { name: '海灘傘', w: 16, h: 16, r: [
+    [4, 0, 8, 1, '#f04438'], [2, 1, 12, 1, '#f04438'], [1, 2, 14, 1, '#f04438'], [0, 3, 16, 1, '#f04438'],
+    [5, 0, 2, 1, '#fdd34d'], [9, 0, 2, 1, '#fdd34d'], [4, 1, 3, 1, '#fdd34d'], [9, 1, 3, 1, '#fdd34d'], [3, 2, 3, 2, '#fdd34d'], [10, 2, 3, 2, '#fdd34d'],
+    [7, 4, 1, 12, K.gray], [2, 15, 12, 1, '#f5d9a0']] },
+  autumn: { name: '落葉堆', w: 14, h: 6, r: [
+    [4, 1, 6, 1, K.red], [2, 2, 10, 2, '#e08a3c'], [1, 4, 12, 1, '#c4643a'], [0, 5, 14, 1, '#b54708'],
+    [3, 2, 1, 1, '#fdb022'], [8, 1, 1, 1, '#fdb022'], [10, 3, 1, 1, K.red], [6, 3, 1, 1, '#fdb022'], [11, 0, 1, 1, '#e08a3c']] },
 };
 
 // wear：身上配件；hold：手上道具；cup：喝水換成；fall：飄落物（n 個，up＝往上飄）；sky：月亮；sip：喝的時候說；lines：點牠說

@@ -211,6 +211,9 @@ test('節慶／季節裝扮：依台灣日期換造型；點牠說當期台詞�
     assert.equal(await page.$$eval('#buddy-lane .bd-fall i', (l) => l.length), c.fall);
     assert.equal(await page.isVisible('#buddy-lane .bd-hold'), c.hold, '手上道具');
     assert.equal(await page.getAttribute('#buddy-lane > .cup', 'viewBox'), c.cup);
+    // 場景小物：站在跑道左邊、在小 Claude 後面
+    const sc = await page.$eval('#buddy-lane .bd-scene', (e) => { const r = e.getBoundingClientRect(), l = e.parentElement.getBoundingClientRect(); return { on: getComputedStyle(e).display !== 'none', left: r.left - l.left, bottom: l.bottom - r.bottom, z: +getComputedStyle(e).zIndex, rz: +getComputedStyle(e.parentElement.querySelector('.bd-rig')).zIndex, n: e.querySelectorAll('rect').length }; });
+    assert.ok(sc.on && sc.n > 0 && sc.left < 10 && sc.z < sc.rz, '場景小物：' + JSON.stringify(sc));
     await page.click('.buddy', { force: true });
     assert.match(await page.textContent('#buddy-lane .bubble'), c.line);
     await ctx.close();

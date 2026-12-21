@@ -33,11 +33,14 @@ test('表外年份退回 Intl 農曆：2031 春節（1/23）照樣認得', async
 });
 
 test('每個裝扮用到的配件、道具、飲料都有資料，台詞不空', async () => {
-  const { THEMES, WEARS, HOLDS, CUPS } = await import('../ui/buddy-theme.js');
+  const { THEMES, WEARS, HOLDS, CUPS, SCENES } = await import('../ui/buddy-theme.js');
   for (const [k, t] of Object.entries(THEMES)) {
     (t.wear || []).forEach((w) => assert.ok(WEARS[w], `${k}.wear ${w}`));
     if (t.hold) assert.ok(HOLDS[t.hold], `${k}.hold`);
     if (t.cup) assert.ok(CUPS[t.cup], `${k}.cup`);
     assert.ok(t.lines.length > 0 && t.name, k);
+    const sc = SCENES[k];
+    assert.ok(sc && sc.w > 0 && sc.h > 0 && sc.h <= 16 && sc.r.length > 0, `${k} 場景小物（高度不超過 16 格＝32px，側邊欄放得下）`);
+    sc.r.forEach((r) => assert.ok(r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= sc.w && r[1] + r[3] <= sc.h, `${k} 小物像素在框內：${r}`));
   }
 });

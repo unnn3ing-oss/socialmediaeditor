@@ -371,6 +371,8 @@ test('外掛側邊欄：新增發文標題列的空白有小 Claude；網頁版�
   }));
   assert.ok(hatTop === null || hatTop >= -1, '節慶帽子跳起來也不被切掉：' + hatTop);
   assert.equal(await s.page.$eval('#postBuddy .bd-fall', (e) => getComputedStyle(e).display), 'none', '側邊欄不顯示飄落物');
+  const sc = await s.page.$eval('#postBuddy .bd-scene', (e) => { const r = e.getBoundingClientRect(); return { on: getComputedStyle(e).display !== 'none', top: r.top, h: r.height }; });
+  assert.ok(sc.on && sc.top >= 0, '側邊欄也有場景小物、不超出頁面上緣：' + JSON.stringify(sc));
   if (SHOT) { await s.page.screenshot({ path: path.join(SHOT, 'side-buddy-1.png'), clip: { x: 0, y: 0, width: 366, height: 130 } }); await s.page.keyboard.press('a'); await s.page.waitForTimeout(400); await s.page.screenshot({ path: path.join(SHOT, 'side-buddy-2.png'), clip: { x: 0, y: 0, width: 366, height: 130 } }); }
   // 關掉視窗後跑道寬度 0 → 暫停
   await s.page.click('#dlgClose');

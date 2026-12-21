@@ -4,9 +4,9 @@
 //   - 看不到就完全停：分頁在背景、跑道被隱藏（寬度 0）、使用者要求減少動態、pauseWhen() 為真（例：焦點在工具 iframe 裡操作）
 //   - 不在每格讀版面：跑道寬度用 ResizeObserver 快取，只在顯示對話泡泡時量一次泡泡寬
 // 行為：散步、發呆、筆電打字、跑去喝水、打瞌睡；游標（滑鼠）移過去隨機反應；使用者打字時（typing()）陪著打字或戴眼鏡盯著看；點牠會跳。
-// 裝扮：依台灣日期換節慶／季節造型（帽子配件、手上道具、杯子換飲料、少量飄落物、台詞），資料與判斷在 ui/buddy-theme.js。
+// 裝扮：依台灣日期換節慶／季節造型（帽子配件、手上道具、杯子換飲料、場景小物、少量飄落物、台詞），資料與判斷在 ui/buddy-theme.js。
 //   只在建立時與恢復動作時（update）看一次日期，跨日才重畫，不另開計時器。
-import { THEMES, WEARS, HOLDS, CUPS, themeFor, taipeiDay } from './buddy-theme.js';
+import { THEMES, WEARS, HOLDS, CUPS, SCENES, themeFor, taipeiDay } from './buddy-theme.js';
 
 const W = 32;            // 小 Claude 寬度（px），要和 CSS 一致
 const SPEED = 28;        // 散步 px/秒
@@ -73,7 +73,8 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null, them
   const fall = document.createElement('div');
   fall.className = 'bd-fall';
   rig.append(buddy, laptop, hold, bubble, zzz);
-  lane.append(sky, fall, cup, rig);
+  const scene = el(document.createDocumentFragment(), 'svg', { class: 'bd-scene', 'aria-hidden': 'true' });   // 場景小物：站在跑道左邊，在小 Claude 後面
+  lane.append(scene, sky, fall, cup, rig);
 
   // ---- 裝扮（跨日才重畫） ----
   let themeKey = '', themeDay = '';
@@ -100,6 +101,14 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null, them
     if (c) { cup.setAttribute('viewBox', c.vb); pix(cup, c.r); }
     else { cup.setAttribute('viewBox', '0 0 6 8'); rect(cup, 0, 0, 6, 8, 'cup-glass'); rect(cup, 1, 2, 4, 5, 'cup-water'); }
     sky.classList.toggle('on', !!t.sky);
+    const sc = SCENES[key];
+    scene.textContent = '';
+    scene.setAttribute('class', 'bd-scene' + (sc ? ' on' : '') + (sc && sc.anim ? ' ' + sc.anim : '') + (sc && sc.outline ? ' outline' : ''));
+    if (sc) {
+      scene.setAttribute('viewBox', `0 0 ${sc.w} ${sc.h}`);
+      scene.setAttribute('width', sc.w * 2); scene.setAttribute('height', sc.h * 2);
+      for (const [x, y, w, h, fill, cls] of sc.r) el(scene, 'rect', { x, y, width: w, height: h, fill, class: cls || '' });
+    }
     fall.textContent = '';
     fall.className = 'bd-fall' + (t.up ? ' up' : '');
     const n = t.fall ? Math.min(FALL_N, t.n || FALL_N) : 0;
