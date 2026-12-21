@@ -2434,8 +2434,8 @@ test('同步發文：從數據報表帶網址與粉專，開新增發文只勾�
     await page.goto(srv.url + 'tools/fbpost/index.html');
     await page.waitForSelector('#fbpostApp:not([hidden])');
     if (expectOpen) {
-      await page.waitForSelector('#postDlg:not([hidden])');
-      assert.equal(await page.inputValue('#link'), 'https://example.com/news/1');
+      // 寬版新增發文常駐，視窗可見不代表同步發文已填完：等到網址出現
+      await page.waitForFunction(() => document.getElementById('link')?.value === 'https://example.com/news/1');
       await page.waitForFunction(() => document.querySelectorAll('#pages .chip.on').length === 2);
       assert.deepEqual(await page.$$eval('#pages .chip.on', (els) => els.map((e) => e.dataset.page)), ['222', '333']);
     } else {

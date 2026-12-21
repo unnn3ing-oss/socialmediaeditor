@@ -51,7 +51,7 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     // 缺項提醒的 ×
     await frame.click('#thumbAddBtn');
     await frame.click('#dlBtn');
-    await frame.waitForSelector('.toast-close');
+    await frame.waitForSelector('.tbx-toast .t-x');
     assertRound(await roundOnes(frame), 'pattern');
     await page.close();
   });
