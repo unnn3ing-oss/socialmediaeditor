@@ -245,7 +245,8 @@ body.no-scroll { overflow: hidden; }
 .post-body .hint { font-size: 12px; line-height: 1.5; }
 .tools-row { display: flex; gap: var(--space-tight); flex-wrap: wrap; margin-top: var(--space-tight); }
 .soft-btn { height: 44px; padding: 0 var(--space-default); border: 0; border-radius: var(--radius-control); background: var(--accent-tint); color: var(--text); font: 600 13px var(--font); cursor: pointer; }
-.soft-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.soft-btn[aria-expanded="true"], .soft-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.soft-btn:disabled { opacity: .5; cursor: not-allowed; }
 .soft-btn .fx-count:not(:empty) { margin-left: var(--space-tight); font-weight: 500; color: var(--accent); }
 .fx-bar { margin-top: var(--space-tight); }
 .title-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-tight); align-items: start; }

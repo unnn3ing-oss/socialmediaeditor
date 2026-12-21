@@ -1064,3 +1064,34 @@ test('外部帶入：新增發文已有內容 → 先確認，按返回不覆蓋
   assert.deepEqual(articles, []);
   await page.close();
 });
+
+test('拼圖：有照片才可按；按下分成左右兩半、預設同一張；連點兩下某一半只換那一半；再按回到單張', async () => {
+  for (const side of [true, false]) {
+    const { page, frame, errors } = await openFb({ side });
+    const pix = (x, y) => frame.$eval('#cv', (c, [a, b]) => [...c.getContext('2d').getImageData(a, b, 1, 1).data], [x, y]);
+    const near = (p, rgb) => rgb.every((v, i) => Math.abs(p[i] - v) < 12);
+    assert.equal(await frame.isVisible('#splitBtn'), true, '拼圖鈕在 T寶／馬賽克旁');
+    assert.equal(await frame.isDisabled('#splitBtn'), true, '沒照片不能拼圖');
+    const [fc] = await Promise.all([page.waitForEvent('filechooser'), frame.dblclick('#cv')]);
+    await fc.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: PHOTO });
+    await frame.waitForFunction(() => !document.getElementById('splitBtn').disabled);
+    await frame.click('#splitBtn');
+    assert.equal(await frame.getAttribute('#splitBtn', 'aria-pressed'), 'true');
+    assert.ok(near(await pix(270, 200), [60, 170, 90]) && near(await pix(810, 200), [60, 170, 90]), '左右預設都是同一張');
+    assert.ok(near(await pix(540, 200), [255, 255, 255]), '中間白色分隔線');
+    // 連點兩下右半邊（避開標題）：只換右半
+    const b = await frame.$eval('#cv', (c) => { const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width }; });
+    const [fc2] = await Promise.all([page.waitForEvent('filechooser'), frame.dblclick('#cv', { position: { x: b.w * 0.75, y: b.w * 0.2 } })]);
+    await fc2.setFiles({ name: 'b.png', mimeType: 'image/png', buffer: fakeAsset([200, 30, 40]) });
+    await frame.waitForFunction(() => /右半邊/.test(document.getElementById('pullHint').textContent));
+    assert.ok(near(await pix(270, 200), [60, 170, 90]), '左半不變');
+    assert.ok(near(await pix(810, 200), [200, 30, 40]), '右半換成新照片');
+    // 送出用的圖就是畫面上的拼圖
+    assert.ok(near(await pix(810, 200), [200, 30, 40]));
+    await frame.click('#splitBtn');
+    assert.equal(await frame.getAttribute('#splitBtn', 'aria-pressed'), 'false');
+    assert.ok(near(await pix(540, 200), [60, 170, 90]) && near(await pix(810, 200), [60, 170, 90]), '回到單張原照片');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});

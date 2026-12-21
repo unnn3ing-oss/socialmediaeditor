@@ -46,15 +46,16 @@ export const PRESET_COLORS = [
 // ---- 照片位置：view = { zoom, x, y }；zoom 1 是置中 cover，x/y 是偏移（畫布 px）----
 export const MAX_ZOOM = 5;
 export function newView() { return { zoom: 1, x: 0, y: 0 }; }
-export function coverGeometry(image, view) {
-  const s = Math.max(SIZE / image.width, SIZE / image.height) * view.zoom;
+// w／h：照片要蓋滿的框（預設整張畫布；拼圖時是半邊 540×1080），dx／dy 相對框的左上角
+export function coverGeometry(image, view, w = SIZE, h = SIZE) {
+  const s = Math.max(w / image.width, h / image.height) * view.zoom;
   const dw = image.width * s, dh = image.height * s;
-  return { s, dw, dh, dx: (SIZE - dw) / 2 + view.x, dy: (SIZE - dh) / 2 + view.y };
+  return { s, dw, dh, dx: (w - dw) / 2 + view.x, dy: (h - dh) / 2 + view.y };
 }
-export function clampView(image, view) {
+export function clampView(image, view, w = SIZE, h = SIZE) {
   view.zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom));
-  const { dw, dh } = coverGeometry(image, view);
-  const mx = (dw - SIZE) / 2, my = (dh - SIZE) / 2;
+  const { dw, dh } = coverGeometry(image, view, w, h);
+  const mx = (dw - w) / 2, my = (dh - h) / 2;
   view.x = Math.min(mx, Math.max(-mx, view.x));
   view.y = Math.min(my, Math.max(-my, view.y));
 }
@@ -68,6 +69,10 @@ export function loadImg(url) {
     im.src = url;
   });
 }
+
+// 拼圖：畫布左右各半，各自一張照片與位置；中間一條白色分隔線（蓋在兩張照片上，不吃掉照片寬度）
+export const SPLIT_W = SIZE / 2, SPLIT_GAP = 6;
+export const splitHalf = (x) => (x < SPLIT_W ? 0 : 1);
 
 export function hasBackground(source) {
   return !!source && ((source.type === 'color' && source.color) || (source.type === 'image' && source.image));
@@ -157,6 +162,19 @@ export function createRenderer({ ribbonEnt = null, ribbonNews = null, logo = nul
   function drawImageCover(targetCtx, image, view = newView()) {
     const g = coverGeometry(image, view);
     targetCtx.drawImage(image, g.dx, g.dy, g.dw, g.dh);
+  }
+
+  function drawSplit(targetCtx, halves) {
+    halves.forEach((h, i) => {
+      if (!h || !h.image) return;
+      const g = coverGeometry(h.image, h.view || newView(), SPLIT_W, SIZE), x0 = i * SPLIT_W;
+      targetCtx.save();
+      targetCtx.beginPath(); targetCtx.rect(x0, 0, SPLIT_W, SIZE); targetCtx.clip();
+      targetCtx.drawImage(h.image, x0 + g.dx, g.dy, g.dw, g.dh);
+      targetCtx.restore();
+    });
+    targetCtx.fillStyle = '#ffffff';
+    targetCtx.fillRect(SPLIT_W - SPLIT_GAP / 2, 0, SPLIT_GAP, SIZE);
   }
 
   function drawGradient(targetCtx) {
@@ -279,7 +297,7 @@ export function createRenderer({ ribbonEnt = null, ribbonNews = null, logo = nul
   // fontSize 是畫布 px（用 canvaToPx 換算）
   function renderComposite(targetCtx, source, titleText, fontSize, frame, fx, gen, opts = {}) {
     targetCtx.clearRect(0, 0, SIZE, SIZE);
-    targetCtx.canvas.classList.toggle('pannable', !!(source && source.type === 'image' && source.image));
+    targetCtx.canvas.classList.toggle('pannable', !!(source && ((source.type === 'image' && source.image) || source.type === 'split')));
     if (source && source.type === 'color') {
       targetCtx.fillStyle = source.color;
       targetCtx.fillRect(0, 0, SIZE, SIZE);
@@ -287,7 +305,8 @@ export function createRenderer({ ribbonEnt = null, ribbonNews = null, logo = nul
       drawLogoBottom(targetCtx);
       drawTitle(targetCtx, parseLines(titleText), fontSize, SIZE / 2, usesDarkTitle(source) ? TITLE_DARK : TITLE_LIGHT);
     } else {
-      drawImageCover(targetCtx, source.image, source.view);
+      if (source.type === 'split') drawSplit(targetCtx, source.halves);
+      else drawImageCover(targetCtx, source.image, source.view);
       if (fx && fx.photo) fx.photo(targetCtx);
       if (fx && fx.mosaic) fx.mosaic(targetCtx);
       if (frame === 'generic') {

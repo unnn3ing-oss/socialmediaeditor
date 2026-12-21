@@ -8,7 +8,7 @@ import { createTitleEditor } from './titleedit.js';
 import { autoLines, charWidth } from '../../sdk/news-rules.js';
 import { parseArticle, formatCopy, mainCaption } from '../../sdk/news-article.js';
 import {
-  SIZE, PRESET_COLORS, newView, clampView, coverGeometry, MAX_ZOOM, usesDarkTitle, createRenderer, loadTitleGlyphs
+  SIZE, PRESET_COLORS, newView, clampView, coverGeometry, MAX_ZOOM, usesDarkTitle, createRenderer, loadTitleGlyphs, SPLIT_W, splitHalf
 } from '../../ui/compose/render.js';
 import { createFxKit } from '../../ui/compose/fx.js';
 
@@ -57,10 +57,22 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     photo: null, view: newView(),
     color: PRESET_COLORS.includes('#c80000') ? '#c80000' : PRESET_COLORS[0],
     fx: [],                                      // 貼圖／馬賽克清單（選套版與純文字圖共用一份）
+    split: null,                                 // 拼圖：{ halves: [{ img, blob, view }, …左右兩半], active }；null＝一般單張
   };
 
   const source = () => (st.mode === 'color' ? { type: 'color', color: st.color }
-    : st.mode === 'image' && st.photo ? (isRaw() ? { type: 'raw' } : { type: 'image', image: st.photo, view: st.view }) : null);
+    : st.mode === 'image' && st.photo ? (isRaw() ? { type: 'raw' } : st.split ? { type: 'split', halves: st.split.halves.map((h) => ({ image: h.img, view: h.view })) }
+      : { type: 'image', image: st.photo, view: st.view }) : null);
+  // 拼圖時拖曳／縮放／換照片的對象：clientX 落在哪一半（沒給就用上次點的那一半）
+  const splitOn = () => !!st.split && st.mode === 'image' && !isRaw() && !!st.photo;
+  const halfAt = (clientX) => { const r = canvas.getBoundingClientRect(); return splitHalf((clientX - r.left) * SIZE / (r.width || 1)); };
+  // 目前要移動的照片：{ img, view, w }（一般＝整張；拼圖＝那一半）
+  const panTarget = (clientX) => {
+    if (!splitOn()) return { img: st.photo, view: st.view, w: SIZE };
+    const i = clientX === undefined ? st.split.active : halfAt(clientX), h = st.split.halves[i];
+    st.split.active = i;
+    return { img: h.img, view: h.view, w: SPLIT_W };
+  };
   const isRaw = () => st.mode === 'image' && st.frame === 'photo';   // 照片框：不套框、不畫標題
   const usesPhoto = () => st.mode === 'image';
   // 有公司素材但公司標題字型沒載入：標題會改用 Noto Sans TC，提示原因
@@ -258,29 +270,30 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   let drag = null;
   const ptrs = new Map();   // 手機雙指縮放：同時按住兩點（pointer events），單指仍是拖曳
   let pinch = null;
-  const applyZoom = (zoom) => {
-    const before = coverGeometry(st.photo, st.view).s;
-    st.view.zoom = Math.min(MAX_ZOOM, Math.max(1, zoom));
-    const f = coverGeometry(st.photo, st.view).s / before;
-    st.view.x *= f; st.view.y *= f;
-    clampView(st.photo, st.view); draw();
+  const zoomTo = (t, zoom) => {
+    const before = coverGeometry(t.img, t.view, t.w, SIZE).s;
+    t.view.zoom = Math.min(MAX_ZOOM, Math.max(1, zoom));
+    const f = coverGeometry(t.img, t.view, t.w, SIZE).s / before;
+    t.view.x *= f; t.view.y *= f;
+    clampView(t.img, t.view, t.w, SIZE); draw();
   };
-  const startDrag = (id, x, y) => { drag = { id, sx: x, sy: y, x: st.view.x, y: st.view.y }; };
+  const applyZoom = (zoom) => zoomTo(pinch.t, zoom);
+  const startDrag = (id, x, y) => { const t = panTarget(x); drag = { id, sx: x, sy: y, x: t.view.x, y: t.view.y, t }; };
   canvas.addEventListener('pointerdown', (e) => {
     if (st.mode !== 'image' || isRaw() || !st.photo || e.button !== 0) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { canvas.setPointerCapture(e.pointerId); } catch { /* 合成事件或已放開：不影響 */ }
-    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; drag = null; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: st.view.zoom }; return; }
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], t = panTarget((a.x + b.x) / 2); drag = null; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: t.view.zoom, t }; return; }
     if (ptrs.size === 1) startDrag(e.pointerId, e.clientX, e.clientY);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; applyZoom(pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); return; }
     if (!drag || e.pointerId !== drag.id) return;
-    const k = SIZE / canvas.clientWidth;
-    st.view.x = drag.x + (e.clientX - drag.sx) * k;
-    st.view.y = drag.y + (e.clientY - drag.sy) * k;
-    clampView(st.photo, st.view); draw();
+    const k = SIZE / canvas.clientWidth, t = drag.t;
+    t.view.x = drag.x + (e.clientX - drag.sx) * k;
+    t.view.y = drag.y + (e.clientY - drag.sy) * k;
+    clampView(t.img, t.view, t.w, SIZE); draw();
   });
   const endDrag = (e) => {
     ptrs.delete(e.pointerId);
@@ -293,11 +306,8 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   canvas.addEventListener('wheel', (e) => {
     if (st.mode !== 'image' || isRaw() || !st.photo) return;
     e.preventDefault();
-    const before = coverGeometry(st.photo, st.view).s;
-    st.view.zoom = Math.min(MAX_ZOOM, Math.max(1, st.view.zoom * Math.exp(-e.deltaY * 0.0015)));
-    const f = coverGeometry(st.photo, st.view).s / before;
-    st.view.x *= f; st.view.y *= f;
-    clampView(st.photo, st.view); draw();
+    const t = panTarget(e.clientX);
+    zoomTo(t, t.view.zoom * Math.exp(-e.deltaY * 0.0015));
   }, { passive: false });
 
   // ---- 模式、框、底色 ----
@@ -335,7 +345,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     titleChanged();
     if (st.mode === 'color') requestAnimationFrame(showColor);
     if (st.mode === 'text') { bgLoadImgs(); if (bgRow) requestAnimationFrame(() => bgRow.sync()); }
-    draw(); syncFx(); msgCount();
+    draw(); syncFx(); syncSplit(); msgCount();
   }
   const defaultFrame = () => assets.company ? frameForUrl($('link').value.trim()) : 'generic';
   // 帶入的圖說行（【標題】下一行，例：（圖／OOO攝））：純文字圖和照片框省略，切回照片套圖補回
@@ -499,11 +509,45 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   // 照片清單改了：第 1 張給套版用（換了第 1 張才重設位置）
   function syncPhotos() {
     const first = st.photos[0] || null;
-    if (!first || first.img !== st.photo) st.view = newView();
+    if (!first || first.img !== st.photo) {
+      st.view = newView();
+      // 拼圖：還在用舊主圖的那半邊跟著換成新主圖；沒有主圖就回到單張
+      if (st.split && !first) st.split = null;
+      else if (st.split) st.split.halves.forEach((h) => { if (h.img === st.photo) Object.assign(h, { img: first.img, blob: first.blob, view: newView() }); });
+    }
     st.photo = first ? first.img : null; st.photoBlob = first ? first.blob : null;
     st.cur = Math.min(Math.max(st.cur, 0), Math.max(st.photos.length - 1, 0));
-    renderStrip(); draw(); syncFx();
+    renderStrip(); draw(); syncFx(); syncSplit();
   }
+  // ---- 拼圖：把目前照片分成左右兩半，預設兩邊都帶入同一張；之後每半邊各自拖曳、縮放、換照片 ----
+  function syncSplit() {
+    const b = $('splitBtn'); if (!b) return;
+    b.hidden = st.mode !== 'image' || isRaw();
+    b.disabled = !st.photo;
+    b.setAttribute('aria-pressed', String(splitOn()));
+    b.title = !st.photo ? '先放一張照片才能拼圖' : splitOn() ? '回到單張照片' : '分成左右兩張（預設都是目前這張，連點兩下某一半可換照片）';
+  }
+  function setSplit(on) {
+    if (titleEd) titleEd.end();
+    st.split = on && st.photo ? { halves: [0, 1].map(() => ({ img: st.photo, blob: st.photoBlob, view: newView() })), active: 0 } : null;
+    syncSplit(); draw(); onState();
+  }
+  $('splitBtn').addEventListener('click', () => setSplit(!splitOn()));
+  // 換掉拼圖其中一半的照片
+  function loadHalf(blob, i) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(blob), im = new Image();
+      im.onload = () => {
+        URL.revokeObjectURL(url);
+        if (!st.split) { resolve(false); return; }
+        st.split.halves[i] = { img: im, blob, view: newView() }; st.split.active = i;
+        draw(); resolve(true);
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); resolve(false); };
+      im.src = url;
+    });
+  }
+  let pickHalf = null;   // 連點兩下拼圖某一半：選檔後換那一半
   // add＝加一張（照片框）；不然換掉第 1 張（套版）
   function loadPhoto(blob, add, generation, origin) {
     return new Promise((resolve) => {
@@ -524,10 +568,19 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   let photoQueue = Promise.resolve(), photoGeneration = 0;
   // 依「這一次」放入的張數決定模式（拖曳、選檔、貼上都一樣；網址帶入的主圖不算）
   // 1 張：純照片就加一張；其他模式用照片套版、換掉第 1 張。2 張以上：一律切純照片（手動選過新聞／娛樂框也切）
-  function addPhotos(files, singleHint) {
+  function addPhotos(files, singleHint, half) {
     const valid = [...files].filter((f) => /^image\//.test(f.type));
     if (!valid.length) { say('pullHint', '請選擇圖片檔', true); return; }
     if (titleEd) titleEd.end();
+    if (splitOn() && valid.length <= 2) {   // 拼圖中：1 張換目前那半邊；2 張依序放左、右
+      const start = valid.length === 2 ? 0 : (half ?? st.split.active);
+      photoQueue = photoQueue.then(async () => {
+        let n = 0;
+        for (let k = 0; k < valid.length; k++) if (await loadHalf(valid[k], (start + k) % 2)) n++;
+        say('pullHint', n === valid.length ? (valid.length === 2 ? '已放入左右兩張照片' : `已換掉${start === 0 ? '左' : '右'}半邊的照片`) : '照片讀取失敗', n < valid.length);
+      }).catch((err) => say('pullHint', errText(err), true));
+      return;
+    }
     const many = valid.length >= 2;
     if (many) {
       if (st.mode !== 'image') { st.mode = 'image'; setMode('image'); }
@@ -559,6 +612,11 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   canvas.addEventListener('pointerdown', () => { if (!source()) $('cvWrap').focus({ preventScroll: true }); });
   canvas.addEventListener('dblclick', (e) => {
     if (titleEd.editing()) return;
+    if (splitOn()) {   // 拼圖：點兩下標題照舊改標題，其他地方換那一半的照片
+      const r = canvas.getBoundingClientRect();
+      if (titleEd.hitIndex((e.clientX - r.left) * SIZE / r.width, (e.clientY - r.top) * SIZE / r.height) >= 0) return;
+      e.stopImmediatePropagation(); pickHalf = halfAt(e.clientX); st.split.active = pickHalf; $('photoFile').click(); return;
+    }
     if (!side && source() && !isRaw()) return;
     if (side && !isRaw()) {
       const r = canvas.getBoundingClientRect();
@@ -568,8 +626,8 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   }, true);
   $('cvWrap').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !source() && e.target === $('cvWrap')) { e.preventDefault(); $('photoFile').click(); } });
   $('photoFile').addEventListener('change', () => {
-    const fs = [...$('photoFile').files]; $('photoFile').value = '';
-    if (fs.length) addPhotos(fs, '已選擇照片');
+    const fs = [...$('photoFile').files], half = pickHalf; $('photoFile').value = ''; pickHalf = null;
+    if (fs.length) addPhotos(fs, '已選擇照片', half ?? undefined);
   });
   // 純文字模式也能從預覽區拖入照片。
   for (const zone of [$('cvWrap'), $('noImg')]) {
@@ -583,7 +641,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       const fs = [...(e.dataTransfer?.files || [])];
       if (!fs.length) return;
       e.preventDefault();
-      addPhotos(fs, '已放入照片');
+      addPhotos(fs, '已放入照片', splitOn() && zone === $('cvWrap') ? halfAt(e.clientX) : undefined);
     });
   }
 
@@ -799,7 +857,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       if (titleEd) titleEd.end();
       $('link').value = ''; $('title').value = ''; $('msg').value = ''; $('lead').value = ''; msgCount();
       photoGeneration++; importedCaption = ''; captionRemoved = false;
-      st.photos = []; st.cur = 0; st.photo = null; st.photoBlob = null; st.view = newView(); st.fx.length = 0; st.fx.gray = false; lastPulled = ''; st.bg = randomBg();
+      st.photos = []; st.cur = 0; st.photo = null; st.photoBlob = null; st.view = newView(); st.split = null; st.fx.length = 0; st.fx.gray = false; lastPulled = ''; st.bg = randomBg();
       setWatermark(true);
       if (side) updateLinkPreview();
       say('pullHint', '');
@@ -872,6 +930,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       mode: st.mode, frame: st.frame, color: st.color, bg: st.bg,
       photos: st.photos.map((p) => ({ blob: p.blob, imported: !!p.imported, manual: !!p.manual })), cur: st.cur,
       view: { ...st.view }, fx: st.fx.map((it) => ({ ...it })), gray: !!st.fx.gray,
+      split: st.split ? { active: st.split.active, halves: st.split.halves.map((h) => ({ blob: h.blob, view: { ...h.view } })) } : null,
       watermark: watermarkInput.checked
     }),
     async load(s) {
@@ -889,6 +948,16 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       list.forEach((p, i) => { if (st.photos[i]) { st.photos[i].imported = p.imported; st.photos[i].manual = p.manual; } });
       if (s.view && st.photo) { st.view = { ...st.view, ...s.view }; clampView(st.photo, st.view); }
       st.cur = Math.min(s.cur || 0, Math.max(st.photos.length - 1, 0));
+      if (s.split && st.photo && Array.isArray(s.split.halves) && s.split.halves.length === 2) {
+        setSplit(true);
+        for (let i = 0; i < 2; i++) {
+          const h = s.split.halves[i];
+          if (h && h.blob instanceof Blob && h.blob !== st.photoBlob) await loadHalf(h.blob, i);
+          const cur = st.split && st.split.halves[i];
+          if (cur && h && h.view) { cur.view = { ...newView(), ...h.view }; clampView(cur.img, cur.view, SPLIT_W, SIZE); }
+        }
+        if (st.split) st.split.active = s.split.active === 1 ? 1 : 0;
+      }
       st.fx.length = 0;
       for (const it of Array.isArray(s.fx) ? s.fx : []) st.fx.push({ ...it });
       st.fx.gray = !!s.gray;

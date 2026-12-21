@@ -49,6 +49,7 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     const bar = $('sideImageBar');
     bar.hidden = false;
     bar.insertBefore($('fxBtn'), $('sideAddPhoto'));
+    $('fxBtn').after($('splitBtn'));
   }
   function useCommentPreview() {
     if (root.classList.contains('comment-bubbles')) return;
@@ -75,6 +76,7 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     $('sideRawMode').hidden = false;
     $('sideImageBar').hidden = false;
     $('sideImageBar').insertBefore($('fxBtn'), $('sideAddPhoto'));
+    $('fxBtn').after($('splitBtn'));
     $('sideImageBar').append($('fxBar'));
     const closeFx = () => {
       $('fxBar').hidden = true;
