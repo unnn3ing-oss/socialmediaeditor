@@ -1,7 +1,8 @@
 // 自行註冊（2026-11-26）：登入時查不到員工編號 → 註冊（員工編號兩次＋姓名）→ 回 10 分鐘一次性密碼 → 馬上設定自己的密碼並登入
 //   註冊帳號＝授權名單 grp=0（沒有權限組）：工具權限全無；公司素材只放行進階設定勾選的工具用到的素材
 //   管理者在授權名單指派權限組後就是一般員工（素材全開、權限照權限組）
-//   設定存 D1 fb_settings k='self_reg'，v＝{"on":bool,"tools":["pattern",...]}；沒存過＝開放、全部可選工具（使用者 2026-11-26 選預設開啟）
+//   設定存 D1 fb_settings k='self_reg'，v＝{"on":bool,"tools":["pattern",...]}；沒存過＝關閉（2026-12-21 改；工具清單預設全勾）
+//   關閉時：未分組的註冊帳號拿不到公司素材、全體通知、LINE 推播設定（分組後恢復）
 //   GET／POST /admin/selfreg：進階設定「自行註冊」卡片（敏感卡片 selfreg）
 import { ok, fail, readBody } from './http.js';
 import { ensureSettings, cached, forget } from './once.js';
@@ -20,7 +21,7 @@ async function load(env) {
   try {
     await ensureSettings(env);
     const r = await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(KEY).first();
-    if (!r) return { on: true, tools: SELECTABLE.slice() };
+    if (!r) return { on: false, tools: SELECTABLE.slice() };
     const o = JSON.parse(r.v);
     return { on: !!(o && o.on === true), tools: cleanTools(o && o.tools) || [] };
   } catch {
@@ -37,8 +38,12 @@ async function save(env, v) {
 }
 
 // 註冊帳號（staff.self）能不能讀這個公司素材：素材被任一個勾選的工具用到才行；其他人一律可以
+export async function selfBlocked(env, staff) {
+  return !!(staff && staff.self) && !(await readSelfReg(env)).on;
+}
 export async function assetAllowed(env, staff, key) {
   if (!staff || !staff.self) return true;
+  if (await selfBlocked(env, staff)) return false;
   const tools = assetTools[key] || [];
   if (!tools.length) return false;
   const v = await readSelfReg(env);

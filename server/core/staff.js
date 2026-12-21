@@ -276,15 +276,22 @@ export async function authRow(env, id) {
 }
 // 連錯一次（原子遞增，並行請求不會漏算）：到上限就鎖並歸零；回 { locked, left, until }
 //   clearSetup：設定碼連錯達上限時一併作廢設定碼
-export async function recordFail(env, row, max, lockMs, clearSetup = false) {
-  const r = await first(env, 'UPDATE staff SET fails = fails + 1 WHERE id = ? RETURNING fails', row.id);
-  const n = r ? Number(r.fails) : max;
-  if (n >= max) {
-    const until = Date.now() + lockMs;
-    await run(env, 'UPDATE staff SET fails = 0, lock_until = ?' + (clearSetup ? ', setup_hash = NULL, setup_exp = NULL' : '') + ' WHERE id = ?', until, row.id);
-    return { locked: true, left: 0, until };
-  }
-  return { locked: false, left: max - n, until: 0 };
+// 比對密碼前原子占一次嘗試次數：回 { n }（第幾次）或 { until }（鎖定中）
+export async function reserveTry(env, row, max, lockMs) {
+  const now = Date.now();
+  const r = await first(env, 'UPDATE staff SET fails = fails + 1 WHERE id = ? AND COALESCE(lock_until, 0) <= ? AND fails < ? RETURNING fails', row.id, now, max);
+  if (r) return { n: Number(r.fails) };
+  // 次數用完但還沒上鎖（同時送出的請求尚未寫回）：這裡補上鎖定
+  await run(env, 'UPDATE staff SET fails = 0, lock_until = ? WHERE id = ? AND COALESCE(lock_until, 0) <= ?', now + lockMs, row.id, now);
+  const l = await first(env, 'SELECT lock_until FROM staff WHERE id = ?', row.id);
+  return { until: Number(l && l.lock_until) || now + lockMs };
+}
+// 占到的那次比對失敗：第 max 次就上鎖
+export async function failTry(env, row, n, max, lockMs, clearSetup = false) {
+  if (n < max) return { locked: false, left: max - n, until: 0 };
+  const until = Date.now() + lockMs;
+  await run(env, 'UPDATE staff SET fails = 0, lock_until = ?' + (clearSetup ? ', setup_hash = NULL, setup_exp = NULL' : '') + ' WHERE id = ?', until, row.id);
+  return { locked: true, left: 0, until };
 }
 export async function clearFails(env, id) { await run(env, 'UPDATE staff SET fails = 0, lock_until = NULL WHERE id = ?', id); }
 // 設定新密碼：清掉設定碼與連錯，密碼版本 +1（其他裝置的舊憑證失效）；回新版本
@@ -429,7 +436,7 @@ export async function adminStaff(request, env, path, who) {
     return ok(request, env, { ...(await state(env, who)), setup });
   }
 
-  const sm = /^\/admin\/staff\/([^/]+)(\/reset)?$/.exec(path);
+  const sm = /^\/admin\/staff\/([^/]+)(\/reset|\/unlock)?$/.exec(path);
   if (sm) {
     let raw = sm[1]; try { raw = decodeURIComponent(raw); } catch { raw = ''; }   // 壞掉的 %編碼當查無此人，不讓 Worker 500
     const id = normId(raw);
@@ -438,6 +445,14 @@ export async function adminStaff(request, env, path, who) {
     const rowGroup = await groupById(env, row.grp);
     if (!canManage(who, row.id, rowGroup ? rowGroup.perms : [], env)) return forbid(request, env, '只能修改權限比你少的人，也不能修改自己。');
     const sysRow = row.id === sysId(env);
+    // 解除連錯鎖定（密碼不變）：只有系統管理者
+    if (sm[2] === '/unlock') {
+      if (method !== 'POST') return fail(request, env, 'not_found');
+      if (!isSys(who)) return forbid(request, env, '只有系統管理者能解除鎖定。');
+      await clearFails(env, id);
+      await audit(env, auditWho(who), 'staff_unlock', '', '', id);
+      return ok(request, env, await state(env, who));
+    }
     // 重置密碼：回新的設定碼（只回這一次）
     if (sm[2]) {
       if (method !== 'POST') return fail(request, env, 'not_found');

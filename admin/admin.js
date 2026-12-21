@@ -1688,11 +1688,23 @@ if (window.top !== window.self) {
     e.preventDefault();
     fxStart($('unlockBtn'), '解鎖中'); say($('unlockMsg'), '解鎖中');
     api('/admin/login', { method: 'POST', body: JSON.stringify({ password: $('unlockPw').value }) }).then(function (res) {
+      // 冷卻中：系統管理者（員工編號登入）可自己解除
+      $('unlockClear').hidden = res.code !== 'locked';
       if (!res.ok) return say($('unlockMsg'), res.code === 'bad_password' ? '密碼不正確。' : (res.error || '解鎖失敗。'), 'err');
       var prev = token; token = res.data.token; $('unlockPw').value = ''; say($('unlockMsg'), '');
       return enter($('unlockMsg')).then(function (ok) { if (!ok) token = prev; });
     }).catch(function () { say($('unlockMsg'), '連不上後端，請稍後再試。', 'err'); })
       .then(function () { fxEnd($('unlockBtn'), $('unlockMsg'), '已解鎖'); });
+  };
+
+  $('unlockClear').onclick = function () {
+    var b = $('unlockClear'); fxStart(b, '解除中');
+    api('/admin/login/unlock', { method: 'POST' }).then(function (res) {
+      if (res.code === 'unauthorized') return expired();
+      if (!res.ok) return say($('unlockMsg'), res.error || '解除失敗。', 'err');
+      b.hidden = true; say($('unlockMsg'), '已解除冷卻，請再輸入一次管理員密碼。', 'good');
+    }).catch(function () { say($('unlockMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd(b); });
   };
 
   // 分類分頁：用隱藏切換，已讀進來的表格與填到一半的內容不會消失；網址 #post 等記住目前分類（舊的 #fb 等會轉到新分類）
@@ -1736,7 +1748,7 @@ if (window.top !== window.self) {
 
     // ---- 授權名單／權限組／操作紀錄（後端 /admin/staff、/admin/staff-groups、/admin/audit）----
   var sfState = null, staffLoaded = false;
-  var SF_ACT = { reset: '重置密碼', add: '新增人員', staff_rename: '修改姓名', publish: '立即發布', schedule: '排程', reschedule: '改時間', delete: '刪除', video_publish: '影片立即發布', video_schedule: '影片排程', video_draft: '影片存草稿', guard_mode: '留言管理模式', guard_hide: '隱藏留言', guard_unhide: '取消隱藏留言', comment_retry: '重新留言', msg_send: '發送通知', msg_recall: '撤回通知', post_gone: '貼文已刪除（系統偵測）', geo_probe: '探測限台灣' };
+  var SF_ACT = { reset: '重置密碼', staff_unlock: '解除鎖定', admin_unlock: '解除管理密碼冷卻', add: '新增人員', staff_rename: '修改姓名', publish: '立即發布', schedule: '排程', reschedule: '改時間', delete: '刪除', video_publish: '影片立即發布', video_schedule: '影片排程', video_draft: '影片存草稿', guard_mode: '留言管理模式', guard_hide: '隱藏留言', guard_unhide: '取消隱藏留言', comment_retry: '重新留言', msg_send: '發送通知', msg_recall: '撤回通知', post_gone: '貼文已刪除（系統偵測）', geo_probe: '探測限台灣' };
   function sfEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function sfCall(path, method, body, msgEl, done) {
     var o = { method: method };
@@ -1818,6 +1830,15 @@ if (window.top !== window.self) {
       tc.appendChild(ct); tr.appendChild(tc);
       var st = sfEl('td'); st.appendChild(sfEl('span', 'tag' + (s.enabled ? ' company' : ''), s.enabled ? '啟用' : '停用')); tr.appendChild(st);
       var tp = sfEl('td'); tp.appendChild(sfPwTag(s)); tr.appendChild(tp);
+      // 鎖定中：系統管理者可直接解除（密碼不變）
+      if (s.locked && meSt.role === 'sys') {
+        var ulk = sfEl('button', 'sf-unlock', '解鎖'); ulk.type = 'button'; ulk.title = '解除鎖定，密碼不變';
+        ulk.onclick = function () {
+          fxStart(ulk, '解鎖中');
+          sfCall('/admin/staff/' + encodeURIComponent(s.id) + '/unlock', 'POST', null, $('sfMsg'), '已解除「' + s.name + '」的鎖定。').then(function (ok) { if (!ok) fxDone(ulk, false); });
+        };
+        tp.appendChild(ulk);
+      }
       // 最後登入：今年只寫「月/日 時:分」（游標看完整時間），省欄寬
       var ll = sfEl('td', 'num', s.lastLogin ? fmtShort(s.lastLogin) : '從未'); if (s.lastLogin) ll.title = fmtTime(s.lastLogin); tr.appendChild(ll);
       var ls = sfEl('td', 'num', s.lastSeen ? fmtAgo(s.lastSeen) : '—'); if (s.lastSeen) ls.title = fmtTime(s.lastSeen); tr.appendChild(ls);

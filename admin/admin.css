@@ -410,3 +410,5 @@ dialog.srch li.none{cursor:default;color:var(--muted)}
 /* 進階設定頁首提醒：這裡的改動會影響所有人或讓功能失效 */
 .adv-warn { margin: 0 0 var(--space-default); padding: 10px 14px; border-radius: 10px; border: 1px solid #fedf89; background: #fffaeb; color: #93370d; font-size: 13px; }
 .adv-warn b { margin-right: 4px; }
+/* 名單「鎖定中」下方的解鎖鈕：窄版，不撐寬密碼欄 */
+.sf-table .sf-unlock{display:block;margin-top:var(--space-micro);padding:0 var(--space-snug);white-space:nowrap}

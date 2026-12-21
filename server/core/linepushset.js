@@ -6,6 +6,7 @@
 import { ok, fail, readBody } from './http.js';
 import { ensureSettings } from './once.js';
 import { bearer } from './auth.js';
+import { selfBlocked } from './selfreg.js';
 
 const KEY = 'linepush';
 const MODES = ['news', 'ent'];
@@ -67,8 +68,9 @@ async function save(env, v) {
 export async function handleLinepush(request, env, path) {
   if (path !== '/linepush/settings') return null;
   if (request.method !== 'GET') return fail(request, env, 'not_found');
-  if (!(await bearer(request, env, 'company'))) return fail(request, env, 'unauthorized');
-  return ok(request, env, await readLinepushSettings(env), { 'cache-control': 'no-store' });
+  const t = await bearer(request, env, 'company');
+  if (!t) return fail(request, env, 'unauthorized');
+  return ok(request, env, (await selfBlocked(env, t.staff)) ? empty() : await readLinepushSettings(env), { 'cache-control': 'no-store' });
 }
 
 // 管理頁：GET／POST /admin/linepush/settings（已通過 gate）

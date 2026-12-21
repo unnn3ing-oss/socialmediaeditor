@@ -1,10 +1,11 @@
 import { signToken, readToken, passwordMatches } from './token.js';
 import { ok, fail, readBody, sleep } from './http.js';
-import { findStaff, touchSeen, cardsOf, dashOf, normId, touchLogin, registerStaff, MAX_NAME, getProfile, setContact, cleanContact, CONTACT_MSG, authRow, recordFail, clearFails, storePassword } from './staff.js';
+import { findStaff, touchSeen, cardsOf, dashOf, normId, touchLogin, registerStaff, MAX_NAME, getProfile, setContact, cleanContact, CONTACT_MSG, authRow, reserveTry, failTry, clearFails, storePassword } from './staff.js';
 import { listNotices, readNotice } from '../fb/notices.js';
 import { myMsgs, readMyMsg } from './msgs.js';
-import { readSelfReg, takeRegSlot } from './selfreg.js';
+import { readSelfReg, takeRegSlot, selfBlocked } from './selfreg.js';
 import { hiddenToolsFor } from './toolperm.js';
+import { guardAdminLogin } from './loginguard.js';
 import { pwProblem, hashPassword, verifyPassword, codeHash, safeEqual, MAX_FAILS, LOCK_MS } from './password.js';
 
 export const MIN_SECRET = 32;
@@ -53,10 +54,15 @@ export async function loginWith(request, env, kind, secretName, ttlSec) {
   if (!secretOk(env) || typeof env[secretName] !== 'string' || !env[secretName]) return fail(request, env, 'misconfigured');
   const password = await readPassword(request);
   if (password === null) return fail(request, env, 'bad_request');
+  let guard;
+  try { guard = await guardAdminLogin(env, request); } catch { return fail(request, env, 'busy'); }   // 記不了次數就不比對
+  if (guard.until) return adminLockedRes(request, env, guard.until);
   if (!(await passwordMatches(password, env[secretName]))) {
+    const until = await guard.fail();
     await sleep(failDelay(env));
-    return fail(request, env, 'bad_password');
+    return until ? adminLockedRes(request, env, until) : fail(request, env, 'bad_password');
   }
+  await guard.ok();
   const exp = nowSec() + ttlSec;
   return ok(request, env, { token: await signToken(env.SESSION_SECRET, kind, exp), exp });
 }
@@ -80,9 +86,13 @@ async function issue(request, env, id, ver) {
   const manage = staff.level === 'sys' || cardsOf(staff.perms).length > 0 || dashOf(staff.perms).length > 0;
   return ok(request, env, { token: await signToken(env.SESSION_SECRET, 'company', exp, false, staff.id, ver), exp, staff: staffInfo(staff), manage, hide: await hiddenToolsFor(env, staff) });
 }
+// 管理密碼沒有後台重置，訊息不提重置
+const adminLockedRes = (request, env, until) => fail(request, env, 'locked', '密碼錯誤次數太多，請 ' + Math.max(1, Math.ceil((until - Date.now()) / 60000)) + ' 分鐘後再試。', { until });
 const lockedRes = (request, env, row) => fail(request, env, 'locked', '連續輸入錯誤太多次，請 ' + Math.max(1, Math.ceil((row.lockUntil - Date.now()) / 60000)) + ' 分鐘後再試，或請管理者重置密碼。', { until: row.lockUntil });
-async function wrong(request, env, row, msg, clearSetup = false) {
-  const r = await recordFail(env, row, MAX_FAILS, LOCK_MS, clearSetup);
+// 比對密碼／設定碼「前」先呼叫：占不到回 null（回 lockedRes）
+const reserve = (env, row) => reserveTry(env, row, MAX_FAILS, LOCK_MS);
+async function wrong(request, env, row, tries, msg, clearSetup = false) {
+  const r = await failTry(env, row, tries.n, MAX_FAILS, LOCK_MS, clearSetup);
   await sleep(failDelay(env));
   if (r.locked) return lockedRes(request, env, { lockUntil: r.until });
   return fail(request, env, 'bad_password', msg + '還可以再試 ' + r.left + ' 次。', { left: r.left });
@@ -109,24 +119,26 @@ async function companyLogin(request, env) {
     const problem = pwProblem(body.newPassword);
     if (problem) return fail(request, env, 'bad_request', problem);
     const code = typeof body.code === 'string' ? body.code.trim() : '';
+    if (!row.sys && (!row.setupHash || row.setupExp <= Date.now())) { await sleep(failDelay(env)); return fail(request, env, 'setup_expired'); }
+    const tries = await reserve(env, row);
+    if (tries.until) return lockedRes(request, env, { lockUntil: tries.until });
     let good = !!row.setupHash && row.setupExp > Date.now() && /^\d{6}$/.test(code) && safeEqual(await codeHash(env.SESSION_SECRET, row.id, code), row.setupHash);
     let guard = 'setup';
     // 系統管理者本人：可以用管理員密碼代替設定碼（部署後第一次設定用）
     if (!good && row.sys && typeof env.ADMIN_PASSWORD === 'string' && env.ADMIN_PASSWORD) { good = await passwordMatches(code, env.ADMIN_PASSWORD); if (good) guard = 'nopw'; }
-    if (!good) {
-      if (!row.sys && (!row.setupHash || row.setupExp <= Date.now())) { await sleep(failDelay(env)); return fail(request, env, 'setup_expired'); }
-      return wrong(request, env, row, '設定碼不對，', true);
-    }
+    if (!good) return wrong(request, env, row, tries, '設定碼不對，', true);
     const ver = await storePassword(env, row, await hashPassword(body.newPassword), guard);
-    if (!ver) return wrong(request, env, row, '設定碼不對，', true);
+    if (!ver) return wrong(request, env, row, tries, '設定碼不對，', true);
     return issue(request, env, row.id, ver);
   }
 
   // 登入
   if (typeof body.password === 'string') {
     if (!row.hasPw) return fail(request, env, 'need_setup');
-    if (!(await verifyPassword(body.password, row.hash, row.salt))) return wrong(request, env, row, '密碼不對，');
-    if (row.fails) await clearFails(env, row.id);
+    const tries = await reserve(env, row);
+    if (tries.until) return lockedRes(request, env, { lockUntil: tries.until });
+    if (!(await verifyPassword(body.password, row.hash, row.salt))) return wrong(request, env, row, tries, '密碼不對，');
+    await clearFails(env, row.id);
     return issue(request, env, row.id, row.ver);
   }
 
@@ -163,7 +175,9 @@ async function changePassword(request, env) {
   const row = await authRow(env, t.staff.id);
   if (!row) return fail(request, env, 'unauthorized');
   if (row.lockUntil > Date.now()) return lockedRes(request, env, row);
-  if (!row.hasPw || !(await verifyPassword(typeof b.password === 'string' ? b.password : '', row.hash, row.salt))) return wrong(request, env, row, '目前密碼不對，');
+  const tries = await reserve(env, row);
+  if (tries.until) return lockedRes(request, env, { lockUntil: tries.until });
+  if (!row.hasPw || !(await verifyPassword(typeof b.password === 'string' ? b.password : '', row.hash, row.salt))) return wrong(request, env, row, tries, '目前密碼不對，');
   const ver = await storePassword(env, row, await hashPassword(b.newPassword));
   return issue(request, env, row.id, ver);
 }
@@ -218,6 +232,7 @@ export async function handleAuth(request, env, path) {
     const t = await bearer(request, env, 'company');
     if (!t) return fail(request, env, 'unauthorized');
     if (!t.staff) return ok(request, env, { items: [] });
+    if (await selfBlocked(env, t.staff)) return path === '/staff/me/msgs' ? ok(request, env, { items: [] }) : fail(request, env, 'fb_self_pending');
     return path === '/staff/me/msgs' ? myMsgs(request, env, t.staff) : readMyMsg(request, env, t.staff);
   }
   if (path === '/auth/status' && request.method === 'GET') {
