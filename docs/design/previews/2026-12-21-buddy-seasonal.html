@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預覽｜小 Claude 節慶與季節裝扮（模擬）</title>
+<link rel="stylesheet" href="../../../ui/tokens.css">
+<link rel="stylesheet" href="../../../ui/buddy.css">
+<style>
+/* 預覽：角色本體用正式的 ui/buddy.js／buddy.css；裝扮層（帽子、道具、飄落物、台詞）是這頁的原型，確認後才搬進 ui/buddy.js。 */
+:root { --buddy: #d97757; }
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; padding: var(--space-comfortable, 24px); font: 15px/1.6 var(--font, 'Noto Sans TC', system-ui, sans-serif); color: var(--text, #182230); background: var(--stage, #f5f7fa); }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: var(--space-section, 32px) 0 var(--space-tight, 8px); }
+p.note { margin: 0 0 var(--space-default, 16px); color: var(--muted, #526175); font-size: 14px; max-width: 78ch; }
+.today { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight, 8px) var(--space-default, 16px); padding: var(--space-default, 16px); background: var(--surface, #fff); border: 1px solid var(--line, #dce2ea); border-radius: 16px; }
+.today label { font-weight: 600; font-size: 14px; }
+.today input { height: 40px; padding: 0 10px; font: inherit; border: 1px solid var(--line-strong, #7d8da3); border-radius: 12px; }
+.today .pill { padding: 2px 12px; border-radius: 999px; background: var(--accent-soft, #eaf1ff); color: var(--accent, #155eef); font-weight: 700; font-size: 14px; }
+.today .why { color: var(--muted, #526175); font-size: 13px; }
+.today .hdr { flex: 1 1 100%; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--space-default, 16px); }
+.card { background: var(--surface, #fff); border: 1px solid var(--line, #dce2ea); border-radius: 16px; padding: var(--space-default, 16px); display: grid; gap: var(--space-tight, 8px); }
+.card h3 { margin: 0; font-size: 15px; display: flex; align-items: baseline; gap: 8px; }
+.card h3 small { font-weight: 500; color: var(--muted, #526175); font-size: 12px; }
+.card .meta { font-size: 13px; color: var(--muted, #526175); margin: 0; }
+.card .lines { font-size: 13px; margin: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-default, 16px); }
+.big { flex: none; width: 112px; height: 104px; display: grid; place-items: end center; padding-bottom: 8px; background: repeating-conic-gradient(#f2f4f7 0 25%, #fff 0 50%) 0 0 / 16px 16px; border-radius: 12px; overflow: hidden; }
+.big svg { width: 96px; height: 72px; shape-rendering: crispEdges; overflow: visible; }
+.big .b-fill { fill: var(--buddy); } .big .eye { fill: #182230; }
+/* 模擬頁首（對應 shell/shell.css #top：高 64px）；跑道是夾在導覽與狀態之間的空白 */
+.top { flex: 1; min-width: 0; display: flex; align-items: center; height: 64px; padding: 0 12px; border: 1px solid var(--line, #dce2ea); border-radius: 12px; background: var(--surface, #fff); gap: 12px; }
+.top .brand { font-weight: 700; font-size: 14px; white-space: nowrap; }
+.top .brand b { color: var(--accent, #155eef); }
+.top .lane { flex: 1 1 0; min-width: 0; height: 64px; }
+.top .st { font-size: 12px; color: var(--muted, #526175); white-space: nowrap; }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.acts button { height: 32px; padding: 0 10px; font: 500 13px var(--font, system-ui); color: var(--text, #182230); background: var(--surface, #fff); border: 1px solid var(--line-strong, #7d8da3); border-radius: 10px; cursor: pointer; }
+.acts button:focus-visible { outline: 2px solid var(--accent, #155eef); outline-offset: 2px; }
+ul.rules { margin: 0; padding-left: 1.2em; font-size: 14px; max-width: 78ch; }
+
+/* ---- 裝扮層（原型） ---- */
+.cos rect { shape-rendering: crispEdges; }
+.bd-lane .theme-prop { position: absolute; bottom: 8px; display: none; pointer-events: none; shape-rendering: crispEdges; }
+.bd-rig .hold { position: absolute; bottom: 6px; left: 28px; width: 10px; height: 14px; pointer-events: none; shape-rendering: crispEdges; }
+.bd-rig[data-dir="-1"] .hold { left: -6px; transform: scaleX(-1); }
+.bd-rig[data-state=type] .hold, .bd-rig[data-state=doze] .hold { display: none; }
+.hold.swing { transform-origin: 50% 0; animation: th-swing 1.6s ease-in-out infinite; }
+.bd-rig[data-dir="-1"] .hold.swing { animation-name: th-swing-l; }
+@keyframes th-swing { 0%, 100% { rotate: -8deg } 50% { rotate: 8deg } }
+@keyframes th-swing-l { 0%, 100% { transform: scaleX(-1) rotate(-8deg) } 50% { transform: scaleX(-1) rotate(8deg) } }
+/* 天上：月亮（中秋）固定右上角 */
+.sky { position: absolute; top: 6px; right: 28px; width: 14px; height: 14px; border-radius: 50%; background: #ffd666; box-shadow: 0 0 8px 2px rgba(255, 214, 102, .55); pointer-events: none; }
+/* 飄落物：最多 6 個，只動 transform／opacity，跟著 .bd-paused 停 */
+.fx-fall { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.fx-fall i { position: absolute; top: -8px; width: 4px; height: 4px; opacity: 0; animation: th-fall 6s linear infinite; }
+.fx-fall.up i { top: auto; bottom: 10px; animation-name: th-rise; }
+@keyframes th-fall { 0% { opacity: 0; transform: translate(0, 0) rotate(0) } 10% { opacity: .9 } 90% { opacity: .9 } 100% { opacity: 0; transform: translate(14px, 70px) rotate(220deg) } }
+@keyframes th-rise { 0% { opacity: 0; transform: translate(0, 0) } 20% { opacity: .9 } 100% { opacity: 0; transform: translate(-6px, -44px) } }
+.fx-fall i.snow { border-radius: 50%; background: #c7d7f0; }
+.fx-fall i.petal { width: 5px; height: 4px; border-radius: 5px 0; background: #f7a8c4; }
+.fx-fall i.leaf { width: 5px; height: 5px; border-radius: 0 5px; background: #e08a3c; }
+.fx-fall i.confetti { width: 3px; height: 5px; }
+.fx-fall i.heart { width: 8px; height: 8px; background: none; color: #f0517a; font: 700 9px/8px system-ui; }
+.fx-fall i.heart::before { content: "♥"; }
+.fx-fall i.bat { top: 8px; width: 10px; height: 5px; background: none; color: #475467; font: 700 9px/5px system-ui; animation-name: th-bat; animation-duration: 7s; }
+.fx-fall i.bat::before { content: "︶"; }
+@keyframes th-bat { 0% { opacity: 0; transform: translate(0, 0) } 15% { opacity: .8 } 50% { transform: translate(40px, 6px) } 85% { opacity: .8 } 100% { opacity: 0; transform: translate(80px, -2px) } }
+.fx-fall i.steam { top: auto; width: 2px; height: 6px; border-radius: 2px; background: rgba(152, 162, 179, .7); animation: th-steam 2.2s ease-out infinite; }
+@keyframes th-steam { 0% { opacity: 0; transform: translateY(0) } 30% { opacity: 1 } 100% { opacity: 0; transform: translateY(-12px) } }
+@media (prefers-reduced-motion: reduce) { .fx-fall { display: none; } .hold.swing { animation: none; } }
+</style>
+</head>
+<body>
+<h1>小 Claude 節慶與季節裝扮</h1>
+<p class="note">角色本體是正式的 <code>ui/buddy.js</code>（散步、筆電、喝水、打瞌睡、游標反應都照舊），這頁只疊上<strong>裝扮原型</strong>：帽子／配件（畫在身體上，會跟著走路、跳、轉向）、手上道具、季節飲料（取代喝水的水杯）、少量飄落物與點牠時的節慶台詞。點小 Claude 會跳並說一句當期台詞；滑鼠移過去照舊有反應。農曆節日（春節、元宵、端午、七夕、中秋）查 2026–2030 的日期表；瀏覽器內建農曆在 2027、2030 春節會差一天，只在表外年份當備援。</p>
+
+<section class="today" aria-label="依日期自動挑選">
+  <div class="hdr row" style="gap:12px;flex-wrap:wrap">
+    <label for="d">模擬日期</label><input type="date" id="d">
+    <span class="pill" id="pick"></span><span class="why" id="why"></span>
+  </div>
+  <div class="top" style="flex:1 1 100%"><span class="brand">小編<b>工具箱</b></span><div class="lane" id="todayLane" aria-hidden="true"></div><span class="st">● 已連線</span></div>
+</section>
+
+<h2>規則（優先順序：節慶 → 季節）</h2>
+<ul class="rules" id="rules"></ul>
+
+<h2>全部裝扮</h2>
+<p class="note">每張卡上面是放大的靜態造型，下面是模擬頁首的實際動態。按鈕可直接叫牠做動作，方便看道具跟身體的相對位置。</p>
+<div class="grid" id="grid"></div>
+
+<script type="module">
+import { createBuddy } from '../../../ui/buddy.js';
+
+// ---- 造型：16×12 像素格（與 ui/buddy.js 同座標，身體在 x2–14、y1–9）；y 為負＝頭頂上方 ----
+const C = { red: '#d92d20', white: '#ffffff', gold: '#f5b700', green: '#3f8f3a', dgreen: '#24622a', pink: '#f7a8c4', black: '#1d2939', purple: '#6941c6', orange: '#f79009', blue: '#2e90fa', brown: '#8a5a2b', yellow: '#fdd34d', teal: '#0e9384' };
+const HATS = {
+  party: [[6, -1, 4, 2, C.blue], [7, -3, 2, 2, C.yellow], [7, -4, 1, 1, C.red], [6, -1, 1, 1, C.yellow], [9, -2, 1, 1, C.red]],
+  guapi: [[4, -1, 8, 2, C.red], [3, 0, 10, 1, C.black], [7, -2, 2, 1, C.gold]],                       // 瓜皮帽
+  headband: [[2, 2, 12, 1, C.red], [0, 2, 2, 1, C.red], [0, 3, 1, 1, C.red]],                          // 端午頭巾
+  pomelo: [[4, -1, 8, 2, '#c5dc62'], [5, -2, 6, 1, '#c5dc62'], [7, -3, 2, 1, C.dgreen], [9, -4, 2, 1, C.green]],   // 柚子帽
+  witch: [[1, 0, 14, 1, C.black], [5, -1, 6, 1, C.purple], [6, -2, 4, 1, C.purple], [7, -3, 3, 1, C.purple], [9, -4, 2, 1, C.purple], [5, -1, 6, 1, C.purple], [5, 0, 6, 1, C.orange]],
+  santa: [[2, 0, 12, 1, C.white], [4, -1, 8, 1, C.red], [5, -2, 6, 1, C.red], [8, -3, 4, 1, C.red], [12, -3, 2, 2, C.white]],
+  flower: [[7, 0, 1, 1, C.green], [6, -2, 1, 1, C.pink], [8, -2, 1, 1, C.pink], [7, -3, 1, 1, C.pink], [7, -1, 1, 1, C.pink], [7, -2, 1, 1, C.yellow]],
+  shades: [[4, 3, 3, 2, C.black], [9, 3, 3, 2, C.black], [7, 3, 2, 1, C.black], [5, 3, 1, 1, '#667085']],
+  beanie: [[3, -1, 10, 2, C.teal], [3, 0, 10, 1, '#5fd0c2'], [7, -2, 2, 1, C.white]],
+  scarfR: [[2, 7, 12, 1, C.red], [11, 8, 2, 2, C.red]],
+  scarfO: [[2, 7, 12, 1, C.orange], [11, 8, 2, 2, C.orange]],
+  blush: [[3, 6, 2, 1, '#f97a9c'], [11, 6, 2, 1, '#f97a9c']],
+};
+// 手上道具（10×14 格的小 SVG，跟著小 Claude 走；打字、打瞌睡時收起來）
+const HOLDS = {
+  hongbao: { vb: '0 0 5 7', r: [[0, 1, 5, 6, C.red], [1, 3, 3, 1, C.gold], [2, 2, 1, 3, C.gold]] },
+  lantern: { vb: '0 0 5 7', swing: true, r: [[2, 0, 1, 1, C.black], [1, 1, 3, 1, C.gold], [0, 2, 5, 3, C.red], [1, 5, 3, 1, C.gold], [2, 6, 1, 1, C.gold]] },
+  zongzi: { vb: '0 0 5 7', r: [[2, 2, 1, 1, C.green], [1, 3, 3, 1, C.green], [0, 4, 5, 2, C.green], [0, 5, 5, 1, C.yellow], [2, 1, 1, 1, C.brown]] },
+};
+// 跑道右端的杯子：喝水動作走過去的那一杯，季節換飲料
+const CUPS = {
+  water: null,
+  boba: { vb: '0 0 6 10', r: [[3, 0, 1, 3, C.black], [0, 2, 6, 8, '#e7d3b5'], [1, 3, 4, 6, '#c29a6b'], [1, 7, 1, 1, C.black], [3, 8, 1, 1, C.black], [4, 7, 1, 1, C.black], [2, 8, 1, 1, C.black]] },
+  cocoa: { vb: '0 0 7 8', r: [[0, 2, 5, 6, C.red], [1, 2, 3, 1, C.brown], [5, 3, 2, 1, C.red], [6, 4, 1, 2, C.red], [5, 5, 2, 1, C.red], [1, 4, 1, 1, C.white], [2, 0, 1, 1, '#98a2b3'], [3, 1, 1, 1, '#98a2b3']] },
+  pumpkin: { vb: '0 0 8 8', r: [[3, 0, 2, 1, C.green], [1, 1, 6, 1, C.orange], [0, 2, 8, 5, C.orange], [1, 7, 6, 1, C.orange], [2, 3, 1, 1, C.black], [5, 3, 1, 1, C.black], [2, 5, 4, 1, C.black]] },
+  mooncake: { vb: '0 0 8 6', r: [[1, 1, 6, 5, '#c98b3c'], [0, 2, 8, 3, '#c98b3c'], [2, 2, 4, 2, '#e8b66a'], [3, 3, 2, 1, '#c98b3c']] },
+};
+
+const THEMES = {
+  newyear:   { name: '跨年／元旦', when: '12/31–1/1', hats: ['party'], fall: 'confetti', lines: ['新年快樂！', '今年也一起加油', '倒數 10、9、8…'] },
+  cny:       { name: '春節', when: '除夕–初五（農曆）', hats: ['guapi'], hold: 'hongbao', fall: 'confetti', lines: ['新年快樂！', '恭喜發財，紅包拿來', '初五開工囉', '年菜吃太多了…'] },
+  lantern:   { name: '元宵', when: '正月十四–十五（農曆）', hold: 'lantern', lines: ['元宵節快樂', '提燈籠囉～', '湯圓吃了嗎？'] },
+  valentine: { name: '情人節／七夕', when: '2/14、七月初七（農曆）', hats: ['blush'], fall: 'heart', up: true, lines: ['情人節快樂 ♥', '今天也愛你的讀者', '七夕快樂～'] },
+  dragon:    { name: '端午', when: '五月初三–初五（農曆）', hats: ['headband'], hold: 'zongzi', lines: ['端午節快樂', '吃粽子了嗎？', '南部粽還是北部粽？'] },
+  moon:      { sip: '月餅好好吃～', name: '中秋', when: '八月十三–十五（農曆）', hats: ['pomelo'], cup: 'mooncake', sky: true, lines: ['中秋節快樂', '柚子帽戴好了', '烤肉要記得顧火'] },
+  halloween: { sip: '糖果拿到了！', name: '萬聖節', when: '10/25–10/31', hats: ['witch'], cup: 'pumpkin', fall: 'bat', n: 2, lines: ['Trick or Treat！', '不給糖就搗蛋', '今晚要加班嗎…'] },
+  xmas:      { name: '聖誕節', when: '12/18–12/25', hats: ['santa'], fall: 'snow', lines: ['聖誕快樂！', '今天也準時下班吧', '禮物是一則爆文'] },
+  spring:    { name: '春', when: '3–5 月（無節慶時）', season: true, hats: ['flower'], fall: 'petal', n: 3, lines: ['春天來了～', '換季記得帶外套'] },
+  summer:    { sip: '珍奶讚啦～', name: '夏', when: '6–8 月', season: true, hats: ['shades'], cup: 'boba', lines: ['好熱～來杯珍奶', '冷氣開好開滿'] },
+  autumn:    { name: '秋', when: '9–11 月', season: true, hats: ['scarfO'], fall: 'leaf', n: 3, lines: ['秋天了，喝杯熱的', '落葉好多'] },
+  winter:    { sip: '好暖～', name: '冬', when: '12–2 月', season: true, hats: ['beanie', 'scarfR'], cup: 'cocoa', lines: ['好冷…熱可可來一杯', '寒流來了多穿點'] },
+};
+
+// ---- 依日期挑選（台灣時間） ----
+// 農曆節日先查表（國曆月-日：初一、端午、七夕、中秋）：瀏覽器內建農曆（Intl chinese 曆）在 2027、2030 春節差一天，不能單用。
+// 2026、2027 已對過人事總處辦公日曆表；2028–2030 為推算，人事總處公告後再核對。表外年份才退回 Intl。
+const LUNAR = {
+  2026: { cny: '02-17', dragon: '06-19', qixi: '08-19', moon: '09-25' },
+  2027: { cny: '02-06', dragon: '06-09', qixi: '08-08', moon: '09-15' },
+  2028: { cny: '01-26', dragon: '05-28', qixi: '08-26', moon: '10-03' },
+  2029: { cny: '02-13', dragon: '06-16', qixi: '08-16', moon: '09-22' },
+  2030: { cny: '02-03', dragon: '06-05', qixi: '08-05', moon: '09-12' },
+};
+const DAY = 864e5;
+const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' });   // YYYY-MM-DD
+const dayNo = (str) => Date.UTC(+str.slice(0, 4), +str.slice(5, 7) - 1, +str.slice(8, 10)) / DAY;
+const lunarFmt = new Intl.DateTimeFormat('en-u-ca-chinese', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Taipei' });
+// 表外年份：用 Intl 往回找這一年的初一、五月初五…（可能差一天）
+function guessLunar(year) {
+  const out = {}, want = { cny: [1, 1], dragon: [5, 5], qixi: [7, 7], moon: [8, 15] };
+  for (let n = dayNo(`${year}-01-15`); n < dayNo(`${year}-10-20`); n++) {
+    const p = Object.fromEntries(lunarFmt.formatToParts(new Date(n * DAY + 12 * 3600e3)).map((x) => [x.type, x.value]));
+    if (/\D/.test(p.month)) continue;   // 閏月不算
+    for (const [k, [m, d]] of Object.entries(want)) if (!out[k] && +p.month === m && +p.day === d) out[k] = new Date(n * DAY).toISOString().slice(5, 10);
+  }
+  return out;
+}
+function themeFor(date) {
+  const today = ymd.format(date), y = +today.slice(0, 4), md = +today.slice(5, 7) * 100 + +today.slice(8, 10), n = dayNo(today);
+  const L = LUNAR[y] || guessLunar(y);
+  const off = (k, yy = y, tbl = L) => (tbl && tbl[k] ? n - dayNo(`${yy}-${tbl[k]}`) : NaN);   // 今天是該節日的第幾天（0＝當天，負＝之前）
+  if (md === 1231 || md === 101) return ['newyear', '國曆跨年'];
+  const cny = off('cny');
+  if (cny >= -1 && cny <= 4) return ['cny', cny === -1 ? '農曆除夕' : `正月初${'一二三四五'[cny]}`];
+  if (cny === 13 || cny === 14) return ['lantern', `正月${cny === 14 ? '十五（元宵）' : '十四'}`];
+  if (md === 214) return ['valentine', '西洋情人節'];
+  const dr = off('dragon');
+  if (dr >= -2 && dr <= 0) return ['dragon', `五月初${'三四五'[dr + 2]}`];
+  if (off('qixi') === 0) return ['valentine', '農曆七夕'];
+  const mo = off('moon');
+  if (mo >= -2 && mo <= 0) return ['moon', `八月${['十三', '十四', '十五'][mo + 2]}`];
+  if (md >= 1025 && md <= 1031) return ['halloween', '萬聖節前一週'];
+  if (md >= 1218 && md <= 1225) return ['xmas', '聖誕節前一週'];
+  const m = Math.floor(md / 100);
+  const season = m >= 3 && m <= 5 ? 'spring' : m >= 6 && m <= 8 ? 'summer' : m >= 9 && m <= 11 ? 'autumn' : 'winter';
+  return [season, '沒有節慶，用季節'];
+}
+
+// ---- 裝扮層：畫到正式小 Claude 上（原型；正式版會由 createBuddy({ theme }) 自己畫） ----
+const NS = 'http://www.w3.org/2000/svg';
+const rects = (parent, list) => list.forEach(([x, y, w, h, fill]) => { const r = document.createElementNS(NS, 'rect'); Object.entries({ x, y, width: w, height: h, fill }).forEach(([k, v]) => r.setAttribute(k, v)); parent.appendChild(r); });
+const mini = (def, cls) => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', def.vb); s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true'); rects(s, def.r); return s; };
+function dressSprite(svg, t) {
+  const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'cos');
+  (t.hats || []).forEach((h) => rects(g, HATS[h]));
+  svg.querySelector('.body').appendChild(g);
+}
+function dress(lane, buddy, key) {
+  const t = THEMES[key];
+  dressSprite(lane.querySelector('.buddy svg'), t);
+  const rig = lane.querySelector('.bd-rig'), bubble = lane.querySelector('.bubble');
+  if (t.hold) { const h = mini(HOLDS[t.hold], 'hold' + (HOLDS[t.hold].swing ? ' swing' : '')); rig.appendChild(h); }
+  if (t.cup && CUPS[t.cup]) {   // 換掉喝水那一杯（位置、出現時機照舊）
+    const old = lane.querySelector(':scope > .cup'), def = CUPS[t.cup];
+    old.setAttribute('viewBox', def.vb); old.textContent = ''; rects(old, def.r);
+  }
+  if (t.sky) { const m = document.createElement('div'); m.className = 'sky'; lane.appendChild(m); }
+  if (t.fall) {
+    const box = document.createElement('div'); box.className = 'fx-fall' + (t.up ? ' up' : '');
+    const n = t.fall ? (t.n || 5) : 0, cols = ['#f04438', '#fdb022', '#2e90fa', '#12b76a', '#ee46bc'];
+    for (let i = 0; i < n; i++) {
+      const p = document.createElement('i'); p.className = t.fall;
+      p.style.left = `${8 + (i * 83) % 90}%`; p.style.animationDelay = `${-(i * 1.37) % 6}s`;
+      if (t.fall === 'confetti') p.style.background = cols[i % cols.length];
+      box.appendChild(p);
+    }
+    lane.appendChild(box);
+  }
+  // 喝水動作的台詞換成當期飲料／點心的（原型：牠開始喝時改泡泡文字）
+  if (t.sip) new MutationObserver(() => { if (rig.dataset.state === 'drink') bubble.textContent = t.sip; }).observe(rig, { attributes: true, attributeFilter: ['data-state'] });
+  // 點牠的台詞換成當期的（原型：接在原本的點擊之後改泡泡文字）
+  const btn = lane.querySelector('.buddy');
+  btn.addEventListener('click', () => setTimeout(() => { if (bubble.classList.contains('on')) bubble.textContent = t.lines[Math.floor(Math.random() * t.lines.length)]; }, 0));
+}
+function bigSprite(key) {
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '-1 -5 18 17'); svg.setAttribute('aria-hidden', 'true');
+  const flip = document.createElementNS(NS, 'g'), body = document.createElementNS(NS, 'g'); body.setAttribute('class', 'body');
+  flip.appendChild(body); svg.appendChild(flip);
+  [[2, 1, 12, 8, 'b'], [0, 4, 2, 2, 'b'], [14, 4, 2, 2, 'b'], [5, 3, 1, 3, 'e'], [10, 3, 1, 3, 'e']].forEach(([x, y, w, h, c]) => { const r = document.createElementNS(NS, 'rect'); Object.entries({ x, y, width: w, height: h, class: c === 'b' ? 'b-fill' : 'eye' }).forEach(([k, v]) => r.setAttribute(k, v)); body.appendChild(r); });
+  [3, 6, 9, 12].forEach((x) => { const r = document.createElementNS(NS, 'rect'); Object.entries({ x, y: 9, width: 1, height: 2, class: 'b-fill' }).forEach(([k, v]) => r.setAttribute(k, v)); flip.appendChild(r); });
+  dressSprite(svg, THEMES[key]);
+  const t = THEMES[key];
+  if (t.hold) { const g = document.createElementNS(NS, 'g'); g.setAttribute('transform', 'translate(15 4) scale(.8)'); rects(g, HOLDS[t.hold].r); flip.appendChild(g); }
+  return svg;
+}
+function laneCard(host, key) {
+  const top = document.createElement('div'); top.className = 'top';
+  top.innerHTML = '<span class="brand">小編<b>工具箱</b></span><div class="lane" aria-hidden="true"></div><span class="st">● 已連線</span>';
+  host.appendChild(top);
+  const lane = top.querySelector('.lane');
+  const b = createBuddy(lane);
+  dress(lane, b, key);
+  return b;
+}
+
+// ---- 畫面 ----
+const grid = document.getElementById('grid');
+for (const [key, t] of Object.entries(THEMES)) {
+  const card = document.createElement('article'); card.className = 'card'; card.dataset.theme = key;
+  card.innerHTML = `<h3>${t.name}<small>${t.season ? '季節' : '節慶'}・${t.when}</small></h3>`;
+  const row = document.createElement('div'); row.className = 'row';
+  const big = document.createElement('div'); big.className = 'big'; big.appendChild(bigSprite(key));
+  const right = document.createElement('div'); right.style.cssText = 'flex:1 1 100%;min-width:0;display:grid;gap:8px';
+  row.append(big, right); card.appendChild(row);
+  const b = laneCard(right, key);
+  const acts = document.createElement('div'); acts.className = 'acts';
+  for (const [a, label] of [['drink', '喝飲料'], ['type', '筆電'], ['doze', '打瞌睡'], ['wave', '揮手']]) {
+    const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = label; btn.onclick = () => b.force(a); acts.appendChild(btn);
+  }
+  right.appendChild(acts);
+  const parts = [t.hats?.length ? '頭上／身上配件' : '', t.hold ? '手上道具' : '', t.cup ? '喝水換成' + { boba: '珍奶', cocoa: '熱可可', pumpkin: '南瓜燈', mooncake: '月餅' }[t.cup] : '', t.fall ? '飄落物' : '', t.sky ? '月亮' : ''].filter(Boolean).join('、');
+  card.insertAdjacentHTML('beforeend', `<p class="meta">${parts}</p><p class="lines">台詞：${t.lines.map((s) => `「${s}」`).join('')}</p>`);
+  grid.appendChild(card);
+}
+const rules = document.getElementById('rules');
+rules.innerHTML = Object.values(THEMES).map((t) => `<li><b>${t.name}</b>：${t.when}</li>`).join('') + '<li>不做：清明、中元（祭祀性質，不適合裝扮）；閏月不算節慶。</li>';
+
+let todayBuddy = null;
+const input = document.getElementById('d');
+function showToday() {
+  const v = input.value; const date = v ? new Date(v + 'T12:00:00+08:00') : new Date();
+  const [key, why] = themeFor(date);
+  document.getElementById('pick').textContent = THEMES[key].name;
+  document.getElementById('why').textContent = why;
+  if (todayBuddy) todayBuddy.destroy();
+  const lane = document.getElementById('todayLane');
+  todayBuddy = createBuddy(lane); dress(lane, todayBuddy, key);
+}
+const now = new Date(); input.value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(now);
+input.addEventListener('change', showToday);
+showToday();
+window.themeFor = themeFor;   // 給檢查腳本用
+document.documentElement.dataset.ready = '1';
+</script>
+</body>
+</html>
