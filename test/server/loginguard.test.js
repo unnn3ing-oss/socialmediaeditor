@@ -72,7 +72,7 @@ async function withStaff(env) {
   const r = await post(env, '/admin/staff', { id: 'A1', name: '甲', group: g }, adm);
   const done = await post(env, '/auth', { staffId: 'A1', code: r.body.data.setup.code, newPassword: PW });
   assert.ok(done.body.ok, JSON.stringify(done.body));
-  return { adm, g };
+  return { adm, g, me: { authorization: 'Bearer ' + done.body.data.token } };
 }
 
 test('員工登入：同時送 60 次猜測，只有前 5 次會比對密碼', async () => {
@@ -124,4 +124,40 @@ test('自行註冊關閉後：未分組帳號拿不到公司素材、通知、LI
   assert.equal(await asset(), 200);
   assert.equal((await msgs()).length, 1);
   assert.notEqual(await line(), '');
+});
+
+test('解除管理密碼冷卻：系統管理者員工憑證可用（不用解鎖），一般員工與未登入不行', async () => {
+  const env = mkEnv({ SYS_STAFF_ID: 'SYS1' });
+  const staff = (await withStaff(env)).me;
+  const sys = await bearerOf(env, 'company', 'SYS1');
+  for (let ip = 0; ip < 6; ip++) for (let i = 0; i < 5; i++) await admin(env, 'no', '7.7.7.' + ip);
+  assert.equal((await admin(env, env.ADMIN_PASSWORD, '7.7.7.0')).body.code, 'locked');
+  assert.equal((await call(env, '/admin/login/unlock', { method: 'POST' })).status, 401);
+  assert.equal((await call(env, '/admin/login/unlock', { method: 'POST', headers: staff })).status, 403);
+  assert.ok((await call(env, '/admin/login/unlock', { method: 'POST', headers: sys })).body.ok);
+  assert.ok((await admin(env, env.ADMIN_PASSWORD, '7.7.7.0')).body.ok, '該 IP 與全站都解除');
+  const aud = (await call(env, '/admin/audit?days=1', { headers: await bearerOf(env, 'admin') })).body.data;
+  assert.ok(aud.some((r) => r.action === 'admin_unlock' && r.uid === 'SYS1'));
+});
+
+test('解除員工鎖定：只有系統管理者；密碼不變；寫操作紀錄', async () => {
+  const env = mkEnv({ SYS_STAFF_ID: 'SYS1' });
+  const { adm } = await withStaff(env);
+  const groups = (await call(env, '/admin/staff', { headers: adm })).body.data.groups;
+  const mgr = await post(env, '/admin/staff-groups', { name: '名單管理', perms: ['view', 'card:staff'] }, adm);
+  const mg = mgr.body.data.groups.find((x) => x.name === '名單管理').id;
+  assert.ok(groups.length);
+  const r = await post(env, '/admin/staff', { id: 'M1', name: '管', group: mg }, adm);
+  const m1 = await post(env, '/auth', { staffId: 'M1', code: r.body.data.setup.code, newPassword: PW });
+  assert.ok(m1.body.ok);
+  for (let i = 0; i < 5; i++) await post(env, '/auth', { staffId: 'A1', password: 'wrong-pass-1' });
+  assert.equal((await post(env, '/auth', { staffId: 'A1', password: PW })).body.code, 'locked');
+  const unlock = (h) => call(env, '/admin/staff/A1/unlock', { method: 'POST', headers: h });
+  assert.equal((await unlock({ authorization: 'Bearer ' + m1.body.data.token })).status, 403, '有名單卡片但不是系統管理者');
+  const done = await unlock(await bearerOf(env, 'company', 'SYS1'));
+  assert.equal(done.body.data.staff.find((s) => s.id === 'A1').locked, false);
+  assert.ok((await post(env, '/auth', { staffId: 'A1', password: PW })).body.ok, '原密碼照用');
+  const aud = (await call(env, '/admin/audit?days=1', { headers: adm })).body.data;
+  assert.ok(aud.some((x) => x.action === 'staff_unlock' && x.detail === 'A1'));
+  assert.equal((await call(env, '/admin/staff/NOPE/unlock', { method: 'POST', headers: adm })).status, 404);
 });

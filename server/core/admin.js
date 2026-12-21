@@ -1,5 +1,7 @@
 import { ok, fail, selfBase } from './http.js';
 import { loginWith } from './auth.js';
+import { clearAdminLocks } from './loginguard.js';
+import { audit } from './staff.js';
 import { adminList, adminPut, adminDelete } from './assets.js';
 import { adminWho, gate, meInfo } from './adminperm.js';
 import { adminDash } from './dash.js';
@@ -36,6 +38,11 @@ export async function handleAdmin(request, env, path) {
   const denied = gate(request, env, who, path);
   if (denied) return denied;
 
+  if (path === '/admin/login/unlock' && request.method === 'POST') {
+    await clearAdminLocks(env);
+    await audit(env, who.uid ? { uid: who.uid, name: who.name } : { uid: 'ADMIN', name: '管理員' }, 'admin_unlock');
+    return ok(request, env, {});
+  }
   if (path === '/admin/dash/config') { const r = await adminDash(request, env, who, true); if (r) return r; }
   if (path === '/admin/assets' && request.method === 'GET') return adminList(request, env);
   const m = /^\/admin\/assets\/([^/]+)$/.exec(path);

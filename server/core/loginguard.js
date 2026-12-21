@@ -44,3 +44,9 @@ export async function guardAdminLogin(env, request, now = Date.now()) {
     }
   };
 }
+
+// 系統管理者解除冷卻：所有 IP 與全站的次數一起清掉
+export async function clearAdminLocks(env) {
+  await ensureOnce(env.DB, TABLE_SQL);
+  await env.DB.prepare('DELETE FROM login_fails').run();
+}

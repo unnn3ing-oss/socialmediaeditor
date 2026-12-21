@@ -436,7 +436,7 @@ export async function adminStaff(request, env, path, who) {
     return ok(request, env, { ...(await state(env, who)), setup });
   }
 
-  const sm = /^\/admin\/staff\/([^/]+)(\/reset)?$/.exec(path);
+  const sm = /^\/admin\/staff\/([^/]+)(\/reset|\/unlock)?$/.exec(path);
   if (sm) {
     let raw = sm[1]; try { raw = decodeURIComponent(raw); } catch { raw = ''; }   // 壞掉的 %編碼當查無此人，不讓 Worker 500
     const id = normId(raw);
@@ -445,6 +445,14 @@ export async function adminStaff(request, env, path, who) {
     const rowGroup = await groupById(env, row.grp);
     if (!canManage(who, row.id, rowGroup ? rowGroup.perms : [], env)) return forbid(request, env, '只能修改權限比你少的人，也不能修改自己。');
     const sysRow = row.id === sysId(env);
+    // 解除連錯鎖定（密碼不變）：只有系統管理者
+    if (sm[2] === '/unlock') {
+      if (method !== 'POST') return fail(request, env, 'not_found');
+      if (!isSys(who)) return forbid(request, env, '只有系統管理者能解除鎖定。');
+      await clearFails(env, id);
+      await audit(env, auditWho(who), 'staff_unlock', '', '', id);
+      return ok(request, env, await state(env, who));
+    }
     // 重置密碼：回新的設定碼（只回這一次）
     if (sm[2]) {
       if (method !== 'POST') return fail(request, env, 'not_found');

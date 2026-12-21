@@ -191,6 +191,8 @@ function staffRoute(req, u, key) {
     { id: 1, at: Date.UTC(2026, 10, 16, 2, 5), uid: 'ADMIN', name: '', action: 'delete', page: '111', post: '111_333', detail: '' }] }; }
   if (key === 'GET /admin/staff') return { ok: true, data: sfState() };
   if (key === 'POST /admin/staff') { STAFF.push({ ...body, enabled: true, created: 1, lastLogin: null, pw: 'setup', setupExp: Date.now() + 86400000 }); return { ok: true, data: { ...sfState(), ...(SF.withCode ? { setup: { id: body.id, code: '482913', exp: Date.now() + 86400000 } } : {}) } }; }
+  const um = p.match(/^\/admin\/staff\/(.+)\/unlock$/);
+  if (um && req.method() === 'POST') { STAFF.find((s) => s.id === um[1]).locked = false; return { ok: true, data: sfState() }; }
   const rm = p.match(/^\/admin\/staff\/(.+)\/reset$/);
   if (rm && req.method() === 'POST') { Object.assign(STAFF.find((s) => s.id === rm[1]), { pw: 'setup', setupExp: Date.now() + 86400000, locked: false }); return { ok: true, data: { ...sfState(), setup: { id: rm[1], code: '135790', exp: Date.now() + 86400000 } } }; }
   if (key === 'POST /admin/staff-groups') {
@@ -226,9 +228,11 @@ async function open(viewport, hash = '', front = null) {
     const key = req.method() + ' ' + u.pathname;
     calls.push({ key, auth: req.headers().authorization || '' });
     if (key === 'POST /admin/login') {
+      if (JSON.parse(req.postData()).password === 'locked-pw') return r.fulfill({ json: { ok: false, code: 'locked', error: '密碼錯誤次數太多，請 15 分鐘後再試。' } });
       const ok = JSON.parse(req.postData()).password === 'pw-123';
       return r.fulfill({ json: ok ? { ok: true, data: { token: 'T' } } : { ok: false, code: 'bad_password' } });
     }
+    if (key === 'POST /admin/login/unlock') return r.fulfill({ json: { ok: true, data: {} } });
     if (key === 'GET /admin/me') {
       const a = req.headers().authorization || '';
       if (a === 'Bearer T') return r.fulfill({ json: { ok: true, data: SYS } });
@@ -825,7 +829,7 @@ test('授權名單密碼：密碼欄狀態；新增與重置後顯示設定碼�
   await login(page);
   await page.click('#tab-people'); await show(page, 'sfCard');
   await page.waitForSelector('#sfWrap:not([hidden])');
-  const pwCol = await page.$$eval('#sfRows tr', (rows) => rows.map((r) => r.children[5].textContent));
+  const pwCol = await page.$$eval('#sfRows tr', (rows) => rows.map((r) => r.children[5].querySelector('.tag').textContent));
   assert.deepEqual(pwCol, ['已設定', '未設定', '鎖定中', '已設定']);
   // 系統管理者列
   const sys = '#sfRows tr:nth-child(4)';
@@ -1853,4 +1857,37 @@ test('後台防呆：欄位改過沒儲存標「未儲存」並在離開前詢�
   assert.equal(await page.isVisible('#acCard .dirty-tag'), true, '改過欄位標未儲存');
   const prevented = await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
   assert.equal(prevented, true, '離開前會詢問');
+});
+
+test('解鎖：名單只有鎖定中的列有「解鎖」；解鎖區鎖定時出現「解除管理密碼冷卻」', async () => {
+  resetStaff();
+  const me = { ...SYS, unlocked: false, cards: ['staff', 'pages'], id: 'S1' };
+  const { page, calls } = await open({ width: 1180, height: 760 }, '#people/staff', { token: 'F9', me });
+  await page.waitForSelector('#sfWrap:not([hidden])');
+  assert.equal(await page.locator('#sfRows .sf-unlock').count(), 1);
+  await page.click('#sfRows tr:nth-child(3) .sf-unlock');
+  await page.waitForFunction(() => /已解除/.test(document.getElementById('sfMsg').textContent));
+  assert.ok(calls.some((c) => c.key === 'POST /admin/staff/A003/unlock'));
+  assert.equal(await page.locator('#sfRows .sf-unlock').count(), 0);
+
+  await page.click('#tab-adv'); await page.waitForSelector('#unlockBar:not([hidden])');
+  assert.equal(await page.isVisible('#unlockClear'), false);
+  await page.fill('#unlockPw', 'locked-pw'); await page.click('#unlockBtn');
+  await page.waitForSelector('#unlockClear:not([hidden])');
+  await page.click('#unlockClear');
+  await page.waitForFunction(() => /已解除冷卻/.test(document.getElementById('unlockMsg').textContent));
+  assert.ok(calls.some((c) => c.key === 'POST /admin/login/unlock' && c.auth === 'Bearer F9'));
+  assert.equal(await page.isVisible('#unlockClear'), false);
+  assert.ok(!calls.some((c) => typeof c === 'string'), '沒有頁面錯誤');
+  await page.context().close();
+});
+
+test('解鎖：非系統管理者看不到「解鎖」', async () => {
+  resetStaff(); STAFF_AS = { id: 'A001' };
+  const me = { role: 'staff', roleName: '主管組', unlocked: false, cards: ['staff'], name: '王小明', id: 'A001' };
+  const { page } = await open({ width: 1180, height: 760 }, '#people/staff', { token: 'F4', me });
+  await page.waitForSelector('#sfWrap:not([hidden])');
+  assert.equal(await page.locator('#sfRows .sf-unlock').count(), 0);
+  STAFF_AS = null;
+  await page.context().close();
 });
