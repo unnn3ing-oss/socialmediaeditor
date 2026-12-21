@@ -105,7 +105,10 @@ export function renderShowcase(root, tools, { onOpen, apiBase = '', fetchFn = (.
       const ico = el('span', 'ico');
       ico.setAttribute('aria-hidden', 'true');
       ico.style.setProperty('--ico', `url("${new URL(t.icon, document.baseURI).href}")`);
-      title.append(ico, el('span', null, t.name));
+      const tile = el('span', 'tile');
+      tile.setAttribute('aria-hidden', 'true');
+      tile.appendChild(ico);
+      title.append(tile, el('span', null, t.name));
       meta.append(title, el('span', 'desc', ''));
       const thumb = el('span', 'thumb');
       const img = el('img');

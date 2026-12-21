@@ -1,28 +1,29 @@
 
 :root {
-  /* 藍白 C：白／淺灰／#155EEF、圓角 控制項 12／卡片 18／選單 14／對話框 20、細線少陰影。只做淺色。
+  /* 藍白 C V2（2026-12-21 視覺換新 A）：白／淺灰／#155EEF、圓角 控制項 10／卡片 16／選單 12／對話框 20、細線少陰影。只做淺色。
      間距與字級 Token 依 docs/design/UI_UX_DESIGN_RULES.md（SPACE-01、RESP-01）；新寫的樣式一律用 Token。 */
   color-scheme: light;
   --surface: #ffffff;
-  --stage: #f5f7fa;
+  --stage: #f4f6fa;
   --stage-glow: none;
-  --fill: #eef2f6;
-  --line: #dce2ea;
+  --fill: #edf1f7;
+  --line: #dfe5ee;
   --line-strong: #7d8da3;
-  --text: #182230;
-  --muted: #526175;
-  --btn-text: #182230;
+  --text: #121b2b;
+  --muted: #4f5d73;
+  --btn-text: #121b2b;
   --accent: #155eef;
-  --accent-strong: #004eeb;
-  --accent-soft: #eaf1ff;
+  --accent-strong: #0b49c9;
+  --accent-soft: #e8f0ff;
   --accent-tint: rgba(21, 94, 239, .06);
   --placeholder: #637083;
   --shadow: 0 1px 2px rgba(16, 24, 40, .04);
   --shadow-btn: none;
+  --shadow-lift: 0 6px 20px rgba(21, 94, 239, .10), 0 1px 3px rgba(16, 24, 40, .06); /* 卡片 hover 浮起 */
   --shadow-menu: 0 8px 24px rgba(16, 24, 40, .14), 0 2px 6px rgba(16, 24, 40, .06);
-  --radius-control: 12px;
-  --radius-card: 18px;
-  --radius-menu: 14px;
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-menu: 12px;
   --radius-dialog: 20px;
   --ok-bg: #ecfdf3; --ok-line: #abefc6; --ok-text: #067647;
   --warn-bg: #fffaeb; --warn-line: #fedf89; --warn-text: #93370d;
@@ -151,7 +152,7 @@ button.pill::after { content: ''; position: absolute; inset: -8px 0; }
   color: var(--text); text-decoration: none; cursor: pointer; text-align: left; padding: 0; font: inherit;
 }
 .card { transition: border-color .15s ease, background-color .15s ease; }
-.card:hover { border-color: var(--accent); background: #fbfcff; }
+.card:hover { border-color: var(--accent); background: #fbfcff; box-shadow: var(--shadow-lift); }
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
 
 /* 欄位：標籤在上 */
