@@ -20,12 +20,12 @@ async function page(url, width = 1280) {
 }
 
 for (const [url, zh, en] of [['privacy/', '隱私權政策', 'Privacy Policy'], ['data-deletion/', '資料刪除說明', 'Data Deletion Instructions']]) {
-  test(`${url}：中英標題、聯絡信箱、沒有 noindex、互連`, async () => {
+  test(`${url}：中英標題、聯絡信箱、互連、同全站加 noindex`, async () => {
     const p = await page(url);
     assert.equal(await p.locator('#zh h1').innerText(), zh);
     assert.equal(await p.locator('#en h1').innerText(), en);
     assert.ok((await p.locator(`a[href^="mailto:${EMAIL}"]`).count()) >= 2);
-    assert.equal(await p.locator('meta[name=robots]').count(), 0);
+    assert.equal(await p.locator('meta[name=robots]').getAttribute('content'), 'noindex, nofollow, noai, noimageai');
     for (const href of ['../privacy/', '../data-deletion/']) {
       const res = await p.request.get(new URL(href, p.url()).href);
       assert.equal(res.status(), 200, href);

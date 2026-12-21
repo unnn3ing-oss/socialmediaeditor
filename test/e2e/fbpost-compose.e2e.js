@@ -605,7 +605,7 @@ test('改標題同步貼文內容的【標題】：預覽上改、標題欄改�
 
 test('標題（照片框）、貼文內容預設 4 行，多打幾行自動長高、不出現框內捲軸', async () => {
   const { page, frame, errors } = await openFb();
-  await frame.click('#frameRow [data-frame=photo]');   // 只有照片框有標題框
+  await frame.click('#sideRawMode');   // 只有純照片有標題框；寬版入口是上方「純照片」，版型列的「圖片」鈕隱藏
   const box = (id) => frame.$eval(id, (e) => { const cs = getComputedStyle(e); return { h: e.offsetHeight, sh: e.scrollHeight, ch: e.clientHeight, lh: parseFloat(cs.lineHeight), rows: (e.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight) }; });
   const t0 = await box('#title'), m0 = await box('#msg');
   assert.equal(await frame.getAttribute('#msg', 'rows'), '4');

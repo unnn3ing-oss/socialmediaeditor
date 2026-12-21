@@ -126,7 +126,7 @@ test('手機新增發文：網址卡片、左右滑版型、圖片設定鈕、�
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'm-new-toast.png') });
   assert.equal(await frame.evaluate(() => document.querySelector('.link-box').parentElement.id), 'tab-new', '卡片搬到 .post 底下，不在有漸層遮罩的捲動欄位裡');
   assert.equal(await frame.evaluate(() => { const i = document.getElementById('link').getBoundingClientRect(); const t = document.elementFromPoint(i.x + i.width / 2, i.y + i.height / 2); return t && t.id; }), 'link', '網址輸入框在最上層，不被底部漸層蓋住');
-  assert.equal(await frame.evaluate(() => getComputedStyle(document.getElementById('link')).backgroundColor), 'rgb(238, 242, 246)', '輸入框灰底');
+  assert.equal(await frame.evaluate(() => getComputedStyle(document.getElementById('link')).backgroundColor), 'rgb(237, 241, 247)', '輸入框灰底');
   assert.equal(await frame.isVisible('#frameRow'), false, '版型鈕列改成左右滑');
   assert.equal(await frame.isVisible('#fxBar'), false, '圖片設定預設收起');
   assert.equal(await frame.isVisible('#fxBtn'), false, '原本的 T寶／馬賽克按鈕手機不再多一顆');

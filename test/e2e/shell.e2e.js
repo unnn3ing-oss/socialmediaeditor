@@ -21,7 +21,7 @@ async function open() {
   const page = await ctx.newPage();
   await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: CATALOG }));
   await page.goto(srv.url + 'index.html');
-  await page.waitForSelector('#showcase .card');
+  await page.waitForSelector('#showcase button.card');
   return page;
 }
 
@@ -145,7 +145,7 @@ test('網址記住工具：重新整理留在原工具，上一頁回櫥窗；�
   // 不存在的工具代號：留在櫥窗
   await page.goto(srv.url + 'index.html#nope');
   await page.reload();
-  await page.waitForSelector('#showcase .card');
+  await page.waitForSelector('#showcase button.card');
   assert.equal(await page.isVisible('#work'), false);
 });
 
@@ -232,7 +232,7 @@ test('觸控裝置（寬度 >820）：點擊開分類，不靠 hover', async () 
   const page = await ctx.newPage();
   await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: CATALOG }));
   await page.goto(srv.url + 'index.html');
-  await page.waitForSelector('#showcase .card');
+  await page.waitForSelector('#showcase button.card');
   await page.tap('.nav-trigger >> nth=0');
   assert.equal(await page.getAttribute('.nav-trigger >> nth=0', 'aria-expanded'), 'true');
   await page.tap('#toolbar button[data-tool=beta]');
@@ -245,7 +245,7 @@ test('手機「工具」面板：開、選工具、Esc、點外面關；狀態�
   const page = await ctx.newPage();
   await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: CATALOG }));
   await page.goto(srv.url + 'index.html');
-  await page.waitForSelector('#showcase .card');
+  await page.waitForSelector('#showcase button.card');
   assert.equal(await page.isVisible('.nav-trigger'), false);
   await page.tap('#tools-btn');
   assert.equal(await page.getAttribute('#tools-btn', 'aria-expanded'), 'true');
@@ -276,7 +276,7 @@ test('首頁欄數：桌面 3、平板 2、手機 1（手機不放縮圖）；�
     const page = await ctx.newPage();
     await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: cat }));
     await page.goto(srv.url + 'index.html');
-    await page.waitForSelector('#showcase .card');
+    await page.waitForSelector('#showcase button.card');
     const n = await page.$eval('#showcase .grid', (g) => getComputedStyle(g).gridTemplateColumns.split(' ').length);
     assert.equal(n, cols, `${w}px 欄數`);
     assert.equal(await page.isVisible('#showcase .card[data-tool=alpha] .thumb'), thumb);
@@ -380,7 +380,7 @@ test('外部帶入：一次性——同一個握手第二次送來的資料被�
 
 test('外部帶入：別的網站開本站、直接送猜的 nonce → 不動作；也收不到本站的握手訊息', async () => {
   const { page, popup } = await openFrom(EVIL, 'forge');
-  await popup.waitForSelector('#showcase .card');
+  await popup.waitForSelector('#showcase button.card');
   await popup.waitForTimeout(1500);
   assert.equal(await popup.isVisible('#showcase'), true, '仍在首頁，沒有被帶去套版');
   assert.deepEqual(await ids(popup), []);
@@ -389,7 +389,7 @@ test('外部帶入：別的網站開本站、直接送猜的 nonce → 不動作
 
 test('外部帶入：別的網站即使照握手格式回傳也不行（origin 不是熱門新聞庫，且拿不到 nonce）', async () => {
   const { popup } = await openFrom(EVIL, 'good');
-  await popup.waitForSelector('#showcase .card');
+  await popup.waitForSelector('#showcase button.card');
   await popup.waitForTimeout(1000);
   assert.deepEqual(await ids(popup), []);
 });
@@ -399,7 +399,7 @@ test('外部帶入：網址參數不再有作用（不能用做連結偽造）',
   const page = await ctx.newPage();
   await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: { tools: [tool('fbpost', '排程發布')] } }));
   await page.goto(srv.url + 'index.html?url=' + encodeURIComponent('https://news.tvbs.com.tw/a/1') + '&title=x');
-  await page.waitForSelector('#showcase .card');
+  await page.waitForSelector('#showcase button.card');
   await page.waitForTimeout(500);
   assert.equal(await page.isVisible('#showcase'), true);
   assert.deepEqual(await ids(page), []);

@@ -67,7 +67,7 @@ test('管理頁粉專列表：手動略過 IG 快取，含隱藏粉專與個別�
     'GET /222': () => gErr(10, 400, '(#10) requires instagram_basic PT222')
   });
   const { savePages } = await import('../../server/fb/pages.js');
-  await savePages(env, [{ id: '222', short: '少康', utm: '', utmText: '', rd: '', order: 0, show: false }]);
+  await savePages(env, [{ id: '222', short: '少康', utm: '', utmText: '', rd: '', order: 0, show: 0 }]);
   await call(env, headers, '/fb/ig/accounts');
   linked = true;
   const path = '/admin/fb/pagelist';

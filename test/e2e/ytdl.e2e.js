@@ -32,6 +32,8 @@ test.before(async () => {
   await ctx.route('https://fonts.googleapis.com/**', (r) => r.abort());
   await ctx.route('https://fonts.gstatic.com/**', (r) => r.abort());
   await ctx.route(SITE + '**', (r) => {
+    // 舊站（*.github.io）停用彈窗蓋住整頁且不可關閉；這裡只是借舊站網址當替身
+    if (r.request().url().includes('/ui/migrate-notice.js')) return r.fulfill({ headers: { 'content-type': 'text/javascript' }, body: '' });
     const rel = decodeURIComponent(new URL(r.request().url()).pathname.slice('/socialmediaeditor/'.length)) || 'index.html';
     const file = path.resolve(ROOT, rel);
     if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return r.fulfill({ status: 404, body: '' });

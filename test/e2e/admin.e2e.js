@@ -350,7 +350,7 @@ test('進階設定 GA4 連線：顯示回呼網址、儲存設定後狀態改變
   assert.equal(await page.inputValue('#gaSecret'), '', '密鑰欄清空');
 });
 
-let TR = { cfg: { on: false, surgeX: 3, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8 }, posts: [] };
+let TR = { cfg: { on: false, surgeX: 3, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8, tickerMax: 10 }, posts: [] };
 test('趨勢設定：讀摘要（入帳延遲）、開啟並改倍數後儲存', async () => {
   const { page } = await open({ width: 1280, height: 860 }, '#post/trend');
   await login(page);
@@ -361,7 +361,7 @@ test('趨勢設定：讀摘要（入帳延遲）、開啟並改倍數後儲存',
   await page.fill('#trSurge', '4');
   await page.click('#trSave');
   await page.waitForFunction(() => document.getElementById('trMsg').textContent === '已儲存');
-  assert.deepEqual(TR.posts.at(-1), { on: true, surgeX: 4, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8 });
+  assert.deepEqual(TR.posts.at(-1), { on: true, surgeX: 4, riseX: 1.5, minView: 50, minEng: 3, minAgeMin: 8, tickerMax: 10 });
 });
 
 test('LINE 推播設定：讀取新聞／娛樂的 Super8 群發列表網址並儲存', async () => {

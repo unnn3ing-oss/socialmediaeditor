@@ -242,8 +242,7 @@ test('左欄 RD：每 5 分鐘一列、空檔留空列、排這裡改排程時�
   assert.deepEqual(marks.sort(), [['4120760', 'RD ✓'], ['4999999', 'RD 沒有']]);
   // 重新讀取帶 fresh
   await page.click('#rdBoardBody .rdb-reload');
-  await page.waitForFunction((n) => true, rdCalls.length);
-  await page.waitForTimeout(200);
+  for (let i = 0; i < 50 && !rdCalls.at(-1).fresh; i++) await page.waitForTimeout(100);
   assert.equal(rdCalls.at(-1).fresh, true);
   assert.deepEqual(errors, []);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'wide-rd-1920.png') });
