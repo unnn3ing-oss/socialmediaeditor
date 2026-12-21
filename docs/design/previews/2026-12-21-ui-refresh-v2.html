@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>預覽｜小編工具箱 視覺換新 V2：兩版比較（模擬資料）</title>
+<style>
+/* 預覽用：只換 Token 與元件質感，版面與功能沿用 2026-11-18 定案。模擬資料，不連後端。
+   正式實作＝改 ui/tokens.css 的值與少量元件樣式，變數名不變。間距只用 4／8／16／24／32／48（12＝--space-snug）。 */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+[hidden] { display: none !important; }
+
+/* ====== 兩套 Token（B 方案名＝tokens 的值，結構完全相同） ====== */
+body[data-theme="a"] {
+  /* A 藍白精緻：沿用 #155eef，加強層次與字重，卡片改「圖示底塊＋細線」 */
+  --surface: #ffffff; --stage: #f4f6fa; --fill: #edf1f7; --line: #dfe5ee; --line-strong: #8493a8;
+  --text: #121b2b; --muted: #4f5d73; --accent: #155eef; --accent-strong: #0b49c9; --accent-soft: #e8f0ff;
+  --on-accent: #ffffff; --ok: #067647; --ok-bg: #ecfdf3;
+  --radius-control: 10px; --radius-card: 16px; --radius-menu: 12px;
+  --shadow-card: 0 1px 2px rgba(16,24,40,.04), 0 0 0 1px rgba(16,24,40,.02);
+  --shadow-lift: 0 6px 20px rgba(21,94,239,.10), 0 1px 3px rgba(16,24,40,.06);
+  --hero-bg: linear-gradient(180deg, #ffffff 0%, #f4f6fa 100%);
+  --tile-a: #e8f0ff; --tile-a-ink: #155eef;
+  --tile-b: #fff1e6; --tile-b-ink: #c4560c;
+  --fw-title: 700; --track-title: -.01em;
+}
+body[data-theme="b"] {
+  /* B 米白墨綠：暖色紙感，主色墨綠；陶土橘只留給吉祥物與「新」標示 */
+  --surface: #fffdf9; --stage: #f4f0e8; --fill: #ece6da; --line: #ded6c6; --line-strong: #8a8068;
+  --text: #1f2a24; --muted: #5b6358; --accent: #1f5c4a; --accent-strong: #14473a; --accent-soft: #e2efe8;
+  --on-accent: #ffffff; --ok: #1f6b45; --ok-bg: #e6f3ea;
+  --radius-control: 10px; --radius-card: 16px; --radius-menu: 12px;
+  --shadow-card: 0 1px 2px rgba(60,48,20,.05);
+  --shadow-lift: 0 6px 20px rgba(31,92,74,.12), 0 1px 3px rgba(60,48,20,.08);
+  --hero-bg: linear-gradient(180deg, #fffdf9 0%, #f4f0e8 100%);
+  --tile-a: #e2efe8; --tile-a-ink: #1f5c4a;
+  --tile-b: #fbe9df; --tile-b-ink: #b4532f;
+  --fw-title: 700; --track-title: 0;
+}
+:root {
+  --space-micro: 4px; --space-tight: 8px; --space-snug: 12px; --space-default: 16px;
+  --space-comfortable: 24px; --space-section: 32px; --space-large-section: 48px;
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px; --fs-md: 15px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px;
+  --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --buddy: #d97757;
+}
+body { font-family: var(--font); font-size: var(--fs-md); line-height: 1.6; color: var(--text); background: #e7e9ee; padding: var(--space-default); }
+
+/* ====== 預覽控制列（不屬於正式介面） ====== */
+.ctl { display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-comfortable); align-items: center; margin: 0 auto var(--space-default); max-width: 1280px; font-family: var(--font); color: #182230; }
+.ctl h1 { font-size: var(--fs-xl); margin: 0; flex: 1 1 100%; }
+.ctl p { margin: 0; flex: 1 1 100%; font-size: var(--fs-base); color: #526175; max-width: 80ch; }
+.grp { display: flex; gap: 4px; padding: 4px; background: #fff; border: 1px solid #cfd6e0; border-radius: 12px; }
+.grp button { height: 36px; padding: 0 var(--space-default); font: 500 var(--fs-base) var(--font); color: #182230; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.grp button[aria-pressed=true] { background: #182230; color: #fff; }
+.grp button:focus-visible { outline: 2px solid #155eef; outline-offset: 2px; }
+.stagewrap { margin: 0 auto; max-width: 1280px; display: flex; justify-content: center; }
+.device { width: 100%; background: var(--stage); border: 1px solid #b8c0cc; border-radius: 12px; overflow: hidden; transition: max-width .2s; }
+.device.m { max-width: 390px; }
+.legend { max-width: 1280px; margin: var(--space-default) auto 0; font-size: var(--fs-sm); color: #526175; }
+
+/* ====== 以下為「正式介面」模擬 ====== */
+.app { background: var(--stage); min-height: 680px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; min-width: 44px; padding: 0 var(--space-default); font: 600 var(--fs-md)/1 var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-control); cursor: pointer; transition: background-color .1s, border-color .1s, color .1s; }
+.btn:hover { background: var(--fill); }
+.btn.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+.btn.sm { height: 36px; font-size: var(--fs-base); padding: 0 var(--space-snug); }
+.btn:focus-visible, .nav button:focus-visible, .card:focus-visible, .chip:focus-visible, input:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 頁首：單列 64px */
+.top { display: flex; align-items: center; gap: var(--space-comfortable); height: 64px; padding: 0 var(--space-comfortable); background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: var(--space-tight); font-weight: 700; font-size: var(--fs-xl); white-space: nowrap; letter-spacing: var(--track-title); }
+.brand i { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; }
+.brand i svg { width: 16px; height: 16px; fill: none; stroke: var(--on-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nav { display: flex; gap: var(--space-micro); }
+.nav button { height: 44px; padding: 0 var(--space-snug); font: 500 var(--fs-md) var(--font); color: var(--muted); background: none; border: 0; cursor: pointer; box-shadow: inset 0 -2px 0 transparent; }
+.nav button.on { color: var(--accent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.lane { flex: 1; min-width: 0; height: 64px; position: relative; }
+.buddy { position: absolute; left: 12%; bottom: 8px; width: 32px; height: 24px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--space-snug); font-size: var(--fs-sm); font-weight: 500; color: var(--ok); background: var(--ok-bg); border-radius: 999px; white-space: nowrap; }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.menu-m { display: none; }
+
+/* 首頁 */
+.hero { padding: var(--space-section) var(--space-comfortable) var(--space-comfortable); background: var(--hero-bg); }
+.hero h2 { margin: 0 0 var(--space-micro); font-size: 28px; line-height: 1.3; font-weight: var(--fw-title); letter-spacing: var(--track-title); }
+.hero p { margin: 0 0 var(--space-default); color: var(--muted); font-size: var(--fs-md); }
+.search { display: flex; align-items: center; gap: var(--space-tight); max-width: 560px; height: 48px; padding: 0 var(--space-default); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); color: var(--muted); }
+.search svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; flex: none; }
+.search input { flex: 1; min-width: 0; border: 0; background: none; font: 400 var(--fs-md) var(--font); color: var(--text); outline: none; }
+.recent { display: flex; flex-wrap: wrap; gap: var(--space-tight); margin-top: var(--space-default); align-items: center; font-size: var(--fs-sm); color: var(--muted); }
+.chip { display: inline-flex; align-items: center; height: 32px; padding: 0 var(--space-snug); font: 500 var(--fs-sm) var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+.chip:hover { border-color: var(--accent); color: var(--accent); }
+.sec { padding: var(--space-comfortable); }
+.sec + .sec { padding-top: 0; }
+.sec h3 { display: flex; align-items: baseline; gap: var(--space-tight); margin: 0 0 var(--space-default); font-size: var(--fs-lg); font-weight: 700; }
+.sec h3 span { font-weight: 400; font-size: var(--fs-sm); color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-default); }
+.card { display: flex; gap: var(--space-snug); align-items: flex-start; padding: var(--space-default); text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); cursor: pointer; transition: box-shadow .15s, border-color .15s, transform .15s; }
+.card:hover { border-color: var(--accent); box-shadow: var(--shadow-lift); transform: translateY(-1px); }
+.tile { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: var(--tile-a); color: var(--tile-a-ink); }
+.tile.b { background: var(--tile-b); color: var(--tile-b-ink); }
+.tile svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.card b { display: flex; align-items: center; gap: var(--space-tight); font-size: var(--fs-md); font-weight: 600; line-height: 1.4; }
+.card small { display: block; margin-top: 2px; font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); }
+.tag { font: 600 var(--fs-xs)/1 var(--font); padding: 3px 6px; border-radius: 6px; color: #b4532f; background: #fbe9df; }
+
+/* 工作頁 */
+.work { display: grid; grid-template-columns: 360px 1fr; min-height: 616px; }
+.panel { padding: var(--space-comfortable); background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-comfortable); }
+.panel h3 { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-title); letter-spacing: var(--track-title); }
+.panel h3 small { display: block; margin-top: 2px; font-size: var(--fs-sm); font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.field label { display: block; margin-bottom: var(--space-tight); font-size: var(--fs-base); font-weight: 600; }
+.field input[type=text] { width: 100%; height: 44px; padding: 0 var(--space-snug); font: 400 var(--fs-md) var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-control); }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; background: var(--fill); border-radius: calc(var(--radius-control) + 4px); }
+.seg button { height: 36px; font: 500 var(--fs-base) var(--font); color: var(--muted); background: none; border: 0; border-radius: var(--radius-control); cursor: pointer; }
+.seg button[aria-pressed=true] { color: var(--text); font-weight: 600; background: var(--surface); box-shadow: 0 1px 2px rgba(16,24,40,.12); }
+.swatches { display: flex; gap: var(--space-tight); }
+.swatches i { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.swatches i.on { box-shadow: 0 0 0 2px var(--accent); }
+.stage { padding: var(--space-comfortable); display: flex; flex-direction: column; gap: var(--space-default); align-items: center; }
+.canvas { width: min(100%, 440px); aspect-ratio: 1; border-radius: var(--radius-card); overflow: hidden; position: relative; background: linear-gradient(160deg, #2c4a6e 0%, #6c8fb5 55%, #d9b88f 100%); box-shadow: 0 8px 28px rgba(16,24,40,.18); }
+.canvas .frame { position: absolute; inset: 0; border: 10px solid #fff; border-radius: 0; }
+.canvas .title { position: absolute; left: 10px; right: 10px; bottom: 10px; padding: 40px 18px 18px; color: #fff; font-weight: 800; font-size: 28px; line-height: 1.3; background: linear-gradient(0deg, rgba(10,20,40,.78), transparent); }
+.canvas .lbl { position: absolute; top: 24px; left: 24px; padding: 4px 12px; color: #fff; font-weight: 700; font-size: var(--fs-base); background: #d92d20; border-radius: 4px; }
+.note-sim { font-size: var(--fs-xs); color: var(--muted); }
+.strip { display: flex; gap: var(--space-tight); }
+.strip i { width: 56px; height: 56px; border-radius: 10px; border: 2px solid transparent; background: linear-gradient(160deg, #4b6a8d, #d9b88f); }
+.strip i:nth-child(2) { background: linear-gradient(160deg, #6b4b5e, #e0a98b); }
+.strip i:nth-child(3) { background: linear-gradient(160deg, #3d6b58, #c9d9a3); }
+.strip i.on { border-color: var(--accent); }
+.dock { display: flex; gap: var(--space-tight); justify-content: center; }
+.mtabs { display: none; }
+
+/* 手機版（.device.m 內以 class 切換，貼近 390px 規範） */
+.device.m .top { padding: 0 var(--space-default); gap: var(--space-tight); }
+.device.m .nav, .device.m .lane, .device.m .pill span { display: none; }
+.device.m .menu-m { display: inline-flex; margin-left: auto; }
+.device.m .hero { padding: var(--space-comfortable) var(--space-default) var(--space-default); }
+.device.m .hero h2 { font-size: var(--fs-2xl); }
+.device.m .sec { padding: var(--space-default); }
+.device.m .grid { grid-template-columns: 1fr; gap: var(--space-tight); }
+.device.m .work { grid-template-columns: 1fr; }
+.device.m .mtabs { display: block; padding: var(--space-default) var(--space-default) 0; background: var(--surface); }
+.device.m .panel { border-right: 0; padding: var(--space-default); gap: var(--space-default); }
+.device.m .stage { padding: var(--space-default); }
+.device.m .canvas .title { font-size: 20px; padding: 28px 20px 20px; }
+.device.m .canvas .lbl { top: 20px; left: 20px; }
+.device.m .stage { display: none; }
+.device.m.pane-stage .stage { display: flex; }
+.device.m.pane-stage .panel { display: none; }
+.device.m .dock .btn { flex: 1; }
+@media (prefers-reduced-motion: reduce) { .card, .device { transition: none; } .card:hover { transform: none; } }
+</style>
+</head>
+<body data-theme="a">
+
+<div class="ctl">
+  <h1>小編工具箱 視覺換新 V2：兩版比較（預覽，模擬資料）</h1>
+  <p>版面、功能、手機規範沿用 2026-11-18 定案，只換 Token 與元件質感。切換下方三組開關比較：方案、頁面、桌面／手機。確認後才會改 <code>ui/tokens.css</code> 與共用元件。</p>
+  <div class="grp" role="group" aria-label="視覺方案"><button data-k="theme" data-v="a" aria-pressed="true">A 藍白精緻</button><button data-k="theme" data-v="b" aria-pressed="false">B 米白墨綠</button></div>
+  <div class="grp" role="group" aria-label="頁面"><button data-k="page" data-v="home" aria-pressed="true">工具首頁</button><button data-k="page" data-v="work" aria-pressed="false">工作頁（圖片套版）</button></div>
+  <div class="grp" role="group" aria-label="裝置"><button data-k="dev" data-v="d" aria-pressed="true">桌面 1280</button><button data-k="dev" data-v="m" aria-pressed="false">手機 390</button></div>
+</div>
+
+<div class="stagewrap">
+<div class="device" id="dev">
+<div class="app">
+
+  <header class="top">
+    <div class="brand"><i><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h16"/></svg></i>小編工具箱</div>
+    <nav class="nav" aria-label="主要導覽">
+      <button class="on">工具首頁</button><button>做圖 ▾</button><button>發文與素材 ▾</button>
+    </nav>
+    <div class="lane" aria-hidden="true">
+      <svg class="buddy" viewBox="0 0 16 12" shape-rendering="crispEdges"><rect x="2" y="2" width="12" height="7" fill="#d97757"/><rect x="4" y="4" width="1" height="2" fill="#2b1a12"/><rect x="11" y="4" width="1" height="2" fill="#2b1a12"/><rect x="3" y="9" width="2" height="2" fill="#d97757"/><rect x="11" y="9" width="2" height="2" fill="#d97757"/></svg>
+    </div>
+    <span class="pill">已連線<span>・公司素材可用</span></span>
+    <button class="btn sm menu-m" aria-label="開啟選單">選單</button>
+  </header>
+
+  <!-- 首頁 -->
+  <main id="home">
+    <section class="hero">
+      <h2>今天要做什麼？</h2>
+      <p>選一個工具開始，或直接搜尋工具名稱。</p>
+      <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="text" placeholder="搜尋工具，例如「拼圖」「排程」" aria-label="搜尋工具"></label>
+      <div class="recent"><span>最近用過</span><button class="chip">圖片套版</button><button class="chip">排程發布</button><button class="chip">拼圖</button></div>
+    </section>
+    <section class="sec">
+      <h3>做圖<span>6 個工具</span></h3>
+      <div class="grid" id="g1"></div>
+    </section>
+    <section class="sec">
+      <h3>發文與素材<span>6 個工具</span></h3>
+      <div class="grid" id="g2"></div>
+    </section>
+  </main>
+
+  <!-- 工作頁 -->
+  <main id="work" hidden>
+    <div class="mtabs"><div class="seg" role="group" aria-label="手機：設定與預覽"><button data-pane="set" aria-pressed="true">設定</button><button data-pane="stage" aria-pressed="false">預覽</button></div></div>
+    <div class="work">
+      <section class="panel" data-pane="set">
+        <h3>圖片套版<small>照片加標題，一鍵套框</small></h3>
+        <div class="field"><label for="u">新聞網址</label><input id="u" type="text" value="https://news.example.com/politics/…（模擬）"></div>
+        <div class="field"><label for="t">標題</label><input id="t" type="text" value="颱風外圍環流影響　北部明起轉雨"></div>
+        <div class="field"><label>背景</label><div class="seg" role="group"><button aria-pressed="true">圖片</button><button aria-pressed="false">純色</button></div></div>
+        <div class="field"><label>主色</label><div class="swatches"><i class="on" style="background:#d92d20"></i><i style="background:#155eef"></i><i style="background:#1f5c4a"></i><i style="background:#f79009"></i><i style="background:#182230"></i></div></div>
+      </section>
+      <section class="stage" data-pane="stage">
+        <div class="canvas" role="img" aria-label="成品預覽（模擬）"><div class="frame"></div><div class="lbl">氣象</div><div class="title">颱風外圍環流影響<br>北部明起轉雨</div></div>
+        <div class="note-sim">1080×1080 · 成品畫面不受介面換版影響（模擬圖）</div>
+        <div class="strip" aria-label="本次圖片"><i class="on"></i><i></i><i></i></div>
+        <div class="dock"><button class="btn">複製圖片</button><button class="btn primary">下載 PNG</button></div>
+      </section>
+    </div>
+  </main>
+
+</div>
+</div>
+</div>
+
+<p class="legend"><b>與現行差異</b>：A 保留 #155eef，圓角 12→10（控制項）、18→16（卡片），首頁卡片加「圖示底塊」，頁首加品牌標誌，標題字重與字距微調；B 主色改墨綠 #1f5c4a、底色暖米白，陶土橘 #d97757 只留給吉祥物與「新」標示。兩版都不改成品畫布、不做深色。</p>
+
+<script>
+const ico = {
+  frame:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 15l5-5 4 4 3-3 4 4"/>',
+  chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+  grid:'<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>',
+  drop:'<path d="M12 4c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/>',
+  size:'<path d="M5 9V5h4M19 9V5h-4M5 15v4h4M19 15v4h-4"/>',
+  type:'<path d="M5 6h14M12 6v13M9 19h6"/>',
+  clock:'<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  video:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
+  list:'<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  chart:'<path d="M5 19V9M12 19V5M19 19v-7"/>',
+  live:'<circle cx="12" cy="12" r="3"/><path d="M6 6a8 8 0 0 0 0 12M18 6a8 8 0 0 1 0 12"/>',
+  down:'<path d="M12 4v11m0 0l-4-4m4 4l4-4M5 20h14"/>'
+};
+const tools1 = [['frame','圖片套版','照片加標題，一鍵套框'],['chat','LINE 推播','LINE 推播圖：六宮格或四格'],['grid','拼圖','多張照片拼成一張'],['drop','浮水印','批次加上 Logo'],['size','尺寸','改成各平台需要的尺寸'],['type','設計','自由排版：文字、貼圖、圖形']];
+const tools2 = [['clock','排程發布','多粉專排程發文、留言、排入 RD','管理員測試'],['video','影片發布','多粉專上傳影片（橫式／Reels）'],['list','發文紀錄','查詢與統計已發出的貼文','新'],['chart','數據報表','粉專與流量來源報表'],['live','直播需求單','多場解析、值班小編、缺漏檢查'],['down','YT 批量下載','YouTube／IG Reel 下載，需外掛']];
+const card = (t, b) => `<button class="card"><span class="tile${b?' b':''}"><svg viewBox="0 0 24 24">${ico[t[0]]}</svg></span><span><b>${t[1]}${t[3]?`<span class="tag">${t[3]}</span>`:''}</b><small>${t[2]}</small></span></button>`;
+g1.innerHTML = tools1.map(t => card(t,false)).join('');
+g2.innerHTML = tools2.map(t => card(t,true)).join('');
+
+const dev = document.getElementById('dev');
+const st = {theme:'a', page:'home', dev:'d'};
+function apply() {
+  document.body.dataset.theme = st.theme;
+  home.hidden = st.page !== 'home'; work.hidden = st.page !== 'work';
+  dev.classList.toggle('m', st.dev === 'm');
+  document.querySelectorAll('.ctl button').forEach(b => b.setAttribute('aria-pressed', String(st[b.dataset.k] === b.dataset.v)));
+}
+document.querySelectorAll('.ctl button').forEach(b => b.onclick = () => { st[b.dataset.k] = b.dataset.v; apply(); });
+document.querySelectorAll('.mtabs button').forEach(b => b.onclick = () => {
+  dev.classList.toggle('pane-stage', b.dataset.pane === 'stage');
+  document.querySelectorAll('.mtabs button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+});
+document.querySelectorAll('.seg:not([aria-label*="手機"]) button').forEach(b => b.onclick = () => {
+  b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+});
+apply();
+</script>
+</body>
+</html>
