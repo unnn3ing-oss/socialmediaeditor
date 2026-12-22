@@ -1078,7 +1078,7 @@ test('拼圖：有照片才可按；按下分成左右兩半、預設同一張�
     await frame.click('#splitBtn');
     assert.equal(await frame.getAttribute('#splitBtn', 'aria-pressed'), 'true');
     assert.ok(near(await pix(270, 200), [60, 170, 90]) && near(await pix(810, 200), [60, 170, 90]), '左右預設都是同一張');
-    assert.ok(near(await pix(540, 200), [255, 255, 255]), '中間白色分隔線');
+    for (const x of [537, 539, 540, 542]) assert.ok(near(await pix(x, 200), [60, 170, 90]), '兩半直接相接、沒有中間線 x=' + x);
     // 連點兩下右半邊（避開標題）：只換右半
     const b = await frame.$eval('#cv', (c) => { const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width }; });
     const [fc2] = await Promise.all([page.waitForEvent('filechooser'), frame.dblclick('#cv', { position: { x: b.w * 0.75, y: b.w * 0.2 } })]);
@@ -1086,6 +1086,7 @@ test('拼圖：有照片才可按；按下分成左右兩半、預設同一張�
     await frame.waitForFunction(() => /右半邊/.test(document.getElementById('pullHint').textContent));
     assert.ok(near(await pix(270, 200), [60, 170, 90]), '左半不變');
     assert.ok(near(await pix(810, 200), [200, 30, 40]), '右半換成新照片');
+    assert.ok(near(await pix(539, 200), [60, 170, 90]) && near(await pix(540, 200), [200, 30, 40]), '不同照片也在正中間直接相接');
     // 送出用的圖就是畫面上的拼圖
     assert.ok(near(await pix(810, 200), [200, 30, 40]));
     await frame.click('#splitBtn');
