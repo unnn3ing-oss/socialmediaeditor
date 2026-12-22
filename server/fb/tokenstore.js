@@ -129,7 +129,7 @@ export async function activateProfile(env, id) {
   const st = await readProfiles(env);
   if (!st.list.some((p) => p.id === id)) return { error: '找不到這個組別。' };
   const pe = forProfile(env, id);
-  if (!(await storedPageTokens(pe)) && !(await userToken(pe)).token) return { error: '這個組別還沒有權杖，請先在下方「臉書連線」驗證並儲存。' };
+  if (!(await storedPageTokens(pe)) && !(await userToken(pe)).token) return { error: '這個組別還沒有權杖，請先在下方「臉書金鑰與權杖」驗證並儲存。' };
   st.active = id;
   await writeProfiles(env, st);
   return {};

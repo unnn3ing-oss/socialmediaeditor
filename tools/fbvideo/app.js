@@ -216,7 +216,7 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
     throw new Error('所選平台已無法使用，請重新勾選。');
   }
   const raw = String(title || '').replace(/\s+/g, ' ').trim();
-  const sourceTitle = titleFromSource(raw, S.settings) || raw;   // 依管理頁「影片設定」後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
+  const sourceTitle = titleFromSource(raw, S.settings) || raw;   // 依管理頁「檔名與標籤」後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
   file = await repairContainer(file);
   const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false });
   v.igDraft = { ref: newId(), caption: v.ed.descriptionText(), jobs: [] };

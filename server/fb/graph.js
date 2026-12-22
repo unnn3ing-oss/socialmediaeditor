@@ -61,7 +61,7 @@ export async function graphFetch(env, url, init, token, { forceUsage = false } =
     if (isTokenError({ code }) && isPageToken(env, token)) await markBroken(env, token);   // 粉專權杖失效：管理頁與工具顯示提醒
     const raw = String(err.message || '');
     const msg = raw || code > 0 ? zhError(code, err.error_subcode, raw) : '臉書回應錯誤（HTTP ' + res.status + '）';
-    if (isRateLimit({ code })) { try { await noteThrottle(env, code, msg, Date.now(), { path: pathOf(url), kind: isPageToken(env, token) ? 'page' : 'user' }); } catch { /* 記不了就算了 */ } }   // 管理頁「速率限制」顯示最近一次（含呼叫的路徑與權杖種類，找尖峰來源用）
+    if (isRateLimit({ code })) { try { await noteThrottle(env, code, msg, Date.now(), { path: pathOf(url), kind: isPageToken(env, token) ? 'page' : 'user' }); } catch { /* 記不了就算了 */ } }   // 管理頁「臉書用量」顯示最近一次（含呼叫的路徑與權杖種類，找尖峰來源用）
     throw new GraphError(code, msg, res.status, err.error_subcode, uncertain, raw);
   }
   return data;

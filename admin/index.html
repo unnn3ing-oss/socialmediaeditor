@@ -42,13 +42,13 @@
 <div id="app" class="layout" hidden>
   <nav class="side" role="tablist" aria-label="後台分類">
     <button type="button" role="tab" id="tab-home" data-tab="home" aria-controls="panel-home" hidden>首頁</button>
-    <button type="button" role="tab" id="tab-post" data-tab="post" aria-controls="panel-post">發文設定</button>
-    <button type="button" role="tab" id="tab-guard" data-tab="guard" aria-controls="panel-guard">留言管理</button>
-    <button type="button" role="tab" id="tab-people" data-tab="people" aria-controls="panel-people">人員與權限</button>
-    <button type="button" role="tab" id="tab-conn" data-tab="conn" aria-controls="panel-conn">連線狀態</button>
-    <button type="button" role="tab" id="tab-assets" data-tab="assets" aria-controls="panel-assets">素材設定</button>
+    <button type="button" role="tab" id="tab-post" data-tab="post" aria-controls="panel-post">工具設定</button>
+    <button type="button" role="tab" id="tab-guard" data-tab="guard" aria-controls="panel-guard">留言守門</button>
+    <button type="button" role="tab" id="tab-people" data-tab="people" aria-controls="panel-people">人員與通知</button>
+    <button type="button" role="tab" id="tab-conn" data-tab="conn" aria-controls="panel-conn">系統狀態</button>
+    <button type="button" role="tab" id="tab-assets" data-tab="assets" aria-controls="panel-assets">公司素材</button>
+    <button type="button" role="tab" id="tab-rec" data-tab="rec" aria-controls="panel-rec">紀錄查詢</button>
     <button type="button" role="tab" id="tab-adv" data-tab="adv" aria-controls="panel-adv">進階設定</button>
-    <button type="button" role="tab" id="tab-rec" data-tab="rec" aria-controls="panel-rec">使用紀錄</button>
   </nav>
 
   <main>
@@ -71,12 +71,12 @@
       <p class="msg" id="dashMsg" role="status"></p>
     </div>
 
-    <!-- 發文設定 -->
+    <!-- 工具設定 -->
     <div class="panel" id="panel-post" role="tabpanel" aria-labelledby="tab-post" hidden>
-      <h1>發文設定</h1>
+      <h1>工具設定</h1>
 
       <section class="card" id="psCard" data-card="presets">
-      <h2>活動留言</h2>
+      <h2>常用留言</h2>
       <p>發文時第 2、3 則留言可帶入的內容，最多 20 則。</p>
       <p class="msg" id="psMsg" role="status"></p>
       <div id="psRows"></div>
@@ -125,7 +125,7 @@
       </section>
 
       <section class="card" id="vsCard" data-card="video">
-        <h2>影片設定（影片發布）</h2>
+        <h2>檔名與標籤（影片發布）</h2>
         <p>影片標題的前後綴清理、Reels 自動 hashtag 與 hashtag 按鈕。</p>
         <p class="msg" id="vsMsg" role="status"></p>
         <label>要去掉的前綴（例：<code>1118_</code>）<textarea id="vsPre" rows="3"></textarea></label>
@@ -160,14 +160,57 @@
         </section>
         <div class="row"><button id="vsSave" class="primary" type="button">儲存</button></div>
       </section>
-    </div>
+          <section class="card" id="pgCard" data-card="pages">
+        <h2>粉專設定</h2>
+        <p>簡稱、UTM、RD 區段與順序；<b>儲存後所有人的發文選單立即套用</b>。</p>
+        <p class="msg" id="pgMsg" role="status"></p>
+        <div id="pgWrap" hidden>
+          <div id="pgRows" class="pg-list"></div>
+        </div>
+        <div class="row"><button id="pgSave" class="primary" type="button" hidden>儲存</button></div>
+      </section>
+      <section class="card" id="thCard" data-card="thacct">
+        <h2>Threads 帳號</h2>
+        <p>Threads 發文帳號的簡稱、UTM 與順序。帳號需先在「Threads 授權」連結。</p>
+        <p class="msg" id="thMsg" role="status"></p>
+        <div id="thRows" class="pg-list"></div>
+        <div class="row"><button id="thSave" class="primary" type="button" hidden>儲存</button></div>
+      </section>
+      <section class="card" id="lpCard" data-card="linepush">
+        <h2>LINE 推播設定（Super8）</h2>
+        <p>「帶入 S8 建立草稿」用的 Super8 群發列表網址與組織名稱，只儲存草稿。</p>
+        <label>新聞：目標粉專的 Super8 群發列表網址<input type="url" id="lpNews" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
+        <label>新聞：Super8 組織名稱<input type="text" id="lpNewsOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
+        <label>娛樂：目標粉專的 Super8 群發列表網址<input type="url" id="lpEnt" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
+        <label>娛樂：Super8 組織名稱<input type="text" id="lpEntOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
+        <p class="fb-hint">網址留空＝該版面不能建立草稿；組織名稱留空＝需 Super8 已停在正確組織。</p>
+        <div class="row"><button id="lpSave" class="primary" type="button">儲存</button></div>
+        <p class="msg" id="lpMsg" role="status"></p>
+      </section>
+      <section class="card" id="trCard" data-card="trend">
+        <h2>趨勢偵測（數據報表）</h2>
+        <p>開啟後每 4 分鐘讀各粉專近 24 小時的貼文，判斷數據報表「趨勢」（會用到臉書 API）。</p>
+        <label class="tr-on"><input type="checkbox" id="trOn"> 開啟背景採樣</label>
+        <div class="tr-grid">
+          <label for="trSurge">飆升：每分鐘速度達基準的幾倍</label><input type="number" id="trSurge" min="1.2" max="20" step="0.1">
+          <label for="trRise">上升：達基準的幾倍且比上次快</label><input type="number" id="trRise" min="1.05" max="10" step="0.05">
+          <label for="trMinView">依瀏覽判斷時，每分鐘至少幾次瀏覽</label><input type="number" id="trMinView" min="0" max="100000" step="10">
+          <label for="trMinEng">依互動判斷時，每分鐘至少幾個互動</label><input type="number" id="trMinEng" min="0" max="10000" step="1">
+          <label for="trMinAge">發文至少幾分鐘後才判斷</label><input type="number" id="trMinAge" min="4" max="120" step="1">
+          <label for="trTickerMax">排程發布「社群即時」跑馬燈最多列幾則</label><input type="number" id="trTickerMax" min="1" max="30" step="1">
+        </div>
+        <p class="fb-hint" id="trState"></p>
+        <div class="row"><button id="trSave" class="primary" type="button">儲存</button></div>
+        <p class="msg" id="trMsg" role="status"></p>
+      </section>
+</div>
 
-    <!-- 留言管理 -->
+    <!-- 留言守門 -->
     <div class="panel" id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" hidden>
-      <h1>留言管理</h1>
+      <h1>留言守門</h1>
 
       <section class="card" id="gdLogCard" data-card="guard">
-        <h2>紀錄</h2>
+        <h2>隱藏紀錄</h2>
         <p>命中規則的留言，保存 30 天。</p>
         <div class="row">
           <select id="gdFAct" aria-label="篩選動作"><option value="">全部動作</option><option value="observe">觀察（若開啟會隱藏）</option><option value="hidden">已隱藏</option><option value="failed">隱藏失敗</option><option value="manual">手動隱藏</option><option value="unhidden">已取消隱藏</option></select>
@@ -181,11 +224,60 @@
         <div class="row"><button id="gdMore" type="button" hidden>載入更多</button></div>
         <p class="msg" id="gdLogMsg" role="status"></p>
       </section>
-    </div>
+          <section class="card" id="gdCard" data-card="guard">
+        <h2>守門規則</h2>
+        <p>每 4 分鐘巡新留言抓洗版。先用「觀察」確認沒誤判，再切「自動隱藏」。</p>
+        <p class="fb-hint">只巡「發文使用中組別」下有打開的粉專。</p>
+        <div class="gd-grid">
+          <label for="gdMode">模式</label>
+          <select id="gdMode"><option value="off">關閉</option><option value="observe">觀察（只記錄，不隱藏）</option><option value="hide">自動隱藏</option></select>
+          <label for="gdProfile">守門用組別</label>
+          <div class="gd-prof"><select id="gdProfile"></select><button id="gdPerm" type="button">檢查權限</button></div>
+          <label for="gdPollOn">排程巡檢</label>
+          <label class="tr-on"><input type="checkbox" id="gdPollOn"> 開啟（每 4 分鐘）</label>
+        </div>
+        <p class="fb-hint">守門組別需有 pages_manage_engagement；換組別後粉專開關要重新打開。</p>
+        <fieldset class="gd-auto">
+          <legend>巡哪些貼文</legend>
+          <div class="tr-grid">
+            <label for="gdFresh">規則 1（新文）：發文幾分鐘內</label><input id="gdFresh" type="number" min="15" max="180" step="5">
+            <label for="gdMain">主粉專</label><select id="gdMain"></select>
+            <label for="gdViewMain">規則 2（爆文）：主粉專瀏覽達</label><input id="gdViewMain" type="number" min="0" step="1000">
+            <label for="gdViewOther">其他粉專瀏覽達</label><input id="gdViewOther" type="number" min="0" step="1000">
+            <label for="gdEngMain">主粉專互動達</label><input id="gdEngMain" type="number" min="0" step="100">
+            <label for="gdEngOther">其他粉專互動達</label><input id="gdEngOther" type="number" min="0" step="100">
+            <label for="gdViral">爆文列入幾小時後移出</label><input id="gdViral" type="number" min="1" max="24">
+            <label for="gdHideMax">每輪最多自動隱藏幾則</label><input id="gdHideMax" type="number" min="1" max="50">
+          </div>
+          <p class="fb-hint">規則 2 含趨勢「飆升」的貼文。</p>
+        </fieldset>
+        <fieldset class="gd-auto">
+          <legend>自動隱藏時，哪些條件要真的隱藏</legend>
+          <label><input type="checkbox" id="gdR1"> 條件 1：標註的帳號名稱含「名稱關鍵字」</label>
+          <label><input type="checkbox" id="gdR2"> 條件 2：有標註帳號，且留言含 2 個以上不同「引導詞」</label>
+        </fieldset>
+        <label for="gdNames">名稱關鍵字（一行一個，最多 50 個、每個 20 字內）</label>
+        <textarea id="gdNames" rows="3" spellcheck="false"></textarea>
+        <label for="gdLeads">引導詞（一行一個）</label>
+        <textarea id="gdLeads" rows="4" spellcheck="false"></textarea>
+        <label for="gdAllow">白名單留言者 ID（一行一個，只能數字；紀錄裡可看到留言者 ID）</label>
+        <textarea id="gdAllow" rows="2" spellcheck="false" inputmode="numeric"></textarea>
+        <div class="row"><button id="gdSave" type="button">儲存設定</button><button id="gdDefault" type="button">填入預設關鍵字</button></div>
+        <p class="msg" id="gdMsg" role="status"></p>
+        <p class="fb-state" id="gdStats"></p>
+        <p class="fb-state" id="gdSweep"></p>
+        <div class="row"><button id="gdRun" type="button">立即巡檢一次</button></div>
 
-    <!-- 人員與權限 -->
+        <h3>粉專</h3>
+        <ul class="gd-pages" id="gdPages"></ul>
+        <p class="msg" id="gdPgMsg" role="status"></p>
+
+      </section>
+</div>
+
+    <!-- 人員與通知 -->
     <div class="panel" id="panel-people" role="tabpanel" aria-labelledby="tab-people" hidden>
-      <h1>人員與權限</h1>
+      <h1>人員與通知</h1>
 
       <section class="card" id="olCard" data-card="staff" hidden>
         <div class="ol-head"><h2>目前在線 <span id="olCount" class="ol-count">0 人</span></h2><span class="ol-at" id="olAt"></span><button id="olRefresh" type="button">刷新</button></div>
@@ -226,7 +318,7 @@
       </section>
 
       <section class="card" id="sfCard" data-card="staff">
-        <h2>授權名單</h2>
+        <h2>員工帳號</h2>
         <p>能登入的員工名單。停用、移除或重置後，對方下次操作即被擋。</p>
         <form id="sfForm" class="sf-add">
           <label class="sf-f">員工編號<input id="sfId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
@@ -255,10 +347,10 @@
 
     <!-- 連接狀態 -->
     <div class="panel" id="panel-conn" role="tabpanel" aria-labelledby="tab-conn" hidden>
-      <h1>連線狀態</h1>
+      <h1>系統狀態</h1>
 
       <section class="card" id="fsCard" data-card="fbstate">
-        <h2>臉書粉專連線狀態</h2>
+        <h2>臉書狀態</h2>
         <p class="fb-state" id="fsState">讀取中</p>
         <ul class="fs-list" id="fsList"></ul>
         <div class="row"><button id="fsReload" type="button">重新整理</button></div>
@@ -266,7 +358,7 @@
       </section>
 
       <section class="card" id="usCard" data-card="usage">
-        <h2>速率限制</h2>
+        <h2>臉書用量</h2>
         <p>最近一次呼叫臉書回傳的用量。任一項到 100% 會被暫停一段時間。</p>
         <p class="fb-state" id="usThrottle" hidden></p>
         <ul class="us-list" id="usList"></ul>
@@ -274,11 +366,26 @@
         <p class="fb-hint">「立即查詢」會用掉少量額度。</p>
         <p class="msg" id="usMsg" role="status"></p>
       </section>
-    </div>
+          <section class="card" id="rdCard" data-card="rundown">
+        <h2>Rundown 連線</h2>
+        <p>Apps Script 網址與金鑰在後端 Secrets，這裡只檢查連線。</p>
+        <p class="fb-state" id="rdState">狀態：尚未讀取</p>
+        <div class="row"><button id="rdPing" type="button">測試連線</button></div>
+        <p class="msg" id="rdMsg" role="status"></p>
+        <h3>檢查時段</h3>
+        <p class="fb-hint">左欄 RD 狀態檢查的時段範圍。</p>
+        <div class="row">
+          <label>開始 <input type="time" id="rdFrom" value="08:00"></label>
+          <label>結束 <input type="time" id="rdTo" value="23:59"></label>
+          <button id="rdGridSave" type="button">儲存</button>
+        </div>
+        <p class="msg" id="rdGridMsg" role="status"></p>
+      </section>
+</div>
 
     <!-- 素材 -->
     <div class="panel" id="panel-assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
-      <h1>素材設定</h1>
+      <h1>公司素材</h1>
       
       <section class="card" id="upCard" data-card="assets">
         <h2>上傳或替換素材</h2>
@@ -312,9 +419,9 @@
       </section>
     </div>
 
-    <!-- 使用紀錄 -->
+    <!-- 紀錄查詢 -->
     <div class="panel" id="panel-rec" role="tabpanel" aria-labelledby="tab-rec" hidden>
-      <h1>使用紀錄</h1>
+      <h1>紀錄查詢</h1>
       <section class="card" id="auCard" data-card="audit">
         <h2>操作紀錄</h2>
         <p>發布、排程、改時間、刪除與後台操作，保存 90 天。</p>
@@ -358,7 +465,7 @@
 
       <section class="card unlock" id="unlockBar" hidden>
         <h2>需要解鎖</h2>
-        <p>開關、權杖、連線、權限組等敏感設定，要先輸入管理員密碼才看得到。只在這個分頁有效。</p>
+        <p>輸入管理員密碼後顯示進階設定。只在這個分頁有效。</p>
         <form id="unlockForm" class="sf-add">
           <label class="sf-f">管理員密碼<input id="unlockPw" type="password" autocomplete="current-password" required></label>
           <button class="primary" type="submit" id="unlockBtn">解鎖</button>
@@ -368,7 +475,7 @@
       </section>
 
       <section class="card" id="acCard" data-card="access">
-        <h2>臉書工具開放／關閉</h2>
+        <h2>發布工具開關</h2>
         <p>開放或關閉排程發布、影片發布、數據報表，<b>立即影響所有人</b>；已排定的貼文不受影響。</p>
         <p class="fb-state" id="acState">狀態：尚未讀取</p>
         <div class="row ac-row"><button id="acOpen" type="button" aria-pressed="false">開放</button><button id="acClose" type="button" aria-pressed="false">關閉</button></div>
@@ -418,79 +525,8 @@
       </section>
 
 
-      <section class="card" id="gdCard" data-card="guard">
-        <h2>設定</h2>
-        <p>每 4 分鐘巡新留言抓洗版。先用「觀察」確認沒誤判，再切「自動隱藏」。</p>
-        <p class="fb-hint">只巡「發文使用中組別」下有打開的粉專。</p>
-        <div class="gd-grid">
-          <label for="gdMode">模式</label>
-          <select id="gdMode"><option value="off">關閉</option><option value="observe">觀察（只記錄，不隱藏）</option><option value="hide">自動隱藏</option></select>
-          <label for="gdProfile">守門用組別</label>
-          <div class="gd-prof"><select id="gdProfile"></select><button id="gdPerm" type="button">檢查權限</button></div>
-          <label for="gdPollOn">排程巡檢</label>
-          <label class="tr-on"><input type="checkbox" id="gdPollOn"> 開啟（每 4 分鐘）</label>
-        </div>
-        <p class="fb-hint">守門組別需有 pages_manage_engagement；換組別後粉專開關要重新打開。</p>
-        <fieldset class="gd-auto">
-          <legend>巡哪些貼文</legend>
-          <div class="tr-grid">
-            <label for="gdFresh">規則 1（新文）：發文幾分鐘內</label><input id="gdFresh" type="number" min="15" max="180" step="5">
-            <label for="gdMain">主粉專</label><select id="gdMain"></select>
-            <label for="gdViewMain">規則 2（爆文）：主粉專瀏覽達</label><input id="gdViewMain" type="number" min="0" step="1000">
-            <label for="gdViewOther">其他粉專瀏覽達</label><input id="gdViewOther" type="number" min="0" step="1000">
-            <label for="gdEngMain">主粉專互動達</label><input id="gdEngMain" type="number" min="0" step="100">
-            <label for="gdEngOther">其他粉專互動達</label><input id="gdEngOther" type="number" min="0" step="100">
-            <label for="gdViral">爆文列入幾小時後移出</label><input id="gdViral" type="number" min="1" max="24">
-            <label for="gdHideMax">每輪最多自動隱藏幾則</label><input id="gdHideMax" type="number" min="1" max="50">
-          </div>
-          <p class="fb-hint">規則 2 含趨勢「飆升」的貼文。</p>
-        </fieldset>
-        <fieldset class="gd-auto">
-          <legend>自動隱藏時，哪些條件要真的隱藏</legend>
-          <label><input type="checkbox" id="gdR1"> 條件 1：標註的帳號名稱含「名稱關鍵字」</label>
-          <label><input type="checkbox" id="gdR2"> 條件 2：有標註帳號，且留言含 2 個以上不同「引導詞」</label>
-        </fieldset>
-        <label for="gdNames">名稱關鍵字（一行一個，最多 50 個、每個 20 字內）</label>
-        <textarea id="gdNames" rows="3" spellcheck="false"></textarea>
-        <label for="gdLeads">引導詞（一行一個）</label>
-        <textarea id="gdLeads" rows="4" spellcheck="false"></textarea>
-        <label for="gdAllow">白名單留言者 ID（一行一個，只能數字；紀錄裡可看到留言者 ID）</label>
-        <textarea id="gdAllow" rows="2" spellcheck="false" inputmode="numeric"></textarea>
-        <div class="row"><button id="gdSave" type="button">儲存設定</button><button id="gdDefault" type="button">填入預設關鍵字</button></div>
-        <p class="msg" id="gdMsg" role="status"></p>
-        <p class="fb-state" id="gdStats"></p>
-        <p class="fb-state" id="gdSweep"></p>
-        <div class="row"><button id="gdRun" type="button">立即巡檢一次</button></div>
-
-        <h3>粉專</h3>
-        <ul class="gd-pages" id="gdPages"></ul>
-        <p class="msg" id="gdPgMsg" role="status"></p>
-
-      </section>
-
-
-      <section class="card" id="pgCard" data-card="pages">
-        <h2>粉專設定</h2>
-        <p>簡稱、UTM、RD 區段與順序；<b>儲存後所有人的發文選單立即套用</b>。</p>
-        <p class="msg" id="pgMsg" role="status"></p>
-        <div id="pgWrap" hidden>
-          <div id="pgRows" class="pg-list"></div>
-        </div>
-        <div class="row"><button id="pgSave" class="primary" type="button" hidden>儲存</button></div>
-      </section>
-
-
-      <section class="card" id="thCard" data-card="thacct">
-        <h2>Threads 帳號</h2>
-        <p>Threads 發文帳號的簡稱、UTM 與順序。帳號需先在「Threads 連線」連結。</p>
-        <p class="msg" id="thMsg" role="status"></p>
-        <div id="thRows" class="pg-list"></div>
-        <div class="row"><button id="thSave" class="primary" type="button" hidden>儲存</button></div>
-      </section>
-
-
       <section class="card" id="tpCard" data-card="profiles">
-        <h2>權杖組別</h2>
+        <h2>臉書權杖組</h2>
         <p>管理多組臉書權杖（最多 5 組）。<b>切換「使用中」後，所有人的發文與影片都改用該組。</b></p>
         <ul class="tp-list" id="tpList"></ul>
         <label for="tpName">新增一組（名稱最多 20 字）</label>
@@ -500,7 +536,7 @@
 
 
       <section class="card" id="fbCard" data-card="fbconn">
-        <h2>臉書連線</h2>
+        <h2>臉書金鑰與權杖</h2>
         <label for="tpPick">設定中的組別（下面的權杖與 App 密鑰都存在這一組）</label>
         <select id="tpPick"></select>
         <p>用使用者權杖換取各粉專權杖並保存。這裡看狀態、期限與缺少的權限。</p>
@@ -539,7 +575,7 @@
 
 
       <section class="card" id="tcCard" data-card="thconn">
-        <h2>Threads 連線</h2>
+        <h2>Threads 授權</h2>
         <p>Threads 另有授權，與臉書權杖無關。依序填回呼網址、App ID、密鑰後連結帳號；權杖 60 天，每天自動續期。</p>
         <dl class="wh-list">
           <dt>回呼網址</dt><dd><code id="tcUrl">尚未讀取</code><button id="tcUrlCopy" type="button">複製</button></dd>
@@ -559,7 +595,7 @@
 
 
       <section class="card" id="ilCard" data-card="thconn">
-        <h2>Instagram 登入連線</h2>
+        <h2>Instagram 授權</h2>
         <p>讓<strong>沒有臉書粉專</strong>的 Instagram 專業帳號發 Reels。依 Meta 後台「Instagram」頁有哪個選項選擇做法：</p>
         <p class="fb-hint"><strong>統一登入（較新 App）</strong>：把回呼網址設為「重新導向網址」，填設定編號（config_id）；App ID／密鑰留空＝沿用主 App；權杖到期後需重新連結。<br><strong>Instagram 登入（較舊 App）</strong>：設定編號留空，把回呼網址加進 OAuth 重新導向 URI，填 Instagram 的 App ID 與密鑰；權杖 60 天，自動續期。</p>
         <p>帳號需先加為 Instagram 測試人員並接受邀請。</p>
@@ -572,7 +608,7 @@
         <p class="msg" id="ilLoginMsg" role="status"></p>
         <label for="ilCfg">設定編號（config_id，統一登入才填）</label>
         <input id="ilCfg" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="25" placeholder="例如 1165391892744429；舊的 Instagram 登入留空">
-        <label for="ilId">App ID（統一登入＝主 App，可留空沿用臉書連線；Instagram 登入＝Instagram App ID）</label>
+        <label for="ilId">App ID（統一登入＝主 App，可留空沿用臉書金鑰與權杖；Instagram 登入＝Instagram App ID）</label>
         <input id="ilId" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="25">
         <label for="ilSecret">App 密鑰</label>
         <input id="ilSecret" type="password" autocomplete="off" spellcheck="false" maxlength="64" placeholder="已存過就不會顯示，要換才輸入">
@@ -584,7 +620,7 @@
 
 
       <section class="card" id="gaCard" data-card="ga4conn">
-        <h2>GA4 連線（數據報表「總站流量」）</h2>
+        <h2>GA4 授權（數據報表「總站流量」）</h2>
         <p>用 Google 帳號授權後，後端唯讀 GA4，供數據報表「總站流量」使用。</p>
         <p class="fb-hint">同意畫面優先選「內部」；選「外部」要維持測試狀態，每 7 天需重新連結。</p>
         <dl class="wh-list">
@@ -604,7 +640,7 @@
 
       <section class="card" id="whCard" data-card="webhook">
 
-        <h2>Webhook</h2>
+        <h2>臉書即時通知（Webhook）</h2>
 
         <p>Meta Webhooks 的回呼網址與驗證權杖。只記錄最後收到的時間與事件種類。</p>
 
@@ -627,24 +663,8 @@
       </section>
 
 
-      <section class="card" id="rdCard" data-card="rundown">
-        <h2>Rundown 連線</h2>
-        <p>Apps Script 網址與金鑰在後端 Secrets，這裡只檢查連線。</p>
-        <p class="fb-state" id="rdState">狀態：尚未讀取</p>
-        <div class="row"><button id="rdPing" type="button">測試連線</button></div>
-        <p class="msg" id="rdMsg" role="status"></p>
-        <h3>檢查時段</h3>
-        <p class="fb-hint">左欄 RD 狀態檢查的時段範圍。</p>
-        <div class="row">
-          <label>開始 <input type="time" id="rdFrom" value="08:00"></label>
-          <label>結束 <input type="time" id="rdTo" value="23:59"></label>
-          <button id="rdGridSave" type="button">儲存</button>
-        </div>
-        <p class="msg" id="rdGridMsg" role="status"></p>
-      </section>
-
       <section class="card" id="dcCard" data-card="dashcfg">
-        <h2>儀表板顯示項目</h2>
+        <h2>後台首頁項目</h2>
         <p>勾選的項目才顯示在「首頁」，其他人還需權限組授權。</p>
         <div class="dc-list" id="dcList"></div>
         <div class="row"><button class="primary" id="dcSave" type="button" disabled>儲存</button></div>
@@ -698,35 +718,6 @@
           <div class="row"><button class="primary" id="labPSave" type="button" disabled>儲存</button></div>
           <p class="msg" id="labPMsg" role="status"></p>
         </div>
-      </section>
-
-      <section class="card" id="lpCard" data-card="linepush">
-        <h2>LINE 推播設定（Super8）</h2>
-        <p>「帶入 S8 建立草稿」用的 Super8 群發列表網址與組織名稱，只儲存草稿。</p>
-        <label>新聞：目標粉專的 Super8 群發列表網址<input type="url" id="lpNews" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
-        <label>新聞：Super8 組織名稱<input type="text" id="lpNewsOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
-        <label>娛樂：目標粉專的 Super8 群發列表網址<input type="url" id="lpEnt" maxlength="150" spellcheck="false" autocomplete="off" placeholder="https://console.no8.io/broadcast/…"></label>
-        <label>娛樂：Super8 組織名稱<input type="text" id="lpEntOrg" maxlength="40" spellcheck="false" autocomplete="off" placeholder="和 Super8 右上角組織選單的名稱一字不差"></label>
-        <p class="fb-hint">網址留空＝該版面不能建立草稿；組織名稱留空＝需 Super8 已停在正確組織。</p>
-        <div class="row"><button id="lpSave" class="primary" type="button">儲存</button></div>
-        <p class="msg" id="lpMsg" role="status"></p>
-      </section>
-
-      <section class="card" id="trCard" data-card="trend">
-        <h2>趨勢設定（數據報表）</h2>
-        <p>開啟後每 4 分鐘讀各粉專近 24 小時的貼文，判斷數據報表「趨勢」（會用到臉書 API）。</p>
-        <label class="tr-on"><input type="checkbox" id="trOn"> 開啟背景採樣</label>
-        <div class="tr-grid">
-          <label for="trSurge">飆升：每分鐘速度達基準的幾倍</label><input type="number" id="trSurge" min="1.2" max="20" step="0.1">
-          <label for="trRise">上升：達基準的幾倍且比上次快</label><input type="number" id="trRise" min="1.05" max="10" step="0.05">
-          <label for="trMinView">依瀏覽判斷時，每分鐘至少幾次瀏覽</label><input type="number" id="trMinView" min="0" max="100000" step="10">
-          <label for="trMinEng">依互動判斷時，每分鐘至少幾個互動</label><input type="number" id="trMinEng" min="0" max="10000" step="1">
-          <label for="trMinAge">發文至少幾分鐘後才判斷</label><input type="number" id="trMinAge" min="4" max="120" step="1">
-          <label for="trTickerMax">排程發布「社群即時」跑馬燈最多列幾則</label><input type="number" id="trTickerMax" min="1" max="30" step="1">
-        </div>
-        <p class="fb-hint" id="trState"></p>
-        <div class="row"><button id="trSave" class="primary" type="button">儲存</button></div>
-        <p class="msg" id="trMsg" role="status"></p>
       </section>
 
     </div>

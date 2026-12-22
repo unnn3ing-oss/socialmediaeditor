@@ -300,14 +300,14 @@ export async function refreshPages(env) {
 //   有存粉專權杖：看資料存取期限（粉專權杖本身不過期）；沒有：看使用者權杖到期日
 export const WARN_DAYS = 14;
 export function tokenWarn({ stored, userExpires, valid = true, broken = null, now = Date.now() }) {
-  if (!valid) return { level: 'bad', text: '臉書權杖已失效，請主管重新產生權杖，再到管理頁「臉書連線」換新。' };
-  if (broken) return { level: 'bad', text: '發文時遇到臉書權杖失效，請到管理頁「臉書連線」檢查並換新權杖。' };
+  if (!valid) return { level: 'bad', text: '臉書權杖已失效，請主管重新產生權杖，再到管理頁「臉書金鑰與權杖」換新。' };
+  if (broken) return { level: 'bad', text: '發文時遇到臉書權杖失效，請到管理頁「臉書金鑰與權杖」檢查並換新權杖。' };
   const deadline = stored ? (stored.dataExpires || 0) : (userExpires || 0);
   if (!deadline) return null;
   const days = Math.ceil((deadline * 1000 - now) / 86400000);
   if (days > WARN_DAYS) return null;
-  if (days <= 0) return { level: 'bad', days, text: '臉書權杖已到期，請主管重新產生權杖，再到管理頁「臉書連線」換新。' };
-  return { level: 'warn', days, text: `臉書權杖 ${days} 天後到期，請主管重新產生權杖，再到管理頁「臉書連線」換新。` };
+  if (days <= 0) return { level: 'bad', days, text: '臉書權杖已到期，請主管重新產生權杖，再到管理頁「臉書金鑰與權杖」換新。' };
+  return { level: 'warn', days, text: `臉書權杖 ${days} 天後到期，請主管重新產生權杖，再到管理頁「臉書金鑰與權杖」換新。` };
 }
 
 // 工具頁（管理員）用的提醒：不呼叫臉書，只看存好的期限與失效旗標
@@ -316,7 +316,7 @@ export async function quickWarn(env) {
   return tokenWarn({ stored, userExpires: null, broken });
 }
 
-// 管理頁「臉書連線」
+// 管理頁「臉書金鑰與權杖」
 //   valid＝能不能發文（有存粉專權杖時看粉專權杖，否則看使用者權杖）；userValid＝使用者權杖本身
 //   stored＝存好的粉專權杖 { pages, expires, dataExpires, savedAt }（不含權杖）；autoExtend＝後端有沒有 App 密鑰
 export async function tokenStatus(env) {

@@ -35,7 +35,7 @@ async function writeRow(env, k, v) {
     .bind(k, JSON.stringify(v), Date.now()).run();
 }
 
-// ---- 設定（管理頁「趨勢設定」）----
+// ---- 設定（管理頁「趨勢偵測」）----
 const RANGES = { surgeX: [1.2, 20], riseX: [1.05, 10], minView: [0, 100000], minEng: [0, 10000], minAgeMin: [4, 120], tickerMax: [1, 30] };
 export function cleanTrendCfg(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -69,7 +69,7 @@ let guardHook = null;
 export function setGuardHook(h) { guardHook = h; }
 export async function guardPollOn(env) { try { return !!(guardHook && (await guardHook.enabled(env))); } catch { return false; } }
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-// 管理頁「趨勢設定」用的摘要
+// 管理頁「趨勢偵測」用的摘要
 export async function trendAdminState(env) {
   const [cfg, st] = await Promise.all([readTrendCfg(env), readSweepState(env)]);
   const lag = Array.isArray(st.viewLag) ? st.viewLag : [];

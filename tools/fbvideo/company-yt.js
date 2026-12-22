@@ -119,7 +119,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       await companyDestinations?.();
       const sources = (await getCompanySources() || []).filter((entry) => isYouTubeUrl(entry?.url));
       if (!sources.length) {
-        setNote('尚未設定公司頻道。請管理者在「影片設定」新增 YouTube 頻道或播放清單。');
+        setNote('尚未設定公司頻道。請管理者在「檔名與標籤」新增 YouTube 頻道或播放清單。');
         return;
       }
       source.replaceChildren(...sources.map(({ name, url }) => new Option(name || url, url)));

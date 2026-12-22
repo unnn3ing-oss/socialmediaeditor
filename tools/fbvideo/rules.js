@@ -43,7 +43,7 @@ export function titleFromName(name, { prefixes = [], suffixes = [] } = {}) {
   const t = String(name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
   return stripAffixes(t, { prefixes: [...BUILTIN_PREFIXES, ...prefixes], suffixes });
 }
-// YouTube 片名 → 標題：只依管理頁「影片設定」的後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
+// YouTube 片名 → 標題：只依管理頁「檔名與標籤」的後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
 export const titleFromSource = (title, { suffixes = [] } = {}) => stripAffixes(title, { suffixes });
 
 // ===== 貼文大框 =====

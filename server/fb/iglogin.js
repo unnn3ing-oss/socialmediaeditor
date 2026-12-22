@@ -68,7 +68,7 @@ export async function readApp(env) {
   try {
     const o = JSON.parse(r.v);
     const cfg = CONFIG_ID_RE.test(String(o.configId || '')) ? { configId: String(o.configId) } : {};
-    if (o.useFb) {   // 統一登入沿用「臉書連線」存的 Meta App ID／密鑰（使用中的權杖組別）
+    if (o.useFb) {   // 統一登入沿用「臉書金鑰與權杖」存的 Meta App ID／密鑰（使用中的權杖組別）
       const c = await appCred(env);
       return c ? { appId: c.appId, secret: c.secret, ...cfg, useFb: true } : null;
     }
@@ -231,10 +231,10 @@ export async function adminIgLogin(request, env, path, who) {
     const configId = String((b && b.configId) || '').trim();
     const appId = String((b && b.appId) || '').trim(), secret = String((b && b.secret) || '').trim();
     if (!b) return fail(request, env, 'bad_request', '資料格式不正確。');
-    if (configId) {   // 統一登入：設定編號必填；App ID／密鑰留空＝沿用「臉書連線」存的 Meta App
+    if (configId) {   // 統一登入：設定編號必填；App ID／密鑰留空＝沿用「臉書金鑰與權杖」存的 Meta App
       if (!CONFIG_ID_RE.test(configId)) return fail(request, env, 'bad_request', '設定編號（config_id）格式不正確，應為純數字。');
       if (!appId && !secret) {
-        if (!(await appCred(env))) return fail(request, env, 'bad_request', '「臉書連線」還沒有存 App ID 與密鑰；請先存，或在這裡填 Meta App ID 與密鑰。');
+        if (!(await appCred(env))) return fail(request, env, 'bad_request', '「臉書金鑰與權杖」還沒有存 App ID 與密鑰；請先存，或在這裡填 Meta App ID 與密鑰。');
         await saveApp(env, '', '', configId, true);
         const c = await appCred(env);
         return ok(request, env, { appId: c.appId, hasSecret: true, configId, mode: 'unified', useFb: true });
