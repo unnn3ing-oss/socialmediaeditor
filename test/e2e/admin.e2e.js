@@ -904,6 +904,8 @@ test('操作紀錄：查詢帶期間與員工編號或姓名；來源欄與篩�
   const links = await page.$$eval('#auRows a.au-open', (as) => as.map((a) => [a.href, a.target, a.rel, a.textContent]));
   assert.deepEqual(links, [['https://www.facebook.com/111/posts/444', '_blank', 'noopener noreferrer', '開啟貼文 ↗'], ['https://www.facebook.com/111/posts/222', '_blank', 'noopener noreferrer', '開啟貼文 ↗']]);
   assert.equal(rows[6][6], '111_333', '刪除的貼文只顯示 ID');
+  assert.equal(rows[3][6], 'A001', '後台動作在最後一欄顯示對象與明細');
+  assert.equal(await page.textContent('#auCard thead th:last-child'), '貼文／對象');
   const hs = await page.$$eval('#auRows tr', (trs) => trs.map((tr) => Math.round(tr.getBoundingClientRect().height)));
   assert.ok(Math.max(...hs) - Math.min(...hs) <= 2, '有按鈕的列和沒按鈕的列一樣高：' + hs);
   if (SHOT) await page.locator('#auCard').screenshot({ path: path.join(SHOT, 'admin-audit.png') });
