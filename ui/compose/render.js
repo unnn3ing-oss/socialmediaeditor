@@ -70,8 +70,8 @@ export function loadImg(url) {
   });
 }
 
-// 拼圖：畫布左右各半，各自一張照片與位置；中間一條白色分隔線（蓋在兩張照片上，不吃掉照片寬度）
-export const SPLIT_W = SIZE / 2, SPLIT_GAP = 6;
+// 拼圖：畫布左右各半，各自一張照片與位置；兩半直接相接，沒有中間線
+export const SPLIT_W = SIZE / 2;
 export const splitHalf = (x) => (x < SPLIT_W ? 0 : 1);
 
 export function hasBackground(source) {
@@ -173,8 +173,6 @@ export function createRenderer({ ribbonEnt = null, ribbonNews = null, logo = nul
       targetCtx.drawImage(h.image, x0 + g.dx, g.dy, g.dw, g.dh);
       targetCtx.restore();
     });
-    targetCtx.fillStyle = '#ffffff';
-    targetCtx.fillRect(SPLIT_W - SPLIT_GAP / 2, 0, SPLIT_GAP, SIZE);
   }
 
   function drawGradient(targetCtx) {
