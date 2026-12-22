@@ -11,7 +11,7 @@
 .sf {
   --sf-t: 0px; --sf-b: 0px; --sf-l: 0px; --sf-r: 0px;
   --sf-shadow-h: 12px;   /* 陰影厚度 */
-  overflow: auto; scrollbar-width: none; overscroll-behavior: contain;
+  overflow: auto; scrollbar-width: none;
   -webkit-mask-image:
     linear-gradient(to bottom, transparent 0, #000 var(--sf-t), #000 calc(100% - var(--sf-b)), transparent 100%),
     linear-gradient(to right, transparent 0, #000 var(--sf-l), #000 calc(100% - var(--sf-r)), transparent 100%);
@@ -35,6 +35,9 @@
 .sf[data-sf-r] { --sf-ar: 1; }
 .sf::-webkit-scrollbar { display: none; }
 .sf-y { overflow: hidden auto; }
-.sf-x { overflow: auto hidden; overscroll-behavior-x: contain; }
+/* 捲得動的方向才不把滾輪傳給外層。沒東西可捲也設 contain 的話，新版 Chrome 會把滾輪吃掉，整頁捲不動 */
+.sf[data-sf-v] { overscroll-behavior-y: contain; }
+.sf[data-sf-h] { overscroll-behavior-x: contain; }
+.sf-x { overflow: auto hidden; }
 .sf:focus-visible { outline: 2px solid var(--accent, #155eef); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .sf { transition: none; } }

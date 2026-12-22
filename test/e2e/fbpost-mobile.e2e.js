@@ -205,3 +205,20 @@ test('手機：新增發文鈕是右下角懸浮鈕；開／關新增發文時�
   assert.equal(await wide.frame.$eval('#newBtn', (e) => getComputedStyle(e).position), 'static', '電腦版維持原位');
   await wide.page.close();
 });
+
+test('外掛側邊欄：游標停在預覽區、貼文內容區或兩者中間，滾輪都捲得動整頁（沒東西可捲的區塊不攔）', async () => {
+  const { page, frame, errors } = await openFb({ side: true });
+  await page.setViewportSize({ width: 370, height: 640 });
+  const top = () => frame.$eval('.post-body', (e) => e.scrollTop);
+  for (const sel of ['#cvWrap', '#frameRow', '#msg', '#msgLbl']) {
+    await frame.$eval('.post-body', (body, s) => { body.scrollTop = 0; body.scrollTop = document.querySelector(s).getBoundingClientRect().top - body.getBoundingClientRect().top - 40; }, sel);
+    const max = await frame.$eval(".post-body", (e) => e.scrollHeight - e.clientHeight); const before = await top(), b = await frame.locator(sel).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + Math.min(b.height / 2, 20));
+    const down = before < max / 2;   // 已經靠近底部就往上滾
+    await page.mouse.wheel(0, down ? 100 : -100);
+    await page.waitForTimeout(300);
+    assert.ok(down ? await top() > before : await top() < before, `${sel} 上滾輪要能捲整頁（停在 ${before}／最多 ${max}）`);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+});

@@ -39,6 +39,10 @@ export function update(el, { fromScroll = false, setT = setTimeout, clearT = cle
   el.style.setProperty('--sf-b', s.down ? FADE + 'px' : '0px');
   el.style.setProperty('--sf-l', s.left ? FADE + 'px' : '0px');
   el.style.setProperty('--sf-r', s.right ? FADE + 'px' : '0px');
+  // 只有真的捲得動的方向才攔滾輪（見 scrollfade.css）
+  for (const [k, on] of [['data-sf-v', s.vertical], ['data-sf-h', s.horizontal]]) {
+    if (on) el.setAttribute(k, ''); else el.removeAttribute(k);
+  }
   const a = fromScroll ? arrived(m.state, s) : { b: false, l: false, r: false };
   for (const side of ['b', 'l', 'r']) {
     const away = side === 'b' ? s.down : side === 'l' ? !s.horizontal || s.left : !s.horizontal || s.right;   // 離開盡頭／放得下就立刻收起
