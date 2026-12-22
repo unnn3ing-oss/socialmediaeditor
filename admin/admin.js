@@ -1333,7 +1333,7 @@ if (window.top !== window.self) {
       .then(function () { fxEnd($('trSave'), $('trMsg'), '已儲存'); });
   };
 
-  // ---- 常用留言（/admin/fb/presets）----
+  // ---- 活動留言（/admin/fb/presets）----
   var psItems = [];   // { name, body }
   var PS_MAX = 20;
   function psSync() {
@@ -1362,7 +1362,7 @@ if (window.top !== window.self) {
     return api('/admin/fb/presets').then(function (res) {
       if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
       psItems = res.data.map(function (p) { return { name: p.name, body: p.body }; }); psRender();
-      say($('psMsg'), psItems.length ? '' : '還沒有常用留言，按「＋ 新增一則」。');
+      say($('psMsg'), psItems.length ? '' : '還沒有活動留言，按「＋ 新增一則」。');
     }).catch(function (e) { say($('psMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
   }
   $('psAdd').onclick = function () {
@@ -2311,7 +2311,7 @@ if (window.top !== window.self) {
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
   // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
-    post: [['presets', '常用留言', 'psCard', 1], ['warnings', '警語', 'wnCard', 1], ['bg', '文字背景', 'bgCard', 1], ['video', '檔名與標籤', 'vsCard', 2],
+    post: [['presets', '活動留言', 'psCard', 1], ['warnings', '警語', 'wnCard', 1], ['bg', '文字背景', 'bgCard', 1], ['video', '檔名與標籤', 'vsCard', 2],
       ['pages', '粉專設定', 'pgCard', 3], ['thacct', 'Threads 帳號', 'thCard', 3], ['linepush', 'LINE 推播', 'lpCard', 4], ['trend', '趨勢偵測', 'trCard', 4]],
     guard: [['log', '隱藏紀錄', 'gdLogCard', 1], ['set', '守門規則', 'gdCard', 1]],
     people: [['staff', '員工帳號', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
@@ -2547,7 +2547,7 @@ if (window.top !== window.self) {
     'adv/dash': '首頁 儀表板顯示項目',
     'adv/labs': '實驗 labs',
     'post/warnings': 'warning 警語 提醒 發文設定',
-    'post/presets': '活動留言 預設 發文設定',
+    'post/presets': '活動 留言 預設 發文設定',
     'post/bg': '背景 文字 圖樣 發文設定',
     'post/video': '影片設定 影片 reels 上傳 hashtag 發文設定',
     'post/pages': '粉專 page 縮寫 utm',

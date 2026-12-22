@@ -13,7 +13,7 @@ export const CARDS = [
   { key: 'fbstate', name: '臉書狀態' },
   { key: 'usage', name: '臉書用量' },
   { key: 'pages', name: '粉專設定' },
-  { key: 'presets', name: '常用留言' },
+  { key: 'presets', name: '活動留言' },
   { key: 'video', name: '檔名與標籤' },
   { key: 'linepush', name: 'LINE 推播設定' },
   { key: 'bg', name: '文字背景' },
