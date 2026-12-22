@@ -404,6 +404,12 @@ export const CONTACT_MSG = '分機／手機最多 ' + MAX_CONTACT + ' 字，只�
 
 const forbid = (request, env, msg) => fail(request, env, 'forbidden', msg);
 const auditWho = (who) => (who && who.uid ? { uid: who.uid, name: who.name } : { uid: 'ADMIN', name: '管理員' });
+function groupChanges(old, name, perms) {
+  const before = (old && old.perms) || [];
+  const labels = (list) => list.map((p) => PERM_LABELS[p]).join('、');
+  const add = perms.filter((p) => !before.includes(p)), gone = before.filter((p) => !perms.includes(p));
+  return [old && old.name !== name ? '改名 ' + old.name + '→' + name : '', add.length ? '加：' + labels(add) : '', gone.length ? '拿掉：' + labels(gone) : ''].filter(Boolean).join('；');
+}
 const groupById = async (env, id) => (await listGroups(env)).find((g) => g.id === id) || null;
 
 export async function adminStaff(request, env, path, who) {
@@ -440,7 +446,7 @@ export async function adminStaff(request, env, path, who) {
   if (sm) {
     let raw = sm[1]; try { raw = decodeURIComponent(raw); } catch { raw = ''; }   // 壞掉的 %編碼當查無此人，不讓 Worker 500
     const id = normId(raw);
-    const row = id ? await first(env, 'SELECT id, grp, level FROM staff WHERE id = ?', id) : null;
+    const row = id ? await first(env, 'SELECT id, grp, level, name, enabled, contact FROM staff WHERE id = ?', id) : null;
     if (!row) return fail(request, env, 'not_found', '名單裡沒有這個員工編號。');
     const rowGroup = await groupById(env, row.grp);
     if (!canManage(who, row.id, rowGroup ? rowGroup.perms : [], env)) return forbid(request, env, '只能修改權限比你少的人，也不能修改自己。');
@@ -463,6 +469,7 @@ export async function adminStaff(request, env, path, who) {
     if (sysRow && (method === 'DELETE' || (method === 'POST' && await isProtectedEdit(request)))) return forbid(request, env, '系統管理者不能刪除或停用。');
     if (method === 'DELETE') {
       await run(env, 'DELETE FROM staff WHERE id = ?', id);
+      await audit(env, auditWho(who), 'staff_delete', '', id, row.name);
       return ok(request, env, await state(env, who));
     }
     // 修改：{ name?, group?, enabled?, contact? }
@@ -490,6 +497,15 @@ export async function adminStaff(request, env, path, who) {
       sets.push('updated = ?'); args.push(Date.now());
       await run(env, 'UPDATE staff SET ' + sets.join(', ') + ' WHERE id = ?', ...args, id);
       if (renamed) await audit(env, auditWho(who), 'staff_rename', '', id, renamed.from + '→' + renamed.to);
+      // 只寫真的有變的項目；聯絡方式只記「已改」
+      const changes = [];
+      if (b.enabled !== undefined && b.enabled !== !!row.enabled) changes.push(b.enabled ? '啟用' : '停用');
+      if (b.group !== undefined && Number(b.group) !== row.grp) {
+        const next = await groupById(env, Number(b.group));
+        changes.push('權限組 ' + (rowGroup ? rowGroup.name : '未分組') + '→' + (next ? next.name : b.group));
+      }
+      if (b.contact !== undefined && cleanContact(b.contact) !== (row.contact || '')) changes.push('聯絡方式已改');
+      if (changes.length) await audit(env, auditWho(who), 'staff_edit', '', id, changes.join('、'));
       return ok(request, env, await state(env, who));
     }
   }
@@ -506,12 +522,16 @@ export async function adminStaff(request, env, path, who) {
       const id = Number(b.id);
       if (!(await groupExists(env, id))) return fail(request, env, 'not_found', '找不到這個權限組。');
       if (dup && dup.id !== id) return bad(request, env, '已經有叫「' + name + '」的權限組。');
+      const old = await groupById(env, id);
       await run(env, 'UPDATE staff_groups SET name = ?, perms = ?, updated = ? WHERE id = ?', name, JSON.stringify(perms), now, id);
+      const diff = groupChanges(old, name, perms);
+      if (diff) await audit(env, auditWho(who), 'group_edit', '', name, diff);
     } else {
       if (dup) return bad(request, env, '已經有叫「' + name + '」的權限組。');
       const n = await first(env, 'SELECT COUNT(*) AS n, MAX(ord) AS m FROM staff_groups');
       if (n && n.n >= MAX_GROUPS) return bad(request, env, '權限組最多 ' + MAX_GROUPS + ' 個。');
       await run(env, 'INSERT INTO staff_groups (name, perms, ord, updated) VALUES (?, ?, ?, ?)', name, JSON.stringify(perms), ((n && n.m) || 0) + 1, now);
+      await audit(env, auditWho(who), 'group_add', '', name, perms.map((p) => PERM_LABELS[p]).join('、'));
     }
     return ok(request, env, await state(env, who));
   }
@@ -521,7 +541,9 @@ export async function adminStaff(request, env, path, who) {
     if (!(await groupExists(env, id))) return fail(request, env, 'not_found', '找不到這個權限組。');
     const used = await first(env, 'SELECT COUNT(*) AS n FROM staff WHERE grp = ?', id);
     if (used && used.n) return bad(request, env, '還有 ' + used.n + ' 人在這個權限組，先把他們改到別組才能刪除。');
+    const gone = await groupById(env, id);
     await run(env, 'DELETE FROM staff_groups WHERE id = ?', id);
+    await audit(env, auditWho(who), 'group_del', '', gone ? gone.name : String(id));
     return ok(request, env, await state(env, who));
   }
 

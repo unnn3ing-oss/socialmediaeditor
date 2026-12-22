@@ -1748,7 +1748,13 @@ if (window.top !== window.self) {
 
     // ---- 員工帳號／權限組／操作紀錄（後端 /admin/staff、/admin/staff-groups、/admin/audit）----
   var sfState = null, staffLoaded = false;
-  var SF_ACT = { reset: '重置密碼', staff_unlock: '解除鎖定', admin_unlock: '解除管理密碼冷卻', add: '新增人員', staff_rename: '修改姓名', publish: '立即發布', schedule: '排程', reschedule: '改時間', delete: '刪除', video_publish: '影片立即發布', video_schedule: '影片排程', video_draft: '影片存草稿', guard_mode: '留言管理模式', guard_hide: '隱藏留言', guard_unhide: '取消隱藏留言', comment_retry: '重新留言', msg_send: '發送通知', msg_recall: '撤回通知', post_gone: '貼文已刪除（系統偵測）', geo_probe: '探測限台灣' };
+  var SF_ACT = { reset: '重置密碼', staff_unlock: '解除鎖定', admin_unlock: '解除管理密碼冷卻', add: '新增人員', staff_rename: '修改姓名', publish: '立即發布', schedule: '排程', reschedule: '改時間', delete: '刪除', video_publish: '影片立即發布', video_schedule: '影片排程', video_draft: '影片存草稿', guard_mode: '留言管理模式', guard_hide: '隱藏留言', guard_unhide: '取消隱藏留言', comment_retry: '重新留言', msg_send: '發送通知', msg_recall: '撤回通知', post_gone: '貼文已刪除（系統偵測）', geo_probe: '探測限台灣',
+    staff_edit: '修改帳號', staff_delete: '移除帳號', group_add: '新增權限組', group_edit: '修改權限組', group_del: '刪除權限組',
+    sw_access: '發布工具開關', sw_postlog: '發文紀錄開關', sw_selfreg: '自行註冊設定', sw_vis: '未登入隱藏工具', sw_dash: '後台首頁項目', sw_labs: '實驗功能',
+    tok_group_add: '新增權杖組', tok_group_edit: '修改權杖組', tok_group_use: '切換使用中權杖組', tok_group_del: '刪除權杖組', tok_save: '儲存臉書權杖', tok_clear: '清除臉書權杖',
+    app_save: '儲存 App 密鑰', app_clear: '清除 App 密鑰', link_start: '開始授權帳號', link_remove: '移除授權帳號',
+    set_pages: '修改粉專設定', set_presets: '修改活動留言', set_warnings: '修改警語', set_video: '修改檔名與標籤', set_trend: '修改趨勢偵測', set_linepush: '修改 LINE 推播設定', set_threads: '修改 Threads 帳號', set_bg: '修改文字背景', set_guard: '修改守門規則', set_rundown: '修改 Rundown 檢查時段',
+    asset_put: '上傳素材', asset_del: '刪除素材' };
   function sfEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function sfCall(path, method, body, msgEl, done) {
     var o = { method: method };
@@ -2064,7 +2070,8 @@ if (window.top !== window.self) {
         var a = document.createElement('a'); a.className = 'au-open'; a.href = fbPostUrl(r.post); a.target = '_blank'; a.rel = 'noopener noreferrer';
         a.textContent = '開啟貼文 ↗'; a.title = r.post; a.setAttribute('aria-label', '開啟貼文 ' + r.post + '（另開分頁）');
         tp.appendChild(a);
-      } else if (r.post) { tp.className = 'num'; tp.textContent = r.post; tp.style.color = '#5b6472'; }
+      } else if (tool || use) { if (r.post) { tp.className = 'num'; tp.textContent = r.post; tp.style.color = '#5b6472'; } }
+      else { tp.textContent = [r.post, r.detail].filter(Boolean).join('　'); tp.style.color = '#5b6472'; }   // 後台動作：對象＋明細
       tr.appendChild(tp);
       tb.appendChild(tr);
     });

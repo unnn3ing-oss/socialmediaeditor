@@ -5,6 +5,7 @@ import { audit } from './staff.js';
 import { adminList, adminPut, adminDelete } from './assets.js';
 import { adminWho, gate, meInfo } from './adminperm.js';
 import { adminDash } from './dash.js';
+import { watchAdmin } from './adminlog.js';
 
 export const ADMIN_TTL = 12 * 3600;
 // 管理頁只留網站版；後端 /admin 轉過去
@@ -43,6 +44,11 @@ export async function handleAdmin(request, env, path) {
     await audit(env, who.uid ? { uid: who.uid, name: who.name } : { uid: 'ADMIN', name: '管理員' }, 'admin_unlock');
     return ok(request, env, {});
   }
+  const done = await watchAdmin(request, env, who, path);
+  return done(await route(request, env, path, who));
+}
+
+async function route(request, env, path, who) {
   if (path === '/admin/dash/config') { const r = await adminDash(request, env, who, true); if (r) return r; }
   if (path === '/admin/assets' && request.method === 'GET') return adminList(request, env);
   const m = /^\/admin\/assets\/([^/]+)$/.exec(path);
