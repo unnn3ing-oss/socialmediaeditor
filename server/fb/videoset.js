@@ -1,4 +1,4 @@
-// 影片發布的設定（管理頁「影片設定」）：標題要去掉的前綴／後綴、Reels 自動 hashtag、hashtag 按鈕
+// 影片發布的設定（管理頁「檔名與標籤」）：標題要去掉的前綴／後綴、Reels 自動 hashtag、hashtag 按鈕
 // 存在 D1 fb_settings 一列（k='video'，v＝JSON）；讀不到或壞掉用預設
 import { ensureSettings } from '../core/once.js';
 const KEY = 'video';

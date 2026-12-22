@@ -36,12 +36,12 @@ export const PERM_SECTIONS = [
   { name: '數據報表', keys: ['report'] },
   { name: '共用', keys: ['bypass', 'notify'] },
   { name: '發文紀錄', keys: ['postlog', 'postlog_set'] },
-  { name: '管理頁：發文設定', keys: ['card:pages', 'card:presets', 'card:video', 'card:linepush', 'card:bg', 'card:trend', 'card:thacct'] },
-  { name: '管理頁：留言管理', keys: ['card:guard'] },
-  { name: '管理頁：人員與權限', keys: ['card:staff'] },
-  { name: '管理頁：連接狀態', keys: ['card:fbstate', 'card:rundown', 'card:usage'] },
-  { name: '管理頁：素材設定', keys: ['card:assets'] },
-  { name: '管理頁：使用紀錄', keys: ['card:audit', 'card:logs'] },
+  { name: '管理頁：工具設定', keys: ['card:pages', 'card:presets', 'card:video', 'card:linepush', 'card:bg', 'card:trend', 'card:thacct'] },
+  { name: '管理頁：留言守門', keys: ['card:guard'] },
+  { name: '管理頁：人員與通知', keys: ['card:staff'] },
+  { name: '管理頁：系統狀態', keys: ['card:fbstate', 'card:rundown', 'card:usage'] },
+  { name: '管理頁：公司素材', keys: ['card:assets'] },
+  { name: '管理頁：紀錄查詢', keys: ['card:audit', 'card:logs'] },
   { name: '管理頁：首頁儀表板', keys: DASH_PERMS }
 ];
 export const DEFAULT_GROUPS = [

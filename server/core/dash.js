@@ -2,7 +2,7 @@
 //   GET /admin/dash：各項狀態 { key, name, level:'ok'|'info'|'warn'|'bad', text, tab }；不呼叫臉書，只讀 D1／記憶體已存的資料
 //     完整結果存這個執行個體的記憶體 5 分鐘、所有人共用；回傳前依「全站開關 ∩ 這個人可看的項目」篩選（看不到的不送到前端）
 //     ?fresh=1：略過暫存重讀（同一人 10 秒內再按回上一份）
-//   GET／POST /admin/dash/config：全站開關（進階設定「儀表板顯示項目」，卡片 dashcfg），D1 fb_settings k='dash' {"items":[...]}，沒存過＝全部
+//   GET／POST /admin/dash/config：全站開關（進階設定「後台首頁項目」，卡片 dashcfg），D1 fb_settings k='dash' {"items":[...]}，沒存過＝全部
 import { ok, fail, readBody } from './http.js';
 import { all, first } from './db.js';
 import { ensureSettings } from './once.js';

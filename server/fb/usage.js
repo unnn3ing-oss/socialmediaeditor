@@ -1,4 +1,4 @@
-// 臉書速率限制用量（管理頁「速率限制」卡片）
+// 臉書速率限制用量（管理頁「臉書用量」卡片）
 //   臉書沒有查用量的 API，只會附在每次回應的標頭：
 //     X-App-Usage：使用者／App 權杖的呼叫，{ call_count, total_time, total_cputime }（%）
 //     X-Business-Use-Case-Usage：粉專權杖的呼叫，{ <粉專ID>: [{ type, call_count, total_cputime, total_time, estimated_time_to_regain_access(分鐘) }] }

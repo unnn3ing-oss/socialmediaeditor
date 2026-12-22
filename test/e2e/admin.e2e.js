@@ -289,15 +289,15 @@ test('登入後依分類切換，按鈕打到後端 API 並帶 token', async () 
   assert.equal(await page.isVisible('#logout'), true);
   assert.ok(!calls.some((c) => c.key === 'GET /admin/assets'), '沒進素材分類前不讀素材');
   // 5 個分類；沒有後端 API 的卡片（預設文字、嘗試次數）不出現
-  assert.deepEqual(await page.$$eval('nav.side [role=tab]', (els) => els.filter((e) => !e.hidden).map((e) => e.textContent)), ['發文設定', '留言管理', '人員與權限', '連線狀態', '素材設定', '進階設定', '使用紀錄']);
-  await page.click('#tab-adv'); await show(page, 'pgCard');
+  assert.deepEqual(await page.$$eval('nav.side [role=tab]', (els) => els.filter((e) => !e.hidden).map((e) => e.textContent)), ['工具設定', '留言守門', '人員與通知', '系統狀態', '公司素材', '紀錄查詢', '進階設定']);
+  await page.click('#tab-post'); await show(page, 'pgCard');
   await page.waitForSelector('#pgWrap:not([hidden])');
   await page.fill('.pg-short >> nth=0', '填到一半');
 
   // 切到素材再切回來，填到一半的內容還在
   await page.click('#tab-assets');
-  assert.equal(await page.isVisible('#panel-adv'), false);
-  await page.click('#tab-adv');
+  assert.equal(await page.isVisible('#panel-post'), false);
+  await page.click('#tab-post');
   assert.equal(await page.inputValue('.pg-short >> nth=0'), '填到一半');
 
   // 素材：第一次進來才讀
@@ -308,7 +308,9 @@ test('登入後依分類切換，按鈕打到後端 API 並帶 token', async () 
   // 方向鍵切換分類（Rundown → 素材 → 錯誤日誌）
   await page.focus('#tab-assets');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.getAttribute('#tab-adv', 'aria-selected'), 'true');
+  assert.equal(await page.getAttribute('#tab-rec', 'aria-selected'), 'true');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.getAttribute('#tab-adv', 'aria-selected'), 'true', '進階設定在最後');
   await page.click('#tab-rec');
   await page.click('#sub-rec-logs');
   await page.click('#logBtn');
@@ -511,10 +513,10 @@ test('臉書發文與 Rundown：手機 390px 頁面不橫向捲動', async () =>
 });
 
 test('Rundown 分類：測試連線打 /admin/rundown/ping 並顯示試算表名稱', async () => {
-  const { page, calls } = await open({ width: 1280, height: 860 }, '#adv/rd');
+  const { page, calls } = await open({ width: 1280, height: 860 }, '#conn/rd');
   await login(page);
   await show(page, 'rdCard');
-  assert.equal(await page.isVisible('#panel-adv'), true);
+  assert.equal(await page.isVisible('#panel-conn'), true);
   await page.waitForFunction(() => document.getElementById('rdState').textContent === '狀態：已設定');
   await page.click('#rdPing');
   await page.waitForFunction(() => /連線正常：FB RUNDOWN\(2026\)/.test(document.getElementById('rdMsg').textContent));
@@ -986,7 +988,7 @@ test('速率限制：App 與各粉專三個 % 長條（≥75 黃、≥90 紅）�
   await page.waitForSelector('#usList li .us-bars');
   assert.equal(await page.locator('#usList > li').count(), 3);
   assert.match(await page.textContent('#usList > li:nth-child(1)'), /App（使用者權杖）.*3 分鐘前/);
-  assert.match(await page.textContent('#usList > li:nth-child(3)'), /未知對象 222（不在目前任何權杖組別）.*粉專．/);   // 對不到名稱：寫未知對象＋類型
+  assert.match(await page.textContent('#usList > li:nth-child(3)'), /未知對象 222（不在目前任何臉書權杖組）.*粉專．/);   // 對不到名稱：寫未知對象＋類型
   assert.equal(await page.getAttribute('#usList > li:nth-child(3)', 'title'), 'ID：222');
   assert.match(await page.textContent('#usList > li:nth-child(3) .us-regain'), /約 25 分鐘後恢復/);
   const bars = page.locator('#usList > li:nth-child(2) .us-bar');
@@ -1007,8 +1009,8 @@ test('首頁員工（管理者）直接進入：只看到權限組有的卡片�
   assert.equal(await page.textContent('#whoTag'), '王小明・主管組');
   assert.equal(await page.isVisible('#logout'), false);
   assert.equal(await page.isVisible('#unlockBar'), false);
-  assert.deepEqual(await page.$$eval('nav.side [role=tab]', (b) => b.filter((x) => !x.hidden).map((x) => x.dataset.tab)), ['people', 'adv', 'rec'], '管理者的進階設定只有權限組勾到的卡片（這裡只有粉專設定）');
-  await page.click('#tab-adv');
+  assert.deepEqual(await page.$$eval('nav.side [role=tab]', (b) => b.filter((x) => !x.hidden).map((x) => x.dataset.tab)), ['post', 'people', 'rec'], '沒有要密碼的卡片就沒有進階設定分類');
+  await page.click('#tab-post'); await show(page, 'pgCard');
   assert.equal(await page.isVisible('#pgCard'), true);
   for (const id of ['#acCard', '#tpCard', '#fbCard', '#whCard', '#usCard', '#psCard']) assert.equal(await page.isVisible(id), false, id);
   // 沒有權限的卡片不打 API；帶的是首頁憑證
@@ -1111,7 +1113,7 @@ test('截圖：電腦版（系統管理者、管理者）與手機版', async ()
   await login(page);
   await page.waitForSelector('#sfWrap:not([hidden])');
   await shot(page, 'admin-sys-staff.png');
-  await page.click('#tab-adv'); await page.waitForSelector('#tpList li');
+  await page.click('#tab-adv'); await show(page, 'tpCard'); await page.waitForSelector('#tpList li');
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.screenshot({ path: path.join(SHOT, 'admin-sys-fb.png') });
   await page.click('#tab-conn'); await page.waitForSelector('#fsList li');
@@ -1332,7 +1334,7 @@ test('首頁儀表板：預設打開、需要處理（紅在前黃在後）、�
   await page.waitForSelector('#dashGrid .dash-tile');
   assert.equal(await page.getAttribute('#tab-home', 'aria-selected'), 'true', '沒有網址分類時預設首頁');
   assert.equal((await page.$$eval('nav.side [role=tab]', (b) => b.filter((x) => !x.hidden).map((x) => x.dataset.tab)))[0], 'home');
-  assert.deepEqual(await page.$$eval('#dashList li', (l) => l.map((x) => x.textContent)), ['未處理錯誤：2 則未處理使用紀錄', '臉書權杖：9 天後到期進階設定']);
+  assert.deepEqual(await page.$$eval('#dashList li', (l) => l.map((x) => x.textContent)), ['未處理錯誤：2 則未處理紀錄查詢', '臉書權杖：9 天後到期進階設定']);
   assert.equal(await page.isVisible('#dashAllOk'), false);
   assert.equal(await page.locator('#dashGrid .dash-tile').count(), 5);
   assert.match(await page.textContent('#dashAt'), /^資料時間 \d\d:\d\d$/);
@@ -1447,17 +1449,17 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#psCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['活動留言', '警語', '文字背景', '影片設定']);
-  assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['影片設定']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['常用留言', '警語', '文字背景', '檔名與標籤', '粉專設定', 'Threads 帳號', 'LINE 推播', '趨勢偵測']);
+  assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['檔名與標籤', '粉專設定', 'LINE 推播']);
   // 目前分類一直展開，標出目前功能
   assert.equal(await page.isVisible('#side-post'), true);
   assert.equal(await page.getAttribute('#side-post-video', 'aria-current'), 'true');
   assert.equal(await page.isVisible('#side-rec'), false);
-  // 游標移到「進階設定」：在下方展開，把「使用紀錄」往下推
+  // 游標移到「人員與通知」：在下方展開，把「紀錄查詢」往下推
   const recY0 = (await page.locator('#tab-rec').boundingBox()).y;
-  await page.hover('#tab-adv');
-  await page.waitForSelector('#side-adv:not([hidden])');
-  assert.equal((await page.$$eval('#side-adv button', (b) => b.map((x) => x.textContent))).slice(0, 3).join(), '臉書工具開關,權限組,自行註冊');
+  await page.hover('#tab-people');
+  await page.waitForSelector('#side-people:not([hidden])');
+  assert.equal((await page.$$eval('#side-people button', (b) => b.map((x) => x.textContent))).join(), '員工帳號,目前在線,發送通知');
   assert.ok((await page.locator('#tab-rec').boundingBox()).y > recY0 + 40, '往下推');
   await page.hover('#tab-rec');
   await page.waitForSelector('#side-rec:not([hidden])');
@@ -1526,7 +1528,7 @@ test('設定搜尋：Ctrl+K 開啟、輸入關鍵字、方向鍵加 Enter 直接
   await page.waitForSelector('dialog.srch[open]');
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '搜尋功能或設定');
   await page.fill('dialog.srch input', 'webhook');
-  assert.deepEqual(await page.$$eval('dialog.srch [role=option]', (l) => l.map((x) => x.textContent)), ['Webhook進階設定']);
+  assert.deepEqual(await page.$$eval('dialog.srch [role=option]', (l) => l.map((x) => x.textContent)), ['臉書即時通知進階設定']);
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => location.hash === '#adv/webhook');
   assert.equal(await page.isVisible('#whCard'), true);
@@ -1817,19 +1819,20 @@ test('首頁：便當盒／瀑布流切換與版面重排只在首頁；偏好�
 test('分類重整：高風險設定集中在進階設定；舊網址轉到新位置', async () => {
   const { page } = await open({ width: 1280, height: 860 }, '#conn/fbconn');
   await login(page);
-  assert.ok(page.url().endsWith('#adv/fbconn'), '臉書連線在進階設定：' + page.url());
+  assert.ok(page.url().endsWith('#adv/fbconn'), '臉書金鑰與權杖在進階設定：' + page.url());
   assert.equal(await page.isVisible('#fbCard'), true);
   const subs = async (t) => page.$$eval('#subs-' + t + ' button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent));
-  assert.deepEqual(await subs('conn'), ['臉書粉專連線狀態', '速率限制']);
+  assert.deepEqual(await subs('conn'), ['臉書狀態', '臉書用量', 'Rundown 連線']);
   await page.click('#tab-people');
-  assert.deepEqual(await subs('people'), ['授權名單', '目前在線', '發送通知']);
+  assert.deepEqual(await subs('people'), ['員工帳號', '目前在線', '發送通知']);
   await page.click('#tab-adv');
-  assert.deepEqual(await subs('adv'), ['臉書工具開關', '權限組', '自行註冊', '未登入隱藏工具', '留言守門設定', '粉專設定', 'Threads 帳號', '權杖組別', '臉書連線', 'Threads 連線', 'Instagram 登入連線', 'GA4 連線', 'Webhook', 'Rundown 連線', 'LINE 推播', '趨勢設定', '實驗功能'], '「首頁顯示項目」要有 dashcfg 卡片才出現');
-  assert.deepEqual(await page.$$eval('#subs-adv .sub-lbl', (b) => b.map((x) => x.textContent)), ['開關與權限', '共用設定', '權杖與連線', '一般功能'], '功能分區塊標題');
+  assert.deepEqual(await subs('adv'), ['發布工具開關', '未登入隱藏工具', '權限組', '自行註冊', '臉書權杖組', '臉書金鑰與權杖', 'Threads 授權', 'Instagram 授權', 'GA4 授權', '臉書即時通知', '實驗功能']);
+  assert.deepEqual(await page.$$eval('#subs-adv .sub-lbl', (b) => b.map((x) => x.textContent)), ['功能開關', '權限', '權杖與授權', '其他'], '功能分區塊標題');
+  assert.equal(await page.$$eval('nav.side [role=tab]', (b) => b.filter((x) => !x.hidden).at(-1).dataset.tab), 'adv', '進階設定在最下方');
   assert.equal(await page.$eval('#subs-adv', (e) => getComputedStyle(e).flexWrap), 'nowrap', '單排、左右滑動');
   assert.equal(await page.$eval('#subs-adv', (e) => e.scrollWidth > e.clientWidth), true, '放不下的區塊靠左右滑動看到');
   assert.match(await page.textContent('.adv-warn'), /影響所有人/);
-  for (const [from, to] of [['#post/linepush', '#adv/linepush'], ['#post/pages', '#adv/pages'], ['#people/groups', '#adv/groups'], ['#post/threads', '#adv/thacct'], ['#conn/rd', '#adv/rd'], ['#guard/set', '#adv/set']]) {
+  for (const [from, to] of [['#adv/linepush', '#post/linepush'], ['#adv/pages', '#post/pages'], ['#people/groups', '#adv/groups'], ['#post/threads', '#post/thacct'], ['#adv/rd', '#conn/rd'], ['#adv/set', '#guard/set']]) {
     await page.evaluate((h) => { location.hash = h; }, from);
     await page.waitForFunction((h) => location.hash === h, to);
   }
@@ -1890,4 +1893,26 @@ test('解鎖：非系統管理者看不到「解鎖」', async () => {
   assert.equal(await page.locator('#sfRows .sf-unlock').count(), 0);
   STAFF_AS = null;
   await page.context().close();
+});
+
+test('進階設定：沒解鎖只顯示密碼欄，解鎖後才顯示內容；舊名稱仍搜得到', async () => {
+  const sens = ['access', 'profiles', 'fbconn', 'webhook', 'thconn', 'ga4conn', 'groups', 'dashcfg', 'labs', 'toolvis', 'postlog', 'selfreg'];
+  const me = { role: 'sys', roleName: '系統管理者', unlocked: false, cards: ALL_CARDS.filter((c) => !sens.includes(c)), name: '系統管理者', id: 'A000', dash: [] };
+  const { page } = await open({ width: 390, height: 844 }, '#adv', { token: 'F7', me });
+  await page.waitForSelector('#app:not([hidden])');
+  const cards = () => page.$$eval('#panel-adv section.card', (e) => e.filter((x) => x.offsetParent).map((x) => x.id));
+  assert.deepEqual(await cards(), ['unlockBar']);
+  assert.equal(await page.isVisible('.adv-warn'), false);
+  assert.equal(await page.isVisible('#subs-adv'), false);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '手機不橫向捲動');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-adv-locked-mobile.png') });
+  await page.fill('#unlockPw', 'pw-123'); await page.click('#unlockBtn');
+  await page.waitForSelector('#acCard');
+  assert.deepEqual(await cards(), ['acCard']);
+  assert.equal(await page.isVisible('.adv-warn'), true);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '解鎖後手機不橫向捲動');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-adv-unlocked-mobile.png') });
+  await page.click('#searchBtn');
+  await page.fill('dialog.srch input', '授權名單');
+  assert.deepEqual(await page.$$eval('dialog.srch [role=option]', (l) => l.map((x) => x.textContent)), ['員工帳號人員與通知']);
 });

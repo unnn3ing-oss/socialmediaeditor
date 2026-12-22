@@ -184,7 +184,7 @@ function renderFb() {
   T.page = sel.value;
   $('trTodo').checked = T.onlyTodo;
   $('trSort').value = T.sort;
-  if (!d.on) { msg.textContent = '背景採樣還沒開（到管理頁「發文設定 → 趨勢設定」打開，之後每 4 分鐘更新）。'; msg.hidden = false; }
+  if (!d.on) { msg.textContent = '背景採樣還沒開（到管理頁「工具設定 → 趨勢偵測」打開，之後每 4 分鐘更新）。'; msg.hidden = false; }
   else if (d.state && d.state.error) { msg.textContent = '上次巡檢有錯誤：' + d.state.error; msg.hidden = false; }
   else msg.hidden = true;
   $('trAt').textContent = d.at ? '背景每 4 分鐘更新・上次 ' + hhmm(d.at) : '還沒有巡檢資料';
