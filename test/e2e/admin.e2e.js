@@ -1449,7 +1449,7 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#psCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['常用留言', '警語', '文字背景', '檔名與標籤', '粉專設定', 'Threads 帳號', 'LINE 推播', '趨勢偵測']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['活動留言', '警語', '文字背景', '檔名與標籤', '粉專設定', 'Threads 帳號', 'LINE 推播', '趨勢偵測']);
   assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['檔名與標籤', '粉專設定', 'LINE 推播']);
   // 目前分類一直展開，標出目前功能
   assert.equal(await page.isVisible('#side-post'), true);
