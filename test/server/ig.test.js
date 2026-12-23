@@ -548,6 +548,50 @@ test('IG 超過一段：各段先存 R2、不逐段轉給 rupload；最後一段
   assert.deepEqual(fetched, { status: 200, length: String(size) });
 });
 
+test('IG 超過一段、暫存完整：file_url 被拒 → 自動改用標準 video_url 重建容器（同一份暫存、不重傳），之後照常輪詢', async (t) => {
+  const { IG_CHUNK } = await import('../../server/fb/ig.js');
+  const { keepChunk } = await import('../../server/core/pubvideo.js');
+  const size = IG_CHUNK + 4;
+  let made = 0;
+  const { env, headers, f } = await setup(t, { ...IGACCT,
+    'POST /9001/media': (c) => (c.body.video_url ? { id: '5552' } : (made++, { id: '5551', uri: RU })),
+    ['POST ' + RU]: () => DBG(false, 'cannot fetch'),
+    'GET /5551': () => ({ status_code: 'ERROR', status: 'Error: 2207003 It takes too long to download the media' }) });
+  await keepChunk(env, UID, 0, bytes(IG_CHUNK));
+  await keepChunk(env, UID, IG_CHUNK, bytes(4));
+  const r = await call(env, headers, '/fb/ig/start', { ...START, size, collaborators: [] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.next, null, '不用重傳影片');
+  assert.equal(r.body.data.jobs[0].state, 'processing');
+  assert.equal(r.body.data.jobs[0].via, 'video_url');
+  assert.match(r.body.data.jobs[0].urlError, /file_url 被拒.*cannot fetch.*2207003.*標準網址上傳/);
+  const media = f.calls.filter((c) => c.path === '/9001/media');
+  assert.equal(media.length, 2);
+  assert.match(media[1].body.video_url, /^https:\/\/api\.test\/pubv\/[0-9a-f]{32}\.mp4$/);
+  assert.equal(media[1].body.media_type, 'REELS');
+  assert.equal(media[1].body.caption, START.caption);
+  assert.equal(media[1].body.upload_type, undefined, '標準路線不是 resumable');
+  assert.equal(f.calls.filter((c) => c.path === RU).length, 1, 'rupload 只試一次');
+  const job = await (async () => { const inst = env.FB_TIMER.instances.get('job:' + JID); return inst.state.storage.get('job'); })();
+  assert.equal(job.payload.container, '5552', '工作輪詢新容器');
+});
+
+test('IG 超過一段：file_url 與 video_url 都被拒 → 標失敗，錯誤帶 Instagram 回報的容器狀態', async (t) => {
+  const { IG_CHUNK } = await import('../../server/fb/ig.js');
+  const { keepChunk } = await import('../../server/core/pubvideo.js');
+  const size = IG_CHUNK + 4;
+  const { env, headers } = await setup(t, { ...IGACCT,
+    'POST /9001/media': (c) => (c.body.video_url ? gErr(352, 400, 'The video format is not supported') : { id: '5551', uri: RU }),
+    ['POST ' + RU]: () => DBG(false, 'cannot fetch'),
+    'GET /5551': () => ({ status_code: 'ERROR', status: 'Error: 2207026 unsupported format' }) });
+  await keepChunk(env, UID, 0, bytes(IG_CHUNK));
+  await keepChunk(env, UID, IG_CHUNK, bytes(4));
+  const r = await call(env, headers, '/fb/ig/start', { ...START, size });
+  assert.equal(r.body.data.jobs[0].state, 'failed');
+  assert.match(r.body.data.jobs[0].error, /從伺服器取片失敗.*cannot fetch.*Instagram 回報：ERROR：Error: 2207026/);
+  assert.equal(r.body.data.jobs[0].via, '');
+});
+
 test('IG 一段以內的影片照舊：單次 POST 帶 offset 0 與 file_size，不經 R2', async (t) => {
   const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => ({ success: true }) });
   await call(env, headers, '/fb/ig/start', { ...START, size: 8 });
