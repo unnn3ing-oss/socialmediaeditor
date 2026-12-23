@@ -592,6 +592,41 @@ test('IG 超過一段：file_url 與 video_url 都被拒 → 標失敗，錯誤�
   assert.equal(r.body.data.jobs[0].via, '');
 });
 
+test('IG 超過一段：file_url 回失敗，但容器顯示影片已收齊、處理中（IN_PROGRESS）→ 不判失敗、不另外建容器，交給工作輪詢', async (t) => {
+  const { IG_CHUNK } = await import('../../server/fb/ig.js');
+  const { keepChunk } = await import('../../server/core/pubvideo.js');
+  const size = IG_CHUNK + 4;
+  const { env, headers, f } = await setup(t, { ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => DBG(false, 'Request processing failed'),
+    'GET /5551': () => ({ status_code: 'IN_PROGRESS', status: 'In Progress: Media is still being processed.', video_status: { uploading_phase: { status: 'complete', bytes_transferred: size }, processing_phase: { status: 'in_progress' } } }) });
+  await keepChunk(env, UID, 0, bytes(IG_CHUNK));
+  await keepChunk(env, UID, IG_CHUNK, bytes(4));
+  const r = await call(env, headers, '/fb/ig/start', { ...START, size });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.jobs[0].state, 'processing', '不是 failed');
+  assert.equal(r.body.data.jobs[0].via, 'url');
+  assert.match(r.body.data.jobs[0].urlError, /Request processing failed.*已收齊、處理中/);
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 1, '不另外建 video_url 容器');
+  const job = await env.FB_TIMER.instances.get('job:' + JID).state.storage.get('job');
+  assert.equal(job.payload.container, '5551', '輪詢原本的容器');
+});
+
+test('IG 超過一段：容器還沒收到影片（上傳階段未完成）→ 才改道；改道也失敗時，錯誤訊息帶出兩邊的原因', async (t) => {
+  const { IG_CHUNK } = await import('../../server/fb/ig.js');
+  const { keepChunk } = await import('../../server/core/pubvideo.js');
+  const size = IG_CHUNK + 4;
+  const { env, headers } = await setup(t, { ...IGACCT,
+    'POST /9001/media': (c) => (c.body.video_url ? gErr(2207052, 400, 'The media could not be fetched from this uri') : { id: '5551', uri: RU }),
+    ['POST ' + RU]: () => DBG(false, 'Request processing failed'),
+    'GET /5551': () => ({ status_code: 'IN_PROGRESS', status: 'In Progress: Media is still being processed.', video_status: { uploading_phase: { status: 'in_progress', bytes_transferred: 0 }, processing_phase: { status: 'not_started' } } }) });
+  await keepChunk(env, UID, 0, bytes(IG_CHUNK));
+  await keepChunk(env, UID, IG_CHUNK, bytes(4));
+  const r = await call(env, headers, '/fb/ig/start', { ...START, size });
+  assert.equal(r.body.data.jobs[0].state, 'failed');
+  assert.match(r.body.data.jobs[0].error, /Request processing failed.*Instagram 回報：IN_PROGRESS.*上傳階段 in_progress.*已收 0 位元組.*改用 video_url 也失敗：/s);
+});
+
 test('IG 一段以內的影片照舊：單次 POST 帶 offset 0 與 file_size，不經 R2', async (t) => {
   const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => ({ success: true }) });
   await call(env, headers, '/fb/ig/start', { ...START, size: 8 });
