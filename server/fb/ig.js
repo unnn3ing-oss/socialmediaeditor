@@ -278,7 +278,22 @@ export async function startIg(env, form, who, origin = '', admin = false) {
   // 影片只傳一次：臉書上傳時已把整支存在 R2 → 叫 Instagram 用 file_url 自己來抓；失敗或沒有完整暫存才改回瀏覽器分段（noUrl＝前端「重新上傳 IG」指定不用網址）
   const staged = row.size > IG_CHUNK;   // 超過一段：只能走網址（見 chunkIg），不再有「改回瀏覽器分段」
   if (row.state === 'uploading' && !form.draft && (!form.noUrl || staged) && origin) {
-    const done = await uploadByUrl(env, row, t.token, origin, { staged });
+    // file_url 被拒時改走標準 video_url（不走 rupload）：同一份暫存、不用重傳；容器改建、之後一樣由工作輪詢處理進度
+    const viaVideoUrl = async ({ tok, why, detail }) => {
+      let d;
+      try {
+        d = await graph(env, 'POST', '/' + acct.id + '/media', { media_type: 'REELS', video_url: videoUrl(origin, tok), caption: form.caption, share_to_feed: 'true', ...(row.cover === 'done' && cv.url ? { cover_url: cv.url } : {}), ...(collaborators.length ? { collaborators } : {}) }, t.token);
+      } catch (e) {
+        if (!(e instanceof GraphError)) throw e;
+        console.warn('ig video_url rejected', { code: e.code, subcode: e.subcode ?? null, message: errText(e) });
+        return null;
+      }
+      const id = String(d?.id || '');
+      if (!/^\d{1,30}$/.test(id)) return null;
+      await upd(env, row, { container: id, upload_url: '', via: 'video_url', error: '', url_error: ('file_url 被拒（' + why + (detail ? '，' + detail : '') + '），已改用標準網址上傳').slice(0, 300) });
+      return finishUploaded(env, row);
+    };
+    const done = await uploadByUrl(env, row, t.token, origin, { staged, onReject: staged ? viaVideoUrl : null });
     if (done) return done;
   }
   return partReply(row);
@@ -310,7 +325,15 @@ export async function igTransferred(env, container, token) { return (await igUpl
 // staged＝超過一段的影片（瀏覽器分段存 R2）：Instagram 不累計多次 POST，所以網址上傳失敗不能再改回瀏覽器分段 → 直接標失敗並說明原因，
 //   暫存還在，按「重新上傳 IG」會直接重試網址上傳，不用重傳影片。final＝最後一段到了，暫存卻不完整也算失敗。
 //   done＝上傳成功後接什麼（預設排工作；預傳草稿只標已上傳）。
-async function uploadByUrl(env, r, token, origin, { staged = false, final = false, done = finishUploaded } = {}) {
+// 失敗原因：rupload 只回通用的 ProcessingFailedError，真正的原因（逾時 2207003、格式不支援 2207026、抓不到網址 2207052…）要到容器的 status 才看得到
+async function igFailureDetail(env, container, token) {
+  try {
+    const d = await graph(env, 'GET', '/' + container, { fields: 'status_code,status' }, token);
+    return [d?.status_code, d?.status].filter((x) => typeof x === 'string' && x).join('：').slice(0, 160);
+  } catch { return ''; }
+}
+// onReject（只在超過一段、file_url 被拒時呼叫）：回 reply＝改走別條路並接手；回 null＝照原本標失敗
+async function uploadByUrl(env, r, token, origin, { staged = false, final = false, done = finishUploaded, onReject = null } = {}) {
   let got;
   try { got = await fullVideo(env, r.ref, r.size); } catch { got = null; }
   if (!got) return final ? updateUpload(env, r, { state: 'failed', error: 'Instagram 影片暫存不完整，請按「重新上傳 IG」。' }) : null;
@@ -322,8 +345,12 @@ async function uploadByUrl(env, r, token, origin, { staged = false, final = fals
   if (!res || !res.ok || !data || data.error || data.success === false) {
     const why = res ? ruploadError(res.status, data).message : '連不上臉書';
     // Worker 紀錄留完整回應：Meta 只回通用的 ProcessingFailedError 時，這是唯一的線索（檔案規格或取片失敗要靠它分辨）
-    console.warn('ig file_url rejected', { status: res ? res.status : null, size: r.size, staged, response: JSON.stringify(data).slice(0, 600) });
-    if (staged) return updateUpload(env, r, { state: 'failed', url_error: '', error: ('Instagram 從伺服器取片失敗：' + why + '（影片已暫存，可按「重新上傳 IG」重試；若是影片規格不符，重試無效，見影片下方提醒）').slice(0, 300) });
+    const detail = staged ? await igFailureDetail(env, r.container, token) : '';
+    console.warn('ig file_url rejected', { status: res ? res.status : null, size: r.size, staged, response: JSON.stringify(data).slice(0, 600), containerStatus: detail });
+    if (staged) {
+      if (onReject) { const alt = await onReject({ tok: got.tok, why, detail }); if (alt) return alt; }
+      return updateUpload(env, r, { state: 'failed', url_error: '', error: ('Instagram 從伺服器取片失敗：' + why + (detail ? '【Instagram 回報：' + detail + '】' : '') + '（影片已暫存，可按「重新上傳 IG」重試；若是影片規格不符，重試無效，見影片下方提醒）').slice(0, 300) });
+    }
     await upd(env, r, { error: '', url_error: ('改由瀏覽器上傳（網址上傳失敗：' + why + '）').slice(0, 300) });
     return null;
   }
