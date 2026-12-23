@@ -29,7 +29,11 @@ function defaultRun(cmd, args, { cwd, onLine, timeout = 0 } = {}) {
     let out = '', buf = '', timer = null, settled = false;
     const finish = (code) => { if (settled) return; settled = true; if (timer) clearTimeout(timer); if (buf && onLine) onLine(buf); resolve({ code, out: out.trim(), raw: out }); };
     let child;
-    try { child = spawn(cmd, args, { cwd, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', CI: '1' } }); }
+    const opts = { cwd, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', CI: '1' } };
+    try {
+      // shell 模式下 Node 不再接受參數陣列（DEP0190）：參數都是固定值，自己組成一行；含空白的加雙引號
+      child = shell ? spawn([cmd, ...args.map((a) => (/\s/.test(a) ? `"${a}"` : a))].join(' '), opts) : spawn(cmd, args, opts);
+    }
     catch (e) { out = String(e.message); return finish(127); }
     const feed = (chunk) => {
       const text = chunk.toString('utf8');
