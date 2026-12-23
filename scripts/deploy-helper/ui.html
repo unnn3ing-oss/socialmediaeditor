@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noai, noimageai">
+<title>部署小幫手</title>
+<style>
+/*TOKENS*/
+:root{--surface:#fff;--stage:#f4f6fa;--fill:#edf1f7;--line:#dfe5ee;--line-strong:#7d8da3;--text:#121b2b;--muted:#4f5d73;--btn-text:#121b2b;--accent:#155eef;--accent-strong:#0b49c9;--accent-soft:#e8f0ff;--radius-control:10px;--radius-card:16px;--radius-dialog:20px;--shadow:0 1px 2px rgba(16,24,40,.04);--shadow-menu:0 8px 24px rgba(16,24,40,.14);--ok-bg:#ecfdf3;--ok-line:#abefc6;--ok-text:#067647;--warn-bg:#fffaeb;--warn-line:#fedf89;--warn-text:#93370d;--bad-bg:#fef3f2;--bad-line:#fecdca;--bad-text:#b42318;--space-micro:4px;--space-tight:8px;--space-snug:12px;--space-default:16px;--space-comfortable:24px;--space-section:32px;--fs-xs:12px;--fs-sm:13px;--fs-base:14px;--fs-lg:16px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--stage);color:var(--text);font:var(--fs-base)/1.6 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:var(--space-section) var(--space-default)}
+h1{font-size:22px;margin:0 0 var(--space-micro)}
+.sub{color:var(--muted);margin:0 0 var(--space-comfortable)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);padding:var(--space-comfortable);margin-bottom:var(--space-default);box-shadow:var(--shadow)}
+.card h2{font-size:var(--fs-lg);margin:0}
+dl{display:grid;grid-template-columns:128px 1fr;gap:var(--space-tight) var(--space-default);margin:0}
+dt{color:var(--muted)} dd{margin:0;min-width:0;overflow-wrap:anywhere}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--fill);padding:1px 6px;border-radius:6px;font-size:var(--fs-sm)}
+.pill{display:inline-block;border-radius:999px;padding:1px 10px;font-size:var(--fs-xs);border:1px solid;margin-left:var(--space-micro)}
+.ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok-text)}
+.warn{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn-text)}
+.bad{background:var(--bad-bg);border-color:var(--bad-line);color:var(--bad-text)}
+.steps{display:grid;gap:var(--space-snug)}
+.step{display:grid;grid-template-columns:36px 1fr auto;gap:var(--space-snug);align-items:center;padding:var(--space-snug);border:1px solid var(--line);border-radius:var(--radius-control)}
+.num{width:32px;height:32px;border-radius:50%;background:var(--accent-soft);color:var(--accent-strong);display:grid;place-items:center;font-weight:700}
+.step b{display:block} .step .d{color:var(--muted);font-size:var(--fs-sm)} .step .why{color:var(--warn-text);font-size:var(--fs-sm)}
+button{font:inherit;height:40px;padding:0 var(--space-default);border-radius:var(--radius-control);border:1px solid var(--line-strong);background:var(--surface);color:var(--btn-text);cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{background:#d92d20;border-color:#d92d20;color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+.log{background:#0f1623;color:#d6e2f5;border-radius:var(--radius-control);padding:var(--space-default);font:var(--fs-sm)/1.7 ui-monospace,Menlo,Consolas,monospace;height:240px;overflow:auto;white-space:pre-wrap;margin:var(--space-default) 0 0;overflow-wrap:anywhere}
+.log div.cmd{color:#8ea3c2} .log div.step{color:#9ec1ff;font-weight:700} .log div.g{color:#6ce9a6} .log div.y{color:#fec84b} .log div.r{color:#ff8f86}
+.row{display:flex;gap:var(--space-tight);align-items:center;justify-content:space-between;margin-bottom:var(--space-snug)}
+.foot{text-align:center;margin-top:var(--space-comfortable)}
+.foot button{height:32px;font-size:var(--fs-sm)}
+dialog{border:0;border-radius:var(--radius-dialog);padding:var(--space-comfortable);max-width:460px;box-shadow:var(--shadow-menu)}
+dialog::backdrop{background:rgba(16,24,40,.45)}
+dialog h3{margin:0 0 var(--space-tight)} dialog p{margin:0 0 var(--space-default);color:var(--muted)}
+.acts{display:flex;gap:var(--space-tight);justify-content:flex-end}
+@media (max-width:560px){dl{grid-template-columns:1fr}.step{grid-template-columns:36px 1fr}.step button{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>部署小幫手</h1>
+  <p class="sub">在這台電腦上更新程式碼並部署小編工具箱（<code>toolbox-site</code>）。</p>
+
+  <section class="card" aria-labelledby="h-status">
+    <div class="row"><h2 id="h-status">目前狀態</h2><button id="refresh" type="button">重新檢查</button></div>
+    <dl id="status"><dt>狀態</dt><dd>讀取中…</dd></dl>
+  </section>
+
+  <section class="card" aria-labelledby="h-steps">
+    <div class="row"><h2 id="h-steps">操作</h2></div>
+    <div class="steps">
+      <div class="step"><div class="num">1</div><div><b>更新程式碼到 main</b><span class="d">自動暫存你的本機設定檔 → 切到 main → 拉最新 → 還原設定檔。</span><span class="why" id="why1"></span></div><button id="b1" class="primary" type="button" disabled>更新</button></div>
+      <div class="step"><div class="num">2</div><div><b>部署網站與後端</b><span class="d">建置後上傳到 Cloudflare 正式站，會先請你確認。</span><br><span class="why" id="why2"></span></div><button id="b2" class="primary" type="button" disabled>部署…</button></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-log">
+    <h2 id="h-log">執行紀錄</h2>
+    <div class="log" id="log" role="log" aria-live="polite"></div>
+  </section>
+
+  <div class="foot"><button id="quit" type="button">結束小幫手</button></div>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <h3 id="dlg-title">確定要部署到正式站嗎？</h3>
+  <p id="dlg-body"></p>
+  <div class="acts"><button id="no" type="button" autofocus>先不要</button><button id="yes" type="button" class="danger">部署</button></div>
+</dialog>
+
+<script>
+const T = '__TOKEN__';
+const $ = (id) => document.getElementById(id);
+let st = null, busy = false;
+
+async function api(path, body) {
+  const res = await fetch(path, { method: body === undefined ? 'GET' : 'POST', headers: { 'x-token': T, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  let j = {}; try { j = await res.json(); } catch { /* 不是 JSON */ }
+  return { ok: res.ok, status: res.status, ...j };
+}
+function node(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function pill(cls, text) { return node('span', 'pill ' + cls, text); }
+function addRow(dl, label, ...parts) { dl.append(node('dt', '', label)); const dd = node('dd'); for (const p of parts) dd.append(typeof p === 'string' ? document.createTextNode(p) : p); dl.append(dd); }
+function commit(c) { if (!c) return '（讀不到）'; const f = document.createDocumentFragment(); f.append(node('code', '', c.sha), document.createTextNode(' ' + c.subject)); return f; }
+
+function render() {
+  const dl = $('status'); dl.replaceChildren();
+  if (!st) { addRow(dl, '狀態', '讀取中…'); return; }
+  addRow(dl, '分支', node('code', '', st.branch || '（分離的 HEAD）'), st.branch === 'main' ? pill('ok', '正確') : pill('warn', '不是 main，更新時會切到 main'));
+  addRow(dl, '最新提交', commit(st.head));
+  const remoteBits = [commit(st.remote)];
+  if (st.online === false) remoteBits.push(pill('warn', '連不上遠端，顯示的是上次的資料'));
+  else if (st.remote) remoteBits.push(st.behind > 0 ? pill('warn', `你落後 ${st.behind} 個提交`) : st.ahead > 0 ? pill('warn', `本機多 ${st.ahead} 個提交`) : pill('ok', '已是最新'));
+  addRow(dl, '遠端 main', ...remoteBits);
+  const files = st.localChanges;
+  if (files.length) { const f = document.createDocumentFragment(); files.forEach((x, i) => { if (i) f.append('、'); f.append(node('code', '', x)); }); addRow(dl, '本機設定檔', f, pill('ok', '更新時自動保留')); }
+  else addRow(dl, '本機設定檔', '沒有本機修改');
+  if (st.unmerged.length) addRow(dl, '合併衝突', ...st.unmerged.map((x) => node('code', '', x)), st.blockers.length ? pill('bad', '需要人工處理') : pill('warn', '可一鍵修復'));
+  const w = st.tools.wrangler ? 'wrangler ✓' : null;
+  addRow(dl, '需要的工具', `Node ${st.tools.node.replace(/^v/, '')} ✓　`, st.tools.git ? 'git ✓　' : pill('bad', '找不到 git'), w || pill('warn', 'wrangler 尚未安裝，部署時會自動下載'));
+  $('b1').textContent = st.unmerged.length && !st.blockers.length ? '修復並更新' : '更新';
+  $('why1').textContent = st.blockers.length ? '有無法自動處理的衝突：' + st.blockers.join('、') : '';
+  $('why2').textContent = st.canDeploy ? '' : st.deployReason;
+  setBusy(busy);
+}
+function setBusy(b) {
+  busy = b;
+  $('b1').disabled = b || !st || !st.canUpdate;
+  $('b2').disabled = b || !st || !st.canDeploy;
+  $('refresh').disabled = b;
+  $('quit').disabled = b;
+}
+async function refresh() {
+  const r = await api('/api/status');
+  if (r.ok) { st = r; render(); } else { addLog('✗ 讀取狀態失敗：' + (r.message || r.error || r.status)); }
+}
+function addLog(line) {
+  const d = node('div', /^\$ /.test(line) ? 'cmd' : /^▶/.test(line) ? 'step' : /^✓/.test(line) ? 'g' : /^✗/.test(line) ? 'r' : /^⚠/.test(line) ? 'y' : '', line);
+  const box = $('log'); const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
+  box.append(d); if (stick) box.scrollTop = box.scrollHeight;
+}
+async function watch() {
+  let from = 0;
+  for (;;) {
+    const j = await api('/api/job?from=' + from);
+    if (!j.ok) { addLog('✗ 與小幫手失去連線，請重新開啟。'); break; }
+    j.lines.forEach(addLog); from = j.next;
+    if (j.done) { if (j.message) addLog((j.ok ? '✓ ' : '✗ ') + j.message); break; }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+async function run(path, body, title) {
+  setBusy(true); $('log').replaceChildren(); addLog('▶ ' + title);
+  const r = await api(path, body);
+  if (!r.started) { addLog('✗ ' + (r.message || '無法開始')); setBusy(false); return; }
+  await watch();
+  await refresh();
+}
+$('refresh').onclick = refresh;
+$('b1').onclick = () => run('/api/update', {}, '更新程式碼到 main');
+$('b2').onclick = () => {
+  if (!st || !st.head) return;
+  $('dlg-body').replaceChildren(document.createTextNode('將把 '), node('code', '', 'main'), document.createTextNode(' 的 '), node('code', '', st.head.sha), document.createTextNode('（' + st.head.subject + '）部署到 '), node('code', '', 'toolbox-site'), document.createTextNode('。部署後所有使用者立刻看到新版。'));
+  $('dlg').showModal();
+};
+$('no').onclick = () => $('dlg').close();
+$('yes').onclick = () => { $('dlg').close(); run('/api/deploy', { confirmSha: st.head.sha }, '部署網站與後端'); };
+$('quit').onclick = async () => {
+  const r = await api('/api/quit', {});
+  if (r.bye) { document.body.innerHTML = '<div class="wrap"><h1>小幫手已結束</h1><p class="sub">可以關閉這個分頁。</p></div>'; } else addLog('✗ ' + (r.message || '無法結束'));
+};
+render(); refresh();
+</script>
+</body>
+</html>
