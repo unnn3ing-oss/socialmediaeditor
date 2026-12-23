@@ -1,4 +1,4 @@
-"""NAS 資料夾：依日期與午間／晚間組出資料夾，列出影片，並把同名 txt 當作該支影片的授權文字。
+"""NAS 資料夾：依日期與午間／晚間組出資料夾，列出影片，並把同名 txt 當作該支影片的授權文字（前綴不同也配得到，見 notes_for）。
 
 網頁只能給「根目錄、月、日、時段」，資料夾由這裡組（網頁不能指定任意子路徑）。
 影片只回票證，讀檔沿用 company_file_info／company_file_read；txt 內容由這裡讀完直接回傳。
@@ -22,6 +22,7 @@ NOTE_PREFIX = "備註"
 MAX_VIDEOS = 50
 MAX_ENTRIES = 5000   # 一個資料夾最多看這麼多筆，避免 NAS 上超大資料夾卡住
 MAX_NOTE_BYTES = 64 * 1024
+MIN_FUZZY_KEY = 4   # 前綴不同時的比對：較短的那段至少要這麼長，避免「a」「影片」這種短名字亂配
 MAX_ROOT = 400
 
 
@@ -89,6 +90,23 @@ def match_key(filename: str) -> str:
     return re.sub(r"[\W_]+", "_", stem).strip("_").lower()
 
 
+def notes_for(key: str, notes: dict) -> list:
+    """這支影片對得到的 txt 檔名。先找比對鍵完全相同的；沒有才容許前綴不同：
+    其中一邊是另一邊「在 _ 邊界上的尾段」（Reels_甲乙丙丁 ↔ 甲乙丙丁、備註_／日期_ 前綴都算），且較短那段至少 MIN_FUZZY_KEY 字。"""
+    exact = notes.get(key)
+    if exact:
+        return list(exact)
+    found = []
+    head = key.partition("_")[2]   # 去掉第一個前綴段：兩邊各有一個不同前綴（Shorts_甲乙丙丁 ↔ 1224_甲乙丙丁）
+    for note_key, names in notes.items():
+        short, long_ = sorted((key, note_key), key=len)
+        same_tail = len(short) >= MIN_FUZZY_KEY and long_.endswith("_" + short)
+        same_head = len(head) >= MIN_FUZZY_KEY and head == note_key.partition("_")[2]
+        if same_tail or same_head:
+            found.extend(names)
+    return found
+
+
 def decode_text(data: bytes) -> str:
     """UTF-8（含 BOM）優先，失敗退回 Big5（cp950）；去頭尾空白，換行轉成一個空格。"""
     try:
@@ -144,20 +162,21 @@ def scan_folder(files: CompanyFiles, root: object, month: object, day: object, p
         raise NasError("nas_unreachable", "下載助手連不到這個資料夾") from None
 
     videos.sort(key=lambda item: item[0].casefold())
-    keys = {}
-    for name, _ in videos:
-        keys[match_key(name)] = keys.get(match_key(name), 0) + 1
+    paired = {name: notes_for(match_key(name), notes) for name, _ in videos}
+    users = {}   # 每個 txt 被幾支影片對到：超過一支就不猜
+    for names in paired.values():
+        for note_name in names:
+            users[note_name] = users.get(note_name, 0) + 1
     truncated = len(videos) > MAX_VIDEOS
     items = []
     for name, info in videos[:MAX_VIDEOS]:
         identity = completed_identity(resolved, name, VIDEO_EXTENSIONS)
-        key = match_key(name)
         ticket = files.remember(resolved, name, identity, VIDEO_EXTENSIONS) if identity else None
         if not ticket:
             continue
-        matched = notes.get(key, [])
+        matched = paired[name]
         text, note_file, note = None, None, None
-        if matched and keys[key] > 1:
+        if matched and any(users[n] > 1 for n in matched):
             note = "name_conflict"
         elif len(matched) > 1:
             note = "many_notes"
@@ -166,7 +185,7 @@ def scan_folder(files: CompanyFiles, root: object, month: object, day: object, p
             note_file = matched[0]
             if not text:
                 text, note, note_file = None, "unreadable", None
-        files.set_meta(ticket, {"nas": True, "note": note_file or (matched[0] if len(matched) == 1 and keys[key] == 1 else None)})
+        files.set_meta(ticket, {"nas": True, "note": note_file or (matched[0] if len(matched) == 1 and users[matched[0]] == 1 else None)})
         items.append({"name": name, "size": info.st_size, "mtime": int(info.st_mtime * 1000), "ticket": ticket,
                       "license": text, "licenseFile": note_file, "licenseNote": note})
     return {"folder": str(folder), "items": items, "truncated": truncated}
