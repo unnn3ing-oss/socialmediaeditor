@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **2026-12-23：影片發布 NAS 影片標題讀不到檔名修正（已併入 main，網站待你部署；分支 `claude/youthful-dijkstra-yr1l4x`；外掛與助手不動不升版）**：助手為 Instagram 規格重新編碼後，暫存檔改名成 `ig-<亂數>.mp4`，NAS 加入的影片標題、Reels 判斷與 RD 文字因此讀不到原檔名。`appendTemporaryVideo` 新增選用參數 `fileName`，NAS 路徑傳入原檔名（`tools/fbvideo/company-yt.js`、`nas-ui.js`）。驗證：以假 request 單測 `appendTemporaryVideo` 的檔名選用（有原檔名／空值／含路徑符號）、`node build.js --check` 通過；未在實際 NAS 與下載助手上測。**未處理**：YouTube 下載助手路徑整理後檔名也會變 `ig-…`，標題有帶入，但 Reels 判斷與 RD 文字仍讀改名後的檔名。
 - **2026-12-22：外掛側邊欄「新增發文」滾輪卡住修正（已併入 main，網站待你部署；分支 `claude/elegant-meitner-bwy6wx`；外掛不動不升版）**：沒東西可捲的區塊不再攔住滾輪（`ui/scrollfade.js`／`.css`，只有該方向捲得動才設 `overscroll-behavior: contain`）。驗證：模擬側邊欄 370px 的新增 e2e、`npm test` 與發文／側邊欄／後台等相關 e2e 通過；未在實際安裝的外掛上測。
 - **2026-12-22：排程發布「拼圖」拿掉中間白線（已併入 main，網站待你部署；分支 `claude/beautiful-hopper-mv0riq`）**：左右兩張直接相接（`ui/compose/render.js`），使用者要求。
 - **2026-12-22：後台變更寫進操作紀錄（已併入 main，網站與後端待你部署；分支 `claude/beautiful-hopper-mv0riq`；網站＋後端，外掛不動不升版；無資料庫結構變更）**：帳號停用／啟用／換權限組／移除、權限組新增修改刪除、功能開關、權杖組與 App 密鑰、授權帳號、各項共用設定與素材上傳刪除都會留紀錄；密碼、權杖、密鑰與聯絡方式內容不寫入。紀錄表最後一欄改為「貼文／對象」。新增後台寫入路由時要在 `server/core/adminlog.js` 的 `RULES` 補一列。限制：授權帳號只記「開始授權」，完成回呼未記；上線前的變更無法回補；保留 90 天（沿用）。

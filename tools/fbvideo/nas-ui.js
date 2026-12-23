@@ -308,7 +308,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
           show(job, { label: '正在從 NAS 讀取影片，請保持網站分頁開啟' });
           prepared = await appendTemporaryVideo(tempDir, request, ready.ticket, (value, max) => {
             show(job, { progress: { value, max } });
-          });
+          }, job.item.name);
           const { key } = job.item;
           await addNasVideo({
             file: prepared.file, license: job.item.license || '', licenseFile: job.item.licenseFile || '', ticket: job.item.ticket,
