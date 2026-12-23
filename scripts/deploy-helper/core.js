@@ -27,7 +27,7 @@ function defaultRun(cmd, args, { cwd, onLine, timeout = 0 } = {}) {
   return new Promise((resolve) => {
     const shell = process.platform === 'win32' && /^(npx|npm)$/i.test(cmd);
     let out = '', buf = '', timer = null, settled = false;
-    const finish = (code) => { if (settled) return; settled = true; if (timer) clearTimeout(timer); if (buf && onLine) onLine(buf); resolve({ code, out: out.trim() }); };
+    const finish = (code) => { if (settled) return; settled = true; if (timer) clearTimeout(timer); if (buf && onLine) onLine(buf); resolve({ code, out: out.trim(), raw: out }); };
     let child;
     try { child = spawn(cmd, args, { cwd, shell, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', CI: '1' } }); }
     catch (e) { out = String(e.message); return finish(127); }
@@ -80,7 +80,7 @@ function createHelper({ root, run = defaultRun, deployCommands } = {}) {
       const c = await git(['rev-list', '--left-right', '--count', 'HEAD...origin/main']);
       if (c.code === 0) [ahead, behind] = c.out.split(/\s+/).map(Number);
     }
-    const rows = parsePorcelain((await git(['status', '--porcelain=v1', '--untracked-files=no'])).out);
+    const rows = parsePorcelain((await git(['status', '--porcelain=v1', '--untracked-files=no'])).raw);
     const unmerged = rows.filter((r) => r.unmerged).map((r) => r.file);
     const blockers = rows.filter((r) => r.unmerged && !r.generated).map((r) => r.file);
     const localChanges = rows.filter((r) => !r.generated && !r.unmerged).map((r) => r.file);
@@ -106,7 +106,7 @@ function createHelper({ root, run = defaultRun, deployCommands } = {}) {
   // 更新程式碼到 main：還原建置產物 → 暫存本機設定 → fetch → 切到 main → 只允許快轉合併 → 還原本機設定
   async function update(log = () => {}) {
     const step = async (args, opts) => { log('$ git ' + args.join(' ')); return git(args, { onLine: log, ...opts }); };
-    const rows = parsePorcelain((await git(['status', '--porcelain=v1', '--untracked-files=no'])).out);
+    const rows = parsePorcelain((await git(['status', '--porcelain=v1', '--untracked-files=no'])).raw);
     const blockers = rows.filter((r) => r.unmerged && !r.generated).map((r) => r.file);
     if (blockers.length) return { ok: false, message: `有無法自動處理的合併衝突：${blockers.join('、')}。請先手動解決，或貼給 Claude。` };
     const gen = [...new Set(rows.filter((r) => r.generated).map((r) => r.file))];
@@ -115,7 +115,7 @@ function createHelper({ root, run = defaultRun, deployCommands } = {}) {
       const r = await step(['checkout', 'HEAD', '--', ...gen]);
       if (r.code !== 0) return { ok: false, message: '還原建置產物失敗，沒有做任何更動。' };
     }
-    const dirty = parsePorcelain((await git(['status', '--porcelain=v1', '--untracked-files=no'])).out).length > 0;
+    const dirty = parsePorcelain((await git(['status', '--porcelain=v1', '--untracked-files=no'])).raw).length > 0;
     let stashed = false;
     if (dirty) {
       const top = async () => (await git(['rev-parse', '-q', '--verify', 'refs/stash'])).out;
