@@ -1112,6 +1112,32 @@ test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有�
   await page.close();
 });
 
+test('Instagram：只勾 IG 且有選封面 → 封面送到 IG 封面路徑（不打臉書封面，不再出現「找不到」通知）', async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_IG_封面.mp4', 'tall'));
+  await page.waitForSelector(ED);
+  await page.waitForSelector(ED + ' .pg input[data-page="ig:111"]', { state: 'attached' });
+  await pickPage(page, 'ig:111');
+  await page.click(ED + ' .cover-btn');
+  await page.waitForSelector('#coverDlg[open]');
+  await until(async () => (await page.locator('#coverStrip .strip-btn').count()) === 8);
+  await page.click('#coverStrip .strip-btn >> nth=3');
+  await page.click('#coverNext');
+  await page.click('#coverUse');
+  await page.waitForFunction(() => !document.getElementById('coverDlg').open);
+  await page.fill(ED + ' .msg', '小編文\n【IG 封面】');
+  await page.click('#sendBtn');
+  await until(() => api.igStart.length === 1, 8000);
+  assert.equal(api.cover.length, 0, '只發 IG：不打臉書封面路徑');
+  assert.equal(api.igCover.length, 1, '封面存到 IG 封面路徑');
+  assert.equal(api.igCover[0][0], api.igStart[0].ref, '和 IG 建容器用同一個 ref（伺服器才讀得到）');
+  assert.ok(api.igCover[0][1] > 0);
+  assert.doesNotMatch(await page.evaluate(() => document.getElementById('toast')?.textContent || ''), /封面沒有送出/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Instagram：影片只傳一次暫停中——臉書分段不帶 keep，IG 由瀏覽器分段', async () => {
   const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, igUrl: true });
   await page.waitForSelector('#app:not([hidden])');

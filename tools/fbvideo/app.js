@@ -437,10 +437,11 @@ function renderFoot() {
   text.classList.toggle('bad', !!bad);
 }
 // 封面：先傳到後端暫存（發布成功後由後端換到各粉專的影片）；失敗不擋送出
-async function sendCover(v) {
+// igOnly：只發 Instagram 的影片臉書那邊沒有上傳紀錄，/fb/video/cover 會回「找不到」；改存到 IG 自己的封面路徑（同一個暫存鍵，建立 IG 容器時讀）
+async function sendCover(v, { igOnly = false } = {}) {
   if (!v.cover) return;
-  try { await tb.api.call('/fb/video/cover?u=' + v.uploadId, { method: 'POST', body: v.cover.blob, binary: true }); }
-  catch (e) { problem(`「${v.ed.titleText()}」封面沒有送出（${errText(e)}），會用臉書自動封面`); }
+  try { await tb.api.call((igOnly ? '/fb/ig/cover?u=' : '/fb/video/cover?u=') + v.uploadId, { method: 'POST', body: v.cover.blob, binary: true }); }
+  catch (e) { problem(`「${v.ed.titleText()}」封面沒有送出（${errText(e)}），會用${igOnly ? ' Instagram ' : '臉書'}自動封面`); }
 }
 // 下載／讀取中的影片（YouTube 下載、網新影讀取）：還沒有檔案，先用占位列顯示在影片排序裡，和手動加的影片同一個列表；
 // 檔案好了由 addCompanyVideo／addNasVideo 換成真的影片列（預覽圖等讀完再自動產生）。進度更新只改那一列，不整份重畫。
@@ -836,7 +837,7 @@ $('sendBtn').addEventListener('click', async () => {
       const name = v.ed.titleText() || v.name;
       if (!body.pages.length) {   // 只發 Instagram：不送臉書、不寫 RD
         body.uploadId = v.uploadId;
-        await sendCover(v);
+        await sendCover(v, { igOnly: true });
         v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId; v.rdDone = true;
         v.expectPages = ig.map((x) => x.page);
         if ($('rdOn').checked) toast(`「${name}」只發 Instagram，不寫 RD`, null, 8000);   // 本來就不寫，但不要讓人以為漏了
