@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>部署小幫手（預覽，資料為模擬）</title>
+<link rel="stylesheet" href="../../../ui/tokens.css">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--stage);color:var(--text);font:var(--fs-base)/1.6 "Noto Sans TC",system-ui,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:var(--space-section) var(--space-default)}
+  h1{font-size:22px;margin:0 0 var(--space-micro)}
+  .sub{color:var(--muted);margin:0 0 var(--space-comfortable)}
+  .mock{display:inline-block;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-text);border-radius:999px;padding:2px 12px;font-size:var(--fs-xs);margin-bottom:var(--space-default)}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);padding:var(--space-comfortable);margin-bottom:var(--space-default);box-shadow:var(--shadow)}
+  .card h2{font-size:var(--fs-lg);margin:0 0 var(--space-default)}
+  dl{display:grid;grid-template-columns:128px 1fr;gap:var(--space-tight) var(--space-default);margin:0}
+  dt{color:var(--muted)} dd{margin:0}
+  code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--fill);padding:1px 6px;border-radius:6px;font-size:var(--fs-sm)}
+  .pill{display:inline-block;border-radius:999px;padding:1px 10px;font-size:var(--fs-xs);border:1px solid}
+  .ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok-text)}
+  .warn{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn-text)}
+  .steps{display:grid;gap:var(--space-snug)}
+  .step{display:grid;grid-template-columns:36px 1fr auto;gap:var(--space-snug);align-items:center;padding:var(--space-snug);border:1px solid var(--line);border-radius:var(--radius-control)}
+  .num{width:32px;height:32px;border-radius:50%;background:var(--accent-soft);color:var(--accent-strong);display:grid;place-items:center;font-weight:700}
+  .step b{display:block} .step span.d{color:var(--muted);font-size:var(--fs-sm)}
+  button{font:inherit;height:40px;padding:0 var(--space-default);border-radius:var(--radius-control);border:1px solid var(--line-strong);background:var(--surface);color:var(--btn-text);cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.danger{background:#d92d20;border-color:#d92d20;color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .log{background:#0f1623;color:#d6e2f5;border-radius:var(--radius-control);padding:var(--space-default);font:var(--fs-sm)/1.7 ui-monospace,Menlo,Consolas,monospace;height:190px;overflow:auto;white-space:pre-wrap;margin:0}
+  .log .g{color:#6ce9a6} .log .y{color:#fec84b}
+  .row{display:flex;gap:var(--space-tight);align-items:center;justify-content:space-between;margin-bottom:var(--space-snug)}
+  dialog{border:0;border-radius:var(--radius-dialog);padding:var(--space-comfortable);max-width:440px;box-shadow:var(--shadow-menu)}
+  dialog::backdrop{background:rgba(16,24,40,.45)}
+  dialog h3{margin:0 0 var(--space-tight)} dialog p{margin:0 0 var(--space-default);color:var(--muted)}
+  .acts{display:flex;gap:var(--space-tight);justify-content:flex-end}
+  .tabs{display:flex;gap:var(--space-tight);margin-bottom:var(--space-default)}
+  .tabs button{height:32px;font-size:var(--fs-sm)}
+  .tabs button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-strong)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="mock">預覽：資料為模擬，按鈕只切換畫面</span>
+  <h1>部署小幫手</h1>
+  <p class="sub">在這台電腦上更新程式碼並部署小編工具箱（<code>toolbox-site</code>）。</p>
+
+  <div class="tabs" role="group" aria-label="預覽狀態">
+    <button data-s="ready" aria-pressed="true">狀態：可更新</button>
+    <button data-s="done" aria-pressed="false">狀態：更新完成</button>
+    <button data-s="blocked" aria-pressed="false">狀態：有問題</button>
+  </div>
+
+  <section class="card" aria-labelledby="h-status">
+    <div class="row"><h2 id="h-status" style="margin:0">目前狀態</h2><button id="refresh">重新檢查</button></div>
+    <dl id="status"></dl>
+  </section>
+
+  <section class="card" aria-labelledby="h-steps">
+    <h2 id="h-steps">操作</h2>
+    <div class="steps">
+      <div class="step"><div class="num">1</div><div><b>更新程式碼到 main</b><span class="d">自動暫存你的本機設定（<code>wrangler.cloudflare.toml</code>）→ 切到 main → 拉最新 → 還原設定。</span></div><button id="b1" class="primary">更新</button></div>
+      <div class="step"><div class="num">2</div><div><b>部署網站與後端</b><span class="d">建置後上傳到 Cloudflare 正式站，會先請你確認。</span></div><button id="b2" class="primary" disabled>部署…</button></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-log">
+    <h2 id="h-log">執行紀錄</h2>
+    <pre class="log" id="log" role="log" aria-live="polite"></pre>
+  </section>
+</div>
+
+<dialog id="dlg">
+  <h3>確定要部署到正式站嗎？</h3>
+  <p>將把 <code>main</code> 的 <code>b2735a6</code>（併入 main：NAS 授權 txt 前綴不同也能配對）部署到 <code>toolbox-site</code>。部署後所有使用者立刻看到新版。</p>
+  <div class="acts"><button id="no" autofocus>先不要</button><button id="yes" class="danger">部署</button></div>
+</dialog>
+
+<script>
+const S = {
+  ready: { rows:[['分支','<code>main</code> <span class="pill ok">正確</span>'],['最新提交','<code>7773085</code> 併入 main：NAS 影片 IG 規格整理後保留原檔名'],['遠端 main','<code>b2735a6</code> <span class="pill warn">你落後 3 個提交</span>'],['本機設定檔','<code>wrangler.cloudflare.toml</code>、<code>server/wrangler.toml</code> 已修改 <span class="pill ok">更新時自動保留</span>'],['需要的工具','Node 22 ✓　git ✓　wrangler ✓']], b1:false, b2:true,
+    log:'<span class="y">按「更新」開始。</span>' },
+  done: { rows:[['分支','<code>main</code> <span class="pill ok">正確</span>'],['最新提交','<code>b2735a6</code> 併入 main：NAS 授權 txt 前綴不同也能配對（助手 0.11.1）'],['遠端 main','<code>b2735a6</code> <span class="pill ok">已是最新</span>'],['本機設定檔','兩個設定檔都還在 <span class="pill ok">已還原</span>'],['需要的工具','Node 22 ✓　git ✓　wrangler ✓']], b1:true, b2:false,
+    log:'$ git stash\n$ git checkout main\n$ git pull\nFast-forward  7773085..b2735a6\n$ git stash pop\n<span class="g">✓ 更新完成，本機設定已還原。可以部署了。</span>' },
+  blocked: { rows:[['分支','<code>claude/gallant-ptolemy-phouc4</code> <span class="pill warn">不是 main，更新時會切到 main</span>'],['最新提交','<code>83b3d2e</code>'],['遠端 main','<code>b2735a6</code> <span class="pill warn">你落後 12 個提交</span>'],['本機設定檔','<code>shell/catalog.json</code> <span class="pill warn">有未解決的合併衝突</span>'],['需要的工具','Node 22 ✓　git ✓　wrangler <span class="pill warn">未安裝</span>']], b1:true, b2:true,
+    log:'<span class="y">⚠ 無法更新：shell/catalog.json 有未解決的合併衝突。\n  這個檔案是建置自動產生的，可按「修復並更新」還原它（不會動 wrangler 設定檔）。</span>', fix:true }
+};
+const $=(i)=>document.getElementById(i);
+function show(k){const s=S[k];
+  $('status').innerHTML=s.rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('');
+  $('b1').disabled=s.b1; $('b1').textContent=s.fix?'修復並更新':'更新'; $('b2').disabled=s.b2; $('log').innerHTML=s.log;
+  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===k));}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>show(b.dataset.s));
+$('b2').onclick=()=>$('dlg').showModal(); $('no').onclick=()=>$('dlg').close();
+$('yes').onclick=()=>{$('dlg').close();$('log').innerHTML='$ node build.js\n已產生 33 個檔案\n$ node build-dist.js\n已寫出 dist：530 個檔案\n$ npx wrangler deploy -c wrangler.cloudflare.toml\nUploaded toolbox-site (9.26 sec)\n<span class="g">✓ Deployed toolbox-site  https://toolbox-site.19jpz-3.workers.dev</span>'};
+show('ready');
+</script>
+</body>
+</html>
