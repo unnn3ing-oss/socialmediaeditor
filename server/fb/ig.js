@@ -286,12 +286,12 @@ export async function startIg(env, form, who, origin = '', admin = false) {
       } catch (e) {
         if (!(e instanceof GraphError)) throw e;
         console.warn('ig video_url rejected', { code: e.code, subcode: e.subcode ?? null, message: errText(e) });
-        return null;
+        return { note: errText(e).slice(0, 160) };
       }
       const id = String(d?.id || '');
-      if (!/^\d{1,30}$/.test(id)) return null;
+      if (!/^\d{1,30}$/.test(id)) return { note: 'Instagram 沒有回傳容器編號' };
       await upd(env, row, { container: id, upload_url: '', via: 'video_url', error: '', url_error: ('file_url 被拒（' + why + (detail ? '，' + detail : '') + '），已改用標準網址上傳').slice(0, 300) });
-      return finishUploaded(env, row);
+      return { reply: await finishUploaded(env, row) };
     };
     const done = await uploadByUrl(env, row, t.token, origin, { staged, onReject: staged ? viaVideoUrl : null });
     if (done) return done;
@@ -316,7 +316,7 @@ async function igUploadStatus(env, container, token) {
   const phase = d?.video_status?.uploading_phase;
   const value = phase?.bytes_transferred ?? phase?.bytes_transfered;
   const n = typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value)) ? Number(value) : NaN;
-  return { bytes: Number.isSafeInteger(n) && n >= 0 ? n : null, status: statusLabel(d?.status_code), phase: statusLabel(phase?.status) };
+  return { bytes: Number.isSafeInteger(n) && n >= 0 ? n : null, status: statusLabel(d?.status_code), phase: statusLabel(phase?.status), processing: statusLabel(d?.video_status?.processing_phase?.status) };
 }
 const statusLabel = (s) => typeof s === 'string' && /^[a-z_-]{1,40}$/i.test(s) ? s : null;
 const igCanResume = (s) => !['ERROR', 'EXPIRED'].includes(s.status) && s.phase !== 'error';
@@ -329,7 +329,10 @@ export async function igTransferred(env, container, token) { return (await igUpl
 async function igFailureDetail(env, container, token) {
   try {
     const d = await graph(env, 'GET', '/' + container, { fields: 'status_code,status' }, token);
-    return [d?.status_code, d?.status].filter((x) => typeof x === 'string' && x).join('：').slice(0, 160);
+    const text = [d?.status_code, d?.status].filter((x) => typeof x === 'string' && x).join('：');
+    const st = await igUploadStatus(env, container, token);   // video_status：上傳階段是否完成、收了多少位元組、處理階段
+    const phases = [st.phase && '上傳階段 ' + st.phase, st.bytes !== null && '已收 ' + st.bytes + ' 位元組', st.processing && '處理階段 ' + st.processing].filter(Boolean).join('、');
+    return (text + (phases ? '；' + phases : '')).slice(0, 220);
   } catch { return ''; }
 }
 // onReject（只在超過一段、file_url 被拒時呼叫）：回 reply＝改走別條路並接手；回 null＝照原本標失敗
@@ -348,8 +351,16 @@ async function uploadByUrl(env, r, token, origin, { staged = false, final = fals
     const detail = staged ? await igFailureDetail(env, r.container, token) : '';
     console.warn('ig file_url rejected', { status: res ? res.status : null, size: r.size, staged, response: JSON.stringify(data).slice(0, 600), containerStatus: detail });
     if (staged) {
-      if (onReject) { const alt = await onReject({ tok: got.tok, why, detail }); if (alt) return alt; }
-      return updateUpload(env, r, { state: 'failed', url_error: '', error: ('Instagram 從伺服器取片失敗：' + why + (detail ? '【Instagram 回報：' + detail + '】' : '') + '（影片已暫存，可按「重新上傳 IG」重試；若是影片規格不符，重試無效，見影片下方提醒）').slice(0, 300) });
+      // Instagram 的上傳介面回失敗，但容器顯示影片已收齊、仍在處理（IN_PROGRESS／FINISHED）：不判失敗，交給工作輪詢；真的失敗時容器會變 ERROR 並帶出具體原因
+      const st = await igUploadStatus(env, r.container, token);
+      const received = st.phase === 'complete' || (st.bytes !== null && st.bytes >= r.size);
+      if (received && ['IN_PROGRESS', 'FINISHED'].includes(st.status)) {
+        await upd(env, r, { via: 'url', error: '', url_error: ('Instagram 取片回報失敗（' + why + '），但容器顯示影片已收齊、處理中，等候結果').slice(0, 300) });
+        return done(env, r);
+      }
+      let altNote = '';
+      if (onReject) { const alt = await onReject({ tok: got.tok, why, detail }); if (alt && alt.reply) return alt.reply; altNote = (alt && alt.note) || ''; }
+      return updateUpload(env, r, { state: 'failed', url_error: '', error: ('Instagram 從伺服器取片失敗：' + why + (detail ? '【Instagram 回報：' + detail + '】' : '') + (altNote ? '【改用 video_url 也失敗：' + altNote + '】' : '') + '（影片已暫存，可按「重新上傳 IG」重試；若是影片規格不符，重試無效，見影片下方提醒）').slice(0, 520) });
     }
     await upd(env, r, { error: '', url_error: ('改由瀏覽器上傳（網址上傳失敗：' + why + '）').slice(0, 300) });
     return null;
