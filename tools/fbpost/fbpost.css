@@ -57,7 +57,9 @@
 .list .edit input { width: auto !important; max-width: 100%; }
 /* 改時間：日期＋時間兩格（時間約 5 字寬）；上下內距歸零，高度只看各尺寸的 min-height，兩格與按鈕同高 */
 .list .edit input:is(.ed-date, .ed-time) { padding-block: 0; }
-.list .edit .ed-time { width: 7em !important; text-align: center; font-variant-numeric: tabular-nums; }
+.list .edit .ed-date { width: 9.5em !important; }
+.list .edit .btn { white-space: nowrap; }
+.list .edit .ed-time { width: 6em !important; text-align: center; font-variant-numeric: tabular-nums; }
 #msg[aria-invalid='true'], #link[aria-invalid='true'] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
 .list .edit .ed-time[aria-invalid] { border-color: #d92d20; box-shadow: 0 0 0 1px #d92d20; }
 .dlg { border: 1px solid var(--line); border-radius: var(--radius-dialog); padding: var(--space-comfortable); max-width: min(380px, calc(100vw - 32px)); }
@@ -315,8 +317,9 @@ body.no-scroll { overflow: hidden; }
   .bar { gap: var(--space-tight); }
   .bar select { max-width: 100%; }
   .list .edit .ed-date { flex: 1 1 0; min-width: 0; }
-  .list .edit .ed-time { flex: 0 0 6em; }
-  .list .edit .btn { flex: 1 1 100%; }
+  .list .edit .ed-date { width: auto !important; padding-inline: 8px; }
+  .list .edit .ed-time { flex: 0 0 4.2em; width: 4.2em !important; padding-inline: 2px; }
+  .list .edit .btn { flex: 0 0 auto; white-space: nowrap; padding-inline: 8px; }
   .dlg, .done-dlg { max-width: calc(100vw - 24px); }
   .timepop { max-width: calc(100vw - 16px); }
   .rd { flex-wrap: wrap; }
