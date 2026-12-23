@@ -32,7 +32,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button.danger{background:#d92d20;border-color:#d92d20;color:#fff}
 button:disabled{opacity:.45;cursor:not-allowed}
 .log{background:#0f1623;color:#d6e2f5;border-radius:var(--radius-control);padding:var(--space-default);font:var(--fs-sm)/1.7 ui-monospace,Menlo,Consolas,monospace;height:240px;overflow:auto;white-space:pre-wrap;margin:var(--space-default) 0 0;overflow-wrap:anywhere}
-.log div.cmd{color:#8ea3c2} .log div.step{color:#9ec1ff;font-weight:700} .log div.g{color:#6ce9a6} .log div.y{color:#fec84b} .log div.r{color:#ff8f86}
+.log div.cmd{color:#8ea3c2} .log div.lhead{color:#9ec1ff;font-weight:700} .log div.g{color:#6ce9a6} .log div.y{color:#fec84b} .log div.r{color:#ff8f86}
 .row{display:flex;gap:var(--space-tight);align-items:center;justify-content:space-between;margin-bottom:var(--space-snug)}
 .foot{text-align:center;margin-top:var(--space-comfortable)}
 .foot button{height:32px;font-size:var(--fs-sm)}
@@ -83,7 +83,7 @@ let st = null, busy = false;
 async function api(path, body) {
   const res = await fetch(path, { method: body === undefined ? 'GET' : 'POST', headers: { 'x-token': T, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   let j = {}; try { j = await res.json(); } catch { /* 不是 JSON */ }
-  return { ok: res.ok, status: res.status, ...j };
+  return { ...j, httpOk: res.ok, status: res.status };   // httpOk 放最後：工作回應本身也有 ok 欄位（結果），不能互相蓋掉
 }
 function node(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 function pill(cls, text) { return node('span', 'pill ' + cls, text); }
@@ -119,10 +119,10 @@ function setBusy(b) {
 }
 async function refresh() {
   const r = await api('/api/status');
-  if (r.ok) { st = r; render(); } else { addLog('✗ 讀取狀態失敗：' + (r.message || r.error || r.status)); }
+  if (r.httpOk) { st = r; render(); } else { addLog('✗ 讀取狀態失敗：' + (r.message || r.error || r.status)); }
 }
 function addLog(line) {
-  const d = node('div', /^\$ /.test(line) ? 'cmd' : /^▶/.test(line) ? 'step' : /^✓/.test(line) ? 'g' : /^✗/.test(line) ? 'r' : /^⚠/.test(line) ? 'y' : '', line);
+  const d = node('div', /^\$ /.test(line) ? 'cmd' : /^▶/.test(line) ? 'lhead' : /^✓/.test(line) ? 'g' : /^✗/.test(line) ? 'r' : /^⚠/.test(line) ? 'y' : '', line);
   const box = $('log'); const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 24;
   box.append(d); if (stick) box.scrollTop = box.scrollHeight;
 }
@@ -130,7 +130,7 @@ async function watch() {
   let from = 0;
   for (;;) {
     const j = await api('/api/job?from=' + from);
-    if (!j.ok) { addLog('✗ 與小幫手失去連線，請重新開啟。'); break; }
+    if (!j.httpOk) { addLog('✗ 與小幫手失去連線，請重新開啟。'); break; }
     j.lines.forEach(addLog); from = j.next;
     if (j.done) { if (j.message) addLog((j.ok ? '✓ ' : '✗ ') + j.message); break; }
     await new Promise((r) => setTimeout(r, 400));
@@ -141,6 +141,7 @@ async function run(path, body, title) {
   const r = await api(path, body);
   if (!r.started) { addLog('✗ ' + (r.message || '無法開始')); setBusy(false); return; }
   await watch();
+  busy = false;
   await refresh();
 }
 $('refresh').onclick = refresh;
