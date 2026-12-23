@@ -41,8 +41,11 @@ export async function prepareForInstagram(request, ticket, onLabel = () => {}) {
 
 // A browser File from OPFS holds a disk-backed snapshot. Keep its entry and lock until
 // the editor removes the video. A later visit removes unlocked entries after an abrupt close.
-export async function appendTemporaryVideo(dir, request, ticket, onProgress) {
-  const { name, size } = await request('company_file_info', { ticket });
+// fileName：呼叫端知道的原檔名。助手為 Instagram 規格重新編碼後，暫存檔會改叫 ig-<亂數>.mp4，標題與檔名判斷就讀不到原名，所以優先用它。
+export async function appendTemporaryVideo(dir, request, ticket, onProgress, fileName = '') {
+  const info = await request('company_file_info', { ticket });
+  const { size } = info;
+  const name = /\.(mp4|mov)$/i.test(fileName) && !/[\\/]/.test(fileName) ? fileName : info.name;
   if (typeof name !== 'string' || !/\.(mp4|mov)$/i.test(name) || !Number.isSafeInteger(size) || size <= 0 || size > MAX_VIDEO_SIZE) {
     throw new Error('只支援 10 GB 以內的 MP4 或 MOV 影片。');
   }
