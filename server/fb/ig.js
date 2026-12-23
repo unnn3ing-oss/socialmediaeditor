@@ -351,12 +351,13 @@ async function uploadByUrl(env, r, token, origin, { staged = false, final = fals
     const detail = staged ? await igFailureDetail(env, r.container, token) : '';
     console.warn('ig file_url rejected', { status: res ? res.status : null, size: r.size, staged, response: JSON.stringify(data).slice(0, 600), containerStatus: detail });
     if (staged) {
-      // Instagram 的上傳介面回失敗，但容器顯示影片已收齊、仍在處理（IN_PROGRESS／FINISHED）：不判失敗，交給工作輪詢；真的失敗時容器會變 ERROR 並帶出具體原因
+      // 實測（2026-12-23）：rupload 回 ProcessingFailedError、容器當下顯示「上傳階段 error、0 位元組」，影片卻在稍後處理成功並出現在帳號上
+      //   → 回失敗不等於失敗。容器還沒被判 ERROR／EXPIRED 就不判死：交給工作輪詢處理狀態，FINISHED 才發布，最久等 VERIFY_SEC；
+      //   容器真的 ERROR 才走下面的失敗／改道。預傳草稿（draft）沒有工作可掛，維持原本的失敗處理。
       const st = await igUploadStatus(env, r.container, token);
-      const received = st.phase === 'complete' || (st.bytes !== null && st.bytes >= r.size);
-      if (received && ['IN_PROGRESS', 'FINISHED'].includes(st.status)) {
-        await upd(env, r, { via: 'url', error: '', url_error: ('Instagram 取片回報失敗（' + why + '），但容器顯示影片已收齊、處理中，等候結果').slice(0, 300) });
-        return done(env, r);
+      if (!r.draft && !['ERROR', 'EXPIRED'].includes(st.status)) {
+        await upd(env, r, { via: 'verify', error: '', url_error: ('Instagram 取片回報失敗（' + why + '），先確認處理狀態，最久等 ' + Math.round(VERIFY_SEC / 60) + ' 分鐘；處理完成才發布').slice(0, 300) });
+        return done(env, r, r.at ?? null, { verifyUntil: nowSec() + VERIFY_SEC, urlRejected: why.slice(0, 120) });
       }
       let altNote = '';
       if (onReject) { const alt = await onReject({ tok: got.tok, why, detail }); if (alt && alt.reply) return alt.reply; altNote = (alt && alt.note) || ''; }
@@ -369,11 +370,11 @@ async function uploadByUrl(env, r, token, origin, { staged = false, final = fals
   return done(env, r);
 }
 // 整支傳完：排工作（at＝現在起先輪詢處理進度，到點才發布）
-async function finishUploaded(env, r, at = r.at ?? null) {
+async function finishUploaded(env, r, at = r.at ?? null, extra = {}) {
   const wrap = () => ({ jobs: [view(r)], next: null });
   let armed;
   try {
-    armed = await armJob(env, jobId(r), { kind: 'ig', at: nowSec() + 10, payload: { ref: r.ref, page: r.page, igId: r.ig_id, container: r.container, at, who: whoOf(r) } });
+    armed = await armJob(env, jobId(r), { kind: 'ig', at: nowSec() + 10, payload: { ref: r.ref, page: r.page, igId: r.ig_id, container: r.container, at, who: whoOf(r), ...extra } });
   } catch (e) {
     // 請求失敗時排程仍可能已建立，先保留封面供原工作使用。
     if (r.draft === 2) return { error: 'busy', message: '暫時無法確認 Instagram 發布工作，請用原設定重試。' };
@@ -404,9 +405,9 @@ async function updateUpload(env, r, fields) {
   if (!current || current.container !== r.container) return { error: 'busy' };
   return partReply(current);
 }
-const completeUpload = (env, r, at) => r.draft === 1
+const completeUpload = (env, r, at, extra) => r.draft === 1
   ? updateUpload(env, r, { next_start: r.size, state: 'uploaded', error: '' })
-  : finishUploaded(env, r, at);
+  : finishUploaded(env, r, at, extra);
 
 const RELEASE_LEASE_MS = 15000;
 async function releaseIg(env, ref, page, at, me) {
@@ -483,6 +484,7 @@ export async function chunkIg(env, ref, page, start, bytes, me, origin = '') {
 }
 
 // ===== 工作（jobs.js）：輪詢 status_code → 到點 media_publish → 讀 permalink =====
+const VERIFY_SEC = 900;   // 取片回報失敗後，最久等這麼久看 Instagram 有沒有處理完成
 const MSG = { EXPIRED: 'Instagram 影片超過 24 小時沒有發布，已過期。', ERROR: 'Instagram 處理影片失敗（影片格式、長度或大小不符 Reels 規格）。' };
 registerJob('ig', {
   async run(env, job) {
@@ -502,7 +504,14 @@ registerJob('ig', {
     if (sc === 'EXPIRED') return { fail: MSG.EXPIRED };
     if (sc === 'PUBLISHED') return { done: true, result: { mediaId: st.mediaId || '', permalink: st.permalink || '' } };   // 結果不明後查到已發布：不重發
     const now = nowSec();
-    if (sc !== 'FINISHED') return { wait: 30 };                       // IN_PROGRESS 或其他：等處理完
+    if (sc !== 'FINISHED') {                                           // IN_PROGRESS 或其他：等處理完
+      if (p.verifyUntil && now > p.verifyUntil) {                     // 取片回報失敗後等了一輪仍沒處理完：這才判失敗，並帶出 Instagram 此刻的階段
+        const u = await igUploadStatus(env, p.container, t.token).catch(() => ({}));
+        const ph = [u.phase && '上傳階段 ' + u.phase, u.bytes != null && '已收 ' + u.bytes + ' 位元組', u.processing && '處理階段 ' + u.processing].filter(Boolean).join('、');
+        return { fail: ('Instagram 取片回報失敗（' + (p.urlRejected || '') + '），等了 ' + Math.round(VERIFY_SEC / 60) + ' 分鐘影片仍沒處理完成（' + [sc, ph, detail].filter(Boolean).join('；') + '）。影片還暫存著，可按「重新上傳 IG」重試。').slice(0, 520) };
+      }
+      return { wait: p.verifyUntil ? 15 : 30 };
+    }
     if (p.at && now < p.at) return { wait: Math.min(p.at - now, 3 * 3600) };   // 還沒到排程時間（每 3 小時最多醒來確認一次有沒有過期）
     let id;
     try { const d = await graph(env, 'POST', '/' + p.igId + '/media_publish', { creation_id: p.container }, t.token); id = d && d.id; }

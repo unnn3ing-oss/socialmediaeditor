@@ -509,7 +509,7 @@ export function createEditor(v, ctx) {
       const igT = j.t && j.t.n ? ['', (busy ? '已花 ' : '耗時 ') + dur((busy ? Date.now() : j.t.t1) - j.t.t0), speed(j.t.bytes, j.t.t1 - j.t.t0)].filter((x, i) => !i || x).join('．') : '';
       const waiting = j.waiting && j.state === 'uploading';
       const via = waiting && j.sent ? '（等臉書傳完，Instagram 再從伺服器取片）' : j.via === 'url' ? '（Instagram 從伺服器取片，不用再傳）' : j.urlError ? '（' + j.urlError + '）' : '';
-      li.textContent = ctx.pageName(j.page) + '：' + (waiting ? '等待上傳' : jobText(j)) + via + igT
+      li.textContent = ctx.pageName(j.page) + '：' + (waiting ? '等待上傳' : j.state === 'processing' ? 'Instagram 處理中（處理完成才發布）' : jobText(j)) + via + igT
         + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用' + (j.coverError ? '：' + j.coverError : '') + '）' : '');
       if (j.state === 'published' && j.permalink) {
         const a = document.createElement('a'); a.href = j.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '開啟 IG 貼文 ↗'; a.className = 'log-open';

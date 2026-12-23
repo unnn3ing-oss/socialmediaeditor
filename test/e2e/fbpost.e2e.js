@@ -965,7 +965,7 @@ test('改時間：有文章 ID 且粉專有 RD 區段 → RD 跟著搬；RD 沒�
   assert.equal(b.api.rdMoves, undefined);
 });
 
-for (const [width, side] of [[360, false], [390, false], [360, true]]) test(`改時間 ${width}px${side ? ' 外掛側邊欄' : ''}：日期與時間同一列、確認鈕在下一列`, async () => {
+for (const [width, side] of [[360, false], [390, false], [360, true]]) test(`改時間 ${width}px${side ? ' 外掛側邊欄' : ''}：日期、時間與確認鈕同一列（確認鈕在時間右邊）`, async () => {
   const { page, errors } = await newPage('admin', { width, height: 800 });
   if (side) await page.route('**/tools/fbpost/index.html', async (r) => {
     const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace('<html lang="zh-Hant-TW">', '<html lang="zh-Hant-TW" class="is-side">') });
@@ -975,9 +975,11 @@ for (const [width, side] of [[360, false], [390, false], [360, true]]) test(`改
   await page.click('#schedList li .act-time');
   const b = await page.$$eval('#schedList li .edit :is(.ed-date, .ed-time, .btn)', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), h: r.height, l: r.left, r: r.right, w: r.width }; }));   // 日期、時間、確認鈕（日期旁另有日曆鈕）
   assert.ok(Math.abs((b[0].t + b[0].h / 2) - (b[1].t + b[1].h / 2)) <= 3, '日期與時間同一列');
-  assert.ok(b[2].t > b[0].t, '確認鈕在下一列');
+  assert.ok(Math.abs((b[2].t + b[2].h / 2) - (b[1].t + b[1].h / 2)) <= 3 && b[2].l >= b[1].r - 1, '確認鈕在時間右邊同一列');
+  assert.ok(b[0].w <= 170, '日期不用那麼寬：' + b[0].w);
+  assert.ok(b[2].r <= width, '確認鈕不超出畫面');
   assert.ok(Math.abs(b[0].h - b[1].h) <= 1, '日期與時間同高：' + b[0].h + '／' + b[1].h);
-  assert.ok(b[1].w >= 60 && b[0].w >= 120, '兩格不被擠扁：' + JSON.stringify(b));
+  assert.ok(b[1].w >= 56 && b[0].w >= 96, '兩格不被擠扁：' + JSON.stringify(b));
   assert.ok(b[1].r <= width, '不超出畫面');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, `fbpost-resched-${width}${side ? '-side' : ''}.png`), clip: { x: 0, y: 0, width, height: 520 } });
   assert.deepEqual(errors, []);
