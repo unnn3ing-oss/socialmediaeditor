@@ -80,6 +80,42 @@ def test_scan_pairs_each_video_with_its_own_note(tmp_path):
     assert all(len(item["ticket"]) == 32 and item["mtime"] > 0 for item in result["items"])
 
 
+def test_scan_pairs_note_and_video_even_when_prefixes_differ(tmp_path):
+    folder = make_day(tmp_path)
+    (folder / "Reels_寶寶爬行比賽離終點差1步.mp4").write_bytes(b"1")
+    (folder / "寶寶爬行比賽離終點差1步.txt").write_text("授權：甲", encoding="utf-8")        # txt 沒有 Reels_ 前綴
+    (folder / "小朋友雨天騎車摔進水溝.mp4").write_bytes(b"2")
+    (folder / "備註_Reels_小朋友雨天騎車摔進水溝.txt").write_text("授權：乙", encoding="utf-8")  # txt 前綴比影片多
+    (folder / "Shorts_沈玉琳迎生日.mp4").write_bytes(b"3")
+    (folder / "1224_沈玉琳迎生日.txt").write_text("授權：丙", encoding="utf-8")                  # 兩邊前綴完全不同
+    (folder / "Reels_甲乙.mp4").write_bytes(b"4")
+    (folder / "甲乙.txt").write_text("太短不配", encoding="utf-8")                              # 較短那段不到 4 字
+    (folder / "寶寶爬行比賽.mp4").write_bytes(b"5")                                              # 只是前半段相同，不是尾段
+    items = {item["name"]: item for item in scan_folder(CompanyFiles(), str(tmp_path), 12, 19, "午間")["items"]}
+
+    assert items["Reels_寶寶爬行比賽離終點差1步.mp4"]["license"] == "授權：甲"
+    assert items["Reels_寶寶爬行比賽離終點差1步.mp4"]["licenseFile"] == "寶寶爬行比賽離終點差1步.txt"
+    assert items["小朋友雨天騎車摔進水溝.mp4"]["license"] == "授權：乙"
+    assert items["Shorts_沈玉琳迎生日.mp4"]["license"] == "授權：丙"
+    assert items["Reels_甲乙.mp4"]["license"] is None and items["Reels_甲乙.mp4"]["licenseNote"] is None
+    assert items["寶寶爬行比賽.mp4"]["license"] is None and items["寶寶爬行比賽.mp4"]["licenseNote"] is None
+
+
+def test_scan_prefers_exact_name_and_does_not_guess_when_one_note_fits_two_videos(tmp_path):
+    folder = make_day(tmp_path)
+    (folder / "Reels_同一支影片的名字.mp4").write_bytes(b"1")
+    (folder / "同一支影片的名字.mov").write_bytes(b"2")           # 去掉前綴後同名：一個 txt 對到兩支
+    (folder / "同一支影片的名字.txt").write_text("授權", encoding="utf-8")
+    (folder / "另一支很長的影片名稱.mp4").write_bytes(b"3")
+    (folder / "另一支很長的影片名稱.txt").write_text("精確", encoding="utf-8")
+    (folder / "Reels_另一支很長的影片名稱.txt").write_text("前綴版", encoding="utf-8")   # 有精確同名時不再看前綴版
+    items = {item["name"]: item for item in scan_folder(CompanyFiles(), str(tmp_path), 12, 19, "午間")["items"]}
+
+    assert items["Reels_同一支影片的名字.mp4"]["licenseNote"] == "name_conflict"
+    assert items["同一支影片的名字.mov"]["licenseNote"] == "name_conflict"
+    assert items["另一支很長的影片名稱.mp4"]["license"] == "精確"
+
+
 def test_scan_does_not_guess_when_pairing_is_ambiguous_or_unreadable(tmp_path):
     folder = make_day(tmp_path)
     (folder / "甲.mp4").write_bytes(b"1")
