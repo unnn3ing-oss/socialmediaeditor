@@ -73,10 +73,10 @@ test('優先欄都沒預留格 → 有標記欄就接著寫／換欄，不去用
   const V = sheet();
   V[4][6] = '純影/a'; V[5][6] = '純影/b'; V[3][7] = '網新/x'; V[4][7] = '純影/c'; V[8][6] = '純影/d';
   V[3][3] = '純影/';   // 沒標記的欄：有標記欄時不再用（改照欄滿換欄的規則）
-  assert.deepEqual({ ...plan(V, 1, 'news', '08:15', 'draft', 'video') }, { row: 6, col: 6, gapAfter: 6 });
+  assert.deepEqual(jp(V, 1, 'news', '08:15', 'draft', 'video'), { row: 3, col: 7, header: { row: 2, col: 7, text: '純影已上傳', from: 6, slots: 3 }, insertCells: { from: 2, to: 6, col: 7 } });
   V[3][3] = '';
-  // 多文欄（9）和第 10 欄（超過 8 欄）都有空的 純影/，不能用 → 改接在純影已上傳欄內容下面（最後一列貼近下個時段，先插一列）
-  assert.deepEqual({ ...plan(V, 1, 'news', '08:15', 'draft', 'video') }, { row: 6, col: 6, gapAfter: 6 });
+  // 多文欄（9）和第 10 欄（超過 8 欄）都有空的 純影/，不能用 → 在純影已上傳欄右邊加一欄
+  assert.equal(jp(V, 1, 'news', '08:15', 'draft', 'video').col, 7);
 });
 
 test('依粉專區段：少康粉的草稿內收網新/', () => {
@@ -139,16 +139,16 @@ test('放待排 2359：超過 2 小時的區塊不找', () => {
 
 
 // ---- 欄滿自動換欄（每欄內容最多 15 格，標題不算）----
-// 欄 3＝純影已上傳（標題在 2 列）；區塊 0800 的列 2～19（標題＋17 格空間），0900 在列 20
+// 欄 3＝草稿內（標題在 2 列）；區塊 0800 的列 2～19（標題＋17 格空間），0900 在列 20
 const jp = (...a) => JSON.parse(JSON.stringify(plan(...a)));
 function bigSheet(fillA, extra = {}) {
-  const V = [row('', { 1: '1119' }), row('主粉'), row('0800', { 3: '純影已上傳' })];
+  const V = [row('', { 1: '1119' }), row('主粉'), row('0800', { 3: '草稿內' })];
   for (let i = 1; i <= 17; i++) V.push(row('', { 3: i <= fillA ? '純影/s' + i : '' }));
-  V.push(row('0900', { 3: '純影已上傳' }), row('0910'));
+  V.push(row('0900', { 3: '草稿內' }), row('0910'));
   for (const [k, v] of Object.entries(extra)) { const [r, c] = k.split(',').map(Number); V[r][c] = v; }
   return V;
 }
-const HDR = { row: 2, col: 4, text: '純影已上傳', from: 3 };
+const HDR = { row: 2, col: 4, text: '草稿內', from: 3 };
 
 test('欄內容 < 15：接著寫在內容下面第一個空白格', () => {
   assert.deepEqual(jp(bigSheet(14), 1, 'news', '08:15', 'draft', 'video'), { row: 17, col: 3 });
@@ -167,7 +167,7 @@ test('右邊欄有別的內容 → 只在這個區塊的列範圍把該欄起往
 
 test('先前換出來的同標題欄還沒滿 → 接著填；也滿了再往右換', () => {
   const V = bigSheet(15);
-  V[2][4] = '純影已上傳'; for (let i = 3; i <= 5; i++) V[i][4] = '純影/n' + i;
+  V[2][4] = '草稿內'; for (let i = 3; i <= 5; i++) V[i][4] = '純影/n' + i;
   assert.deepEqual(jp(V, 1, 'news', '08:15', 'draft', 'video'), { row: 6, col: 4 });
   for (let i = 6; i <= 17; i++) V[i][4] = '純影/n' + i;   // 這欄也滿 15 格
   assert.deepEqual(jp(V, 1, 'news', '08:15', 'draft', 'video'), { row: 3, col: 5, header: { ...HDR, col: 5 } });
@@ -185,7 +185,7 @@ test('寫在區塊最後一列（貼近下一個時段）→ 加 gapAfter，先�
 });
 
 test('rdslOverflow：區塊每格都有字、內容不到 15 → 在區塊最後一列下面插 2 列，寫第 1 列', () => {
-  const V = [row('', { 1: '1119' }), row('主粉'), row('0800', { 3: '純影已上傳' }), row('', { 3: '4041/a' }), row('0900')];
+  const V = [row('', { 1: '1119' }), row('主粉'), row('0800', { 3: '草稿內' }), row('', { 3: '4041/a' }), row('0900')];
   assert.deepEqual(jp(V, 1, 'news', '08:15', 'draft', 'video'), { row: 4, col: 3, insertRows: { after: 3, n: 2 } });
 });
 
@@ -206,7 +206,7 @@ test('rdSlotAdd（假試算表）：欄滿換欄的寫入順序＝插整列 → 
   V[1][0] = '主粉'; V[0][1] = '1214';
   const res = ctx.rdSlotAdd({ getSheetByName: () => sh }, ['2026/12'], { page: 'news', date: '2026-12-14', time: '08:15', text: '純影/新片', slot: 'draft', kind: 'video' });
   assert.equal(res.ok, true, JSON.stringify(res));
-  assert.deepEqual(JSON.parse(JSON.stringify(ops)), [['insCells', 3, 5, 18, 'COLUMNS'], ['fmt', 3, 4, 'to'], ['set', 3, 5, '純影已上傳'], ['set', 4, 5, '純影/新片']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ops)), [['insCells', 3, 5, 18, 'COLUMNS'], ['fmt', 3, 4, 'to'], ['set', 3, 5, '草稿內'], ['set', 4, 5, '純影/新片']]);
 });
 
 // ---- 2359／網新 清單（唯讀）：標記下「已填 SLUG」的格子，依時段由早到晚 ----
@@ -230,4 +230,48 @@ test('清單：不是藍色粗體的 2359 不算；找不到區段回 error', ()
   const s = qsheet(); s.Wt[2][5] = 'normal';
   assert.deepEqual(L(s).blocks, []);
   assert.match(ctx.rdQ2359ListPlan(s.V, s.F, s.Wt, 1, 'intl').error, /找不到/);
+});
+
+// ---- 2026-12-25 純影已上傳：預留格用完往右接，不寫到欄位下面 ----
+// 4 欄「純影已上傳」，各預留 12 格（列 3～14），下面是沒格式的空列
+function fourCols(filled, extra = {}) {
+  const V = [row('', { 1: '1225' }), row('主粉'), row('0800', { 2: '純影已上傳', 3: '純影已上傳', 4: '純影已上傳', 5: '純影已上傳' })];
+  for (let i = 1; i <= 17; i++) V.push(row('', i <= 12 ? Object.fromEntries(filled.map((n, k) => [k + 2, i <= n ? '純影/s' + i : '純影/'])) : {}));
+  V.push(row('0900'));
+  for (const [k, v] of Object.entries(extra)) { const [r, c] = k.split(',').map(Number); V[r][c] = v; }
+  return V;
+}
+
+test('純影：左邊欄預留格用完 → 接到右邊欄的預留格，不寫到下面', () => {
+  assert.deepEqual(jp(fourCols([12, 12, 12, 6]), 1, 'news', '08:15', 'draft', 'video'), { row: 9, col: 5 });
+});
+
+test('純影：右邊的同標題欄超過第 8 欄，照樣接過去', () => {
+  const V = fourCols([12, 12, 12, 6]);
+  for (const r of V) r.splice(2, 0, '', '', '', '', '');   // 四欄往右移到第 7～10 欄
+  assert.deepEqual(jp(V, 1, 'news', '08:15', 'draft', 'video'), { row: 9, col: 10 });
+});
+
+test('純影：每欄預留格都用完 → 右邊加一欄（同標題＋同數量預留格）', () => {
+  const V = fourCols([12, 12, 12, 12]);
+  assert.deepEqual(jp(V, 1, 'news', '08:15', 'draft', 'video'), { row: 3, col: 6, header: { row: 2, col: 6, text: '純影已上傳', from: 5, slots: 12 } });
+});
+
+test('rdSlotAdd：加新欄時寫標題、這則稿子、其餘預留格，格式沿用左欄', () => {
+  const V = fourCols([12, 12, 12, 12]);
+  const ops = [];
+  const rng = (r, c) => ({
+    setValue(v) { ops.push(['set', r, c, v]); return this; }, setHorizontalAlignment() { return this; },
+    copyTo(t) { ops.push(['fmt', r, c]); return this; }, insertCells() { ops.push(['insCells']); return this; }
+  });
+  const sh = { getDataRange: () => ({ getDisplayValues: () => V }), getRange: rng, getMaxColumns: () => 20, insertRowsAfter: () => ops.push(['insRows']), insertColumnsAfter: () => ops.push(['insCols']) };
+  const c2 = vm.createContext({ SpreadsheetApp: { Dimension: {}, CopyPasteType: {} } });
+  for (const f of ['../docs/rundown-gs/rdcore.js', '../docs/rundown-gs/rdslot.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), c2);
+  const res = c2.rdSlotAdd({ getSheetByName: () => sh }, ['2026/12'], { page: 'news', date: '2026-12-25', time: '08:15', text: '純影/新片', slot: 'draft', kind: 'video' });
+  assert.equal(res.ok, true, JSON.stringify(res));
+  const sets = JSON.parse(JSON.stringify(ops.filter((o) => o[0] === 'set')));
+  assert.deepEqual(sets.slice(0, 2), [['set', 3, 7, '純影已上傳'], ['set', 4, 7, '純影/']]);
+  assert.equal(sets.filter((o) => o[3] === '純影/').length, 12, '鋪 12 格預留');
+  assert.deepEqual(sets.at(-1), ['set', 4, 7, '純影/新片'], '這則寫在第一格');
+  assert.ok(!ops.some((o) => o[0] === 'insRows' || o[0] === 'insCells'), '右邊是空欄，不推格子');
 });

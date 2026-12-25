@@ -22,7 +22,7 @@
 // 填入的稿子一律用和現有「/圖文/」相同的樣式：字級 12、粗體、紫色；所有寫入都文字置中
 var RD_STYLE = { size: 12, bold: true, color: '#9900ff' };
 var RD_SECTIONS = { news: ['主粉'], ent: ['娛樂粉'], shaokang: ['少康粉'], intl: ['國際＋粉', '國際+粉'], threads: ['新聞脆']};
-var RD_VERSION = '2026-12-25.1';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
+var RD_VERSION = '2026-12-25.2';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
 var RD_DEFAULT_SHEET = '';   // 試算表 ID 不進 repo：請在 Apps Script「專案設定 → 指令碼屬性」設 SHEET_ID（doPost 優先讀它）
 
 function rdStr(v) { return String(v == null ? '' : v).trim(); }
@@ -276,6 +276,8 @@ if (typeof module !== 'undefined') module.exports = { rdFindSheetName: rdFindShe
 //   Reels 草稿：標記含「2359」（例：2359、排2359）下面第一格「reels/」（不分大小寫）
 //   以上都沒有空格 → 同區塊其他欄（不含「多文」欄）的第一格「純影/」（Reels：「reels/」）
 //   多文：標記「多文」或「多文內」下面，最後一格有內容的下面第一格「純影/」（沒有就失敗，不退回別欄）
+// 2026-12-25「純影已上傳」欄改規則：預留格用完**不寫到欄位下面**，往右接同標題欄的「純影/」（超過第 8 欄也接）；
+//   每欄都沒預留格才在右邊加一欄：寫同樣的標題，並鋪和最右欄同數量的「純影/」（沿用原格式）。下面的「欄滿」規則只剩其他標記欄使用。
 // 2026-12-14 追加（欄滿自動換欄）：每個標記欄往下最多 RDSL_CAP（15）格內容（標題不算）；找不到可填的預留格時：
 //   1. 原標記欄下面還沒滿 15 → 寫在內容下面第一個空白格（區塊裡沒空間 → 在區塊最後一列下面插 2 列）
 //   2. 滿了 → 往右找：同標題的欄（先前自動換出來的）接著填；空欄（標題格空、下面只有空白或預留格）直接寫並覆蓋預留格；
@@ -344,9 +346,42 @@ function rdslColTarget(V, blk, c, hr) {
 }
 // 寫的格子貼著下一個時段 → 加 gapAfter（在區塊最後一列後面插一整列）
 function rdslFinish(blk, p) { if (p.row === blk.end - 1 && !p.insertRows) p.gapAfter = blk.end - 1; return p; }
-// 標記欄 c（標題在 m.row）沒有可填的預留格時：往下接著寫，滿了換欄
+// 同一排相鄰的「純影已上傳」欄（超過 RDSL_SPAN 也算在內）
+function rdslSameRun(V, blk, c) {
+  var a = rdslMarkOf(V, blk, c - 1), b = rdslMarkOf(V, blk, c);
+  return !!a && !!b && a.mark === 'video' && b.mark === 'video' && a.row === b.row;
+}
+// 把該欄起、只在這個區塊列範圍的格子往右推，或直接用空欄
+function rdslNewCol(V, blk, col, hr, from, width) {
+  var free = (col < width ? rdslNorm(V[hr][col]) : '') === '';
+  for (var r = hr + 1; r < blk.end && free; r++) { var s = rdslNorm(col < width ? V[r][col] : ''); if (s && !rdslIsPh(s)) free = false; }
+  var plan = { row: hr + 1, col: col, header: { row: hr, col: col, text: rdStr(V[hr][from]), from: from } };
+  if (!free) plan.insertCells = { from: blk.start, to: blk.end - 1, col: col };
+  return plan;
+}
+// 「純影已上傳」欄 c 沒有預留格：往右接同標題欄的「純影/」；都沒有才加一欄
+function rdslNextVideo(V, blk, c, hr, width) {
+  var norm = rdslNorm(V[hr][c]), col, r, last = c;
+  for (col = c; col < width && rdslNorm(V[hr][col]) === norm; col++) {
+    var empty = true;
+    for (r = hr + 1; r < blk.end; r++) {
+      if (rdslIs(V[r][col], ['純影/'])) return rdslFinish(blk, { row: r, col: col });
+      if (rdslNorm(V[r][col])) empty = false;
+    }
+    if (empty && hr + 1 < blk.end) return rdslFinish(blk, { row: hr + 1, col: col });   // 只有標題的欄
+    last = col;
+  }
+  var n = 0;
+  while (n < RDSL_CAP && hr + 1 + n < blk.end && rdslNorm(V[hr + 1 + n][last])) n++;
+  if (!n) return { row: blk.end, col: c, insertRows: { after: blk.end - 1, n: 2 } };   // 區塊只有標題列
+  var plan = rdslNewCol(V, blk, col, hr, last, width);
+  plan.header.slots = n;
+  return rdslFinish(blk, plan);
+}
+// 標記欄 c（標題在 m.row）沒有可填的預留格時：往下接著寫，滿了換欄（「純影已上傳」走 rdslNextVideo）
 function rdslOverflow(V, blk, c, m, width) {
   var hr = m.row, title = rdStr(V[hr][c]), norm = rdslNorm(title), col, t, h, r, free;
+  if (m.mark === 'video') return rdslNextVideo(V, blk, c, hr, width);
   function place(cc, tt) { return tt.row >= 0 ? rdslFinish(blk, { row: tt.row, col: cc }) : { row: blk.end, col: cc, insertRows: { after: blk.end - 1, n: 2 } }; }
   t = rdslColTarget(V, blk, c, hr);
   if (!t.full) return place(c, t);
@@ -373,7 +408,7 @@ function rdSlotPlan(V, x, page, hhmm, slot, kind) {
   var order = rdslOrder(blocks, want), width = V[0] ? V[0].length : 0, i, c, blk, first = null;
   for (i = 0; i < order.length; i++) {
     blk = order[i];
-    for (c = x + 1; c <= x + RDSL_SPAN && c < width; c++) {
+    for (c = x + 1; c < width && (c <= x + RDSL_SPAN || rdslSameRun(V, blk, c)); c++) {
       var m = rdslMarkOf(V, blk, c);
       var accept = m && rdslAccept(m.mark, slot, kind);
       if (!accept) continue;
@@ -490,6 +525,11 @@ function rdSlotAdd(ss, names, en) {
     var hc = sh.getRange(p.header.row + 1, p.header.col + 1);
     sh.getRange(p.header.row + 1, p.header.from + 1).copyTo(hc, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);   // 標題沿用原標記的格式（藍色粗體等）
     hc.setValue(p.header.text).setHorizontalAlignment('center');
+    for (var k = 1; k <= (p.header.slots || 0); k++) {   // 新欄鋪預留格：沿用左欄同一列的格式
+      var slot = sh.getRange(p.header.row + 1 + k, p.header.col + 1);
+      sh.getRange(p.header.row + 1 + k, p.header.from + 1).copyTo(slot, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+      slot.setValue('純影/').setHorizontalAlignment('center');
+    }
   }
   sh.getRange(p.row + 1, p.col + 1).setValue(text).setHorizontalAlignment('center');   // 換文字並置中，其他格式保留預留格原本的
   return { ok: true, page: en.page, status: 'slot', cell: name + '!' + rdA1(p.row, p.col), time: rdStr(en.time) };
