@@ -525,6 +525,8 @@ export function registerThreads(route) {
       if (!st?.status) return unsure();
       if (armed(st)) {
         await finishSend(env, f.sendId, key, 'ok', jobId);
+        // 排程清單靠操作紀錄找工作：上次沒記到，這裡補記
+        await audit(env, me.who, st.publishAt ? 'threads_schedule' : 'threads_publish', f.account, jobId, st.publishAt ? 'at=' + st.publishAt : '');
         return ok(request, env, { ok: true, dup: true, jobId, scheduled: !!st.publishAt, ...(st.publishAt ? { at: st.publishAt } : {}) });
       }
     }

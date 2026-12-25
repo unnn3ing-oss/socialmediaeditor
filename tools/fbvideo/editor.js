@@ -481,6 +481,24 @@ export function createEditor(v, ctx) {
     fx.busy(upIgRetry, '重新上傳中');
     try { await ctx.retryIg(v); } finally { if (ctx.igRetryable(v)) fx.fail(upIgRetry, '重新上傳 IG'); else fx.idle(upIgRetry, '重新上傳 IG'); renderUpload(); }
   });
+  // 傳完才發現排程太近的粉專：列內直接改時間。欄位建一次重用，重畫清單時不會清掉已填的值
+  const retimeBoxes = new Map();
+  function retimeBox(page) {
+    let box = retimeBoxes.get(page);
+    if (box) return box;
+    box = document.createElement('div'); box.className = 'up-retime'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', ctx.pageName(page) + '改排程時間');
+    const dt = createDateTime({ label: ctx.pageName(page) + '新的排程', className: 'pg-dt' });
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary btn-sm'; b.textContent = '改時間發布';
+    b.addEventListener('click', async () => {
+      const ms = dt.value ? Date.parse(dt.value) : NaN;
+      if (!Number.isFinite(ms)) { ctx.toast('請選新的排程時間'); return; }
+      b.disabled = true;
+      try { await ctx.retime(v, page, Math.floor(ms / 1000)); } finally { b.disabled = false; }
+    });
+    box.append(dt.el, b);
+    retimeBoxes.set(page, box);
+    return box;
+  }
   function renderUpload() {
     const ig = igJobs(v).filter((j) => j.state !== 'canceled');
     const jobs = v.jobs.filter((j) => j.state !== 'canceled');
@@ -492,7 +510,7 @@ export function createEditor(v, ctx) {
     const pct = jobs.length ? Math.floor((done / Math.max(1, v.size)) * 100) : 0;
     let text;
     if (v.upload === 'stopped') text = '已停止上傳' + (v.sent ? '（已送出的不會發布，可按「重新上傳」）' : '');
-    else if (v.upload === 'error') text = '上傳失敗：' + (v.err || '') + failureTime(v.errorAt) + (v.sent ? '（按「重新上傳」，傳完會用已送出的內容自動發布）' : '');
+    else if (v.upload === 'error') text = '上傳失敗：' + (v.err || '') + failureTime(v.errorAt) + (v.sent ? '（按「重新上傳」從中斷處接著傳，傳完會用已送出的內容自動發布）' : '（按「重新上傳」從中斷處接著傳）');
     else if (!jobs.length) text = '';
     else if (up.length) text = `上傳中 ${pct}%（${sizeText(done)}／${sizeText(v.size)}）` + (failed ? `・${failed} 個粉專上傳失敗` : '');
     else if (failed === jobs.length) text = 'Facebook 上傳失敗';
@@ -510,6 +528,7 @@ export function createEditor(v, ctx) {
       li.className = ['failed', 'unknown'].includes(j.state) ? 'bad' : '';
       li.textContent = ctx.pageName(j.page) + '：' + jobText(j) + (j.cover === 'failed' ? '（封面未套用' + (j.coverError ? '：' + j.coverError : '') + '）' : '')
         + (j.cross || []).map((c) => `．${ctx.pageName(c.page)} ${c.waitingForSource ? '等待原影片發佈' : CROSS_TEXT[c.status] || c.status}${c.error ? '：' + c.error : ''}`).join('');
+      if (j.needsTime) li.append(retimeBox(j.page));
       upList.append(li);
     }
     for (const j of ig) {

@@ -96,11 +96,15 @@ export async function update(env, r, fields) {
 
 // 給前端的樣子（不含 session、upload_url、token）
 const STALE_MS = 2 * 60 * 1000;   // finishing 超過 2 分鐘＝Worker 中斷，結果不明
+const UPLOAD_STALE_MS = 6 * 3600 * 1000;   // 已送出、上傳這麼久沒進度＝頁面已關或當掉（排在後面的影片不會等到這麼久）
+const UPLOAD_STALE = '超過 6 小時沒有上傳進度（可能關閉了頁面），請重新上傳';
+export const BAD_TIME = '排程時間已太近或超過範圍，請改時間後發布';   // 影片已傳完，改時間就能發（retime），不用重傳
 export const view = (r) => ({
   uploadId: r.upload_id, page: r.page, kind: r.kind, name: r.name, size: r.size,
   state: r.state === 'finishing' && Date.now() - r.updated > STALE_MS ? 'unknown' : r.state,
   uploaded: r.state === 'uploading' ? r.next_start : r.size, videoId: r.video_id || '', sent: !!r.sent,
   at: r.at ?? null, title: r.title, error: r.error || '', failedAt: r.state === 'failed' ? r.failed_at || null : null, created: r.created,
+  ...(r.state === 'failed' && r.error === BAD_TIME ? { needsTime: true } : {}),
   cover: r.cover || '', coverError: r.cover_error || '', draft: !!r.draft,
   // 原影片沒有發布（失敗／不明／停止／取消）：還在等的多文顯示失敗，前端不會一直等
   cross: xpostOf(r).map((x) => {
@@ -137,7 +141,7 @@ export function parseStart(b) {
 }
 
 // 開工作階段：還沒開過（或已停止／失敗）的粉專才開；同一個 uploadId 的 kind、size 不能變
-export async function startUpload(env, form, who, { retry = false } = {}) {
+export async function startUpload(env, form, who, { retry = false, origin = '' } = {}) {
   const list = await rows(env, form.uploadId);
   if (list.some((r) => r.kind !== form.kind || r.size !== form.size)) return { error: 'bad_request' };
   if (retry ? (!list.length || form.pages.some((p) => !list.some((r) => r.page === p))) : list.some((r) => r.sent)) return { error: 'bad_request' };
@@ -163,6 +167,11 @@ export async function startUpload(env, form, who, { retry = false } = {}) {
         Object.assign(row, { video_id: String(d.video_id || ''), upload_url: String(d.upload_url || '') });
         if (!row.video_id || !/^https:\/\/rupload\.facebook\.com\//.test(row.upload_url)) throw new StartError('臉書沒有回傳上傳網址');
       }
+      // Reels 重試：整支影片還暫存在 R2（1 天內）→ 叫臉書直接來抓，瀏覽器不用重傳
+      if (retry && reelStaged(env, row, origin) && await fullVideo(env, row.upload_id, row.size).catch(() => null)) {
+        await withRetry(() => ruploadByUrl(env, row, t.token, origin));
+        Object.assign(row, { state: 'uploaded', next_start: row.size, next_end: row.size });
+      }
     } catch (e) {
       if (!(e instanceof GraphError) && !(e instanceof StartError)) throw e;
       row.state = 'failed'; row.error = errText(e); row.failed_at = Date.now();
@@ -172,6 +181,7 @@ export async function startUpload(env, form, who, { retry = false } = {}) {
     await env.DB.prepare(`INSERT INTO fb_video_jobs (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ON CONFLICT(upload_id, page) DO UPDATE SET ${cols.filter((c) => c !== 'upload_id' && c !== 'page').map((c) => c + ' = excluded.' + c).join(', ')}${guard}`)
       .bind(...cols.map((c) => row[c])).run();
   }
+  if (retry) await finishReady(env, form.uploadId, who);
   return result(env, form.uploadId);
 }
 
@@ -400,6 +410,18 @@ export async function publish(env, form, who) {
   return result(env, form.uploadId);
 }
 
+// 傳完才發現排程時間太近的：改時間後直接 finish（影片已在臉書，不重傳）
+export async function retime(env, { uploadId, page, at }, who) {
+  const r = (await rows(env, uploadId)).find((x) => x.page === page);
+  if (!r) return { error: 'not_found' };
+  if (!timeOkFor(r.kind, at)) return { error: 'fb_bad_time', message: r.kind === 'reel' ? 'Reels 排程時間必須在 10 分鐘到 29 天之間。' : '影片排程時間必須在 10 分鐘到 6 個月之間。' };
+  const c = await env.DB.prepare("UPDATE fb_video_jobs SET at = ?, state = 'uploaded', error = '', failed_at = 0, updated = ? WHERE upload_id = ? AND page = ? AND state = 'failed' AND error = ? AND sent = 1")
+    .bind(at, Date.now(), uploadId, page, BAD_TIME).run();
+  if (!c.meta?.changes) return { error: 'bad_request', message: '這支影片現在不能改時間。' };
+  await finishReady(env, uploadId, who);
+  return result(env, uploadId);
+}
+
 // 已傳完且已送出的粉專：搶 finishing 後 finish（同時到達的請求只有一個搶得到）
 export async function finishReady(env, uploadId, who) {
   const list = await rows(env, uploadId);
@@ -413,7 +435,7 @@ export async function finishReady(env, uploadId, who) {
     const t = tokens.get(r.page);
     if (!t) { await update(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' }); continue; }
     const at = r.at ?? null, draft = !!r.draft;
-    if (at !== null && !timeOkFor(r.kind, at)) { await update(env, r, { state: 'failed', error: '排程時間已太近或超過範圍，請重新上傳' }); continue; }
+    if (at !== null && !timeOkFor(r.kind, at)) { await update(env, r, { state: 'failed', error: BAD_TIME }); continue; }
     try {
       const audience = r.taiwan_only ? { targeting: { geo_locations: { countries: ['TW'] } } } : {};
       if (r.kind === 'video') {
@@ -628,6 +650,11 @@ export async function listJobs(env) {
     AND (xpost LIKE '%"status":"pending"%' OR xpost LIKE '%"status":"posting"%'))`)
       .bind(cut, Math.floor(cut / 1000) - MAX_LEAD.video - CROSS_WATCH_SEC.scheduled, cut - CROSS_WATCH_SEC.draft * 1000).run();
   } catch { /* 靜默 */ }
+  try {
+    const now = Date.now();
+    await env.DB.prepare("UPDATE fb_video_jobs SET state = 'failed', error = ?, failed_at = ?, updated = ? WHERE sent = 1 AND state = 'uploading' AND updated < ?")
+      .bind(UPLOAD_STALE, now, now, now - UPLOAD_STALE_MS).run();
+  } catch { /* 下次再結 */ }
   const { results } = await env.DB.prepare('SELECT * FROM fb_video_jobs WHERE sent = 1 ORDER BY created DESC, page LIMIT 300').all();
   const list = results || [];
   const due = list.filter((r) => crossSource(r) && r.video_id && CROSS_SOURCE_STATES.includes(r.state)

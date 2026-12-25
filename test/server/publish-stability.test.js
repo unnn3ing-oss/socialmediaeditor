@@ -138,7 +138,7 @@ test('Threads：排程回應遺失但其實排上了 → 算成功、保留圖�
 
 test('Threads：排程結果查不到 → 待確認、保留圖片；重送用同一個工作 ID 且不重排', async () => {
   const jobs = new Map(); let down = true; const armed = [];
-  const { send, stored } = await route(async (action, id, body) => {
+  const { env, send, stored } = await route(async (action, id, body) => {
     if (action === 'job-arm') { armed.push(id); jobs.set(id, body); if (down) throw new Error('lost'); return Response.json({ ok: true }); }
     if (down) throw new Error('lost');
     return Response.json(jobs.has(id) ? { ok: true, status: 'running' } : { ok: true, status: 'none' });
@@ -150,6 +150,9 @@ test('Threads：排程結果查不到 → 待確認、保留圖片；重送用�
   const r2 = await send({ retry: '1', noImage: true });
   assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(r2.dup, true);
   assert.equal(armed.length, 1);
+  // 排程清單靠操作紀錄找工作：這條路也要記
+  const log = await env.DB.prepare('SELECT action, post FROM fb_audit').first();
+  assert.deepEqual([log?.action, log?.post], ['threads_publish', armed[0].replace(/^job:/, '')]);
 });
 
 test('Threads：確定沒排上 → 失敗並刪暫存圖；重送沿用同一個工作 ID', async () => {
@@ -164,4 +167,18 @@ test('Threads：確定沒排上 → 失敗並刪暫存圖；重送沿用同一�
   refuse = false;
   assert.equal((await send()).ok, true);
   assert.equal(armed[0], armed[1]);
+});
+
+test('Threads：排程重送對上原工作 → 記 threads_schedule 與原本的發布時間', async () => {
+  const at = Math.floor(Date.now() / 1000) + 7200;
+  let down = true;
+  const { env, send } = await route(async (action) => {
+    if (down) throw new Error('lost');
+    return Response.json(action === 'job-status' ? { ok: true, status: 'pending', publishAt: at } : { ok: true });
+  });
+  assert.equal((await send({ at: String(at) })).unknown, true);
+  down = false;
+  assert.equal((await send({ at: String(at), retry: '1', noImage: true })).dup, true);
+  const log = await env.DB.prepare('SELECT action, detail FROM fb_audit').first();
+  assert.deepEqual([log?.action, log?.detail], ['threads_schedule', 'at=' + at]);
 });

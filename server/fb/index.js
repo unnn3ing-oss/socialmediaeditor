@@ -21,7 +21,7 @@ import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk
 import { dropLists } from './listcache.js';
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
-import { parseStart, startUpload, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, rows, reelStaged, saveCover, saveIgCover, MAX_COVER } from './video.js';
+import { parseStart, startUpload, retime, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, rows, reelStaged, saveCover, saveIgCover, MAX_COVER } from './video.js';
 import { getVideoSettings, normalizeYouTubeSource, normalizeYouTubeSources, validVideoSettings, saveVideoSettings } from './videoset.js';
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
@@ -172,7 +172,7 @@ route('GET', /^\/fb\/video\/settings$/, async (request, env) => {
 route('POST', /^\/fb\/video\/(start|retry)$/, async (request, env, ctx, m, me) => {
   const form = parseStart(await readJsonBody(request, 8192));
   if (!form) return fail(request, env, 'bad_request');
-  return vout(request, env, await startUpload(env, form, me.who, { retry: m[1] === 'retry' }));
+  return vout(request, env, await startUpload(env, form, me.who, { retry: m[1] === 'retry', origin: selfBase(request) }));
 }, 'vpost');
 route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   const q = new URL(request.url).searchParams;
@@ -223,6 +223,11 @@ route('POST', /^\/fb\/video\/publish(?:\/(tw))?$/, async (request, env, ctx, m, 
   const form = parsePublish(await readJsonBody(request, 300000));
   if (!form) return fail(request, env, 'bad_request');
   return vout(request, env, await publish(env, { ...form, taiwanOnly: m[1] === 'tw' }, me.who));
+}, 'vpost');
+route('POST', /^\/fb\/video\/retime$/, async (request, env, ctx, m, me) => {
+  const b = await readJsonBody(request, 4096);
+  if (!b || !validUploadId(b.uploadId) || !/^\d{1,30}$/.test(String(b.page || '')) || !Number.isInteger(b.at)) return fail(request, env, 'bad_request');
+  return vout(request, env, await retime(env, { uploadId: b.uploadId, page: String(b.page), at: b.at }, me.who));
 }, 'vpost');
 route('POST', /^\/fb\/video\/(stop|drop)$/, async (request, env, ctx, m) => {
   const b = await readJsonBody(request, 4096);

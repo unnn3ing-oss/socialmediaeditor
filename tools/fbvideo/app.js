@@ -337,7 +337,8 @@ const edCtx = {
     sync();
   },
   restart: (v) => restartUpload(v, false),
-  canRestart: (v) => !v.starting && !v.dropping && (v.upload === 'error' || v.upload === 'stopped' || v.jobs.some((j) => j.state === 'failed')),
+  canRestart: (v) => !v.starting && !v.dropping && (v.upload === 'error' || v.upload === 'stopped' || v.jobs.some((j) => j.state === 'failed' && !j.needsTime)),
+  retime: (v, page, at) => retimeVideo(v, page, at),
   retryIg: (v) => retryIgFor(v),
   igRetryable: (v) => v.sent ? igRetryable(v) : retryableDrafts(v).length > 0,
   footChanged: () => renderFoot()
@@ -376,15 +377,26 @@ async function dropPage(v, page) {
   }
 }
 const publishVideo = (body, taiwanOnly) => tb.api.call(taiwanOnly ? '/fb/video/publish/tw' : '/fb/video/publish', { method: 'POST', body, timeout: 600000 });
+// 傳完才發現排程時間太近：改時間後直接發布；RD 照新時間寫
+async function retimeVideo(v, page, at) {
+  try {
+    const r = await tb.api.call('/fb/video/retime', { method: 'POST', body: { uploadId: v.uploadId, page, at }, timeout: 600000 });
+    for (const x of v.sentBody?.pages || []) if (x.page === page) { x.at = at; delete x.q2359; }
+    v.rdDone = false;
+    apply(v, r); poll();
+    return true;
+  } catch (e) { toast('改時間沒有成功：' + errText(e)); return false; }
+}
 // 已送出的影片沿用工作 ID，只有失敗或停止的粉專會重開工作階段。
 async function restartUpload(v, quiet) {
-  if (v.sent || (v.igDraft && !quiet && v.jobs.length)) {
+  // 上傳中斷（斷網、逾時）的：伺服器那邊還在，問到哪裡就從哪裡接著傳
+  if (v.sent || (!quiet && v.jobs.length && (v.igDraft || v.upload === 'error'))) {
     try {
       let r = await tb.api.call('/fb/video/status?u=' + v.uploadId, { timeout: 90000 });
       const wanted = new Set(wantPages(v));
-      const pages = r.jobs.filter((j) => (v.sent || wanted.has(j.page)) && ['failed', 'stopped'].includes(j.state)).map((j) => j.page);
+      const pages = r.jobs.filter((j) => (v.sent || wanted.has(j.page)) && ['failed', 'stopped'].includes(j.state) && !j.needsTime).map((j) => j.page);
       if (pages.length) {
-        r = await tb.api.call('/fb/video/retry', { method: 'POST', body: { uploadId: v.uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages }, timeout: 180000 });
+        r = await tb.api.call('/fb/video/retry', { method: 'POST', body: { uploadId: v.uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages }, timeout: 600000 });
         if (v.sent) v.rdDone = false;
       }
       const pending = new Set(r.jobs.filter((j) => !j.sent && ['uploading', 'uploaded'].includes(j.state)).map((j) => j.page));
@@ -392,6 +404,7 @@ async function restartUpload(v, quiet) {
       if (unsent.length) r = await publishVideo({ ...v.sentBody, pages: unsent }, v.sentTaiwanOnly);
       v.upload = 'idle'; v.err = ''; v.stopReq = false; v.next = r.next;
       apply(v, r); pump(); poll();
+      if (!v.sent) await sync();   // 上次沒開成工作階段的粉專也一併補開
     } catch (e) { v.upload = 'error'; v.errorAt = Date.now(); v.err = errText(e); v.ed.renderUpload(); renderQueue(); }
     return;
   }
