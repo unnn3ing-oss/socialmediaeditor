@@ -376,13 +376,86 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   const q = (page, after, fresh) => 'page=' + encodeURIComponent(page) + (after ? '&after=' + encodeURIComponent(after) : '') + (fresh ? '&fresh=1' : '');
   const total = (L) => (L.entry() ? L.entry().items.length : 0);
 
+  // ===== Threads 帳號（只在「已排程」的粉專選單；值 th:<帳號>）=====
+  let thAccounts = [];
+  const isTh = (page) => String(page).startsWith('th:');
+  function paintThOptions() {
+    const el = $('schedPage'), keep = el.value;
+    for (const o of [...el.options]) if (isTh(o.value)) o.remove();
+    for (const a of thAccounts) { const o = document.createElement('option'); o.value = 'th:' + a.id; o.textContent = `${a.short} Threads`; el.append(o); }
+    if (keep && [...el.options].some((o) => o.value === keep)) el.value = keep;
+  }
+  // 改時間列：按「改時間」展開，確認後改伺服器上的時間、重排清單、RD 跟著搬
+  function timeEditor(it, page, L) {
+    const edit = document.createElement('div'); edit.className = 'edit'; edit.hidden = true;
+    // 改時間：日期（內建選擇器）＋時間（文字框，同新增發文：打 4 碼自動補冒號、↑↓ 每次 10 分、打錯標紅不送出、Enter 送出）
+    const dDate = document.createElement('input'); dDate.type = 'date'; dDate.className = 'ed-date'; dDate.setAttribute('aria-label', '日期');
+    const dTime = document.createElement('input'); dTime.type = 'text'; dTime.className = 'ed-time'; dTime.inputMode = 'numeric'; dTime.maxLength = 5;
+    dTime.placeholder = '2130'; dTime.setAttribute('aria-label', '時間（24 小時制，例：2130）'); dTime.autocomplete = 'off';
+    let cur = it.at * 1000;   // 目前選的時間（毫秒）
+    const show = () => { dDate.value = dateStr(cur); if (document.activeElement !== dTime) { dTime.value = timeStr(cur); dTime.removeAttribute('aria-invalid'); } };
+    dDate.addEventListener('change', () => { const ms = toMs(dDate.value, timeStr(cur)); if (ms !== null) cur = ms; show(); });
+    dTime.addEventListener('input', () => {
+      const v = typing(dTime.value);
+      if (v !== dTime.value) dTime.value = v;
+      const ms = toMs(dateStr(cur), dTime.value);
+      if (ms !== null) { cur = ms; dDate.value = dateStr(cur); }
+    });
+    dTime.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); ok.click(); return; }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault(); cur = step(cur, e.key === 'ArrowUp' ? 1 : -1); dDate.value = dateStr(cur); dTime.value = timeStr(cur);
+    });
+    // 離開欄位：看得懂就整理成 HH:MM；看不懂保留原字並標紅（不偷偷換回舊時間，送出時會擋）
+    dTime.addEventListener('blur', () => {
+      const bad = toMs(dateStr(cur), dTime.value) === null;
+      if (!bad) dTime.value = timeStr(cur);
+      dTime.toggleAttribute('aria-invalid', bad);
+    });
+    dTime.addEventListener('focus', () => dTime.removeAttribute('aria-invalid'));
+    const ok = btn('確認改時間', 'btn-primary', async () => {
+      // 時間欄還在打（例如只打了 3 碼）：以欄位內容為準，看不懂就提示、不送出
+      const typed = toMs(dDate.value, dTime.value);
+      if (typed === null) { say('schedHint', '時間格式不對（例：2130 或 21:30）', true); dTime.setAttribute('aria-invalid', ''); fx.shake(dTime); return; }
+      cur = typed;
+      const c = check(cur);
+      if (!c.ok) { say('schedHint', c.msg, true); return; }
+      const at = Math.floor(cur / 1000);
+      fx.busy(ok, '改時間中');
+      try {
+        if (isTh(page)) await tb.api.call('/fb/threads/reschedule', { method: 'POST', body: { jobId: it.id, at } });
+        else await tb.api.call(`/fb/posts/${encodeURIComponent(it.id)}/reschedule`, { method: 'POST', body: { page, at } });
+        // 成功：直接更新記憶體裡這一則的時間並重排，不重查臉書
+        const fromAt = it.at;
+        it.at = at;
+        if (L.isCur(page)) { L.render(); say('schedHint', `共 ${total(L)} 則，已改時間`); }
+        // RD 跟著搬（失敗不影響已改好的時間）
+        const code = rdPageOf(page);
+        if (it.aid && code && fromAt !== at) {
+          if (L.isCur(page)) say('schedHint', `共 ${total(L)} 則，已改時間；RD 搬移中…`);
+          const m = await moveRd(tb.api, { aid: it.aid, code, fromAt, toAt: at });
+          if (L.isCur(page) && m.text) say('schedHint', `共 ${total(L)} 則，已改時間；${m.text}`, m.bad);
+        }
+      }
+      catch (e) { fx.fail(ok, '確認改時間'); say('schedHint', errText(e), true); }
+    });
+    edit.append(dDate, dTime, ok);
+    enhanceDate(dDate);   // 日期固定 YYYY-MM-DD，↑↓ 每次 1 天
+    const bEdit = btn('改時間', 'btn-secondary act-time', () => {
+      const n = Date.now(); dDate.min = dateStr(n); dDate.max = dateStr(n + MAX_LEAD_MS);
+      cur = it.at * 1000; dTime.value = ''; dTime.removeAttribute('aria-invalid'); show(); edit.hidden = !edit.hidden;
+      if (!edit.hidden) { dTime.focus(); dTime.select(); }
+    });
+    return { edit, bEdit };
+  }
+
   // ===== 已排程 =====
   const sched = makeList({
     ids: { page: 'schedPage', list: 'schedList', hint: 'schedHint', pager: 'schedPager', prev: 'schedPrev', no: 'schedNo', next: 'schedNext', more: 'schedMore', end: 'schedEnd' },
     empty: '沒有排程貼文', recIndex, kindSel: 'schedKind',
     // 只顯示晚於現在的排程；已過時間的不列（沒有時間的照列，免得漏看）
     fetchBatch: async (page, after, fresh) => {
-      const d = norm(await tb.api.call('/fb/scheduled?v=2&' + q(page, after, fresh)));
+      const d = norm(await tb.api.call(isTh(page) ? '/fb/threads/scheduled?account=' + encodeURIComponent(page.slice(3)) : '/fb/scheduled?v=2&' + q(page, after, fresh)));
       return { items: d.items.filter((it) => !(Number(it.at) > 0) || it.at * 1000 > Date.now()), next: d.next };
     },
     sort: (items) => [...items].sort((a, b) => byAt(a.at, b.at, $('schedSort').value)),
@@ -390,79 +463,26 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       const li = rowBase(it, it.at * 1000, pageName); li.dataset.at = String(it.at || '');
       if (it.aid) { li.dataset.aid = it.aid; li.dataset.page = page; paintRdMark(li); }
       const acts = document.createElement('div'); acts.className = 'acts';
-      const edit = document.createElement('div'); edit.className = 'edit'; edit.hidden = true;
-      // 改時間：日期（內建選擇器）＋時間（文字框，同新增發文：打 4 碼自動補冒號、↑↓ 每次 10 分、打錯標紅不送出、Enter 送出）
-      const dDate = document.createElement('input'); dDate.type = 'date'; dDate.className = 'ed-date'; dDate.setAttribute('aria-label', '日期');
-      const dTime = document.createElement('input'); dTime.type = 'text'; dTime.className = 'ed-time'; dTime.inputMode = 'numeric'; dTime.maxLength = 5;
-      dTime.placeholder = '2130'; dTime.setAttribute('aria-label', '時間（24 小時制，例：2130）'); dTime.autocomplete = 'off';
-      let cur = it.at * 1000;   // 目前選的時間（毫秒）
-      const show = () => { dDate.value = dateStr(cur); if (document.activeElement !== dTime) { dTime.value = timeStr(cur); dTime.removeAttribute('aria-invalid'); } };
-      dDate.addEventListener('change', () => { const ms = toMs(dDate.value, timeStr(cur)); if (ms !== null) cur = ms; show(); });
-      dTime.addEventListener('input', () => {
-        const v = typing(dTime.value);
-        if (v !== dTime.value) dTime.value = v;
-        const ms = toMs(dateStr(cur), dTime.value);
-        if (ms !== null) { cur = ms; dDate.value = dateStr(cur); }
-      });
-      dTime.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); ok.click(); return; }
-        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-        e.preventDefault(); cur = step(cur, e.key === 'ArrowUp' ? 1 : -1); dDate.value = dateStr(cur); dTime.value = timeStr(cur);
-      });
-      // 離開欄位：看得懂就整理成 HH:MM；看不懂保留原字並標紅（不偷偷換回舊時間，送出時會擋）
-      dTime.addEventListener('blur', () => {
-        const bad = toMs(dateStr(cur), dTime.value) === null;
-        if (!bad) dTime.value = timeStr(cur);
-        dTime.toggleAttribute('aria-invalid', bad);
-      });
-      dTime.addEventListener('focus', () => dTime.removeAttribute('aria-invalid'));
-      const ok = btn('確認改時間', 'btn-primary', async () => {
-        // 時間欄還在打（例如只打了 3 碼）：以欄位內容為準，看不懂就提示、不送出
-        const typed = toMs(dDate.value, dTime.value);
-        if (typed === null) { say('schedHint', '時間格式不對（例：2130 或 21:30）', true); dTime.setAttribute('aria-invalid', ''); fx.shake(dTime); return; }
-        cur = typed;
-        const c = check(cur);
-        if (!c.ok) { say('schedHint', c.msg, true); return; }
-        const at = Math.floor(cur / 1000);
-        fx.busy(ok, '改時間中');
-        try {
-          await tb.api.call(`/fb/posts/${encodeURIComponent(it.id)}/reschedule`, { method: 'POST', body: { page, at } });
-          // 成功：直接更新記憶體裡這一則的時間並重排，不重查臉書
-          const fromAt = it.at;
-          it.at = at;
-          if (L.isCur(page)) { L.render(); say('schedHint', `共 ${total(L)} 則，已改時間`); }
-          // RD 跟著搬（失敗不影響臉書已改好的時間）
-          const code = rdPageOf(page);
-          if (it.aid && code && fromAt !== at) {
-            if (L.isCur(page)) say('schedHint', `共 ${total(L)} 則，已改時間；RD 搬移中…`);
-            const m = await moveRd(tb.api, { aid: it.aid, code, fromAt, toAt: at });
-            if (L.isCur(page) && m.text) say('schedHint', `共 ${total(L)} 則，已改時間；${m.text}`, m.bad);
-          }
-        }
-        catch (e) { fx.fail(ok, '確認改時間'); say('schedHint', errText(e), true); }
-      });
-      edit.append(dDate, dTime, ok);
-      enhanceDate(dDate);   // 日期固定 YYYY-MM-DD，↑↓ 每次 1 天
-      const bEdit = btn('改時間', 'btn-secondary act-time', () => {
-        const n = Date.now(); dDate.min = dateStr(n); dDate.max = dateStr(n + MAX_LEAD_MS);
-        cur = it.at * 1000; dTime.value = ''; dTime.removeAttribute('aria-invalid'); show(); edit.hidden = !edit.hidden;
-        if (!edit.hidden) { dTime.focus(); dTime.select(); }
-      });
+      const { edit, bEdit } = timeEditor(it, page, L);
       const bCancel = delBtn(async () => {
         if (!await confirmBox('刪除排程貼文', '確定要刪除這則排程貼文嗎？刪除後不會發布，無法復原。', { danger: true, yes: '刪除' })) return;
         fx.busy(bCancel, '刪除中');
         try {
-          await tb.api.call(`/fb/posts/${encodeURIComponent(it.id)}/cancel`, { method: 'POST', body: { page } });
+          if (isTh(page)) await tb.api.call('/fb/threads/cancel', { method: 'POST', body: { jobId: it.id } });
+          else await tb.api.call(`/fb/posts/${encodeURIComponent(it.id)}/cancel`, { method: 'POST', body: { page } });
           await fx.collapse(li); L.remove(page, it.id);
           if (L.isCur(page)) { L.render(); const n = total(L); say('schedHint', n ? `共 ${n} 則` : '沒有排程貼文'); }   // 不重查
         }
         catch (e) { fx.fail(bCancel, '刪除'); say('schedHint', errText(e), true); }
       });
-      const bRetry = retryBtn(it, li, page, 'schedHint');
-      if (bRetry) acts.append(bRetry);
-      const bOpen = openBtn(it); if (bOpen) acts.append(bOpen);
-      const bGeo = probeBtn(it, page, 'schedHint'); if (bGeo) acts.append(bGeo);
-      acts.append(editSoon(), resendBtn(it, idx), bEdit, bCancel);
+      if (isTh(page)) acts.append(bEdit, bCancel);   // Threads 還沒發出去：沒有貼文可開、沒有留言可重試
+      else {
+        const bRetry = retryBtn(it, li, page, 'schedHint');
+        if (bRetry) acts.append(bRetry);
+        const bOpen = openBtn(it); if (bOpen) acts.append(bOpen);
+        const bGeo = probeBtn(it, page, 'schedHint'); if (bGeo) acts.append(bGeo);
+        acts.append(editSoon(), resendBtn(it, idx), bEdit, bCancel);
+      }
       li.insertBefore(acts, li.querySelector('.when')); li.append(edit);
       return li;
     }
@@ -558,7 +578,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   // ===== 自動讀取：粉專載入完＋有檢視權限才開始；預設粉專＝值班粉專第一個，沒有就第一個粉專 =====
   let pagesReady = false, viewOk = false, started = false, waitDuty = false;
   const defaultPage = () => {
-    const ids = [...$('schedPage').options].map((o) => o.value);
+    const ids = [...$('schedPage').options].map((o) => o.value).filter((id) => !isTh(id));
     return getDuty().find((id) => ids.includes(id)) || ids[0] || '';
   };
   function applyDefault() {
@@ -598,15 +618,25 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       if ($('schedPage').value !== before) loadShown();
     },
     setRdBoard(b) { rdBoard = b; },
+    // list＝[{ id, short, rd }]（管理頁連結過的 Threads 帳號）
+    setThreads(list) {
+      thAccounts = list || [];
+      const before = $('schedPage').value;
+      paintThOptions();
+      if (started && $('schedPage').value !== before) loadShown();
+    },
     // 系統管理者：影片／Reels 列多「探測：限台灣」（/fb/me 讀完才知道）
     setAdmin(v) { if (isAdmin === !!v) return; isAdmin = !!v; sched.render(); pub.render(); },
     setPages(pages) {
-      rdPageOf = (id) => ((pages.find((p) => p.id === id) || {}).rd || '');
+      rdPageOf = (id) => ((isTh(id) ? thAccounts.find((a) => 'th:' + a.id === id) : pages.find((p) => p.id === id)) || {}).rd || '';
+      const keepTh = isTh($('schedPage').value) ? $('schedPage').value : '';
       for (const id of ['schedPage', 'pubPage']) {
         const el = $(id), keep = el.value; el.textContent = '';
         for (const p of pages) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.short; el.append(o); }
         if (keep && pages.some((p) => p.id === keep) && (touched || started)) el.value = keep;   // 重新整理粉專不動目前選的粉專與列表
       }
+      paintThOptions();
+      if (keepTh && thAccounts.some((a) => 'th:' + a.id === keepTh)) $('schedPage').value = keepTh;
       pagesReady = true;
       if (!started) applyDefault();
       maybeStart();

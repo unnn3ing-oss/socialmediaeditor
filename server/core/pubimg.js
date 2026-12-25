@@ -1,10 +1,10 @@
 // 公開暫存圖片（2026-12-04）：Threads／IG 只收「公開網址」的圖片，後端把圖暫存在 R2 讓平台來抓。
 // R2 key：tmp/pub/<32 hex>.<jpg|png>；公開路由 GET /pub/<名>（嚴格正則，讀不到其他 R2 內容），不需登入、不擋爬蟲（Meta 用 cURL 抓）。
-// 發布完成後呼叫 dropPublic 刪掉；每天 cron 刪超過 2 天的（cleanupPublic）。
+// 發布完成後呼叫 dropPublic 刪掉；每天 cron 刪超過 32 天的（cleanupPublic）。
 const NAME_RE = /^\/pub\/([0-9a-f]{32}\.(?:jpg|png))$/;
 const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png' };
 export const PUB_MAX = 8 * 1024 * 1024;
-export const PUB_KEEP = 2 * 86400 * 1000;
+export const PUB_KEEP = 32 * 86400 * 1000;   // 要撐過最長排程（30 天）：Threads 到點前 3 分鐘才來抓圖
 
 const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
 

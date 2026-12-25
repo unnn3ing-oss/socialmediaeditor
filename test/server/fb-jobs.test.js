@@ -44,3 +44,29 @@ test('jobs：fail、取消、不支援的種類', async () => {
   await jobFetch(st2, 'job-cancel', {});
   assert.equal((await st2.storage.get('job')).status, 'canceled');
 });
+
+test('jobs：改時間重設進度；快發布時拒絕；執行中被取消／改時間不會被收尾蓋掉', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const st = fakeState();
+  let during = null;
+  registerJob('t-edit', { async run(env, job) { job.state.container = 'C1'; if (during) await during(); return { wait: 30 }; } });
+  await jobFetch(st, 'job-arm', { id: 'e1', kind: 't-edit', at: now, payload: { pubAt: now + 3600 } });
+  await jobAlarm(st, {}, await st.storage.get('job'));
+  let r = await body(await jobFetch(st, 'job-edit', { pubAt: now + 7200, at: now + 7020 }));
+  assert.equal(r.ok, true);
+  let j = await st.storage.get('job');
+  assert.equal(j.payload.pubAt, now + 7200); assert.deepEqual(j.state, {}); assert.equal(j.status, 'pending'); assert.equal(st.alarm(), (now + 7020) * 1000);
+  during = () => jobFetch(st, 'job-edit', { pubAt: now + 9000, at: now + 8820 });
+  await jobAlarm(st, {}, await st.storage.get('job'));
+  j = await st.storage.get('job');
+  assert.equal(j.payload.pubAt, now + 9000); assert.deepEqual(j.state, {}); assert.equal(st.alarm(), (now + 8820) * 1000);
+  during = () => jobFetch(st, 'job-edit', { cancel: true });
+  await jobAlarm(st, {}, await st.storage.get('job'));
+  assert.equal((await st.storage.get('job')).status, 'canceled');
+  r = await body(await jobFetch(st, 'job-edit', { pubAt: now + 7200, at: now + 7020 }));
+  assert.equal(r.ok, false, '已取消不能改');
+  const st2 = fakeState();
+  await jobFetch(st2, 'job-arm', { id: 'e2', kind: 't-edit', at: now, payload: { pubAt: now + 5 } });
+  assert.equal((await body(await jobFetch(st2, 'job-edit', { cancel: true }))).ok, false);
+  assert.equal((await body(await jobFetch(st2, 'job-edit', { pubAt: now + 7200, at: now }))).ok, false);
+});

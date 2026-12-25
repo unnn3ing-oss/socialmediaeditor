@@ -120,7 +120,8 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     $('dutyBtn').hidden = !canPost;
     $('rsvBtn').hidden = !canPost;
     // 先讀 Threads 帳號（值班視窗要列出），再檢查值班；有檢視權限才自動讀列表，還得先選值班粉專（值班視窗開著）就等選完再讀
-    (canPost ? thLoad() : Promise.resolve()).then(() => {
+    const canView = !$('fbpostApp').classList.contains('no-view');
+    (canPost || canView ? thLoad() : Promise.resolve()).then(() => {
       duty.check();
       manage.allowView(!$('fbpostApp').classList.contains('no-view'), $('dutyDlg').open);
     });
@@ -141,7 +142,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   createReserve({ tb, shiftKey: () => duty.shift(), sections: () => [...new Set(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).rd).filter(Boolean))] });
   const syncTicker = () => ticker.setDuty(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).short));
   const thLoad = () => thP || (thP = tb.api.call('/fb/threads/accounts')
-    .then((l) => { thRaw = (Array.isArray(l) ? l : []).filter((x) => !x.broken); thList = thRaw.map((x) => ({ id: 'th:' + x.id, short: `${x.short} Threads` })); duty.paint(); return thRaw; })
+    .then((l) => { thRaw = (Array.isArray(l) ? l : []).filter((x) => !x.broken); thList = thRaw.map((x) => ({ id: 'th:' + x.id, short: `${x.short} Threads` })); duty.paint(); manage.setThreads(thRaw); return thRaw; })
     .catch(() => []));
   const ensureCompose = () => loading || (loading = (async () => {
     const [{ loadComposeAssets }, { createComposer }, { createTargets }, { createSender }, { createTimePop }, { createRd }, { createComments }] =

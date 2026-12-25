@@ -438,3 +438,38 @@ test('紀錄的 Threads 貼文網址：用紀錄裡的 @帳號查 permalink；�
   assert.equal((await ask(ids[0])).ok, false);
   assert.equal(f.calls.length, 1);
 });
+
+test('路由：排程清單、改時間、刪除（清單只列該帳號未發布的）', async () => {
+  await load();
+  const jobs = new Map();
+  const FB_TIMER = { idFromName: (n) => n, get: (id) => {
+    if (!jobs.has(id)) { const m = new Map(); jobs.set(id, { storage: { get: async (k) => m.get(k), put: async (k, v) => { m.set(k, structuredClone(v)); }, setAlarm: async () => {}, deleteAlarm: async () => {}, deleteAll: async () => m.clear() } }); }
+    return { fetch: async (u, init) => J.jobFetch(jobs.get(id), new URL(u).pathname.slice(1), JSON.parse(init.body)) };
+  } };
+  const env = mkEnv({ FB_TIMER });
+  await addAccount(env);
+  const rs = await routes();
+  const now = Math.floor(Date.now() / 1000);
+  const fd = mkForm({ account: '111', text: '排程貼文', link: 'https://news.tvbs.com.tw/life/4059358', at: String(now + 3600) });
+  fd.append('image', new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }), 'a.png');
+  const sent = await (await find(rs, 'POST', '/fb/threads/post').h(postReq(fd), env, {}, [], J_ME)).json();
+  const jobId = sent.data.jobId;
+  const list = find(rs, 'GET', '/fb/threads/scheduled');
+  assert.equal(list.need, 'view');
+  const read = async (acc = '111') => (await (await list.h(new Request('https://api.test/fb/threads/scheduled?account=' + acc), env, {}, [], J_ME)).json()).data.items;
+  let items = await read();
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, jobId); assert.equal(items[0].at, now + 3600); assert.equal(items[0].message, '排程貼文');
+  assert.equal(items[0].aid, '4059358'); assert.equal(items[0].kind, 'photo'); assert.match(items[0].picture, /\/pub\//);
+  assert.deepEqual(await read('222'), []);
+  const call = (path, b) => find(rs, 'POST', path).h(new Request('https://api.test' + path, { method: 'POST', body: JSON.stringify(b) }), env, {}, [], J_ME);
+  const re = find(rs, 'POST', '/fb/threads/reschedule');
+  assert.equal(re.need, 'edit');
+  assert.equal((await call('/fb/threads/reschedule', { jobId, at: now + 60 })).status, 400, '少於 10 分鐘');
+  assert.equal((await call('/fb/threads/reschedule', { jobId, at: now + 90000 })).status, 200);
+  items = await read();
+  assert.equal(items.length, 1); assert.equal(items[0].at, now + 90000);
+  assert.equal((await call('/fb/threads/cancel', { jobId })).status, 200);
+  assert.deepEqual(await read(), []);
+  assert.equal((await call('/fb/threads/reschedule', { jobId, at: now + 7200 })).status, 400, '已刪除不能改');
+});

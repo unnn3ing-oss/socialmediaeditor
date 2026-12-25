@@ -17,10 +17,11 @@ const SHOT = process.env.SHOT_DIR;
 
 async function newPage(viewport = { width: 1280, height: 900 }, { threads = [{ id: '999', short: '新聞', username: 'tbxnews', rd: 'threads' }], side = false } = {}) {
   const page = await browser.newPage({ viewport });
-  const errors = [], api = { fb: [], th: [], status: [], rd: [], log: [] };
+  const errors = [], api = { fb: [], th: [], status: [], rd: [], log: [], edit: [], move: [] };
   page.on('pageerror', (e) => errors.push(String(e)));
   await presetDuty(page, []);
   const soon = Math.floor(Date.now() / 1000) + 7200;
+  let thSched = [{ id: 'th-999-bbbbbbbbbbbb', message: '排錯時間的脆文', at: soon, picture: null, kind: 'text', aid: '4059358' }];
   if (side) await page.route('**/tools/fbpost/index.html', async (r) => { const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace('<html lang="zh-Hant-TW">', '<html lang="zh-Hant-TW" class="is-side">') }); });
   await page.route(API_BASE + '/**', async (r) => {
     const req = r.request(), p = new URL(req.url()).pathname;
@@ -36,6 +37,9 @@ async function newPage(viewport = { width: 1280, height: 900 }, { threads = [{ i
     if (p === '/fb/post') { api.fb.push(req.postData() || ''); const t = JSON.parse(/name="targets"\r\n\r\n([^\r]*)\r\n/.exec(req.postData())[1]); return json({ results: t.map((x) => ({ page: x.page, ok: true, postId: x.page + '_9', scheduled: false, comment: 'done' })) }); }
     if (p === '/rundown') { const b = JSON.parse(req.postData() || '{}'); api.rd.push(b); return json({ results: (b.entries || []).map((e) => ({ ok: true, page: e.page, time: e.time, cell: 'AE1370', how: '插入' })) }); }
     if (p === '/fb/scheduled') return json([]);
+    if (p === '/fb/threads/scheduled') return json({ items: thSched });
+    if (p === '/fb/threads/reschedule' || p === '/fb/threads/cancel') { const b = JSON.parse(req.postData()); api.edit.push({ p, ...b }); if (p.endsWith('cancel')) thSched = []; return json({ ok: true }); }
+    if (p === '/rundown/move') { api.move.push(JSON.parse(req.postData())); return json({ result: { ok: true, page: 'threads', cell: 'AE1400' } }); }
     if (p === '/fb/drafts') return json({ items: [], next: null });
     if (p === '/fb/published') return json({ items: [], next: null });
     if (p === '/fb/presets') return json([]);
@@ -180,3 +184,33 @@ test('外掛側邊欄（360px）：有 Threads 膠囊、不橫向捲動', async 
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'threads-new-side.png') });
   await page.close();
 });
+
+for (const [label, viewport, side] of [['desktop', { width: 1280, height: 900 }, false], ['mobile', { width: 390, height: 844 }, false], ['side', { width: 420, height: 800 }, true]]) {
+  test(`已排程（${label}）：粉專選單有「新聞 Threads」，可改時間（RD 跟著搬）、刪除`, async () => {
+    const { page, api, errors } = await newPage(viewport, { side });
+    await page.goto(srv.url + 'tools/fbpost/index.html');
+    await page.waitForSelector('#schedPage option[value="th:999"]', { state: 'attached' });
+    assert.equal(await page.locator('#pubPage option[value="th:999"]').count(), 0);
+    await page.selectOption('#schedPage', 'th:999', { force: true });
+    const row = page.locator('#schedList li[data-id="th-999-bbbbbbbbbbbb"]');
+    await row.waitFor();
+    assert.deepEqual((await row.locator('.acts button').allTextContents()).map((t) => t.trim()), ['改時間', '刪除']);
+    await row.locator('.act-time').click();
+    const d = new Date(Date.now() + 86400000);
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    await row.locator('.ed-date').fill(day);
+    await row.locator('.ed-time').fill('15:30');
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, `threads-sched-${label}.png`) });
+    await row.locator('.edit button.btn-primary').click();
+    await page.waitForFunction(() => /RD 新聞脆 已搬到 15:30/.test(document.getElementById('schedHint').textContent));
+    assert.equal(api.edit[0].p, '/fb/threads/reschedule'); assert.equal(api.edit[0].jobId, 'th-999-bbbbbbbbbbbb');
+    assert.equal(new Date(api.edit[0].at * 1000).getHours(), 15);
+    assert.equal(api.move[0].page, 'threads'); assert.equal(api.move[0].aid, '4059358');
+    await row.locator('.btn-del').click();
+    await page.getByRole('button', { name: '刪除', exact: true }).last().click();
+    await row.waitFor({ state: 'detached' });
+    assert.equal(api.edit[1].p, '/fb/threads/cancel');
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}

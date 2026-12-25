@@ -8,10 +8,11 @@
 import { ok, fail, readBody, selfBase } from '../core/http.js';
 import { ensureOnce, ensureSettings } from '../core/once.js';
 import { encryptToken, decryptToken } from './tokenstore.js';
-import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
+import { registerJob, armJob, jobStatus, jobDetail, editJob } from './jobs.js';
 import { putPublic, dropPublic } from '../core/pubimg.js';
 import { claimSend, finishSend } from './sends.js';
 import { commentText, MAX_LEAD as MAX_COMMENT_LEAD } from './comment.js';
+import { aidOf } from './manage.js';
 import { parseExtras, parseWarn, timeOk, MAX_IMAGE, MAX_IMAGES, MAX_IMAGES_TOTAL } from './post.js';
 import { audit } from '../core/staff.js';
 import { logEvent } from '../core/logs.js';
@@ -429,6 +430,25 @@ registerJob('threads', {
   }
 });
 
+// ---- 排程清單 ----
+// 沒有另外建索引：從操作紀錄找「發布時間還沒到」的工作，再向工作本身確認（時間、是否已刪以工作為準）
+const JOB_ID_RE = /^th-\d{1,30}-[0-9a-f]{12}$/;
+const LIST_MAX = 200;   // 一次最多問這麼多個工作（Workers 免費方案內部子請求上限 1,000）
+const AUDIT_BACK = 31 * 86400 * 1000;   // 排程最長 30 天
+async function listScheduledThreads(env, account) {
+  const now = Math.floor(Date.now() / 1000);
+  const { results } = await env.DB.prepare("SELECT post, detail FROM fb_audit WHERE page = ? AND action IN ('threads_schedule', 'threads_reschedule') AND at > ? ORDER BY at DESC, id DESC")
+    .bind(account, Date.now() - AUDIT_BACK).all().catch(() => ({ results: [] }));   // 還沒有任何操作紀錄（表不存在）
+  const ids = [...new Set((results || []).filter((r) => Number((/^at=(\d+)/.exec(r.detail) || [])[1]) > now && JOB_ID_RE.test(r.post)).map((r) => r.post))].slice(0, LIST_MAX);
+  const jobs = await Promise.all(ids.map((id) => jobDetail(env, id).then((j) => ({ id, ...j }))));
+  return jobs.filter((j) => ['pending', 'running'].includes(j.status) && j.payload && j.payload.account === account && j.payload.pubAt > now).map((j) => {
+    const P = j.payload, img = (P.images || [])[0];
+    // 連結在第 1 則回覆裡（引言＋網址＋UTM）：取出網址算文章 ID（RD 搬移用）
+    const aid = aidOf({ items: ((P.replies || [])[0] ? [{ message: P.replies[0].text }] : []) });
+    return { id: j.id, message: P.text || '', at: P.pubAt, picture: img ? img.url : null, kind: img ? 'photo' : 'text', ...(aid ? { aid } : {}) };
+  });
+}
+
 // ---- 路由 ----
 export function parseThreadsForm(fd) {
   const account = String(fd.get('account') || '');
@@ -460,7 +480,7 @@ export function registerThreads(route) {
   route('GET', /^\/fb\/threads\/accounts$/, async (request, env) => {
     const l = (await listAccounts(env)).filter((a) => a.show);
     return ok(request, env, l.map((a) => ({ id: a.id, short: a.short, username: a.username, order: a.order, broken: a.broken, rd: a.rd })));
-  }, 'post');
+  }, ['post', 'view']);
 
   route('POST', /^\/fb\/threads\/post$/, async (request, env, ctx, m, me) => {
     const ct = request.headers.get('content-type') || '';
@@ -517,13 +537,26 @@ export function registerThreads(route) {
     }
   }, 'post');
 
-  route('POST', /^\/fb\/threads\/cancel$/, async (request, env, ctx, m, me) => {
+  route('GET', /^\/fb\/threads\/scheduled$/, async (request, env) => {
+    const account = String(new URL(request.url).searchParams.get('account') || '');
+    if (!/^\d{1,30}$/.test(account)) return fail(request, env, 'bad_request');
+    return ok(request, env, { items: await listScheduledThreads(env, account) });
+  }, 'view');
+
+  // 改時間、刪除：工作自己判斷還能不能改（已發布、快到時間都不行）
+  async function changeJob(request, env, me, at) {
     const b = await readJson(request, 2048);
-    if (!b || !/^th-\d{1,30}-[0-9a-f]{12}$/.test(String(b.jobId || ''))) return fail(request, env, 'bad_request');
-    await cancelJob(env, b.jobId);
-    await audit(env, me.who, 'delete', '', b.jobId, 'threads');
+    if (!b || !JOB_ID_RE.test(String(b.jobId || ''))) return fail(request, env, 'bad_request');
+    if (at && !timeOk(b.at)) return fail(request, env, 'fb_bad_time');
+    const job = await jobDetail(env, b.jobId);
+    const r = await editJob(env, b.jobId, at ? { pubAt: b.at, at: Math.max(Math.floor(Date.now() / 1000), b.at - PREP_SEC) } : { cancel: true });
+    if (!r.ok) return fail(request, env, 'bad_request', r.error);
+    if (!at) for (const im of (job.payload && job.payload.images) || []) await dropPublic(env, im.name);
+    await audit(env, me.who, at ? 'threads_reschedule' : 'delete', (job.payload && job.payload.account) || '', b.jobId, at ? 'at=' + b.at : 'threads');
     return ok(request, env, { ok: true });
-  }, 'delete');
+  }
+  route('POST', /^\/fb\/threads\/reschedule$/, (request, env, ctx, m, me) => changeJob(request, env, me, true), 'edit');
+  route('POST', /^\/fb\/threads\/cancel$/, (request, env, ctx, m, me) => changeJob(request, env, me, false), 'delete');
 
   route('GET', /^\/fb\/threads\/status$/, async (request, env) => {
     const ids = String(new URL(request.url).searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 20);
