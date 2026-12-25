@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **2026-12-25：排程發布／影片發布穩定性 A 批（已併入 main，網站與後端待部署 `toolbox-site`；分支 `claude/intelligent-feynman-gdcsgf`；外掛不動不升版；無資料表變更）**：取消後不再被執行中的工作蓋掉、對臉書／Threads 與影片上傳請求加逾時、UTM 查詢失敗不擋送出、Threads 重送固定同一工作 ID。`npm test` 1430 項、e2e `fbpost`／`fbpost-threads`／`fbvideo` 通過；未用真實臉書／Threads 驗證，逾時秒數是估計值。B 批（續傳、限流重試、Reels 取片重試、改排程時間、卡住紀錄結案）未做。交接：`docs/handoff/2026-12-25-publish-stability.md`。
 - **2026-12-25：RD「純影已上傳」預留格用完往右接（已併入 main，待你重貼 `rundown.gs` 2026-12-25.2 並部署 Apps Script；網站、後端、外掛不動）**：原本欄位不到 15 格就往下寫到沒格式的空格（黑字）；改為接右邊同標題欄的 `純影/`，都滿了才加一欄並鋪同數量預留格。草稿內／多文／2359 欄規則不變；已寫到下面的黑字不自動搬移。規則：`docs/rundown-gs-draft-slot.md`。真實試算表未驗證。
 - **2026-12-25：Threads 連結回覆漏發修正（已併入 main，網站與後端待部署；分支 `claude/nifty-brown-eqdl7e`；網站＋後端，外掛不動不升版）**：原因＝回覆偶發回 `Threads：Fatal`，原本不重試就放棄（正式站紀錄 12/20、12/24、12/25 各約 5～9%）。改為主貼文發布後等 10 秒才掛回覆、回覆容器等 30 秒才發布（原 5 秒）、失敗依 30／60／120 秒再試 3 次；發布步驟重送同一容器（官方 troubleshooting：不會重複發）。紀錄：錯誤帶步驟、錯誤碼、HTTP 狀態；重試過的另記 `threads_reply_retried`。`Fatal` 的根本原因未確認，部署後看這兩種紀錄。同分支另修：管理頁錯誤紀錄的 Threads 列「開啟貼文」原本連到臉書，改為點擊時向 Threads 查 permalink（`GET /admin/logs/link`，權限同紀錄查詢）。
 - **RD 預留佔位、影片發布業配類型（2026-12-25，已併入 main，待你部署）**：排程發布頁首「預留 RD」把值班粉專今天欄每 5 分鐘填 `/文字/`＋分鐘碼（只填空格）；影片發布 RD 類型可切業配（`業配/名稱`、洋紅）。需重貼 `rundown.gs`（2026-12-25.1）並部署 Apps Script、部署 `toolbox-site`；外掛不升版。真實試算表未驗證。交接：`docs/handoff/2026-12-25-rd-reserve.md`。

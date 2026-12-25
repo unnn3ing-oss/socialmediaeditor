@@ -24,6 +24,7 @@ const legacyUnsure = (e) => !e || !e.code || e.code === 'bad_response' || /^http
 export function createSender({ tb, composer, targets, rd, comments, history, queue, onRestored }) {
   // 防重複發文：同一則（同一個文章網址、還沒清空）沿用同一組 sendId，後端會跳過已成功的粉專
   const isUnsure = (e) => (typeof tb.api.isUnknownState === 'function' ? tb.api.isUnknownState(e) : legacyUnsure(e));
+  const SEND_TIMEOUT = 300000;   // 送出 5 分鐘沒回應＝結果不明（同一個 sendId 再送不會重複發）
   let sendId = newSendId(), sentLink = null;
   const unknown = new Set();   // 上次結果不明（可能已發出）的粉專
   function updateButton() {
@@ -198,7 +199,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       for (let i = 0; i < fbAll.length; i++) {
         const t = fbAll[i];
         progress(`送出中（第 ${i + 1}／${fbAll.length} 個粉專）`);
-        try { results.push(...((await tb.api.call('/fb/post', { method: 'POST', body: mkForm([t]) })).results || [])); }
+        try { results.push(...((await tb.api.call('/fb/post', { method: 'POST', body: mkForm([t]), timeout: SEND_TIMEOUT })).results || [])); }
         catch (e) {
           // 連不上／後端當掉（沒有錯誤碼、回應格式不對、5xx）＝可能已發出，當待確認；後端明確拒絕（驗證、權限等）＝確定沒發
           const uns = isUnsure(e);
@@ -207,7 +208,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       }
     } else {
       progress(`送出中（${fbAll.length} 個粉專）`);
-      results = (await tb.api.call('/fb/post', { method: 'POST', body: mkForm(fbAll) })).results || [];
+      results = (await tb.api.call('/fb/post', { method: 'POST', body: mkForm(fbAll), timeout: SEND_TIMEOUT })).results || [];
     }
     const tFb = Date.now();
     // Threads 放在臉書之後：先送出（排程或後端背景工作），立即發布的結果在佇列外面等（最多 3 分鐘），下一則不用等（2026-12-04）
@@ -275,7 +276,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
     for (const f of p.images) fd.append('image', f, f.name);
     fd.append('kind', p.kind);
     let d;
-    try { d = await tb.api.call('/fb/threads/post', { method: 'POST', body: fd }); }
+    try { d = await tb.api.call('/fb/threads/post', { method: 'POST', body: fd, timeout: SEND_TIMEOUT }); }
     catch (e) {
       const uns = isUnsure(e);
       return { res: res({ ok: false, unknown: uns, error: (uns ? '沒有收到結果，可能已經發出：' : '') + errText(e) }) };
@@ -294,7 +295,7 @@ export function createSender({ tb, composer, targets, rd, comments, history, que
       progress('Threads 發布中…');
       await new Promise((r) => setTimeout(r, gap));
       let st = null;
-      try { st = ((await tb.api.call(`/fb/threads/status?ids=${encodeURIComponent(d.jobId)}`)) || {})[d.jobId]; } catch { /* 下次再問 */ }
+      try { st = ((await tb.api.call(`/fb/threads/status?ids=${encodeURIComponent(d.jobId)}`, { timeout: 20000 })) || {})[d.jobId]; } catch { /* 下次再問 */ }
       if (!st) continue;
       if (st.status === 'done') return res({ ok: true, jobId: d.jobId, th: 'done', replyErrors: (st.result && st.result.replyErrors) || [], ...(st.result && st.result.permalink ? { permalink: st.result.permalink } : {}) });
       if (st.status === 'failed' || st.status === 'canceled') return res({ ok: false, jobId: d.jobId, error: st.error || '發布失敗' });

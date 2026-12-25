@@ -49,10 +49,13 @@ export async function th(method, path, params = {}, token = '') {
   if (method === 'GET') for (const [k, v] of Object.entries(p)) url.searchParams.set(k, String(v));
   else { body = new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)])); headers['content-type'] = 'application/x-www-form-urlencoded'; }
   let res;
-  try { res = await fetch(url.toString(), { method, headers, body }); }
-  catch { throw new ThreadsError('連不上 Threads', { uncertain: true }); }
+  let text;
+  try {
+    res = await fetch(url.toString(), { method, headers, body, signal: AbortSignal.timeout(method === 'GET' ? 60000 : 120000) });
+    text = await res.text();   // 讀到一半逾時／斷線也算結果不明，不能當成功
+  } catch { throw new ThreadsError('連不上 Threads', { uncertain: true }); }
   let d = null;
-  try { d = await res.json(); } catch { /* 空回應 */ }
+  try { d = JSON.parse(text); } catch { /* 空回應 */ }
   if (!res.ok || (d && d.error)) {
     const er = (d && d.error) || {};
     throw new ThreadsError('Threads：' + String(er.message || 'HTTP ' + res.status).slice(0, 200), { code: er.code, status: res.status, uncertain: res.status >= 500, limited: LIMIT_CODES.includes(er.code) });
@@ -310,7 +313,7 @@ async function findRecent(token, P, S) {
   return (d.data || []).find((x) => Date.parse(x.timestamp) >= S.pubAt - 60000 && String(x.text || '').trim() === want) || null;
 }
 
-async function step(job, token) {
+async function step(job, token, canceled) {
   const P = job.payload, S = job.state, imgs = P.images || [];
   if (!S.postId) {
     if (!S.container) {
@@ -344,6 +347,7 @@ async function step(job, token) {
       if (f) S.postId = String(f.id);
     }
     if (!S.postId) {
+      if (await canceled()) return { wait: 1 };
       try { S.postId = String((await th('POST', '/v1.0/me/threads_publish', { creation_id: S.container }, token)).id); }
       catch (e) { if (e instanceof ThreadsError && e.uncertain) { S.unsure = true; return { wait: 30, error: e.message }; } throw e; }
     }
@@ -386,6 +390,7 @@ async function step(job, token) {
       S.rc = null;
       const w = failed('處理回覆', new ThreadsError(r.fail)); if (w) return w; continue;
     }
+    if (await canceled()) return { wait: 1 };
     // 官方文件（troubleshooting）：同一個 creation_id 重送 threads_publish 不會重複發，只回原貼文 ID → 發布可安全重試
     try { S.last = String((await th('POST', '/v1.0/me/threads_publish', { creation_id: S.rc }, token)).id); S.okReplies = (S.okReplies || 0) + 1; }
     catch (e) { const w = failed('發布回覆', e); if (w) return w; continue; }
@@ -399,12 +404,12 @@ async function step(job, token) {
 }
 
 registerJob('threads', {
-  async run(env, job) {
+  async run(env, job, ctx) {
     const acc = await getAccount(env, job.payload.account);
     if (!acc) return { fail: '找不到這個 Threads 帳號（可能已被移除）' };
     const token = await decryptToken(env, acc.token);
     if (!token) return { fail: 'Threads 權杖無法使用，請回管理頁重新連結' };
-    try { return await step(job, token); }
+    try { return await step(job, token, ctx?.canceled || (async () => false)); }
     catch (e) {
       if (!(e instanceof ThreadsError)) throw e;
       if (e.code === 190 || e.code === 102) {
@@ -487,6 +492,22 @@ export function registerThreads(route) {
         return ok(request, env, { ok: false, unknown: true, error: c.status === 'pending' ? '上一次送出還沒有結果' : '上一次送出結果不明' });
       }
     }
+    // 工作 ID 由 sendId 推出：回應遺失後重送會對到同一個工作，不會排出第二個
+    const seed = f.sendId ? new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(f.account + '|' + f.sendId))).slice(0, 6) : crypto.getRandomValues(new Uint8Array(6));
+    const jobId = 'th-' + f.account + '-' + [...seed].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const armed = (st) => ['pending', 'running', 'done'].includes(st?.status);
+    const unsure = async () => {
+      await finishSend(env, f.sendId, key, 'unknown');
+      return ok(request, env, { ok: false, unknown: true, error: '無法確認排程工作有沒有建立，請稍後再試' });
+    };
+    if (f.sendId && f.retry) {   // 重送「結果不明」的：先問上次那個工作在不在
+      const st = await jobStatus(env, jobId).catch(() => null);
+      if (!st?.status) return unsure();
+      if (armed(st)) {
+        await finishSend(env, f.sendId, key, 'ok', jobId);
+        return ok(request, env, { ok: true, dup: true, jobId, scheduled: !!st.publishAt, ...(st.publishAt ? { at: st.publishAt } : {}) });
+      }
+    }
     const origin = selfBase(request);
     const names = [];
     try {
@@ -502,10 +523,18 @@ export function registerThreads(route) {
       if (f.warn) replies.push({ text: f.warn, n: replies.length + 1 });
       for (const x of f.extras) replies.push({ text: x.message, n: replies.length + 1 });
       if (replies.some((x) => threadsLen(x.text) > TH_MAX_TEXT)) throw new ThreadsError('回覆內容超過 ' + TH_MAX_TEXT + ' 字，請縮短（連結回覆、警語、第 2、3 則都一樣）。');
-      const jobId = 'th-' + f.account + '-' + [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('');
       const title = f.text.split('\n').map((l) => l.trim()).find(Boolean) || '';
       // 排程：提早 PREP_SEC 秒建內容、等 Threads 處理，時間到才發布（payload.pubAt）；立即發布照舊
-      await armJob(env, jobId, { kind: 'threads', at: scheduled ? Math.max(now, f.at - PREP_SEC) : now, payload: { ...(scheduled ? { pubAt: f.at } : {}), account: f.account, username: acc.username, text: f.text.trim(), images, replies, by: me.who && me.who.uid, kind: f.kind, title: title.slice(0, 40) } });
+      try {
+        await armJob(env, jobId, { kind: 'threads', at: scheduled ? Math.max(now, f.at - PREP_SEC) : now, payload: { ...(scheduled ? { pubAt: f.at } : {}), account: f.account, username: acc.username, text: f.text.trim(), images, replies, by: me.who && me.who.uid, kind: f.kind, title: title.slice(0, 40) } });
+      } catch (e) {
+        // 沒收到回應不代表沒排上：查得到工作＝成功；查不到狀態＝待確認（保留圖片）；確定沒有才算失敗
+        const st = await jobStatus(env, jobId).catch(() => null);
+        if (!armed(st)) {
+          if (st?.status || !f.sendId) throw e;
+          return unsure();
+        }
+      }
       if (f.sendId) await finishSend(env, f.sendId, key, 'ok', jobId);
       await audit(env, me.who, scheduled ? 'threads_schedule' : 'threads_publish', f.account, jobId, [scheduled ? 'at=' + f.at : '', f.kind ? 'kind=' + f.kind : ''].filter(Boolean).join(' '));
       return ok(request, env, { ok: true, jobId, scheduled, ...(scheduled ? { at: f.at } : {}) });

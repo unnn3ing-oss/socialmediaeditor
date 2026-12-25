@@ -342,7 +342,7 @@ async function uploadByUrl(env, r, token, origin, { staged = false, final = fals
   if (!got) return final ? updateUpload(env, r, { state: 'failed', error: 'Instagram 影片暫存不完整，請按「重新上傳 IG」。' }) : null;
   let res, data;
   try {
-    res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, file_url: videoUrl(origin, got.tok) } });
+    res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, file_url: videoUrl(origin, got.tok) }, signal: AbortSignal.timeout(180000) });
     data = await res.json().catch(() => null);
   } catch { data = null; res = null; }
   if (!res || !res.ok || !data || data.error || data.success === false) {
@@ -487,7 +487,7 @@ export async function chunkIg(env, ref, page, start, bytes, me, origin = '') {
 const VERIFY_SEC = 900;   // 取片回報失敗後，最久等這麼久看 Instagram 有沒有處理完成
 const MSG = { EXPIRED: 'Instagram 影片超過 24 小時沒有發布，已過期。', ERROR: 'Instagram 處理影片失敗（影片格式、長度或大小不符 Reels 規格）。' };
 registerJob('ig', {
-  async run(env, job) {
+  async run(env, job, ctx) {
     const p = job.payload || {}, st = job.state;
     const t = (await pageTokens(env)).get(p.page);
     if (!t) return { fail: '找不到這個粉專（token 沒有管理權限）' };
@@ -513,6 +513,7 @@ registerJob('ig', {
       return { wait: p.verifyUntil ? 15 : 30 };
     }
     if (p.at && now < p.at) return { wait: Math.min(p.at - now, 3 * 3600) };   // 還沒到排程時間（每 3 小時最多醒來確認一次有沒有過期）
+    if (await ctx?.canceled()) return { wait: 1 };   // 使用者剛取消：不發
     let id;
     try { const d = await graph(env, 'POST', '/' + p.igId + '/media_publish', { creation_id: p.container }, t.token); id = d && d.id; }
     catch (e) {
@@ -533,7 +534,7 @@ registerJob('ig', {
   }
 });
 async function syncRow(env, r, j) {
-  if (FINAL.includes(r.state) && !(r.state === 'failed' && j.status === 'done')) return;
+  if (FINAL.includes(r.state) && !(['failed', 'canceled'].includes(r.state) && j.status === 'done')) return;   // 取消來不及擋、實際發出的照實改回
   if (['done', 'failed', 'canceled'].includes(j.status)) await dropCover(env, r);   // 發布完成（或不會發布了）：刪公開暫存封面
   if (j.status === 'done' || j.status === 'canceled') await dropVideoIfDone(env, r.ref, r.page);
   if (j.status === 'done') await upd(env, r, { state: 'published', error: '', next_start: r.size, media_id: String((j.result && j.result.mediaId) || ''), permalink: String((j.result && j.result.permalink) || '') });

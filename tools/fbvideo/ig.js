@@ -1,7 +1,7 @@
 // Instagram（Reels）：和臉書粉專同一份「發布粉專」清單，多一列「〇〇 IG」（粉專有連結 IG 專業帳號才出現）。
 //   送出臉書之後，瀏覽器再把同一支影片分段傳給後端的 IG 流程（/fb/ig/*，說明要在建立 Instagram 影片容器時就帶，所以要等內文確定）。
 //   IG 只支援立即／排程（最多 23 小時內）；草稿、多文、放待排 2359、留言、RD 都沒有。封面沿用影片發布選的那張（只收 JPG）。
-import { newTiming, addChunk } from './timing.js';
+import { newTiming, addChunk, chunkTimeout } from './timing.js';
 
 export const IG_PREFIX = 'ig:';
 export const isIg = (id) => String(id).startsWith(IG_PREFIX);
@@ -161,14 +161,14 @@ async function uploadOne(tb, v, j, onChange, { noUrl = false, draft } = {}) {
     let r = set(await withRetry(() => {
       if (j.stopRequested) return {};
       j.started = true;
-      return tb.api.call('/fb/ig/start', { method: 'POST', body });
+      return tb.api.call('/fb/ig/start', { method: 'POST', body, timeout: 180000 });
     }));
     let guard = 0;
     while (r.next && j.state === 'uploading' && !j.stopRequested) {
       if (++guard > 5000) throw new Error('上傳段數太多');
       const { start, end } = r.next;
       if (!j.t) j.t = newTiming();   // 計時：從第一段開始（重新上傳 IG 會重算）
-      r = set(await withRetry(() => j.stopRequested ? {} : tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true }),
+      r = set(await withRetry(() => j.stopRequested ? {} : tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true, timeout: chunkTimeout(end - start, end >= v.size) }),
         (res, total, k) => addChunk(j.t, { bytes: end - start, total, ms: res && res.ms, retries: k })));
     }
     if (j.state === 'uploading' && !j.stopRequested) throw new Error('Instagram 沒有回傳完整的上傳結果。');
@@ -183,7 +183,7 @@ export async function pollIg(tb, v, onChange) {
     const refs = new Set(v.ig.filter((j) => j.state === 'processing').map(refFor));
     for (const ref of refs) {
       try {
-        const r = await tb.api.call('/fb/ig/status?ids=' + ref);
+        const r = await tb.api.call('/fb/ig/status?ids=' + ref, { timeout: 90000 });
         for (const n of r.jobs || []) {
           const j = v.ig.find((x) => x.igPage === n.igPage && refFor(x) === ref);
           if (j) Object.assign(j, n, { page: j.page });
