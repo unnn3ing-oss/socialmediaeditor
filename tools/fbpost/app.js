@@ -15,6 +15,7 @@ import { initListBar } from './listbar.js';
 import { createDialog } from './dialog.js';
 import { createWide } from './wide.js';
 import { createDuty } from './duty.js';
+import { createReserve } from './reserve.js';
 import { createHistory } from './history.js';
 import { createLive } from './live.js';
 import { createTicker } from './ticker.js';
@@ -117,6 +118,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     if (ticker) ticker.allow(tickAllow);
     wide.setCanPost(canPost); if ($('fbpostApp').hidden) reveal();
     $('dutyBtn').hidden = !canPost;
+    $('rsvBtn').hidden = !canPost;
     // 先讀 Threads 帳號（值班視窗要列出），再檢查值班；有檢視權限才自動讀列表，還得先選值班粉專（值班視窗開著）就等選完再讀
     (canPost ? thLoad() : Promise.resolve()).then(() => {
       duty.check();
@@ -136,6 +138,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   createRdCheck({ tb, canRead: () => canPost });   // 新增發文標題列「今日 RD」
   ticker = createTicker({ tb, onPick: (it) => pickArticle(it), canPick: () => canPost });
   if (tickAllow !== null) ticker.allow(tickAllow);
+  createReserve({ tb, shiftKey: () => duty.shift(), sections: () => [...new Set(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).rd).filter(Boolean))] });
   const syncTicker = () => ticker.setDuty(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).short));
   const thLoad = () => thP || (thP = tb.api.call('/fb/threads/accounts')
     .then((l) => { thRaw = (Array.isArray(l) ? l : []).filter((x) => !x.broken); thList = thRaw.map((x) => ({ id: 'th:' + x.id, short: `${x.short} Threads` })); duty.paint(); return thRaw; })

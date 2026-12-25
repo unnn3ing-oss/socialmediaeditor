@@ -6,7 +6,7 @@
 // 工具內切換一律用 hidden，不重建畫面。
 import { tb } from '../../sdk/toolbox.js';
 import { initConnPill } from '../../ui/connpill.js';
-import { autoKind, rdText, rdTextQ, routeOf, titleFromSource } from './rules.js';
+import { autoKind, rdFields, routeOf, titleFromSource } from './rules.js';
 import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
 import { analyzeMp4 } from './mp4check.js';
@@ -1006,6 +1006,7 @@ async function maybeRd(v) {
   v.rdDone = true;
   const title = v.ed.titleText() || v.name;
   const slug = v.ed.slugText();
+  const ad = v.ed.rdAd();
   if (!slug) { rdProblem(`「${title}」沒有 SLUG，RD 未寫入`); return; }
   const entries = [];
   const skipped = [];
@@ -1027,15 +1028,15 @@ async function maybeRd(v) {
     const ms = at && at.at ? at.at * 1000 : v.sentAt;
     // 放待排 2359：時間＝按送出當下（找最接近的時段），不是 23:59
     const e = at && at.q2359
-      ? { page: p.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), text: rdTextQ(v.name, slug), style: 'video', slot: 'q2359', kind: 'reel' }
-      : { page: p.rd, date: dateStr(ms), time: timeStr(ms), text: rdText(v.kind, slug), style: 'video', ...(j.state === 'draft' ? { slot: 'draft', kind: v.kind } : {}) };
+      ? { page: p.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), ...rdFields({ kind: v.kind, slug, ad, q2359: v.name }) }
+      : { page: p.rd, date: dateStr(ms), time: timeStr(ms), ...rdFields({ kind: v.kind, slug, ad, draft: j.state === 'draft' }) };
     addEntry(e);
     if (j.state === 'draft' || at?.at != null) continue; // 等待原片公開的多文不先寫成已處理的 RD
     for (const c of (at && at.cross) || []) {
       const cp = S.pages.find((x) => x.id === c);
       if (!cp) { skipped.push(`多文的${pageName(c) || c}找不到粉專設定`); continue; }
       if (!cp.rd) continue;   // 同上：沒有 RD 區段的粉專不寫 RD
-      addEntry({ page: cp.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), text: rdText('video', slug), style: 'video', slot: 'cross', kind: 'video' });
+      addEntry({ page: cp.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), ...rdFields({ kind: 'video', slug, ad, cross: true }) });
     }
   }
   if (skipped.length) {

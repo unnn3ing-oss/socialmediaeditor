@@ -41,6 +41,15 @@ export function createEditor(v, ctx) {
   const q = (s) => el.querySelector(s);
   const title = q('.title'), msg = q('.msg'), lic = q('.lic'), slug = q('.slug');
   const taiwanOnly = q('.fb-taiwan-only');
+  // RD 類型：純影／Reels（照影片類型）⇄ 業配；每支影片各自記
+  const rdKind = q('.rd-kind');
+  function paintRdKind() {
+    const ad = rdKind.dataset.kind === 'ad', label = ad ? '業配' : v.kind === 'reel' ? 'Reels' : '純影';
+    rdKind.textContent = label;
+    rdKind.setAttribute('aria-label', `RD 類型：${label}（按一下切換業配）`);
+    slug.placeholder = ad ? '業配名稱' : slugOf('', title.value) || '依標題自動';
+  }
+  rdKind.addEventListener('click', () => { rdKind.dataset.kind = rdKind.dataset.kind === 'ad' ? 'default' : 'ad'; paintRdKind(); });
   function renderTaiwanOption() { taiwanOnly.parentElement.hidden = ctx.settings().taiwanOnly !== true && !taiwanOnly.checked; }
   renderTaiwanOption();
 
@@ -65,6 +74,7 @@ export function createEditor(v, ctx) {
     if (t !== title.value) title.value = t;
     msg.value = setTitle(msg.value, t.trim(), layout);
     slug.placeholder = slugOf('', t) || '依標題自動';
+    paintRdKind();
     ctx.changed(v);
   });
 
@@ -556,11 +566,12 @@ export function createEditor(v, ctx) {
     ctx.setCover(v, { blob: f, url: URL.createObjectURL(f), t: null, file: f.name });
   });
   renderCover();
+  paintRdKind();
 
   const descriptionText = () => stripEmptyLead(stripLead(msg.value)).replace(/\s+$/, '');
   return {
     el,
-    kindInfo() { kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover, renderTaiwanOption,
+    kindInfo() { paintRdKind(); kindInfo(); syncKind(); syncIg(); summary(); }, renderTags, renderUpload, renderPages, renderCover, renderTaiwanOption,
     setMeta() { renderCover(); },
     // 影片檔不符合 Instagram 規格時的提醒（臉書不受影響）；list 空＝沒有問題
     setIgHint(list) {
@@ -574,6 +585,7 @@ export function createEditor(v, ctx) {
     titleText: () => title.value.trim(),
     descriptionText,
     slugText: () => slugOf(slug.value, title.value),
+    rdAd: () => rdKind.dataset.kind === 'ad',
     selected: () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id),
     cancelPending: () => [...rows.values()].some((r) => r.canceling),
     // 發布方式全套用：[{ page, mode, dt, cross }]

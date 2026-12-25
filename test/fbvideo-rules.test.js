@@ -131,3 +131,12 @@ test('切換類型：小編文在標題上下搬動，hashtag／授權不動', a
   assert.equal(relayout('【標】\n小編\n授權', 'reel', '授權'), '小編\n【標】\n授權');
   assert.equal(relayout('沒有標題', 'video'), '沒有標題');
 });
+
+test('RD 欄位：業配寫「業配/名稱」洋紅且不進預留格；純影／Reels 照舊', async () => {
+  const { rdFields } = await load();
+  assert.deepEqual(rdFields({ kind: 'video', slug: '颱風假' }), { text: '純影/颱風假', style: 'video' });
+  assert.deepEqual(rdFields({ kind: 'reel', slug: '颱風假', draft: true }), { text: 'Reels/颱風假', style: 'video', slot: 'draft', kind: 'reel' });
+  assert.deepEqual(rdFields({ kind: 'reel', slug: 'x', q2359: 'Shorts_x.mp4' }), { text: 'Shorts/x', style: 'video', slot: 'q2359', kind: 'reel' });
+  assert.deepEqual(rdFields({ kind: 'video', slug: 'x', cross: true }), { text: '純影/x', style: 'video', slot: 'cross', kind: 'video' });
+  for (const extra of [{}, { draft: true }, { cross: true }, { q2359: 'a.mp4' }]) assert.deepEqual(rdFields({ kind: 'video', slug: '某品牌', ad: true, ...extra }), { text: '業配/某品牌', style: 'ad' });
+});

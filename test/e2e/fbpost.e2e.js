@@ -79,6 +79,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
       api.rdMoves = [...(api.rdMoves || []), b];
       return json({ result: opts.rdMove || { ok: true, page: b.page, from: '2026/12!B10', cell: '2026/12!C20', time: b.to.time, status: 'insert', addedRow: false } });
     }
+    if (p === '/rundown/reserve') { const b = JSON.parse(req.postData() || '{}'); api.reserves = [...(api.reserves || []), b]; return json({ results: b.pages.map((pg) => ({ page: pg, ok: true, filled: 58, exists: 2, full: 0, blocked: 0 })) }); }
     if (p === '/rundown') {
       const b = JSON.parse(req.postData() || '{}');
       api.rundown.push(b);
@@ -2602,4 +2603,35 @@ test('今日 RD：RD 沒設定或讀不到＝整條不顯示、不跳錯誤；�
   await one.page.waitForSelector('#rdCheck.is-posted');
   assert.match(await one.page.textContent('#rdCheck'), /娛樂\s*讀不到/);
   await one.page.close();
+});
+
+test('預留 RD：值班粉專的 RD 區段、起訖可改、顯示結果', async () => {
+  const { page, api, errors } = await newPage('admin', undefined, { duty: ['111', '222', '333'] });
+  try {
+    await page.goto(srv.url + 'tools/fbpost/index.html');
+    await page.click('#rsvBtn');
+    assert.equal(await page.textContent('#rsvPages'), '主粉、娛樂粉', '沒有 RD 區段的國際不列');
+    await page.fill('#rsvFrom', '19:00');
+    await page.fill('#rsvTo', '23:55');
+    await page.click('#rsvOk');
+    await page.waitForFunction(() => /填了 58 格/.test(document.getElementById('rsvMsg').textContent));
+    assert.equal(api.reserves.length, 1);
+    assert.deepEqual([api.reserves[0].pages, api.reserves[0].from, api.reserves[0].to], [['news', 'ent'], '19:00', '23:55']);
+    assert.match(await page.textContent('#rsvMsg'), /主粉：填了 58 格（2 格原本就有）/);
+    await page.click('#rsvCancel');
+    // 「預留 RD」不能被置中的「社群即時」蓋住（各種寬版寬度）
+    for (const width of [1100, 1280, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      const hit = await page.evaluate(() => {
+        document.getElementById('socTick').hidden = false;
+        const s = document.getElementById('socTick').getBoundingClientRect(), r = document.getElementById('rsvBtn').getBoundingClientRect();
+        return r.right > s.left && r.left < s.right && r.bottom > s.top && r.top < s.bottom;
+      });
+      assert.equal(hit, false, `寬度 ${width}`);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.click('#rsvBtn');
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, 'reserve.png') });
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });

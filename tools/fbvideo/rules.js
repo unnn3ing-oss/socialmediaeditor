@@ -185,6 +185,14 @@ export const rdText = (kind, slug) => `${kind === 'reel' ? 'Reels' : '純影'}/$
 // 放待排 2359 的 RD 文字：檔名 Shorts_ 開頭 → Shorts/SLUG，其他直式 → Reels/SLUG
 export const isShortsName = (name) => /^shorts_/i.test(String(name || ''));
 export const rdTextQ = (name, slug) => `${isShortsName(name) ? 'Shorts' : 'Reels'}/${slug}`;
+// RD 一筆的文字與樣式。業配：`業配/業配名稱`（洋紅，同排程發布），草稿／多文／放待排 2359 都照一般時間排入，不填純影／Reels 預留格。
+// q2359＝放待排 2359 的檔名；draft／cross＝草稿、被多文的粉專
+export function rdFields({ kind, slug, ad = false, draft = false, cross = false, q2359 = '' }) {
+  if (ad) return { text: `業配/${slug}`, style: 'ad' };
+  if (q2359) return { text: rdTextQ(q2359, slug), style: 'video', slot: 'q2359', kind: 'reel' };
+  if (cross) return { text: rdText('video', slug), style: 'video', slot: 'cross', kind: 'video' };
+  return { text: rdText(kind, slug), style: 'video', ...(draft ? { slot: 'draft', kind } : {}) };
+}
 // 放待排 2359：今天（本機時間）23:59:00 的秒數；離現在不到 minS 秒（臉書排程至少提前 10 分鐘，即 23:49 之後）回 null
 export function q2359At(nowMs, minS = 600) {
   const d = new Date(nowMs); d.setHours(23, 59, 0, 0);
