@@ -39,7 +39,7 @@ export const ROUTES = [
   [/^\/admin\/rundown(\/ping)?$/, 'rundown'],
   [/^\/admin\/fb\/rd-grid$/, 'rundown'],
   [/^\/admin\/assets(\/[^/]+)?$/, 'assets'],
-  [/^\/admin\/logs(\/read)?$/, 'logs']
+  [/^\/admin\/logs(\/read|\/link)?$/, 'logs']
 ];
 export function cardFor(path) {
   for (const [re, key] of ROUTES) if (re.test(path)) return key;
