@@ -93,7 +93,7 @@ function helperMessage(error, fallback) {
   return error?.message || fallback;
 }
 
-export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, setPending = () => {}, onNote = () => {}, onActive = () => {}, cleanTitle = (t) => t }) {
+export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCompanySources, setPending = () => {}, onActive = () => {}, cleanTitle = (t) => t }) {
   const $ = (id) => document.getElementById('companyYt' + id);
   const bar = $('Bar'), source = $('Source'), load = $('Load'), sourceNote = $('Note'), catalog = $('Videos');
   const folder = $('Folder'), folderForm = $('FolderForm'), folderPath = $('FolderPath'), folderSave = $('FolderSave'), folderNote = $('FolderNote');
@@ -445,7 +445,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       const cover = await fetchCover(job.url);
       await addCompanyVideo({
         file: prepared.file, title: job.title, duration: job.duration, destinations: [],
-        ticket: job.ticket, cover,
+        ticket: job.ticket, cover, formatted: ready.changed ? ready.actions : [],
         async dispose() {
           if (job.phase === 'ready') {
             jobs.delete(job.id);
@@ -455,7 +455,6 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
         },
       });
       setJob(job, 'ready', '');
-      if (ready.changed) onNote(`已把「${cleanTitle(job.title) || job.title}」整理成 Instagram 收得下的格式（${ready.actions.join('、')}）`);
     } catch (error) {
       if (prepared) await prepared.dispose();
       job.retryFresh = ['company_file_unavailable', 'stale_ticket'].includes(error?.code);

@@ -1689,7 +1689,8 @@ test('手動加入的影片 moov 在檔尾：瀏覽器內自動修好並提示�
     await page.waitForSelector('#app:not([hidden])');
     await page.setInputFiles('#fileIn', [{ name: '檔尾.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, mdat, moovOf('avc1')]) }]);
     await page.waitForSelector(ED);
-    await page.waitForFunction(() => /已整理成 Instagram 收得下的格式.*檔尾\.mp4.*moov/.test(document.body.textContent));
+    await page.waitForFunction(() => /moov/.test(document.querySelector('.vq-fixed')?.title || ''));
+    assert.equal(await page.locator('#toast').isHidden(), true, '格式整理不彈出通知');
     assert.equal(await page.locator(`${ED} .pg-ig-hint`).isHidden(), true);
     await page.setInputFiles('#fileIn', [{ name: 'vp9.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, mdat, moovOf('vp09')]) }]);
     await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 2);
@@ -1703,7 +1704,7 @@ test('手動加入的影片 moov 在檔尾：瀏覽器內自動修好並提示�
 });
 
 test('網新影：加入前先請助手整理成 Instagram 格式，整理過會提示；助手整理失敗就用原檔照常加入', async () => {
-  for (const [scenario, expectToast] of [['prep', /整理成 Instagram 收得下的格式（把影片資訊移到檔頭、移除 edit list）/], ['prep_fail', null]]) {
+  for (const [scenario, expectToast] of [['prep', /整理成 Instagram 收得下的格式（把影片資訊移到檔頭、移除 edit list/], ['prep_fail', null]]) {
     const { page, errors } = await newPage('admin', undefined, { nas: true });
     try {
       await page.waitForSelector('#app:not([hidden])');
@@ -1719,8 +1720,10 @@ test('網新影：加入前先請助手整理成 Instagram 格式，整理過會
       await page.click('#nasAdd');
       await page.waitForFunction(() => document.querySelectorAll('.vq-item:not(.vq-pending)').length === 1, null, { timeout: 8000 });
       assert.equal((await page.evaluate(() => window.igPrepares)).length, 1, scenario + '：讀檔前先整理一次');
-      if (expectToast) assert.match(await page.textContent('#toast'), expectToast);
-      else assert.match(await page.textContent('#toast'), /不重新編碼/);   // 助手沒整理：瀏覽器內補修容器（這支範例檔 moov 在檔尾）
+      const note = await page.locator('.vq-fixed').getAttribute('title');
+      if (expectToast) assert.match(note, expectToast);
+      else assert.match(note, /moov/);   // 助手沒整理：瀏覽器內補修容器（這支範例檔 moov 在檔尾）
+      assert.equal(await page.locator('#toast').isHidden(), true, '格式整理不彈出通知');
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   }

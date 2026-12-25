@@ -184,30 +184,26 @@ function addVideo(f, { title = '', duration = NaN, dispose = null, selectOnAdd =
 // 檔案進列表前的最後一關（不論從哪裡來：手動、YouTube、NAS）：容器不合 Instagram 規格就在瀏覽器內修好，改不了回原檔
 async function repairContainer(file) {
   const { file: fixed, actions } = await fixMp4(file);
-  if (fixed) toast(`已整理成 Instagram 收得下的格式（不重新編碼）：${file.name}（${actions.join('、')}）`, null, 6000);
-  return fixed || file;
+  return { file: fixed || file, formatted: fixed ? actions : [] };
 }
 
 async function addFiles(files) {
   const bad = [];
-  const fixed = [];
   const ready = [];
   for (const picked of files) {
     const problem = fileProblem(picked);
     if (problem) { bad.push(picked.name + '（' + problem + '）'); continue; }
     // Instagram 不收「moov 在檔尾／有 edit list」的 MP4：在瀏覽器內只重寫檔頭整理好，影片本體不重新編碼
     const { file: repaired, actions } = await fixMp4(picked);
-    if (repaired) fixed.push(picked.name + '（' + actions.join('、') + '）');
-    ready.push(repaired || picked);
+    ready.push({ file: repaired || picked, formatted: repaired ? actions : [] });
   }
-  for (const f of ready) addVideo(f);   // 全部整理完才一次加入，列表不會邊加邊重繪
+  for (const { file, formatted } of ready) addVideo(file).formatted = formatted;   // 全部整理完才一次加入，列表不會邊加邊重繪
   if (bad.length) toast('沒有加入：' + bad.join('、'));
-  if (fixed.length) toast('已整理成 Instagram 收得下的格式（不重新編碼）：' + fixed.join('；'));
   syncRd();
   renderQueue();
 }
 
-export async function addCompanyVideo({ file, title, duration, destinations = [], dispose, ticket = '', cover = null }) {
+export async function addCompanyVideo({ file, title, duration, destinations = [], dispose, ticket = '', cover = null, formatted = [] }) {
   if (!(file instanceof File) || !file.size) throw new Error('下載檔案是空的。');
   const problem = fileProblem(file);
   if (problem) throw new Error(problem);
@@ -217,8 +213,10 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
   }
   const raw = String(title || '').replace(/\s+/g, ' ').trim();
   const sourceTitle = titleFromSource(raw, S.settings) || raw;   // 依管理頁「檔名與標籤」後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
-  file = await repairContainer(file);
+  const repaired = await repairContainer(file);
+  file = repaired.file;
   const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false });
+  v.formatted = [...formatted, ...repaired.formatted];
   v.igDraft = { ref: newId(), caption: v.ed.descriptionText(), jobs: [] };
   if (ticket) v.ytTicket = ticket;   // 上傳完成後用它清掉助手下載的影片與封面
   if (cover?.blob && cover.url) { v.cover = cover; v.ed.renderCover(); }   // YouTube 原圖封面先帶入，可在編輯區更換
@@ -232,12 +230,13 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
 }
 
 // NAS 資料夾來的影片：和手動加影片一樣進列表；同名 txt 的內容各自填進那支影片的授權欄
-export async function addNasVideo({ file, license = '', licenseFile = '', ticket = '', dispose = null }) {
+export async function addNasVideo({ file, license = '', licenseFile = '', ticket = '', dispose = null, formatted = [] }) {
   if (!(file instanceof File) || !file.size) throw new Error('NAS 影片是空的。');
   const problem = fileProblem(file);
   if (problem) throw new Error(problem);
-  file = await repairContainer(file);
-  const v = addVideo(file, { dispose, selectOnAdd: false });
+  const repaired = await repairContainer(file);
+  const v = addVideo(repaired.file, { dispose, selectOnAdd: false });
+  v.formatted = [...formatted, ...repaired.formatted];
   if (ticket) v.nasTicket = ticket;
   if (license) v.ed.setLicenseNote(license, licenseFile || '同名 txt');
   syncRd();
@@ -509,6 +508,11 @@ function renderQueue() {
     const meta = document.createElement('span'); meta.className = 'vq-meta';
     const badge = document.createElement('span'); badge.className = 'badge' + (v.kind === 'reel' ? ' reel' : ''); badge.textContent = v.kind === 'reel' ? 'Reels' : '橫式';
     meta.append(badge, document.createTextNode(queueState(v)));
+    if (v.formatted?.length) {   // 格式整理只是告知，寫在這支影片上，不彈出擋住操作
+      const fixed = document.createElement('span'); fixed.className = 'vq-fixed'; fixed.textContent = '．已整理 IG 格式';
+      fixed.title = '已整理成 Instagram 收得下的格式（' + v.formatted.join('、') + '）';
+      meta.append(fixed);
+    }
     const file = document.createElement('span'); file.className = 'vq-file';
     file.textContent = [v.name, sizeText(v.size), v.width ? `${v.width}×${v.height}` : ''].filter(Boolean).join('．');
     tx.append(nm, file, meta);
@@ -1179,7 +1183,6 @@ initNotices();
 nasApi = initNas({ tb, addNasVideo, setPending: setPendingVideo, toast, onActive: setNasPreparing, onAdded: () => showTab('new') });
 initCompanyYt({
   setPending: setPendingVideo,
-  onNote: (text) => toast(text, null, 8000),
   tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
   cleanTitle: (t) => titleFromSource(t, S.settings),
   getCompanySources: () => Array.isArray(S.settings.youtubeSources)

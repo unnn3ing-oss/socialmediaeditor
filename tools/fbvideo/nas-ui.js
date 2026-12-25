@@ -311,10 +311,9 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
           }, job.item.name);
           const { key } = job.item;
           await addNasVideo({
-            file: prepared.file, license: job.item.license || '', licenseFile: job.item.licenseFile || '', ticket: job.item.ticket,
+            file: prepared.file, license: job.item.license || '', licenseFile: job.item.licenseFile || '', ticket: job.item.ticket, formatted: ready.changed ? ready.actions : [],
             async dispose() { added.delete(key); await prepared.dispose(); },
           });
-          if (ready.changed) toast(`已把「${cardTitle(job.item.name)}」整理成 Instagram 收得下的格式（${ready.actions.join('、')}）`, null, 8000);
           finishJob(job, true);
         } catch (error) {
           if (prepared) await prepared.dispose();

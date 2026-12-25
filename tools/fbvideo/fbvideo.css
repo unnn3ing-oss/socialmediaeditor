@@ -265,7 +265,7 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .log-open:focus-visible { outline: 2px solid var(--accent, #155eef); outline-offset: 2px; }
 
 /* 提示、對話框 */
-.toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); background: #1f2328; color: #fff; padding: 10px 16px; border-radius: var(--radius-control); font-size: 14px; z-index: 20; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); }
+.toast { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); width: max-content; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; background: #1f2328; color: #fff; padding: 10px 16px; border-radius: var(--radius-control); font-size: 14px; z-index: 20; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); }
 .dlg { border: 0; border-radius: var(--radius-dialog); padding: 20px; max-width: min(440px, calc(100vw - 32px)); }
 .dlg h2 { margin: 0 0 8px; font-size: 16px; }
 .dlg .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
@@ -364,7 +364,8 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
   .vq-rm:active:not([disabled]) { transform: none; }
 }
 .toast:not([hidden]) { animation: fv-toast .2s ease; }
-@keyframes fv-toast { from { opacity: 0; transform: translate(-50%, 8px); } }
+@keyframes fv-toast { from { opacity: 0; transform: translate(-50%, -8px); } }
+.toast .toast-act { pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .toast:not([hidden]) { animation: none; } }
 
 /* 留言標題列右側「警語 ▾」 */
