@@ -273,7 +273,14 @@ export async function adminThreads(request, env, path, who) {
 }
 
 // ---- 發文工作（jobs.js kind 'threads'）----
-const sleepSec = { text: 5, media: 30, child: 20, reply: 5 };
+// first＝主貼文發布後、掛第 1 則回覆前先等；reply＝回覆容器建好後等多久發布（官方建議約 30 秒）
+const sleepSec = { text: 5, media: 30, child: 20, first: 10, reply: 30 };
+// 回覆失敗重試的間隔（秒）：最多再試 3 次（2026-12-25：Threads 偶發回「Fatal」，不重試就漏掉連結）
+const REPLY_BACKOFF = [30, 60, 120];
+const errInfo = (stage, e) => {
+  const extra = [e.code !== undefined ? 'code ' + e.code : '', e.status ? 'HTTP ' + e.status : ''].filter(Boolean).join(', ');
+  return stage + '｜' + e.message + (extra ? '（' + extra + '）' : '');
+};
 export const PREP_SEC = 180;   // 排程提早 3 分鐘準備（建 container＋等處理），發布仍在設定時間
 async function ready(token, id, S, key) {
   // 回 null＝可以發布；否則回 { wait } 或 { fail }
@@ -281,7 +288,7 @@ async function ready(token, id, S, key) {
   const d = await th('GET', '/v1.0/' + id, { fields: 'status,error_message' }, token);
   if (!d.status || d.status === 'FINISHED') return null;
   if (d.status === 'IN_PROGRESS') return { wait: 10 };
-  return { fail: 'Threads 處理失敗（' + d.status + (d.error_message ? '：' + String(d.error_message).slice(0, 100) : '') + '）' };
+  return { status: d.status, fail: 'Threads 處理失敗（' + d.status + (d.error_message ? '：' + String(d.error_message).slice(0, 100) : '') + '）' };
 }
 async function findRecent(token, P, S) {
   const d = await th('GET', '/v1.0/me/threads', { fields: 'id,text,timestamp', limit: 10 }, token);
@@ -328,29 +335,47 @@ async function step(job, token) {
     }
     S.last = S.postId;
   }
-  // 回覆鏈：第 1 則連結、警語、第 2、3 則；一則發完才下一則。失敗的記下來，不影響貼文本身
+  // 回覆鏈：第 1 則連結、警語、第 2、3 則；一則發完才下一則。失敗隔一段時間重試，用完次數才記下來，不影響貼文本身
   const R = P.replies || [];
   S.ri = S.ri || 0; S.errs = S.errs || [];
-  while (S.ri < R.length) {
+  if (R.length && !S.settled) { S.settled = true; return { wait: sleepSec.first }; }
+  const next = () => { S.rc = null; S.rtry = 0; S.ri++; };
+  // 回 { wait }＝稍後重試；null＝放棄這一則。限流、權杖失效、建立時結果不明交給外層（原本的規則）
+  const failed = (stage, e) => {
     const n = R[S.ri].n;
+    if (!(e instanceof ThreadsError) || e.limited || e.code === 190 || e.code === 102) throw e;
+    S.rtry = (S.rtry || 0) + 1;
+    const info = errInfo(stage, e);
+    if (S.rtry <= REPLY_BACKOFF.length) {
+      (S.retried = S.retried || []).push({ n, error: info });
+      return { wait: REPLY_BACKOFF[S.rtry - 1], error: info };
+    }
+    S.errs.push({ n, error: info + '，試 ' + S.rtry + ' 次' + (e.uncertain ? '（結果不明）' : '') });
+    next();
+    return null;
+  };
+  while (S.ri < R.length) {
     if (!S.rc) {
       try { S.rc = (await th('POST', '/v1.0/me/threads', { media_type: 'TEXT', text: R[S.ri].text, reply_to_id: S.last }, token)).id; }
       catch (e) {
-        if (e instanceof ThreadsError && !e.limited && !e.uncertain) { S.errs.push({ n, error: e.message }); S.ri++; continue; }
-        throw e;
+        if (e.uncertain) throw e;
+        const w = failed('建立回覆', e); if (w) return w; continue;
       }
       S.rcAt = Date.now() + sleepSec.reply * 1000;
       return { wait: sleepSec.reply };
     }
-    const r = await ready(token, S.rc, S, 'rcAt');
-    if (r && r.fail) { S.errs.push({ n, error: r.fail }); S.rc = null; S.ri++; continue; }
-    if (r) return r;
-    try { S.last = String((await th('POST', '/v1.0/me/threads_publish', { creation_id: S.rc }, token)).id); S.okReplies = (S.okReplies || 0) + 1; }
-    catch (e) {
-      if (!(e instanceof ThreadsError) || e.limited) throw e;
-      S.errs.push({ n, error: e.uncertain ? '結果不明（為避免重複未重送）' : e.message });
+    let r;
+    try { r = await ready(token, S.rc, S, 'rcAt'); }
+    catch (e) { const w = failed('查回覆狀態', e); if (w) return w; continue; }
+    if (r && r.wait) return r;
+    if (r && r.status !== 'PUBLISHED') {   // 容器壞掉（ERROR／EXPIRED）：丟掉重建
+      S.rc = null;
+      const w = failed('處理回覆', new ThreadsError(r.fail)); if (w) return w; continue;
     }
-    S.rc = null; S.ri++;
+    // 官方文件（troubleshooting）：同一個 creation_id 重送 threads_publish 不會重複發，只回原貼文 ID → 發布可安全重試
+    try { S.last = String((await th('POST', '/v1.0/me/threads_publish', { creation_id: S.rc }, token)).id); S.okReplies = (S.okReplies || 0) + 1; }
+    catch (e) { const w = failed('發布回覆', e); if (w) return w; continue; }
+    next();
   }
   // 貼文網址（發文紀錄試算表用）：查不到不影響發文
   if (S.permalink === undefined) {
@@ -382,6 +407,9 @@ registerJob('threads', {
     // 發文紀錄：送出時已寫的那一列補上貼文連結（沒有紀錄就略過）
     if (job.status === 'done' && job.result && job.result.permalink) await postlogLinkJob(env, job.id, job.result.permalink).catch(() => {});
     const P = job.payload || {};
+    // 重試過的回覆（含最後成功的）：留下步驟與錯誤碼，方便查 Threads 為什麼失敗
+    const retried = job.state && job.state.retried;
+    if (retried && retried.length) await logEvent(env, 'fbpost', 'threads_reply_retried', '', '@' + (P.username || P.account) + '：' + retried.map((x) => '第' + x.n + '則 ' + x.error).join('；'), { post: job.state.postId, title: P.title, ptype: P.kind }).catch(() => {});
     if (job.status === 'failed') await logEvent(env, 'fbpost', 'threads_failed', '', '@' + (P.username || P.account) + '：' + (job.error || ''), { title: P.title, ptype: P.kind }).catch(() => {});
     else if (job.state && job.state.errs && job.state.errs.length) await logEvent(env, 'fbpost', 'threads_reply_failed', '', '@' + (P.username || P.account) + '：' + job.state.errs.map((x) => '第' + x.n + '則 ' + x.error).join('；'), { post: job.state.postId, title: P.title, ptype: P.kind }).catch(() => {});
   }

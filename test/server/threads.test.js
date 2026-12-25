@@ -347,3 +347,70 @@ test('發文紀錄：Threads 發布完成時補上送出時寫的那一列的貼
   assert.equal(again.status, 'done');
   assert.equal(links.length, 1, '沒有紀錄就不補');
 });
+
+// ---- 回覆重試（2026-12-25 正式站：回覆偶發 Fatal，原本不重試就漏掉連結）----
+const fatal = { http: 400, body: { error: { message: 'Fatal', code: 1 } } };
+const oneReply = (over = {}) => mkJob({ account: '111', username: 'tbx', text: '主文', images: [], replies: [{ text: 'r', n: 1 }], ...over });
+const replyCreates = (f) => f.calls.filter((c) => c.method === 'POST' && c.path === '/v1.0/me/threads' && c.params.reply_to_id);
+const replyPublishes = (f) => f.calls.filter((c) => c.path === '/v1.0/me/threads_publish' && c.params.creation_id === 'C2');
+
+test('回覆重試：建立回覆偶發 Fatal → 等一下再建，最後補上並記下重試原因', async (t) => {
+  await load();
+  const env = mkEnv(); await addAccount(env);
+  let n = 0;
+  const f = stub(threadsFake({ '/v1.0/me/threads:POST': (c) => (c.params.reply_to_id && ++n <= 2 ? fatal : undefined) })); t.after(f.restore);
+  const j = await drive(env, oneReply());
+  assert.equal(j.status, 'done');
+  assert.equal(j.result.replies, 1);
+  assert.equal(j.result.replyErrors, undefined);
+  assert.equal(replyCreates(f).length, 3);
+  const log = await env.DB.prepare("SELECT detail FROM logs WHERE code = 'threads_reply_retried'").first();
+  assert.match(log.detail, /第1則 建立回覆.*Fatal.*code 1.*HTTP 400/);
+});
+
+test('回覆重試：發布回覆出錯 → 用同一個容器重送（官方：不會重複發），狀態 PUBLISHED 也照送拿回 ID', async (t) => {
+  await load();
+  const env = mkEnv(); await addAccount(env);
+  let n = 0;
+  const f = stub(threadsFake({
+    '/v1.0/me/threads_publish:POST': (c) => (c.params.creation_id === 'C2' && ++n === 1 ? { http: 500, body: { error: { message: 'Fatal', code: 1 } } } : undefined),
+    '/v1.0/C2:GET': () => ({ status: n ? 'PUBLISHED' : 'FINISHED' })
+  })); t.after(f.restore);
+  const j = await drive(env, oneReply());
+  assert.equal(j.result.replies, 1);
+  assert.equal(replyCreates(f).length, 1, '沒有另建容器');
+  assert.equal(replyPublishes(f).length, 2);
+});
+
+test('回覆重試：一直失敗 → 共試 4 次後放棄，錯誤帶步驟、錯誤碼、次數；下一則照發', async (t) => {
+  await load();
+  const env = mkEnv(); await addAccount(env);
+  const f = stub(threadsFake({ '/v1.0/me/threads:POST': (c) => (c.params.text === 'r' ? fatal : undefined) })); t.after(f.restore);
+  const j = await drive(env, oneReply({ replies: [{ text: 'r', n: 1 }, { text: '警語', n: 2 }] }));
+  assert.equal(j.status, 'done');
+  assert.equal(replyCreates(f).filter((c) => c.params.text === 'r').length, 4);
+  assert.equal(j.result.replies, 1);
+  assert.match(j.result.replyErrors[0].error, /建立回覆.*Fatal.*code 1.*HTTP 400.*試 4 次/);
+});
+
+test('回覆重試：查回覆狀態出錯不會讓整個工作失敗', async (t) => {
+  await load();
+  const env = mkEnv(); await addAccount(env);
+  let n = 0;
+  const f = stub(threadsFake({ '/v1.0/C2:GET': () => (++n === 1 ? fatal : undefined) })); t.after(f.restore);
+  const j = await drive(env, oneReply());
+  assert.equal(j.status, 'done'); assert.equal(j.result.replies, 1);
+});
+
+test('回覆時間：主貼文發布後先等 10 秒才建回覆，回覆容器等 30 秒才發布', async (t) => {
+  await load();
+  const env = mkEnv(); await addAccount(env);
+  const f = stub(threadsFake()); t.after(f.restore);
+  const job = oneReply();
+  const waits = []; let now = 0;
+  const st = { storage: { async put() {}, async setAlarm(ts) { waits.push({ sec: Math.round((ts - Date.now()) / 1000), replies: replyCreates(f).length }); }, async deleteAlarm() {}, async deleteAll() {}, async get() { return job; } } };
+  const h = await import('../../server/fb/jobs.js');
+  while (job.status !== 'done' && now++ < 10) { await h.jobAlarm(st, env, job); job.state.readyAt = job.state.rcAt = 0; }
+  assert.ok(waits.some((w) => w.sec === 10 && w.replies === 0), JSON.stringify(waits));
+  assert.ok(waits.some((w) => w.sec === 30 && w.replies === 1), JSON.stringify(waits));
+});
