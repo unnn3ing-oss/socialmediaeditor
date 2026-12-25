@@ -4,7 +4,9 @@ import { durText, uploadedText } from './util.js';
 
 export const TEMP_DIR = 'tbx-company-youtube';
 const READ_SIZE = 512 * 1024;
-const LIST_LIMIT = 30;
+const LIST_LIMIT = 100;
+const OLD_LIST_LIMIT = 50;   // 助手 0.11.x 以前一次最多 50 支
+const PAGE_SIZE = 10;
 const MAX_VIDEO_SIZE = 10 * 1024 * 1024 * 1024;
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 const TEMP_ID = /^[0-9a-f-]{36}$/;
@@ -97,6 +99,8 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
   const folder = $('Folder'), folderForm = $('FolderForm'), folderPath = $('FolderPath'), folderSave = $('FolderSave'), folderNote = $('FolderNote');
   const jobs = new Map();
   const cards = new Map();
+  const pager = $('Pager'), prev = $('Prev'), next = $('Next');
+  let page = 0;
   let initialized = false;
   let loadedSource = '';
   let loading = false;
@@ -274,6 +278,33 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     }
     catalog.replaceChildren(...rows);
     catalog.hidden = rows.length === 0;
+    showPage(0);
+  }
+
+  // 卡片全部建好、只顯示目前這一頁：下載進度照常更新，翻頁不用重讀清單
+  function showPage(index) {
+    const count = Math.ceil(catalog.children.length / PAGE_SIZE);
+    page = Math.max(0, Math.min(index, count - 1));
+    [...catalog.children].forEach((row, n) => { row.hidden = Math.floor(n / PAGE_SIZE) !== page; });
+    pager.hidden = count < 2;
+    $('Page').textContent = `第 ${page + 1} / ${count} 頁`;
+    prev.disabled = page === 0;
+    next.disabled = page >= count - 1;
+  }
+  function turnPage(step) {
+    showPage(page + step);
+    bar.scrollIntoView({ block: 'nearest' });
+  }
+  prev.addEventListener('click', () => turnPage(-1));
+  next.addEventListener('click', () => turnPage(1));
+
+  async function listVideos(url) {
+    try {
+      return await request('company_list', { url, limit: LIST_LIMIT }, 125000);
+    } catch (error) {
+      if (error?.code !== 'bad_limit') throw error;
+      return request('company_list', { url, limit: OLD_LIST_LIMIT }, 125000);
+    }
   }
 
   async function loadVideos() {
@@ -286,7 +317,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     setNote('正在讀取影片清單。');
     try {
       await ensureReady();
-      const { items } = await request('company_list', { url, limit: LIST_LIMIT }, 125000);
+      const { items } = await listVideos(url);
       renderCatalog(Array.isArray(items) ? items : []);
       loadedSource = url;
       setNote(cards.size ? '' : '這個頻道或播放清單目前沒有影片。');

@@ -193,20 +193,32 @@ class Host:
             self._error(msg, "bad_url", "請輸入 YouTube 頻道或播放清單網址")
             return
         limit = msg.get("limit", 24)
-        if type(limit) is not int or not 1 <= limit <= 50:
-            self._error(msg, "bad_limit", "影片清單一次最多讀取 50 支")
+        if type(limit) is not int or not 1 <= limit <= 100:
+            self._error(msg, "bad_limit", "影片清單一次最多讀取 100 支")
             return
         if not self._engine_present():
             self._error(msg, "engine_missing", "找不到下載引擎，請重新執行安裝檔")
             return
 
-        def work() -> None:
+        def upload_times() -> dict:
+            # 引擎只看得懂英文的相對時間（「3 hours ago」），所以時間另外用預設（英文）清單取，再依影片 ID 併回。取不到就不顯示時間。
             try:
-                refs = resolve(self.engine, [url], limit, log=self.log, youtube_lang="zh-TW", approximate_date=True)
+                return {r.id: r.uploaded for r in resolve(self.engine, [url], limit, log=self.log, approximate_date=True) if r.uploaded}
+            except Exception:
+                self.log.exception("company upload times failed")
+                return {}
+
+        def work() -> None:
+            times: dict = {}
+            timer = threading.Thread(target=lambda: times.update(upload_times()), daemon=True)
+            timer.start()  # 兩份清單同時讀，不讓等待時間加倍
+            try:
+                refs = resolve(self.engine, [url], limit, log=self.log, youtube_lang="zh-TW")
             except ResolveError as exc:
                 self._error(msg, exc.code, exc.message)
                 return
-            items = [{"id": r.id, "title": r.title[:500], "url": r.url, "duration": r.duration, "uploaded": r.uploaded}
+            timer.join()
+            items = [{"id": r.id, "title": r.title[:500], "url": r.url, "duration": r.duration, "uploaded": times.get(r.id)}
                      for r in refs if isinstance(r.id, str) and VIDEO_ID.fullmatch(r.id) and video_id(r.url) == r.id
                      and isinstance(r.title, str) and r.title.strip().lower() not in PLACEHOLDER_TITLES]
             self._reply(msg, {"type": "company_list_result", "items": items})
