@@ -1118,6 +1118,24 @@ test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有�
   await page.close();
 });
 
+test('Instagram：沒有臉書粉專、統一登入連結的帳號（direct）也有自己的 IG 膠囊，只勾它就能送', async () => {
+  const id = '17841424759427268';
+  const { page, errors, api } = await newPage('admin', undefined, { ig: [{ page: id, igId: id, username: 'tvbs_wealth', name: 'tvbs_wealth', direct: true }] });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_財經.mp4', 'tall'));
+  await page.waitForSelector(ED + ` .pg input[data-page="ig:${id}"]`, { state: 'attached' });
+  assert.equal((await page.textContent(ED + ' .pg.pg-ig .pg-nm')).trim(), 'tvbs_wealth IG');
+  await pickPage(page, 'ig:' + id);
+  if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-direct.png' });
+  await page.fill(ED + ' .msg', '小編文\n【財經 IG】');
+  await page.click('#sendBtn');
+  await until(() => api.igStart.length === 1, 8000);
+  assert.equal(api.igStart[0].page, id);
+  assert.equal(api.publish.length, 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Instagram：只勾 IG 且有選封面 → 封面送到 IG 封面路徑（不打臉書封面，不再出現「找不到」通知）', async () => {
   const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
   await page.waitForSelector('#app:not([hidden])');

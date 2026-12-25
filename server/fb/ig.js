@@ -10,6 +10,9 @@
 // 做法：影片發布工具「按送出之後」才開始傳 IG（caption 建立 container 時就要帶，送出前還不知道內文）：
 //   start（建 container）→ chunk（瀏覽器分段，後端轉給 rupload，offset 相符才轉）→ 傳完自動排工作（jobs.js，kind 'ig'）
 //   工作：輪詢 status_code → 到點 media_publish → 讀 permalink。IG 沒有原生排程，所以排程最多 23 小時（container 24 小時過期）。
+// 沒有臉書粉專的 IG（2026-12-25）：管理頁「統一登入」連結的帳號（iglogin.js，via='unified'）走同一套流程，「page」＝IG 帳號 ID。
+//   官方文件（instagram-platform/content-publishing 主機表，2026-12-25 核對）：統一登入用 Business Integration System User 權杖打 graph.facebook.com／rupload.facebook.com，支援分段續傳。
+//   Instagram 登入（非統一登入，graph.instagram.com）的帳號不支援發布，不列出。
 // 不做：草稿、多文發佈、放待排 2359、留言、封面、RD。
 import { ok, fail, readBody, selfBase } from '../core/http.js';
 import { audit } from '../core/staff.js';
@@ -20,6 +23,7 @@ import { ruploadPart, ruploadError, validUploadId, errText } from './video.js';
 import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
 import { putPublic, dropPublic } from '../core/pubimg.js';
 import { fullVideo, videoUrl, dropVideo, keepChunk } from '../core/pubvideo.js';
+import { listAccounts as listDirect, getAccount as getDirect } from './iglogin.js';
 
 export const IG_CHUNK = 16 * 1024 * 1024;          // 一段最多 16MB（使用者指定；每次請求短、記憶體少、失敗重傳量小）
 export const IG_MAX_SIZE = 300 * 1024 * 1024;      // 文件：Reels 檔案上限 300MB
@@ -74,6 +78,14 @@ export async function cachedIgNames(env, pageIds, tokens = new Map()) {
   }));
   return out;
 }
+// 發布目標的權杖：粉專 → 粉專權杖；否則找統一登入連結的 IG 帳號（direct＝IG 帳號本身，不用再查粉專）
+async function targetToken(env, page) {
+  const t = (await pageTokens(env)).get(page);
+  if (t) return t;
+  const a = await getDirect(env, page);
+  return a && a.via === 'unified' ? { token: a.token, direct: { id: a.id, username: a.username } } : null;
+}
+const NO_TOKEN = '找不到這個粉專或 Instagram 帳號（權杖沒有管理權限或已移除）';
 // 顯示中的粉專各查一次；沒有 IG 的略過，查失敗附原因（igId 空）
 export async function listAccounts(env) {
   const pid = await profileId(env);
@@ -87,7 +99,14 @@ export async function listAccounts(env) {
       return { page: p.id, igId: '', username: '', error: permReason(e) };
     }
   }));
-  return out.filter(Boolean);
+  const list = out.filter(Boolean);
+  // 同一個 IG 已由粉專帶出就不重複列
+  const linked = new Set(list.map((x) => x.igId));
+  for (const a of await listDirect(env)) {
+    if (a.via !== 'unified' || !a.show || a.broken || linked.has(a.id)) continue;
+    list.push({ page: a.id, igId: a.id, username: a.username, name: a.short || a.id, direct: true });
+  }
+  return list;
 }
 
 export async function adminPageList(env) {
@@ -199,9 +218,8 @@ export async function startIg(env, form, who, origin = '', admin = false) {
   const old = (await rows(env, form.ref, form.page))[0];
   if (old && !mayUseDraft(old, { who, admin })) return { error: 'forbidden' };
   if (old && Boolean(old.draft) !== Boolean(form.draft)) return { error: 'bad_request', message: '請為這筆上傳使用新的影片識別碼。' };
-  const tokens = await pageTokens(env);
-  const t = tokens.get(form.page);
-  if (!t) return { error: 'bad_request', message: '找不到這個粉專（token 沒有管理權限）' };
+  const t = await targetToken(env, form.page);
+  if (!t) return { error: 'bad_request', message: NO_TOKEN };
   if (old && (old.draft === 2 || !['failed', 'canceled'].includes(old.state))) return partReply(old);
   // 以 Meta 的容器狀態和已收位元組判斷是否可續傳；沒有確認的進度就重建容器。
   if (old?.state === 'failed' && old.container && old.size === form.size) {
@@ -230,7 +248,7 @@ export async function startIg(env, form, who, origin = '', admin = false) {
     if (old.next_start === old.size && !status.status) return { error: 'busy', message: '無法確認 Instagram 容器狀態，請稍後再試。' };
   }
   let acct;
-  try { acct = await igAccount(env, form.page, t.token); }
+  try { acct = t.direct || await igAccount(env, form.page, t.token); }
   catch (e) { if (!(e instanceof GraphError)) throw e; return { error: 'fb_error', message: 'Instagram：' + permReason(e) }; }
   if (!acct) return { error: 'bad_request', message: '這個粉專沒有連結 Instagram 專業帳號。' };
   const collaborators = old?.state === 'failed' ? JSON.parse(old.collab) : (form.collaborators || []);
@@ -445,8 +463,8 @@ export async function chunkIg(env, ref, page, start, bytes, me, origin = '') {
   if (r.state !== 'uploading') return wrap();
   if (start < r.next_start) return wrap();                      // 重送已收下的段：不再轉，讓前端依 next 接著傳
   if (start > r.next_start || start + bytes.length > r.size) return { error: 'bad_request', message: '上傳位置不符。' };
-  const t = (await pageTokens(env).catch(() => new Map())).get(r.page);
-  if (!t) return updateUpload(env, r, { state: 'failed', error: '找不到這個粉專（token 沒有管理權限）' });
+  const t = await targetToken(env, r.page).catch(() => null);
+  if (!t) return updateUpload(env, r, { state: 'failed', error: NO_TOKEN });
   const end = start + bytes.length;
   // 超過一段的影片：官方文件只寫「整檔單次 POST」或「file_url」，沒有寫同一容器分多次 POST；
   //   實測（2026-12-19）前面各段都被接受，但 Instagram 在最後一段回 400／412 並說已收到 0 位元組＝不累計。
@@ -489,8 +507,8 @@ const MSG = { EXPIRED: 'Instagram 影片超過 24 小時沒有發布，已過期
 registerJob('ig', {
   async run(env, job, ctx) {
     const p = job.payload || {}, st = job.state;
-    const t = (await pageTokens(env)).get(p.page);
-    if (!t) return { fail: '找不到這個粉專（token 沒有管理權限）' };
+    const t = await targetToken(env, p.page);
+    if (!t) return { fail: NO_TOKEN };
     const guard = (e) => {
       if (!(e instanceof GraphError)) throw e;
       if (isRateLimit(e)) return { wait: 900, error: errText(e) };   // 限流長等待

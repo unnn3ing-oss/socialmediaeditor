@@ -865,7 +865,7 @@ if (window.top !== window.self) {
     if (!(d.accounts || []).length) { var em = document.createElement('li'); em.className = 'pg-card'; em.textContent = '還沒有連結任何 Instagram 帳號。'; ul.appendChild(em); }
     (d.accounts || []).forEach(function (a) {
       var li = document.createElement('li'); li.className = 'pg-card';
-      var t = document.createElement('span'); t.textContent = '@' + (a.username || a.id) + '　' + (a.broken ? '權杖失效，請重新連結' : '權杖到期 ' + fmtTime(a.expires)); li.appendChild(t);
+      var t = document.createElement('span'); t.textContent = '@' + (a.username || a.id) + '　' + (a.broken ? '權杖失效，請重新連結' : a.expires ? '權杖到期 ' + fmtTime(a.expires) : '權杖到期時間：Meta 未提供') + (a.via === 'unified' ? '（統一登入）' : ''); li.appendChild(t);
       var b = document.createElement('button'); b.type = 'button'; b.textContent = '移除'; b.setAttribute('aria-label', '移除 @' + a.username);
       b.onclick = function () {
         askConfirm({ title: '移除 @' + (a.username || a.id) + '？', message: '移除後就不能發到這個 Instagram 帳號，排程中的影片會失敗。', okText: '移除', danger: true }).then(function (yes) {
