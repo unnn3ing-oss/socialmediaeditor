@@ -1779,6 +1779,27 @@ test('影片發布排入 RD：沒有 RD 區段的粉專（擠看看）不算問�
   } finally { await page.close(); }
 });
 
+test('影片發布 RD 類型：預設純影，切到業配寫「業配/名稱」style ad', async () => {
+  const { page, api, errors } = await newPage('admin');
+  try {
+    await page.setInputFiles('#fileIn', file('RD測試.mp4'));
+    await page.waitForSelector(ED);
+    await pickPage(page, '111');
+    await page.click('.rd-switch .track');
+    const kind = page.locator(ED + ' .rd-kind');
+    assert.equal(await kind.textContent(), '純影');
+    await kind.click();
+    assert.equal(await kind.textContent(), '業配');
+    await page.fill(ED + ' .slug', '某品牌');
+    if (SHOT) { await kind.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOT, 'video-ad.png') }); }
+    await page.click('#sendBtn');
+    await page.waitForFunction(() => /RD 已寫入/.test(document.getElementById('toast').textContent), null, { timeout: 15000 });
+    const [e] = api.rundown[0].entries;
+    assert.deepEqual([e.text, e.style, e.slot], ['業配/某品牌', 'ad', undefined]);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
 // RD 填入有任何問題都要通知：進通知中心常駐（不自動消失）
 for (const [name, opts, expected] of [
   ['伺服器沒有逐筆回報', { rundownShort: true }, /伺服器只回報 0／1 筆/],

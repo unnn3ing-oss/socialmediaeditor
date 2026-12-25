@@ -224,6 +224,13 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .foot-lbl { font-weight: 500; min-width: 2.5em; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .foot-act .hint { margin: 0; }
+/* RD SLUG＋類型鈕（配色同排程發布：純影綠、業配洋紅） */
+.rd-slug-l { display: flex; align-items: flex-end; gap: var(--space-tight); }
+.rd-slug-l[hidden] { display: none; }
+.rd-slug-l .lbl { flex: 1; min-width: 0; margin-bottom: 0; }
+.rd-kind { flex: none; min-width: 72px; height: 44px; padding: 0 var(--space-snug); border: 1px solid #38761d; border-radius: var(--radius-control); background: #fff; color: #38761d; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.rd-kind[data-kind="ad"] { border-color: #ff00ff; color: #ff00ff; }
+.rd-kind:disabled { opacity: .5; cursor: default; }
 .rd-switch { flex: none; position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; white-space: nowrap; }
 .rd-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .rd-switch .track { width: 52px; height: 30px; border-radius: 15px; background: #c3ccd8; position: relative; transition: background .15s; flex: none; }

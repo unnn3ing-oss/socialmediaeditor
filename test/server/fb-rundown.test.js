@@ -235,3 +235,18 @@ test('rundown/q2359：舊版 Apps Script 回的預留格與標記（reels/、網
   const r = await call('/rundown/q2359', await h('company', true), D());
   assert.deepEqual(r.body.data.blocks, [{ t: '22:00', items: [{ text: '網新/長片' }] }]);
 });
+
+test('預留佔位：轉送 reserve、格式驗證、舊版 Apps Script 提示重貼', async (t) => {
+  let old = false;
+  const { f, h, call } = await setup(t, () => (old ? { ok: false, error: '不支援的動作' } : { ok: true, results: [{ page: 'news', ok: true, filled: 6 }] }));
+  const H = await h('company', true);
+  const body = { date: '2026-12-25', pages: ['news', 'news'], from: '19:00', to: '19:25' };
+  const r = await call('/rundown/reserve', H, body);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.results[0].filled, 6);
+  assert.deepEqual(f.calls[0].body, { token: 'rd-token-123456', action: 'reserve', date: '2026-12-25', pages: ['news'], from: '19:00', to: '19:25' });
+  for (const bad of [{ pages: [] }, { pages: ['x'] }, { from: '19:03' }, { from: '20:00' }, { date: '12/25' }]) assert.equal((await call('/rundown/reserve', H, { ...body, ...bad })).status, 400, JSON.stringify(bad));
+  old = true;
+  const n = await call('/rundown/reserve', H, body);
+  assert.match(JSON.stringify(n.body), /rundown\.gs/);
+});

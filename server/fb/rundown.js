@@ -87,6 +87,22 @@ export async function rundownMove(request, env, body) {
   return ok(request, env, { result });
 }
 
+// ---- 值班粉專預留佔位（docs/rundown-gs/rdreserve.js）----
+const NORESERVE = 'RD 預留尚未啟用：請貼上最新的 rundown.gs（docs/rundown-gs/rundown.gs）並重新部署';
+const MM5 = /^([01]\d|2[0-3]):[0-5][05]$/;
+// body：{ date, pages:[RD 區段…], from:'HH:MM', to:'HH:MM' }（5 分為單位、含頭尾）
+export async function rundownReserve(request, env, body) {
+  const b = body || {};
+  const pages = Array.isArray(b.pages) ? [...new Set(b.pages)] : [];
+  if (!pages.length || pages.length > 5 || !pages.every((p) => PAGES.includes(p)) || typeof b.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.date)
+    || typeof b.from !== 'string' || typeof b.to !== 'string' || !MM5.test(b.from) || !MM5.test(b.to) || b.from > b.to) return fail(request, env, 'bad_request');
+  if (!rundownReady(env)) return fail(request, env, 'rundown_off');
+  const r = await forward(env, { action: 'reserve', date: b.date, pages, from: b.from, to: b.to });
+  for (const p of pages) rdMemOf(env).delete(`rd:day:${b.date}:${p}`);   // 逾時也可能已寫入，一律讓讀取快取失效
+  if (!r.ok) return fail(request, env, r.code, r.code === 'rundown_noread' ? NORESERVE : r.error);
+  return ok(request, env, { results: Array.isArray(r.data.results) ? r.data.results : [] });
+}
+
 // ---- 讀取某天某粉專的 RD（排程發布左欄檢查時段；2026-12-04）----
 // 檢查時段設定：fb_settings k='rd_grid' { from:'HH:MM', to:'HH:MM' }，預設 08:00～23:59；讀不到或壞掉用預設
 const GRID_KEY = 'rd_grid';

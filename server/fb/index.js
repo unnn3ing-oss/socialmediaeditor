@@ -8,7 +8,7 @@ import { saveToken, clearToken, savePageTokens, appCred, saveAppCred, clearAppCr
 import { GraphError, checkAppCred, graph } from './graph.js';
 import { logEvent } from '../core/logs.js';
 import { parsePostForm, createPosts, MAX_IMAGES_TOTAL } from './post.js';
-import { rundownAdd, rundownDay, rundownQ2359, rundownMove, adminRundown } from './rundown.js';
+import { rundownAdd, rundownDay, rundownQ2359, rundownMove, rundownReserve, adminRundown } from './rundown.js';
 import { postlogAdd } from './postlog.js';
 import { postlogSearch, postlogConfigGet, postlogConfigSet } from './postlog-search.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
@@ -256,10 +256,11 @@ route('POST', /^\/fb\/postlog\/config$/, async (request, env, ctx, m, me) => pos
 // 改時間後搬移 RD（rundown.js rundownMove）：跟改時間同權限
 route('POST', /^\/rundown\/move$/, async (request, env) => rundownMove(request, env, await readJsonBody(request, 1024)), 'edit');
 route('POST', /^\/rundown\/q2359$/, async (request, env) => rundownQ2359(request, env, await readJsonBody(request, 1024)), ['post', 'vpost']);
+route('POST', /^\/rundown\/reserve$/, async (request, env) => rundownReserve(request, env, await readJsonBody(request, 1024)), 'post');
 route('POST', /^\/rundown\/day$/, async (request, env, ctx) => rundownDay(request, env, await readJsonBody(request, 1024), ctx), ['post', 'vpost']);
 
 export async function handleFb(request, env, ctx, path) {
-  if (!path.startsWith('/fb/') && path !== '/rundown' && path !== '/rundown/day' && path !== '/rundown/q2359' && path !== '/rundown/move') return null;
+  if (!path.startsWith('/fb/') && path !== '/rundown' && path !== '/rundown/day' && path !== '/rundown/q2359' && path !== '/rundown/move' && path !== '/rundown/reserve') return null;
   // 首頁用（不需登入）：只回有沒有開放，不含關閉原因
   if (path === '/fb/open' && request.method === 'GET') return ok(request, env, { open: (await accessMode(env)) === 'company' }, { 'cache-control': 'no-store' });
   for (const [method, re, handler, need, opts] of routes) {

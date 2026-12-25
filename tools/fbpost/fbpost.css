@@ -407,7 +407,7 @@ body.no-scroll { overflow: hidden; }
 .is-side .fp-head .pill { font-size: 12px; padding: 2px var(--space-snug); }
 /* 標題列：排程發布｜值班｜已連線｜即時狀態，360px 擠在一列（字多時換行） */
 .is-side .fp-head { flex-wrap: wrap; column-gap: 6px; row-gap: var(--space-tight); }
-.is-side .fp-head :is(.conn-pill, .duty-btn) {
+.is-side .fp-head :is(.conn-pill, .duty-btn, #rsvBtn) {
   height: 28px; min-height: 28px; padding: 0 8px;
   border-radius: var(--radius-control); font-size: 13px; font-weight: 600; line-height: 1.5;
 }
@@ -505,10 +505,17 @@ body.no-scroll { overflow: hidden; }
 
 /* 值班粉專 */
 .duty-btn { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#rsvBtn { flex: none; white-space: nowrap; }
 .duty-list { display: flex; flex-wrap: wrap; gap: var(--space-tight); margin-top: var(--space-tight); }
 .duty-item { display: inline-flex; align-items: center; gap: var(--space-tight); min-height: 40px; padding: 0 var(--space-snug); border: 1px solid var(--line-strong); border-radius: 12px; cursor: pointer; font-weight: 500; }
 .duty-item:has(input:checked) { border-color: var(--accent); background: #eaf1ff; }
 .duty-item input { width: 18px; height: 18px; margin: 0; }
+.rsv-times { display: flex; gap: var(--space-tight); margin-top: var(--space-default); }
+.rsv-times label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-tight); font-weight: 500; }
+.rsv-times input { width: 100%; min-height: 40px; }
+.rsv-msg { white-space: pre-line; margin: var(--space-tight) 0 0; }
+.rsv-msg:empty { display: none; }
+.rsv-msg.bad { color: var(--danger); }
 
 /* 一列左右滑（選色列、粉專列；util.js hscroll）：不換行、隱藏捲軸，左右還有東西時邊緣淡出 */
 .hscroll { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; --fl: 0px; --fr: 0px;

@@ -1,4 +1,4 @@
-// 本檔由 docs/rundown-gs/build.js 自動組成（rdcore＋rdslot＋rdread＋rdmove），請改來源檔再重新組，勿直接改這份。
+// 本檔由 docs/rundown-gs/build.js 自動組成（rdcore＋rdslot＋rdread＋rdmove＋rdreserve），請改來源檔再重新組，勿直接改這份。
 // 貼法：Apps Script 專案 → rundown.gs 全選刪掉 → 貼上整份 → 存檔 → 部署 → 管理部署作業 → 編輯 → 版本選「新版本」→ 部署。
 // 試算表 ID 不在檔案裡：要在「專案設定 → 指令碼屬性」設 SHEET_ID（TOKEN 沿用）。
 
@@ -22,7 +22,7 @@
 // 填入的稿子一律用和現有「/圖文/」相同的樣式：字級 12、粗體、紫色；所有寫入都文字置中
 var RD_STYLE = { size: 12, bold: true, color: '#9900ff' };
 var RD_SECTIONS = { news: ['主粉'], ent: ['娛樂粉'], shaokang: ['少康粉'], intl: ['國際＋粉', '國際+粉'], threads: ['新聞脆']};
-var RD_VERSION = '2026-12-15.2';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
+var RD_VERSION = '2026-12-25.1';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
 var RD_DEFAULT_SHEET = '';   // 試算表 ID 不進 repo：請在 Apps Script「專案設定 → 指令碼屬性」設 SHEET_ID（doPost 優先讀它）
 
 function rdStr(v) { return String(v == null ? '' : v).trim(); }
@@ -216,6 +216,7 @@ function doPost(e) {
   if (body.action === 'day') return rdJson(rdDay(ss, body));
   if (body.action === 'move') return rdJson({ ok: true, result: rdMove(ss, body) });
   if (body.action === 'q2359') return rdJson(rdQ2359List(ss, body));
+  if (body.action === 'reserve') return rdJson(rdReserve(ss, body));
   if (body.action !== 'add' || !Array.isArray(body.entries)) return rdJson({ ok: false, error: '不支援的動作' });
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return rdJson({ ok: false, error: 'Rundown 忙碌中，請稍後再試' });
@@ -659,3 +660,90 @@ function rdMove(ss, body) {
 }
 
 if (typeof module !== 'undefined') module.exports = { rdMovePlan: rdMovePlan, rdMove: rdMove };
+
+// FB RUNDOWN Apps Script：值班粉專 RD 預留佔位（action 'reserve'）
+// 用到 rdcore.js 的 rdFindSection／rdBlocks／rdRowTimes／rdCodeMin／rdMinCode。
+// 今天欄每 5 分鐘填一格「/文字/」＋右邊一欄分鐘碼。只填完全空白的格子：不覆蓋、不下推、不插列；
+// 該時間已有稿子或佔位就跳過（重按不會重複）。右邊一欄在區塊裡有別天稿子 → 寫不了分鐘碼，整個區塊不填。
+
+var RDRS_TEXT = '/文字/';
+
+// from／to：'HH:MM'（含頭尾，對齊 5 分）。回 { cells:[{ row, col, code }], exists, full, blocked } 或 { error }
+function rdReservePlan(V, x, page, from, to, N) {
+  var sec = rdFindSection(V, page);
+  if (!sec) return { error: '找不到「' + (RD_SECTIONS[page] || [page])[0] + '」區段' };
+  var blocks = rdBlocks(V, sec), out = { cells: [], exists: 0, full: 0, blocked: 0 };
+  var toMin = function (s) { return +s.slice(0, 2) * 60 + +s.slice(3, 5); };
+  var states = {};
+  for (var t = Math.ceil(toMin(from) / 5) * 5; t <= toMin(to); t += 5) {
+    var blk = null;
+    for (var i = 0; i < blocks.length; i++) if (blocks[i].min <= t && (!blk || blocks[i].min > blk.min)) blk = blocks[i];
+    var hour = blk ? Math.floor(blk.min / 60) * 60 : 0;
+    if (!blk || t - hour >= 60) { out.full++; continue; }
+    var s = states[blk.start] || (states[blk.start] = rdrsState(V, x, blk, N));
+    if (s.taken[t]) { out.exists++; continue; }
+    if (s.blocked) { out.blocked++; continue; }
+    var lo = 0, hi = s.at.length;
+    for (var a = 0; a < s.at.length; a++) if (s.at[a] >= 0 && s.at[a] < t) lo = a + 1;
+    for (var b = lo; b < s.at.length; b++) if (s.at[b] > t) { hi = b; break; }
+    var pick = -1;
+    for (var k = lo; k < hi && pick < 0; k++) {
+      if (s.used[k]) continue;
+      var code = rdStr(V[blk.start + k][x + 1]);
+      if (code === '' || rdCodeMin(code) === t - hour) pick = k;
+    }
+    if (pick < 0) { out.full++; continue; }
+    s.used[pick] = true;
+    s.at[pick] = t;
+    out.cells.push({ row: blk.start + pick, col: x, code: rdMinCode(t - hour) });
+  }
+  return out;
+}
+// 區塊現況：at＝每列已知時間（稿子或既有分鐘碼；沒有＝-1）、used＝今天欄不是空白、taken＝已有稿子的時間
+function rdrsState(V, x, blk, N) {
+  var times = rdRowTimes(V, blk, x, N), hour = Math.floor(blk.min / 60) * 60;
+  var s = { at: [], used: [], taken: {}, blocked: false };
+  for (var r = blk.start; r < blk.end; r++) {
+    var v = rdStr(V[r][x]), next = rdStr(V[r][x + 1]);
+    if (next !== '' && !rdIsCode(next)) s.blocked = true;
+    var content = v !== '' && !rdIsCode(v);
+    s.used.push(v !== '');
+    if (content) { s.taken[times[r - blk.start]] = true; s.at.push(times[r - blk.start]); }
+    else s.at.push(rdIsCode(next) ? hour + rdCodeMin(next) : -1);
+  }
+  return s;
+}
+
+// ---- 以下只在 Apps Script 執行 ----
+// body：{ date:'YYYY-MM-DD', pages:['news',…], from:'HH:MM', to:'HH:MM' }
+function rdReserve(ss, body) {
+  var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rdStr(body.date)), re = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!dm || !re.test(rdStr(body.from)) || !re.test(rdStr(body.to)) || !Array.isArray(body.pages)) return { ok: false, error: '資料不完整' };
+  var y = +dm[1], m = +dm[2], d = +dm[3];
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { ok: false, error: 'Rundown 忙碌中，請稍後再試' };
+  try {
+    var name = rdFindSheetName(ss.getSheets().map(function (s) { return s.getName(); }), y, m);
+    if (!name) return { ok: false, error: '找不到 ' + y + '/' + rdPad(m) + ' 分頁' };
+    var sh = ss.getSheetByName(name);
+    var results = body.pages.map(function (page) {
+      try {
+        var rg = sh.getDataRange(), V = rg.getDisplayValues();
+        var x = rdFindDateCol(V, m, d);
+        if (x < 0) return { page: page, ok: false, error: name + ' 找不到 ' + rdPad(m) + rdPad(d) + ' 欄' };
+        if (x + 1 >= V[0].length) return { page: page, ok: false, error: '今天欄右邊沒有欄位可寫分鐘碼' };
+        var p = rdReservePlan(V, x, page, body.from, body.to, rg.getNotes());
+        if (p.error) return { page: page, ok: false, error: p.error };
+        p.cells.forEach(function (c) {
+          sh.getRange(c.row + 1, c.col + 1).setValue(RDRS_TEXT).setFontSize(RD_STYLE.size).setFontWeight('bold').setFontColor(RD_STYLE.color).setHorizontalAlignment('center');
+          sh.getRange(c.row + 1, c.col + 2).setValue(c.code).setHorizontalAlignment('center');
+        });
+        return { page: page, ok: true, filled: p.cells.length, exists: p.exists, full: p.full, blocked: p.blocked };
+      } catch (x2) { return { page: page, ok: false, error: String(x2 && x2.message || x2) }; }
+    });
+    SpreadsheetApp.flush();
+    return { ok: true, results: results };
+  } finally { lock.releaseLock(); }
+}
+
+if (typeof module !== 'undefined') module.exports = { rdReservePlan: rdReservePlan };

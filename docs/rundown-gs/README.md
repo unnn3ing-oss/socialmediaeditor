@@ -8,11 +8,12 @@ Apps Script 本身在使用者的 Google 帳號，repo 改不到，所以**這�
 | `rdslot.js` | 影片草稿／多文／放待排 2359 填預留格、2359 清單（`docs/rundown-gs-draft-slot.md`） |
 | `rdread.js` | 讀某天稿子（排程發布左欄）、備註時間、寫稿後補右側時間碼（`docs/rundown-gs-read.md`） |
 | `rdmove.js` | 改時間後搬舊格子（`docs/rundown-gs-move.md`） |
-| `build.js` | 把上面四份依序組成 `rundown.gs` |
+| `rdreserve.js` | 值班粉專預留佔位（`/文字/`＋分鐘碼） |
+| `build.js` | 把上面五份依序組成 `rundown.gs` |
 | `rundown.gs` | **組好的整份**（自動產生，勿手改；`test/rundown-gs-build.test.js` 會擋沒更新的版本） |
 
 ## 之後要改邏輯時（給 AI／維護者）
-1. 改上面四個來源檔之一（核心邏輯多半在 `rdcore.js`）。
+1. 改上面五個來源檔之一（核心邏輯多半在 `rdcore.js`）。
 2. 先寫／改測試：`test/rdplan-codecol.test.js`（寫入規劃）、`test/rdslot.test.js`、`test/rdread.test.js`、`test/rdmove.test.js`。測試直接載入來源檔，Node 內建模組即可。
 3. `node docs/rundown-gs/build.js` 重新組出 `rundown.gs`，再 `node --test test/rundown-gs-build.test.js test/rdplan-codecol.test.js test/rdslot.test.js test/rdread.test.js test/rdmove.test.js`。
 4. 把 `docs/rundown-gs/rundown.gs` 整份交給使用者。

@@ -97,5 +97,6 @@ export function createDuty({ pages, threads = () => [], onChange, canAsk = () =>
   setInterval(() => { const has = !!current(); if (had && !has) check(); had = has; }, 60000);
 
   // ids＝只有臉書粉專（RD、列表、社群即時用）；allIds＝含 Threads（新增發文預設勾選用）
-  return { check, ids: () => valid().filter((id) => !isTh(id)), allIds: valid, paint: paintBtn };
+  const shift = () => { try { return JSON.parse(storage.getItem(DUTY_KEY)).shift; } catch { return (mem && mem.shift) || shiftOf(now()).key; } };
+  return { check, shift, ids: () => valid().filter((id) => !isTh(id)), allIds: valid, paint: paintBtn };
 }
