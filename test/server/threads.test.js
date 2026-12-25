@@ -414,3 +414,27 @@ test('回覆時間：主貼文發布後先等 10 秒才建回覆，回覆容器�
   assert.ok(waits.some((w) => w.sec === 10 && w.replies === 0), JSON.stringify(waits));
   assert.ok(waits.some((w) => w.sec === 30 && w.replies === 1), JSON.stringify(waits));
 });
+
+// ---- 操作紀錄「開啟貼文」：Threads 的紀錄要連到 Threads，不是臉書（2026-12-25）----
+test('紀錄的 Threads 貼文網址：用紀錄裡的 @帳號查 permalink；非 Threads 紀錄、查不到都不給網址', async (t) => {
+  await load();
+  const { adminLogs } = await import('../../server/core/logs.js');
+  const { logEvent } = await import('../../server/core/logs.js');
+  const { cardFor } = await import('../../server/core/adminperm.js');
+  assert.equal(cardFor('/admin/logs/link'), 'logs');
+  const env = mkEnv(); await addAccount(env);
+  await logEvent(env, 'fbpost', 'threads_reply_failed', '', '@tbx：第1則 Threads：Fatal', { post: '18001143825061212' });
+  await logEvent(env, 'fbpost', 'comment_failed:100', '1', 'x', { post: '1_2' });
+  const ids = (await env.DB.prepare('SELECT id FROM logs ORDER BY id').all()).results.map((r) => r.id);
+  const ask = async (id) => (await adminLogs(new Request('https://api.test/admin/logs/link?id=' + id), env, '/admin/logs/link', {})).json();
+  const f = stub(() => ({ permalink: 'https://www.threads.com/@tbx/post/AbC' })); t.after(f.restore);
+  const good = await ask(ids[0]);
+  assert.equal(good.data.url, 'https://www.threads.com/@tbx/post/AbC');
+  assert.equal(f.calls[0].path, '/v1.0/18001143825061212');
+  assert.equal(f.calls[0].params.fields, 'permalink');
+  assert.equal(f.calls[0].params.access_token, 'LONGTOKEN');
+  assert.equal((await ask(ids[1])).ok, false, '臉書紀錄不走這支');
+  const f2 = stub(() => ({ http: 400, body: { error: { message: 'gone', code: 100 } } })); t.after(f2.restore);
+  assert.equal((await ask(ids[0])).ok, false);
+  assert.equal(f.calls.length, 1);
+});

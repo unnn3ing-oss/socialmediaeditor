@@ -238,6 +238,21 @@ if (window.top !== window.self) {
     if (code === 'read_denied') return '讀不到貼文狀態';
     return m ? '留言失敗' + (m[1] ? '（臉書碼 ' + m[1] + '）' : '') : code;
   }
+  // Threads 紀錄的貼文 ID 組不出網址：點了才向後端查（先開空白分頁，避免被擋彈出視窗）
+  function lgThreadsLink(r, a) {
+    a.href = '#';
+    a.onclick = function (e) {
+      if (r.url) return;   // 查過了，照一般連結開
+      e.preventDefault();
+      var w = window.open('', '_blank'); if (w) w.opener = null;
+      var bad = function (msg) { if (w) w.close(); say($('logMsg'), msg, 'err'); };
+      api('/admin/logs/link?id=' + r.id).then(function (res) {
+        if (!res.ok) { if (res.code === 'unauthorized') { if (w) w.close(); return expired(); } return bad(res.error || '查不到 Threads 貼文。'); }
+        r.url = res.data.url; a.href = r.url;
+        if (w) w.location.replace(r.url); else say($('logMsg'), '瀏覽器擋了新分頁，再按一次「開啟貼文」。');
+      }).catch(function () { bad('連不上後端，請稍後再試。'); });
+    };
+  }
   function lgState(r) {
     var who = r.st_name || r.st_by || '', at = r.st_at ? fmtTime(r.st_at) : '';
     if (r.st === 'open') return { cls: 'is-open', text: '未處理' };
@@ -257,7 +272,7 @@ if (window.top !== window.self) {
       '工具：' + (LG_TOOL[r.tool] || r.tool || ''),
       r.page || pg ? '粉專：' + [pg, r.page ? 'ID ' + r.page : ''].filter(Boolean).join('／') : '',
       r.post ? '貼文：' + (r.title || r.post) + (meta ? '（' + meta + '）' : '') : '',
-      r.post && /^\d{1,30}(_\d{1,30})?$/.test(r.post) ? '連結：' + fbPostUrl(r.post) : '',
+      /^threads_/.test(r.code) ? (r.url ? '連結：' + r.url : (r.post ? 'Threads 貼文 ID：' + r.post : '')) : (r.post && /^\d{1,30}(_\d{1,30})?$/.test(r.post) ? '連結：' + fbPostUrl(r.post) : ''),
       '錯誤：' + lgCode(r.code) + (desc ? '\n' + desc : ''),
       raw
     ].filter(Boolean).join('\n');
@@ -294,8 +309,9 @@ if (window.top !== window.self) {
         var meta = [LG_TYPE[r.ptype] || '', r.pub_at ? '發布 ' + fmtTime(r.pub_at * 1000) : ''].filter(Boolean).join('・');
         if (meta) tp.appendChild(sfEl('div', 'lg-meta', meta));
         if (/^\d{1,30}(_\d{1,30})?$/.test(r.post)) {
-          var a = document.createElement('a'); a.className = 'au-open'; a.href = fbPostUrl(r.post); a.target = '_blank'; a.rel = 'noopener noreferrer';
+          var a = document.createElement('a'); a.className = 'au-open'; a.target = '_blank'; a.rel = 'noopener noreferrer';
           a.textContent = '開啟貼文 ↗'; a.title = r.post; a.setAttribute('aria-label', '開啟貼文 ' + r.post + '（另開分頁）');
+          if (/^threads_/.test(r.code)) lgThreadsLink(r, a); else a.href = fbPostUrl(r.post);
           tp.appendChild(a);
         }
       } else tp.textContent = '—';

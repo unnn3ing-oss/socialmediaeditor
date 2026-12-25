@@ -66,6 +66,7 @@ export async function handleLogs(request, env, path) {
 export const MAX_PAGE = 101;
 export async function adminLogs(request, env, path, who) {
   if (path === '/admin/logs/read' && request.method === 'POST') return adminLogRead(request, env, who);
+  if (path === '/admin/logs/link' && request.method === 'GET') return adminLogLink(request, env);
   if (path !== '/admin/logs' || request.method !== 'GET') return null;
   const q = new URL(request.url).searchParams;
   const n = Number(q.get('days'));
@@ -80,6 +81,18 @@ export async function adminLogs(request, env, path, who) {
     'SELECT id, at, tool, code, ver, ua, page, detail, post, title, ptype, pub_at, page_name, st, st_by, st_name, st_at FROM logs WHERE at >= ?' + where + ' ORDER BY at DESC, id DESC LIMIT ? OFFSET ?',
     Date.now() - days * DAY, limit, offset);
   return ok(request, env, await withPageNames(env, rows));   // 粉專 ID 換成簡稱（pagenames.js）
+}
+
+// GET /admin/logs/link?id=N：Threads 紀錄的「開啟貼文」。紀錄只存媒體 ID（組不出網址），點的時候才向 Threads 查 permalink
+async function adminLogLink(request, env) {
+  const id = Number(new URL(request.url).searchParams.get('id'));
+  if (!Number.isInteger(id) || id < 1) return fail(request, env, 'bad_request');
+  await ensurePageCol(env);
+  const row = (await all(env, 'SELECT code, post, detail FROM logs WHERE id = ?', id))[0];
+  if (!row || !String(row.code).startsWith('threads_') || !row.post) return fail(request, env, 'not_found');
+  const { threadsPermalink } = await import('../fb/threads.js');   // 動態載入：threads.js 也 import 這支
+  const url = await threadsPermalink(env, row.detail, row.post);
+  return url ? ok(request, env, { url }) : fail(request, env, 'not_found', '查不到這則 Threads 貼文（可能已刪除，或帳號需要重新連結）。');
 }
 
 // POST /admin/logs/read { id }：管理頁按「已讀」＝結案。留言失敗的列連同首頁通知一起結案（fb/notices.js readNotice）

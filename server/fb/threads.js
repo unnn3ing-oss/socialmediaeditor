@@ -206,6 +206,20 @@ export async function handleThreadsCallback(request, env, path) {
   }
 }
 
+// 操作紀錄用：detail 開頭是「@帳號：」，用那個帳號的權杖查貼文網址；任何一步不成回 ''
+export async function threadsPermalink(env, detail, postId) {
+  const m = /^@([^：]+)：/.exec(String(detail || ''));
+  if (!m || !/^\d{1,30}$/.test(String(postId))) return '';
+  await ensureAcc(env);
+  const acc = await env.DB.prepare('SELECT token FROM threads_accounts WHERE username = ? OR id = ?').bind(m[1], m[1]).first();
+  const token = acc ? await decryptToken(env, acc.token) : '';
+  if (!token) return '';
+  try {
+    const url = String((await th('GET', '/v1.0/' + postId, { fields: 'permalink' }, token)).permalink || '');
+    return /^https:\/\/(www\.)?threads\.(com|net)\//.test(url) ? url : '';
+  } catch { return ''; }
+}
+
 // ---- 每日續期（cron）----
 export async function threadsCron(env, now) {
   if (!env.DB) return;

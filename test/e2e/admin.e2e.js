@@ -1918,3 +1918,21 @@ test('進階設定：沒解鎖只顯示密碼欄，解鎖後才顯示內容；�
   await page.fill('dialog.srch input', '授權名單');
   assert.deepEqual(await page.$$eval('dialog.srch [role=option]', (l) => l.map((x) => x.textContent)), ['員工帳號人員與通知']);
 });
+
+test('錯誤紀錄：Threads 紀錄的「開啟貼文」開 Threads 貼文，不是臉書', async () => {
+  const keep = DATA['GET /admin/logs'];
+  DATA['GET /admin/logs'] = [{ id: 9, at: Date.UTC(2026, 11, 25, 10, 10), tool: 'fbpost', code: 'threads_reply_failed', page: '', post: '18001143825061212', title: '成功幫助了更多的動物呀', ptype: 'template', detail: '@tvbslivenews：第1則 Threads：Fatal', st: null }];
+  DATA['GET /admin/logs/link'] = { url: 'https://www.threads.com/@tvbslivenews/post/AbC' };
+  try {
+    const { page } = await open({ width: 1280, height: 860 }, '#rec/logs');
+    await page.context().route('https://www.threads.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'threads' }));
+    await login(page);
+    await page.click('#sub-rec-logs');
+    await page.click('#logBtn');
+    await page.waitForSelector('#logRows .au-open');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#logRows a')].filter((a) => a.href.includes('facebook.com')).length), 0);
+    const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('#logRows .au-open')]);
+    await popup.waitForURL('https://www.threads.com/@tvbslivenews/post/AbC');
+    await page.context().close();
+  } finally { DATA['GET /admin/logs'] = keep; delete DATA['GET /admin/logs/link']; }
+});
