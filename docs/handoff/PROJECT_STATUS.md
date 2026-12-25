@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **2026-12-25：Threads 排程可在右側清單改時間、刪除（已併入 main，網站與後端待部署；分支 `claude/determined-fermi-ukvsz7`；外掛版號不動）**：「已排程」粉專選單多「〇〇 Threads」，改時間時 RD 跟著搬；已排好的從操作紀錄找回。順修：暫存圖只留 2 天、排超過 2 天的帶圖 Threads 會抓不到圖 → 改留 32 天。設計／計畫見 `docs/superpowers/{specs,plans}/2026-12-25-threads-schedule-manage*`。未在正式環境實測。
 - **2026-12-25：排程發布／影片發布穩定性 A 批（已併入 main，網站與後端待部署 `toolbox-site`；分支 `claude/intelligent-feynman-gdcsgf`；外掛不動不升版；無資料表變更）**：取消後不再被執行中的工作蓋掉、對臉書／Threads 與影片上傳請求加逾時、UTM 查詢失敗不擋送出、Threads 重送固定同一工作 ID。`npm test` 1430 項、e2e `fbpost`／`fbpost-threads`／`fbvideo` 通過；未用真實臉書／Threads 驗證，逾時秒數是估計值。B 批（續傳、限流重試、Reels 取片重試、改排程時間、卡住紀錄結案）未做。交接：`docs/handoff/2026-12-25-publish-stability.md`。
 - **2026-12-25：沒有臉書粉專的 IG（統一登入連結，例：財經 `tvbs_wealth`）可在影片發布發 Reels（網站與後端要重新部署 `toolbox-site`；外掛不動不升版）**：沿用既有分段上傳流程，改用該帳號的統一登入權杖；管理頁到期時間 0 改顯示「Meta 未提供」。`npm test`、fbvideo e2e 通過（Mock）；**真實 Meta 發布未驗證**。細節 `docs/handoff/2026-12-11-ig-login.md`。
 - **2026-12-25：RD「純影已上傳」預留格用完往右接（已併入 main，待你重貼 `rundown.gs` 2026-12-25.2 並部署 Apps Script；網站、後端、外掛不動）**：原本欄位不到 15 格就往下寫到沒格式的空格（黑字）；改為接右邊同標題欄的 `純影/`，都滿了才加一欄並鋪同數量預留格。草稿內／多文／2359 欄規則不變；已寫到下面的黑字不自動搬移。規則：`docs/rundown-gs-draft-slot.md`。真實試算表未驗證。
