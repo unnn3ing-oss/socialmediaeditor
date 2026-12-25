@@ -153,7 +153,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     return r.fulfill({ status: 404, headers: CORS, json: { ok: false, code: 'not_found' } });
   });
   if (!opts.noToken) await page.addInitScript(() => { try { localStorage.setItem('tbx.company', JSON.stringify({ token: 't', exp: Math.floor(Date.now() / 1000) + 3600 })); } catch {} });
-  if (opts.companyYt) await page.addInitScript(({ content, failTicket, coverFail, cleanupFail }) => {
+  if (opts.companyYt) await page.addInitScript(({ content, failTicket, coverFail, cleanupFail, manyVideos }) => {
     const id = 'abcdefghijk';
     const bytes = atob(content);
     const state = { running: false, hostConnected: true, items: [] };
@@ -175,6 +175,12 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
           break;
         case 'ytdl.company_list':
           window.companySources.push(payload.url);
+          if (manyVideos) {
+            (window.companyLimits ||= []).push(payload.limit);
+            if (payload.limit > 50) { window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: false, code: 'bad_limit', error: '影片清單一次最多讀取 50 支' }, '*'); return; }
+            data = { items: Array.from({ length: 23 }, (_, n) => ({ id: 'paged' + String(n).padStart(6, '0'), title: '分頁影片 ' + (n + 1), duration: 60 })) };
+            break;
+          }
           data = { items: [
             { id, title: '公司影片測試', duration: 30, uploaded: Math.floor(Date.now() / 1000) - 5 * 3600 },
             { id: 'bcdefghijkl', title: '只有標題的影片' },
@@ -219,7 +225,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       }
       window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: true, data }, '*');
     });
-  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64'), failTicket: Boolean(opts.failTicket), coverFail: Boolean(opts.coverFail), cleanupFail: Boolean(opts.cleanupFail) });
+  }, { content: file('Reels_測試.mp4', 'tall').buffer.toString('base64'), failTicket: Boolean(opts.failTicket), coverFail: Boolean(opts.coverFail), cleanupFail: Boolean(opts.cleanupFail), manyVideos: Boolean(opts.manyVideos) });
   if (opts.nas) await page.addInitScript(({ content }) => {
     const bytes = atob(content);
     const now = Date.now();
@@ -1354,7 +1360,7 @@ test('公司影片：窄版切換頻道、鍵盤加入排序，下載完成後�
   } finally { await page.close(); }
 });
 
-test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨重試失敗的 Instagram 上傳', async () => {
+test('公司影片：桌面五欄，發佈列表重試下載交接，再單獨重試失敗的 Instagram 上傳', async () => {
   const youtubeSource = 'https://www.youtube.com/@company/videos';
   const { page, api, errors } = await newPage('admin', { width: 1280, height: 900 }, {
     ig: IGA, companyYt: true, youtubeSource, failTicket: true, igFail: [{ start: 0, code: 'unauthorized' }], suffixes: ['_v2', ' 測試'],
@@ -1367,7 +1373,7 @@ test('公司影片：桌面三欄，發佈列表重試下載交接，再單獨�
     assert.equal(await card.locator('.yt-title').textContent(), '公司影片', '卡片片名依管理頁後綴去尾巴');
     assert.deepEqual(await catalog.evaluate(() => window.companySources), [youtubeSource]);
     assert.equal(await catalog.locator('.yt-card').count(), 3);
-    assert.equal(await catalog.locator('.yt-catalog').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length), 3);
+    assert.equal(await catalog.locator('.yt-catalog').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length), 5);
     assert.equal(await catalog.locator('.yt-card').filter({ hasText: '只有標題的影片' }).locator('.yt-duration').count(), 0);
     if (SHOT) await catalog.screenshot({ path: SHOT + '/company-youtube-desktop.png' });
     await card.getByRole('button', { name: '＋ 加入排序' }).click();
@@ -1441,6 +1447,25 @@ test('橫式內文：【標題】／小編文／hashtag；切 Reels 小編文搬
   assert.equal(api.publish[0].description, '【立法院三讀】\n#國際');
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('公司影片：讀 100 支分頁顯示；舊助手退回 50 支，窄版為橫式卡片', async () => {
+  const { page, errors } = await newPage('admin', undefined, { companyYt: true, manyVideos: true, youtubeSource: 'https://www.youtube.com/@company/videos' });
+  try {
+    await page.setViewportSize({ width: 430, height: 800 });
+    await page.getByRole('tab', { name: 'YouTube 影片' }).click();
+    await page.getByText('第 1 / 3 頁').waitFor();
+    assert.deepEqual(await page.evaluate(() => window.companyLimits), [100, 50]);
+    assert.equal(await page.locator('.yt-card:visible').count(), 10);
+    assert.equal(await page.getByRole('button', { name: '‹ 上一頁' }).isDisabled(), true);
+    const media = await page.locator('.yt-media').first().boundingBox();
+    assert.ok(media.width < 160, '窄版縮圖在左側');
+    await page.getByRole('button', { name: '下一頁 ›' }).click();
+    await page.getByRole('button', { name: '下一頁 ›' }).click();
+    assert.equal(await page.locator('.yt-card:visible').count(), 3);
+    assert.equal(await page.getByRole('button', { name: '下一頁 ›' }).isDisabled(), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發佈列表', async () => {
@@ -1664,7 +1689,8 @@ test('手動加入的影片 moov 在檔尾：瀏覽器內自動修好並提示�
     await page.waitForSelector('#app:not([hidden])');
     await page.setInputFiles('#fileIn', [{ name: '檔尾.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, mdat, moovOf('avc1')]) }]);
     await page.waitForSelector(ED);
-    await page.waitForFunction(() => /已整理成 Instagram 收得下的格式.*檔尾\.mp4.*moov/.test(document.body.textContent));
+    await page.waitForFunction(() => /moov/.test(document.querySelector('.vq-fixed')?.title || ''));
+    assert.equal(await page.locator('#toast').isHidden(), true, '格式整理不彈出通知');
     assert.equal(await page.locator(`${ED} .pg-ig-hint`).isHidden(), true);
     await page.setInputFiles('#fileIn', [{ name: 'vp9.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([ftyp, mdat, moovOf('vp09')]) }]);
     await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 2);
@@ -1678,7 +1704,7 @@ test('手動加入的影片 moov 在檔尾：瀏覽器內自動修好並提示�
 });
 
 test('網新影：加入前先請助手整理成 Instagram 格式，整理過會提示；助手整理失敗就用原檔照常加入', async () => {
-  for (const [scenario, expectToast] of [['prep', /整理成 Instagram 收得下的格式（把影片資訊移到檔頭、移除 edit list）/], ['prep_fail', null]]) {
+  for (const [scenario, expectToast] of [['prep', /整理成 Instagram 收得下的格式（把影片資訊移到檔頭、移除 edit list/], ['prep_fail', null]]) {
     const { page, errors } = await newPage('admin', undefined, { nas: true });
     try {
       await page.waitForSelector('#app:not([hidden])');
@@ -1694,8 +1720,10 @@ test('網新影：加入前先請助手整理成 Instagram 格式，整理過會
       await page.click('#nasAdd');
       await page.waitForFunction(() => document.querySelectorAll('.vq-item:not(.vq-pending)').length === 1, null, { timeout: 8000 });
       assert.equal((await page.evaluate(() => window.igPrepares)).length, 1, scenario + '：讀檔前先整理一次');
-      if (expectToast) assert.match(await page.textContent('#toast'), expectToast);
-      else assert.match(await page.textContent('#toast'), /不重新編碼/);   // 助手沒整理：瀏覽器內補修容器（這支範例檔 moov 在檔尾）
+      const note = await page.locator('.vq-fixed').getAttribute('title');
+      if (expectToast) assert.match(note, expectToast);
+      else assert.match(note, /moov/);   // 助手沒整理：瀏覽器內補修容器（這支範例檔 moov 在檔尾）
+      assert.equal(await page.locator('#toast').isHidden(), true, '格式整理不彈出通知');
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   }

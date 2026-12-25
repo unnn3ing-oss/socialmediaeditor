@@ -47,7 +47,7 @@
 | `queue_copy_text` / `queue_download_cover` | `{ uid }` | 舊版回覆（`{ text }` 等） | 30000 |
 | `settings_set` | `{ settings }` | `{}` | 5000 |
 | `current_tab` | – | `{ tab }`：作用中分頁是 YouTube／IG 網址時 `{ url, kind, chip, title }`，否則 `null`（外掛 3.10 起，給側邊欄「目前分頁」卡） | 5000 |
-| `company_list` | `{ url, limit }` | `{ items:[{ id, url, title, duration }] }`，公司頻道或播放清單的近期影片 | 120000 |
+| `company_list` | `{ url, limit }` | `{ items:[{ id, url, title, duration, uploaded }] }`，公司頻道或播放清單的近期影片；`limit` 最多 100（助手 0.11.x 以前最多 50，超過回 `bad_limit`），`uploaded` 為近似的 epoch 秒，取不到為 `null` | 120000 |
 | `company_download` | `{ url, title, retry? }` | `{ uid }`，背景排入單支 YouTube 影片；完成時佇列項目帶 `fileTicket` | 25000 |
 | `company_file_info` | `{ ticket }` | `{ name, size }` | 30000 |
 | `company_file_read` | `{ ticket, offset, length }` | `{ data }`，單段最多 512 KiB，base64 編碼 | 30000 |
