@@ -5,6 +5,7 @@
 //   registerJob('threads', { async run(env, job) { ... } })
 //     job＝{ id, kind, at（秒）, payload, state（handler 自己存的進度）, tries, status, result, error }
 //     run 回傳：{ done: true, result }｜{ fail: '原因' }｜{ wait: 秒數 }（state 可直接改 job.state，會一起存）
+//     run 第三個參數 { canceled() }：發布這類收不回的呼叫前先問一次，已取消就回 { wait } 不要發
 //   await armJob(env, id, { kind, at, payload })   // at＝秒；立即發布給現在時間
 //   await cancelJob(env, id) / await jobStatus(env, id)
 // 結束（done／failed／canceled）後 14 天自動清除。payload 請控制在 100KB 內（DO 單一值上限 128KiB）。
@@ -29,6 +30,7 @@ export const cancelJob = (env, id) => callJob(env, id, 'cancel');
 export const jobStatus = (env, id) => callJob(env, id, 'status');
 
 const publicView = (j) => j ? { ok: true, id: j.id, kind: j.kind, at: j.at, status: j.status, tries: j.tries,
+  ...(j.kind === 'threads' ? { publishAt: j.payload?.pubAt ?? null } : {}),
   ...(j.kind === 'ig' ? { container: j.payload?.container, publishAt: j.payload?.at ?? null } : {}),
   ...(j.result ? { result: j.result } : {}), ...(j.error ? { error: j.error } : {}) } : { ok: true, status: 'none' };
 const ended = (j) => j.status === 'done' || j.status === 'failed' || j.status === 'canceled';
@@ -45,7 +47,7 @@ export async function jobFetch(state, action, body) {
       return Response.json({ ...publicView(job), alreadyArmed: true });
     }
     if (job && !ended(job)) return Response.json({ ok: false, error: '已有同名工作在排程中' });
-    const j = { id: String(body.id), kind: body.kind, at, payload: body.payload ?? null, state: {}, tries: 0, status: 'pending' };
+    const j = { id: String(body.id), kind: body.kind, at, payload: body.payload ?? null, state: {}, tries: 0, status: 'pending', gen: crypto.randomUUID() };
     await s.put('job', j);
     await s.setAlarm(Math.max(Date.now(), at * 1000));
     return Response.json({ ok: true });
@@ -64,9 +66,14 @@ export async function jobAlarm(state, env, job) {
   if (ended(job)) { await s.deleteAlarm(); await s.deleteAll(); return; }   // 清除時間到
   const h = handlers.get(job.kind);
   job.tries = (job.tries || 0) + 1;
+  // 執行期間（等臉書／Threads 回應時）其他請求照樣進得來：可能被取消，或取消後用同一 ID 重排
+  const replaced = (cur) => !cur || cur.gen !== job.gen;
+  const ctx = { canceled: async () => { const cur = await s.get('job'); return replaced(cur) || cur.status === 'canceled'; } };
   let out;
-  try { out = h ? await h.run(env, job) : { fail: '不支援的工作類型' }; }
+  try { out = h ? await h.run(env, job, ctx) : { fail: '不支援的工作類型' }; }
   catch (e) { out = { wait: 60, error: String((e && e.message) || e).slice(0, 300) }; }
+  const cur = await s.get('job');
+  if (replaced(cur) || (cur.status === 'canceled' && !out?.done)) return;   // 不蓋掉取消或新工作；已經發布完成的照實記 done
   if (out && out.done) { job.status = 'done'; job.result = out.result ?? null; delete job.error; }
   else if (out && out.fail) { job.status = 'failed'; job.error = String(out.fail).slice(0, 300); }
   else if (job.tries >= JOB_MAX_TRIES) { job.status = 'failed'; job.error = (out && out.error) || '嘗試次數過多'; }

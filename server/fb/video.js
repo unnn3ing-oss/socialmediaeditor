@@ -185,7 +185,7 @@ export async function result(env, uploadId) {
 export async function ruploadPart(r, token, start, body, init = {}) {
   let res, data;
   try {
-    res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, offset: String(start), file_size: String(r.size), 'Content-Type': 'application/octet-stream' }, body, ...init });
+    res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, offset: String(start), file_size: String(r.size), 'Content-Type': 'application/octet-stream' }, body, ...(body instanceof ReadableStream ? {} : { signal: AbortSignal.timeout(180000) }), ...init });
     data = await res.json().catch(() => null);
   } catch { throw new GraphError(-1, '連不上臉書', 0, undefined, true); }
   // 只有 HTTP 非 2xx 或明確失敗才算錯：分段上傳中間段臉書回 206＋debug_info（PartialRequestError＝已收到這段、還沒收完），是正常回應
@@ -274,7 +274,7 @@ async function ruploadByUrl(env, r, token, origin) {
   if (!got) throw new GraphError(-1, '影片暫存不完整，請按「重新上傳」', 0);
   let res, data;
   try {
-    res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, file_url: videoUrl(origin, got.tok) } });
+    res = await fetch(r.upload_url, { method: 'POST', headers: { Authorization: 'OAuth ' + token, file_url: videoUrl(origin, got.tok) }, signal: AbortSignal.timeout(180000) });
     data = await res.json().catch(() => null);
   } catch { throw new GraphError(-1, '連不上臉書', 0, undefined, true); }
   if (!res.ok || !data || data.error || data.success === false) {

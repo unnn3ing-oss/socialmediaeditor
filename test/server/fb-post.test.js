@@ -718,3 +718,14 @@ test('加速：計時器沒回應（可能已排上）不當場留，避免重�
   assert.equal(x.ok, true); assert.equal(x.comment, 'failed'); assert.match(x.commentError, /計時器沒有回應/);
   assert.ok(!f.calls.some((c) => c.path === '/111_5/comments'), '沒有當場留');
 });
+
+test('發文成功後查 UTM 失敗：照樣回成功並排第 1 則留言（不加 UTM）', async (t) => {
+  const { env, headers } = await setup(t, { 'POST /111/feed': () => ({ id: '111_9' }) });
+  const prepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => { if (/SELECT[^]*utm[^]*FROM fb_pages/i.test(sql)) throw new Error('D1 down'); return prepare(sql); };
+  const r = await send(env, headers, { message: 'm', targets: JSON.stringify([{ page: '111', at: null }]) });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.results[0].ok, true);
+  assert.equal(r.body.data.results[0].comment, 'queued');
+  assert.equal(RecTimer.log[0][1].items[0].message, '看更多新聞內容\n' + LINK);
+});

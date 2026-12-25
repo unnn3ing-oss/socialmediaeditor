@@ -39,3 +39,6 @@ export function timingText(t, { done = false, now = Date.now() } = {}) {
   else parts[parts.length - 1] += tail;
   return parts.join('．');
 }
+
+// 單段上傳逾時（毫秒）：90 秒＋以 128KB/s 傳完這段的時間；最後一段後端還要讓臉書／IG 取片並發布，再加 10 分鐘
+export const chunkTimeout = (bytes, last) => 90000 + Math.ceil(bytes / 128) + (last ? 600000 : 0);

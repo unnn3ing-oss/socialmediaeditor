@@ -17,7 +17,7 @@ import { $, errText, toast, confirmBox, newId, sizeText, durText, dateStr, timeS
 import * as fx from '../../ui/fx.js';
 import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy, uploadIgDraft, discardIgDraft, igJob, igJobs } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
-import { newTiming, addChunk } from './timing.js';
+import { newTiming, addChunk, chunkTimeout } from './timing.js';
 import { initCompanyYt } from './company-yt.js';
 import { initNas } from './nas-ui.js';
 import { nasMessage, uploadConfirmed } from './nas.js';
@@ -375,16 +375,16 @@ async function dropPage(v, page) {
     }
   }
 }
-const publishVideo = (body, taiwanOnly) => tb.api.call(taiwanOnly ? '/fb/video/publish/tw' : '/fb/video/publish', { method: 'POST', body });
+const publishVideo = (body, taiwanOnly) => tb.api.call(taiwanOnly ? '/fb/video/publish/tw' : '/fb/video/publish', { method: 'POST', body, timeout: 600000 });
 // 已送出的影片沿用工作 ID，只有失敗或停止的粉專會重開工作階段。
 async function restartUpload(v, quiet) {
   if (v.sent || (v.igDraft && !quiet && v.jobs.length)) {
     try {
-      let r = await tb.api.call('/fb/video/status?u=' + v.uploadId);
+      let r = await tb.api.call('/fb/video/status?u=' + v.uploadId, { timeout: 90000 });
       const wanted = new Set(wantPages(v));
       const pages = r.jobs.filter((j) => (v.sent || wanted.has(j.page)) && ['failed', 'stopped'].includes(j.state)).map((j) => j.page);
       if (pages.length) {
-        r = await tb.api.call('/fb/video/retry', { method: 'POST', body: { uploadId: v.uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages } });
+        r = await tb.api.call('/fb/video/retry', { method: 'POST', body: { uploadId: v.uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages }, timeout: 180000 });
         if (v.sent) v.rdDone = false;
       }
       const pending = new Set(r.jobs.filter((j) => !j.sent && ['uploading', 'uploaded'].includes(j.state)).map((j) => j.page));
@@ -659,7 +659,7 @@ function ensureStarted(v) {
       const pages = needed();
       if (v.stopReq || !pages.length) return;
       const uploadId = v.uploadId;
-      const r = await tb.api.call('/fb/video/start', { method: 'POST', body: { uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages } });
+      const r = await tb.api.call('/fb/video/start', { method: 'POST', body: { uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages }, timeout: 180000 });
       if (v.stopReq) {
         const stopped = await tb.api.call('/fb/video/stop', { method: 'POST', body: { uploadId } });
         apply(v, stopped);
@@ -692,7 +692,7 @@ async function sendChunk(v, id, start, end) {
       //   不等勾 IG：上傳在勾臉書粉專時就開始，晚勾 IG 前面的段就沒存到；沒發 IG 的暫存 1 天內自動清
       // 2026-12-05 暫停：帶 keep 的分段在正式環境 Failed to fetch（推論：關掉串流＋存 R2 超出 Worker 資源），先回原本做法，IG 由瀏覽器分段
       const keep = KEEP_ON && S.igPages.length && !igWhy(v) ? '&keep=1' : '';
-      const r = await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}${keep}`, { method: 'POST', body: v.file.slice(start, end), binary: true });
+      const r = await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}${keep}`, { method: 'POST', body: v.file.slice(start, end), binary: true, timeout: chunkTimeout(end - start, end >= v.size) });
       if (v.timing && v.timing.id === id) addChunk(v.timing, { bytes: end - start, total: performance.now() - t0, ms: r && r.ms, retries: i });
       return r;
     }
@@ -986,7 +986,7 @@ async function poll() {
       const list = S.videos.filter((v) => v.sent && v.jobs.some((j) => j.sent && (['processing', 'finishing'].includes(j.state) || j.cover === 'pending' || crossOpen(j))));
       if (!list.length && !S.videos.some((v) => v.sent && isUploading(v))) break;
       await new Promise((r) => setTimeout(r, 6000));
-      for (const v of list) { try { apply(v, await tb.api.call('/fb/video/status?u=' + v.uploadId)); } catch { /* 下次再問 */ } }
+      for (const v of list) { try { apply(v, await tb.api.call('/fb/video/status?u=' + v.uploadId, { timeout: 90000 })); } catch { /* 下次再問 */ } }
     }
   } finally { polling = false; }
 }

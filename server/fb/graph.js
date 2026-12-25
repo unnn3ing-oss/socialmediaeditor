@@ -44,6 +44,10 @@ export const pathOf = (url) => { try { return new URL(String(url)).pathname.repl
 // 送出已組好的請求（url＋init）並用同一套規則處理回應；串流上傳（videostream.js）也走這裡
 //   token 只用來判斷「粉專權杖失效」提醒，不會加進請求
 export async function graphFetch(env, url, init, token, { forceUsage = false } = {}) {
+  // 逾時（臉書掛住時不讓請求一直等）：讀取 60 秒、寫入 120 秒、帶檔案 180 秒；串流上傳與呼叫端自帶 signal 的不加
+  if (!init.signal && !(init.body instanceof ReadableStream)) {
+    init = { ...init, signal: AbortSignal.timeout(init.body instanceof FormData ? 180000 : init.method === 'GET' ? 60000 : 120000) };
+  }
   let res, data;
   try {
     res = await fetch(url, init);

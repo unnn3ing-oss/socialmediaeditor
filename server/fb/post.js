@@ -231,7 +231,7 @@ export async function createPosts(env, form, who = null) {
     }
     const extras = form.extras || [];
     const warnItem = form.warn ? [{ message: form.warn, offset: 0, warn: true }] : [];
-    const first = form.link ? commentText(form.link, await utmOf(t.page), form.lead) : null;
+    const first = form.link ? commentText(form.link, await utmOf(t.page).catch(() => ''), form.lead) : null;
     const errText = (e) => String((e && e.message) || e).slice(0, 200);
     const base = { pageId: t.page, postId: r.postId, by, title, ptype: form.kind || undefined, pageName: p.name };
     if (scheduled) {
