@@ -1,4 +1,5 @@
-// Instagram（Reels）：和臉書粉專同一份「發布粉專」清單，多一列「〇〇 IG」（粉專有連結 IG 專業帳號才出現）。
+// Instagram（Reels）：和臉書粉專同一份「發布粉專」清單，多一列「〇〇 IG」（粉專有連結 IG 專業帳號才出現）；
+//   沒有粉專、在管理頁用「統一登入」連結的 IG 也列在後面（2026-12-25，後端回 direct，page＝IG 帳號 ID）。
 //   送出臉書之後，瀏覽器再把同一支影片分段傳給後端的 IG 流程（/fb/ig/*，說明要在建立 Instagram 影片容器時就帶，所以要等內文確定）。
 //   IG 只支援立即／排程（最多 23 小時內）；草稿、多文、放待排 2359、留言、RD 都沒有。封面沿用影片發布選的那張（只收 JPG）。
 import { newTiming, addChunk } from './timing.js';
@@ -33,6 +34,7 @@ export async function loadIgPages(tb, pages) {
     const d = await tb.api.call('/fb/ig/accounts');
     const list = [], problems = [];
     for (const a of d || []) {
+      if (a.direct) { list.push({ id: IG_PREFIX + a.page, short: a.name + ' IG', page: a.page, igId: a.igId, username: a.username, ig: true }); continue; }
       const p = pages.find((x) => x.id === a.page);
       if (!p) continue;
       if (a.igId) list.push({ id: IG_PREFIX + a.page, short: p.short + ' IG', page: a.page, igId: a.igId, username: a.username, ig: true });

@@ -761,3 +761,43 @@ test('POST /fb/ig/cover：預傳用，只存 JPEG 到封面暫存，不需要臉
   assert.deepEqual([...new Uint8Array(got.value)], [...jpg]);
   assert.equal(got.metadata.type, 'image/jpeg');
 });
+
+// ---- 統一登入連結的 IG（沒有臉書粉專）：同一套流程，帳號與權杖改從 igl_accounts 讀 ----
+const DIRECT = '17841424759427268';
+const addDirect = async (env, o = {}) => {
+  const { upsertAccount } = await import('../../server/fb/iglogin.js');
+  await upsertAccount(env, { id: DIRECT, username: 'tvbs_wealth', token: 'BISU', expires: 0, via: 'unified', ...o });
+};
+
+test('統一登入的 IG：列在帳號清單（direct），不回權杖；已由粉專連結的同一帳號與 Instagram 登入帳號不重複列', async (t) => {
+  const { env, headers } = await setup(t, { ...IGACCT });
+  await addDirect(env);
+  await addDirect(env, { id: '9001', username: 'tvbs_news' });
+  await addDirect(env, { id: '999', username: 'old_mode', via: '' });
+  const r = await call(env, headers, '/fb/ig/accounts');
+  assert.deepEqual(r.body.data, [
+    { page: '111', igId: '9001', username: 'tvbs_news' },
+    { page: DIRECT, igId: DIRECT, username: 'tvbs_wealth', name: 'tvbs_wealth', direct: true }
+  ]);
+  assert.ok(!JSON.stringify(r.body).includes('BISU'));
+});
+
+test('統一登入的 IG：start → chunk → 發布都用它自己的權杖與 IG ID，不查粉專', async (t) => {
+  const { env, headers, f } = await setup(t, {
+    ['POST /' + DIRECT + '/media']: () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: () => ({ success: true }),
+    'GET /5551': () => ({ status_code: 'FINISHED' }),
+    ['POST /' + DIRECT + '/media_publish']: () => ({ id: 'M1' }),
+    'GET /M1': () => ({ permalink: 'https://www.instagram.com/reel/abc/' }) });
+  await addDirect(env);
+  let r = await call(env, headers, '/fb/ig/start', { ...START, page: DIRECT });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(f.calls.find((c) => c.path === '/' + DIRECT + '/media').body.access_token, 'BISU');
+  r = await call(env, headers, `/fb/ig/chunk?u=${UID}&p=${DIRECT}&start=0`, undefined, bytes(8));
+  assert.equal(r.body.data.jobs[0].state, 'processing', JSON.stringify(r.body));
+  assert.equal(f.calls.find((c) => c.path === RU).headers.authorization, 'OAuth BISU');
+  const j = await tick(env, 'ig:' + UID + ':' + DIRECT);
+  assert.equal(j.status, 'done', JSON.stringify(j));
+  assert.equal(f.calls.find((c) => c.path === '/' + DIRECT + '/media_publish').body.access_token, 'BISU');
+  assert.ok(!f.calls.some((c) => c.path === '/' + DIRECT), '不向臉書查 instagram_business_account');
+});
