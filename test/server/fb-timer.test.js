@@ -17,6 +17,15 @@ async function mk(t, handlers) {
   const post = async (action, body) => (await obj.fetch(new Request('https://timer/' + action, { method: 'POST', body: JSON.stringify(body || {}) }))).json();
   return { f, state, obj, post, env };
 }
+// 限流重試（15／30／60 分鐘）：把等待時間歸零、一路觸發到用完次數
+const drain = async (obj, state) => {
+  for (let i = 0; i < 4; i++) {
+    const rec = await state.storage.get('rec');
+    for (const x of [...rec.items, ...(rec.cross || [])]) delete x.next;
+    await state.storage.put('rec', rec);
+    await obj.alarm();
+  }
+};
 const REC = (at) => ({ pageId: '111', postId: '111_5', message: '看更多新聞內容\nhttps://x', at });
 // 對排程中（還沒發布）的貼文留言：臉書回 (#100) subcode 33
 const NOT_YET = () => Response.json({ error: { code: 100, error_subcode: 33, message: "Unsupported post request. Object with ID '111_5' does not exist, cannot be loaded due to missing permissions" } }, { status: 400 });
@@ -167,10 +176,23 @@ test('一般錯誤重試 30/30/60/240 秒（到點、+30、+60、+120、+360）�
   assert.ok(!f.calls.some((c) => c.method === 'GET' && c.path === '/111_5'), '不是 100-33 不查貼文狀態');
 });
 
-test('限流錯誤 → 立刻 failed', async (t) => {
-  const { obj, post } = await mk(t, { 'POST /111_5/comments': () => gErr(32, 400, 'page rate limit') });
+test('限流錯誤 → 15、30、60 分鐘後各再試一次，還是限流才 failed', async (t) => {
+  const { f, state, obj, post } = await mk(t, { 'POST /111_5/comments': () => gErr(32, 400, 'page rate limit'), 'GET /111_5': () => ({ is_published: true }) });
   await post('arm', REC(nowSec() - 60));
+  const sent = () => f.calls.filter((c) => c.method === 'POST' && c.path === '/111_5/comments').length;
+  const gaps = [];
+  for (let i = 0; i < 3; i++) {
+    const before = Date.now();
+    await obj.alarm();
+    assert.equal((await post('status')).status, 'pending');
+    gaps.push(Math.round(((await state.storage.getAlarm()) - before) / 60000));
+    await obj.alarm();   // 時間還沒到：不重打
+    assert.equal(sent(), i + 1);
+    const rec = await state.storage.get('rec'); delete rec.items[0].next; await state.storage.put('rec', rec);
+  }
+  assert.deepEqual(gaps, [15, 30, 60]);
   await obj.alarm();
+  assert.equal(sent(), 4);
   const s = await post('status');
   assert.equal(s.status, 'failed'); assert.match(s.error, /限流/);
 });
@@ -372,12 +394,13 @@ test('兩則內容相同：第 2 則中斷後重查，不能把第 1 則當成�
 });
 
 test('前一則失敗（例如限流）：後面的也標失敗，不跳著留', async (t) => {
-  const { f, obj, post } = await mk(t, {
+  const { f, state, obj, post } = await mk(t, {
     'GET /111_5': () => ({ is_published: true }),
     'POST /111_5/comments': (c) => (c.body.message === '第二則' ? gErr(32, 400, 'page rate limit') : { id: 'C' })
   });
   await post('arm', MULTI(nowSec() - 2000));
   await obj.alarm();
+  await drain(obj, state);
   const s = await post('status');
   assert.deepEqual(s.items.map((x) => x.status), ['done', 'failed', 'failed']);
   assert.match(s.items[2].error, /前一則/);
@@ -682,7 +705,7 @@ test('排程多文確認失敗時不會用留言成功代替發布證據；期�
   assert.equal(f.calls.filter((c) => c.method === 'POST' && c.path !== '/V1/comments').length, 0);
 });
 
-test('多文：一個粉專失敗會拉長間隔重試、不影響另一個；限流立刻失敗', async (t) => {
+test('多文：一個粉專失敗會拉長間隔重試、不影響另一個；限流延後 15 分鐘再試', async (t) => {
   let n222 = 0;
   const { f, state, obj, post } = await mk(t, {
     'GET /me/accounts': () => ACC3,
@@ -694,13 +717,16 @@ test('多文：一個粉專失敗會拉長間隔重試、不影響另一個；�
   await post('arm', XREC(nowSec() - 120));
   await obj.alarm();
   let s = await post('status');
-  assert.deepEqual(s.cross.map((c) => c.status), ['pending', 'failed']);
+  assert.deepEqual(s.cross.map((c) => c.status), ['pending', 'pending']);
+  assert.ok((await state.storage.get('rec')).cross[1].next >= Date.now() + 890000, '限流隔 15 分鐘');
   const a = await state.storage.getAlarm();
   assert.ok(a >= Date.now() + 55000 && a <= Date.now() + 61000, '第 1 次失敗 60 秒後再試');
   const rec = await state.storage.get('rec'); rec.cross[0].next = Date.now() - 1; await state.storage.put('rec', rec);
   await obj.alarm();
   s = await post('status');
-  assert.deepEqual(s.cross.map((c) => c.status), ['done', 'failed']);
+  assert.deepEqual(s.cross.map((c) => c.status), ['done', 'pending']);
+  await drain(obj, state);
+  assert.deepEqual((await post('status')).cross.map((c) => c.status), ['done', 'failed']);
   assert.equal(f.calls.filter((c) => c.method === 'POST' && c.path === '/V1').length, 1, 'allow 只做一次');
 });
 
@@ -762,15 +788,17 @@ test('提醒：第 1～3 次失敗不提醒；第 4 次失敗（2 分鐘）起 a
   assert.equal(failLogs(env).length, 1, '同一則只記一次');
 });
 
-test('提醒：限流直接失敗也提醒；後面「前一則失敗未留」不另記錯誤日誌', async (t) => {
-  const { obj, post, env } = await mkEnvTimer(t, {
+test('提醒：限流重試中就先提醒，用完次數才算失敗；後面「前一則失敗未留」不另記錯誤日誌', async (t) => {
+  const { state, obj, post, env } = await mkEnvTimer(t, {
     'GET /111_5': () => ({ is_published: true }),
     'POST /111_5/comments': (c) => (c.body.message === '第二則' ? gErr(32, 400, 'page rate limit') : { id: 'C' })
   });
   await post('arm', MULTI(nowSec() - 2000));
   await obj.alarm();
   const s = await post('status');
-  assert.equal(s.alert.seq, 2); assert.equal(s.alert.failed, true);
+  assert.equal(s.alert.seq, 2); assert.equal(s.alert.failed, false);
+  await drain(obj, state);
+  assert.equal((await post('status')).alert.failed, true);
   assert.equal(notices(env)[0].seq, 2);
   assert.equal(failLogs(env).length, 1);
   assert.equal(failLogs(env)[0].code, 'comment_failed:32');

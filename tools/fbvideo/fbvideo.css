@@ -349,6 +349,7 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .up-msg.bad, .up-list li.bad { color: var(--bad-text, #b42318); }
 .up-list { list-style: none; margin: 4px 0 0; padding: 0; color: var(--muted); }
 .up-list li { padding: 1px 0; overflow-wrap: anywhere; }
+.up-retime { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; color: var(--text); }
 .vq-err { display: block; font-size: 12px; color: var(--bad-text, #b42318); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 還沒選粉專：自動展開選擇區時的提示 */

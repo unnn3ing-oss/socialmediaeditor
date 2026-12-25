@@ -41,7 +41,8 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
   page.on('pageerror', (e) => errors.push(String(e)));
   const view = (id) => {
     const u = ups.get(id);
-    const jobs = Object.entries(u.pages).map(([p, j]) => ({ uploadId: id, page: p, kind: u.kind, name: u.name, size: u.size, state: j.state, uploaded: j.state === 'uploading' ? j.next : u.size, videoId: 'V' + p, sent: !!j.sent, at: u.at ?? null, title: u.title || '', error: '', created: Date.now(), failedAt: j.state === 'failed' ? failedAt : null }));
+    const jobs = Object.entries(u.pages).map(([p, j]) => ({ uploadId: id, page: p, kind: u.kind, name: u.name, size: u.size, state: j.state, uploaded: j.state === 'uploading' ? j.next : u.size, ...(j.needsTime ? { needsTime: true } : {}), videoId: 'V' + p, sent: !!j.sent, at: u.at ?? null, title: u.title || '', error: '', created: Date.now(), failedAt: j.state === 'failed' ? failedAt : null }));
+    for (const x of jobs) if (u.pages[x.page].needsTime) x.error = u.pages[x.page].error;
     const up = Object.values(u.pages).filter((j) => j.state === 'uploading');
     const s = up.length ? Math.min(...up.map((j) => j.next)) : null;
     return { next: s === null ? null : { start: s, end: Math.min(s + CH, u.size) }, jobs };
@@ -64,6 +65,11 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       if (!ups.has(b.uploadId)) ups.set(b.uploadId, { size: b.size, kind: b.kind, name: b.name, pages: {} });
       const u = ups.get(b.uploadId);
       for (const pg of b.pages) if (!u.pages[pg] || ['stopped', 'canceled'].includes(u.pages[pg].state)) u.pages[pg] = { state: 'uploading', next: 0 };
+      return json(view(b.uploadId));
+    }
+    if (p === '/fb/video/retime') {
+      const b = JSON.parse(req.postData()); (api.retime ||= []).push(b);
+      Object.assign(ups.get(b.uploadId).pages[b.page], { state: 'scheduled', needsTime: false });
       return json(view(b.uploadId));
     }
     if (p === '/fb/video/retry') {
@@ -92,6 +98,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       const u = ups.get(b.uploadId); u.at = b.pages.find((x) => x.at)?.at ?? null; u.title = b.title; u.drafts = b.pages.filter((x) => x.draft).map((x) => x.page);
       for (const [pg, j] of Object.entries(u.pages)) if (b.pages.some((x) => x.page === pg) && ['uploading', 'uploaded'].includes(j.state)) j.sent = true;
       finish(u);
+      if (opts.tooLate) for (const j of Object.values(u.pages)) if (j.sent && j.state !== 'uploading') Object.assign(j, { state: 'failed', needsTime: true, error: '排程時間已太近或超過範圍，請改時間後發布' });
       return json(view(b.uploadId));
     }
     if (p === '/fb/video/stop' || p === '/fb/video/drop') {
@@ -665,6 +672,51 @@ test('送出後上傳請求失敗：重新上傳以原工作續傳', async () =>
   assert.equal(api.stop.length, 0);
   assert.deepEqual(errors, []);
   await page.close();
+});
+
+test('還沒送出就上傳中斷：重新上傳沿用原工作、從中斷處接著傳', async () => {
+  const { page, errors, api, setHold, failChunk } = await newPage();
+  await page.waitForSelector('#app:not([hidden])');
+  let release; setHold(new Promise((r) => { release = r; }));
+  await page.setInputFiles('#fileIn', file('橫式.mp4'));
+  await pickPage(page, '111');
+  await until(() => api.chunk.length >= 1);
+  failChunk(); setHold(null); release();
+  await page.waitForSelector(ED + ' .up-restart:not([hidden])', { timeout: 20000 });
+  await page.click(ED + ' .up-restart');
+  await page.waitForSelector('#stText:has-text("上傳完成")');
+  assert.equal(new Set(api.chunk.map(([id]) => id)).size, 1, '沒有換新的上傳');
+  assert.equal(api.start.length, 1);
+  assert.equal(api.stop.length, 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('傳完才發現排程太近：列內改時間就發布，不重傳', async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { tooLate: true });
+  try {
+    await page.waitForSelector('#app:not([hidden])');
+    await page.setInputFiles('#fileIn', file('橫式.mp4'));
+    await pickPage(page, '111');
+    await page.waitForSelector('#stText:has-text("上傳完成")');
+    await page.click('#sendBtn');
+    const box = page.locator(ED + ' .up-retime');
+    await box.waitFor();
+    assert.equal(await page.locator(ED + ' .up-restart').isVisible(), false, '重新上傳沒用，不顯示');
+    const d = new Date(Date.now() + 2 * 86400000), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    await box.locator('input').first().fill(ymd);
+    await box.locator('input').nth(1).fill('10:30');
+    await box.locator('input').nth(1).blur();
+    if (process.env.SHOT) await page.locator(ED + ' .up-box').screenshot({ path: process.env.SHOT });
+    await box.getByRole('button', { name: '改時間發布' }).click();
+    await page.waitForSelector(ED + ' .up-list:has-text("已排程")');
+    assert.equal(api.retime.length, 1);
+    assert.equal(api.retime[0].page, '111');
+    assert.equal(api.retime[0].at, Math.floor(new Date(`${ymd}T10:30`).getTime() / 1000));
+    assert.equal(await box.count(), 0);
+    assert.equal(api.retry.length, 0);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });
 
 test('某粉專上傳失敗：顯示重新上傳，只重傳該粉專', async () => {

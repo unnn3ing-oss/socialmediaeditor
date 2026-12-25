@@ -47,6 +47,9 @@ export const MAX_ITEMS = 4;                 // 一則貼文最多 4 則留言（
 // 每則的到點時間＝at＋60 秒＋offset 分鐘；到點的依序留，沒到的排下一個鬧鐘。
 const dueOf = (rec, it) => (rec.at + (rec.immediateExtras && it.offset === 0 ? 0 : FIRST_DELAY) + it.offset * 60) * 1000;
 const open = (it) => it.status === 'pending' || it.status === 'posting';
+// 臉書限流是確定沒送出、過一陣子就會好：隔 15、30、60 分鐘各再試一次（不佔一般失敗次數），還是限流才標失敗
+const LIMIT_RETRY = [900, 1800, 3600];
+const itemDue = (rec, it) => Math.max(dueOf(rec, it), it.next || 0);
 // 多文（影片發布）：rec.cross＝[{ page, status: pending|posting|done|failed|unknown, attempts, next?（下次可試的毫秒）, videoId?, error? }]
 // 原影片發布後才做：先在原影片 allow_crossposting_for_pages（一次全部），再用各目標粉專 POST /{page}/videos crossposted_video_id
 // 臉書處理影片需要時間，重試間隔拉長；posting 中斷＝結果不明（unknown），不自動重送避免重複
@@ -109,7 +112,7 @@ const seqOf = (it, i) => (Number.isInteger(it.n) && it.n > 0 ? it.n : i + 1);
 export function alertOf(rec) {
   if (rec.canceled) return null;   // 整則取消（貼文刪除）就不再提醒
   // 等貼文發布中（notYet）：超過約 2 分鐘才提醒（不算留言失敗）
-  const i = rec.items.findIndex((x) => x.status === 'failed' || (open(x) && ((x.attempts || 0) >= ALERT_AT || (x.notYet && (x.nyWait || 0) > NY_FAST))));
+  const i = rec.items.findIndex((x) => x.status === 'failed' || (open(x) && (x.limited || (x.attempts || 0) >= ALERT_AT || (x.notYet && (x.nyWait || 0) > NY_FAST))));
   if (i < 0) return null;
   const it = rec.items[i];
   if (it.missing) return null;   // 臉書無法確認原貼文是否存在，背景重試期間不通知
@@ -237,13 +240,13 @@ export class FbCommentTimer {
     // 重新留言（列表／通知的按鈕）：失敗或重試中的那則起，次數歸零、馬上再試；留過一半的先查再留，不重複
     if (action === 'retry') {
       if (!rec || rec.canceled || String(body.pageId || '') !== rec.pageId) return reply({ ok: false, error: '找不到這則貼文的留言' });
-      const i = rec.items.findIndex((x) => x.status === 'failed' || (open(x) && (x.attempts || 0) > 0));
+      const i = rec.items.findIndex((x) => x.status === 'failed' || (open(x) && ((x.attempts || 0) > 0 || x.limited)));
       if (i < 0) return reply({ ok: false, error: '沒有失敗的留言' });
       for (const x of rec.items.slice(i)) {
         if (x.status !== 'failed' && !open(x)) continue;
         // 上次沒收到臉書回應的先查再留；舊紀錄（沒有 v，分不出是哪種失敗）有試過的一律先查，避免重複
         x.status = x.unsure || x.status === 'posting' || (!rec.v && (x.attempts || 0) > 0) ? 'posting' : 'pending';
-        x.attempts = 0; delete x.error; delete x.ecode; delete x.eraw; delete x.logged; delete x.notYet; delete x.nyWait; delete x.missing;
+        x.attempts = 0; delete x.error; delete x.ecode; delete x.eraw; delete x.logged; delete x.notYet; delete x.nyWait; delete x.missing; delete x.next; delete x.limited;
       }
       if (!rec.published) rec.retimes = 0;
       delete rec.purgeAt;
@@ -409,7 +412,7 @@ export class FbCommentTimer {
   // 排下一個鬧鐘：還沒留的裡最早到點的；都結束了就排 14 天後清除整筆紀錄
   async schedule(rec, earliest = 0) {
     await this.note(rec);
-    const next = [...rec.items.filter(open).map((x) => dueOf(rec, x)), ...crossOf(rec).filter(open).map((c) => crossDue(rec, c))];
+    const next = [...rec.items.filter(open).map((x) => itemDue(rec, x)), ...crossOf(rec).filter(open).map((c) => crossDue(rec, c))];
     if (!next.length) {
       if (!rec.purgeAt) { rec.purgeAt = Date.now() + PURGE_AFTER; await this.state.storage.put('rec', rec); }
       const cleanupPending = rec.canceled && rec.noticeSig !== 'canceled';
@@ -499,7 +502,7 @@ export class FbCommentTimer {
     for (const it of rec.items) {
       if (this.cancelRequests) return;
       if (!open(it)) continue;
-      if (dueOf(rec, it) > Date.now()) break;
+      if (itemDue(rec, it) > Date.now()) break;
       let step = STEP.comment;
       try {
         if (it.status === 'posting') {
@@ -617,6 +620,10 @@ export class FbCommentTimer {
         c.attempts = (c.attempts || 0) + 1;
         c.error = String((e && e.message) || e).slice(0, 200);
         if (c.status === 'posting' && e && e.uncertain) c.status = 'unknown';
+        else if (isRateLimit(e) && (c.limited || 0) < LIMIT_RETRY.length) {
+          c.attempts--;
+          c.status = 'pending'; c.next = Date.now() + LIMIT_RETRY[c.limited || 0] * 1000; c.limited = (c.limited || 0) + 1;
+        }
         else if (isRateLimit(e) || c.attempts >= CROSS_TRIES) c.status = 'failed';
         else { c.status = 'pending'; c.next = Date.now() + CROSS_RETRY[c.attempts - 1] * 1000; }
       }
@@ -624,7 +631,7 @@ export class FbCommentTimer {
     }
   }
 
-  // 失敗：限流立刻標失敗；其他重試（30/60/120/240 秒），第 5 次失敗標失敗。posting 狀態保留，下次先查再留
+  // 失敗：限流照 LIMIT_RETRY 延後；其他重試（30/60/120/240 秒），第 5 次失敗標失敗。posting 狀態保留，下次先查再留
   // step：哪一步失敗（STEP），寫在錯誤說明最前面，通知、列表、錯誤紀錄都看得到
   async retry(rec, it, e, step = '') {
     const s = this.state.storage;
@@ -632,10 +639,16 @@ export class FbCommentTimer {
     if (!it) return;
     if (it.status === 'posting') it.unsure = true;   // 標失敗後也記得「可能已留」，按重新留言時先查再留
     if (!isGone(e)) { delete it.notYet; delete it.nyWait; delete it.missing; }   // 改因別的錯誤失敗：不再算「貼文還沒發布」
-    it.attempts = (it.attempts || 0) + 1;
     it.error = msg;
     if (e instanceof GraphError && Number.isInteger(e.code) && e.code > 0) it.ecode = e.code; else delete it.ecode;
     if (e instanceof GraphError && e.raw) it.eraw = String(e.raw).slice(0, 200); else delete it.eraw;   // 英文原文，只進錯誤日誌
+    if (isRateLimit(e) && (it.limited || 0) < LIMIT_RETRY.length) {
+      it.next = Date.now() + LIMIT_RETRY[it.limited || 0] * 1000; it.limited = (it.limited || 0) + 1;
+      await s.put('rec', rec);
+      await this.note(rec);
+      return s.setAlarm(it.next);
+    }
+    it.attempts = (it.attempts || 0) + 1;
     if (isRateLimit(e) || it.attempts >= MAX_ATTEMPTS) {
       it.status = 'failed';
       // 留言要依序：前一則失敗，後面還沒留的也不留

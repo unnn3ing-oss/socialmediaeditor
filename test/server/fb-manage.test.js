@@ -182,7 +182,10 @@ test('已發佈列表：留言失敗回 alert 物件；重新留言 API 驗證�
   });
   await armTimer(env, { pageId: '111', postId: '111_7', message: '看更多', at: nowSec() - 120 });
   const inst = env.FB_TIMER.instances.get('111_7');
-  await inst.obj.alarm();
+  for (let i = 0; i < 4; i++) {   // 限流會隔 15／30／60 分鐘重試：把等待歸零，一路用完
+    await inst.obj.alarm();
+    const rec = await inst.state.storage.get('rec'); delete rec.items[0].next; await inst.state.storage.put('rec', rec);
+  }
   const r = await call('/fb/published?page=111');
   const c = r.body.data.items[0].comment;
   assert.equal(c.alert, true); assert.equal(c.failed, true); assert.equal(c.seq, 1); assert.equal(c.error, '臉書限流', '使用者只看簡短概述，完整說明在錯誤紀錄');
