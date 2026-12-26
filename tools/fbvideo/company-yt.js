@@ -121,6 +121,11 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     coverImage.src = 'https://i.ytimg.com/vi/' + id + '/maxresdefault.jpg';
     dialog.showModal();
   }
+  if (inPost) {   // 中欄高度固定：提示放進頻道列的空位，不另起一行擠掉影片
+    const keep = $('KeepOpen');
+    keep.textContent = '處理中，請勿關閉分頁';
+    load.after(keep);
+  }
   let initialized = false;
   let shorts = false;
   let revision = 0;
@@ -307,7 +312,10 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
         if (event.target.closest('.yt-actions, .yt-job')) return;
         openCover(id, heading.textContent, thumbnail);
       });
-      row.append(media, info, actions, state);
+      // 下載狀態疊在封面上：卡片高度不能變，否則中欄自適應分頁會以為放不下而縮頁
+      const frame = text('div', '', 'yt-frame');
+      frame.append(media, state);
+      row.append(frame, info, actions);
       rows.push(row);
     }
     catalog.replaceChildren(...rows);
