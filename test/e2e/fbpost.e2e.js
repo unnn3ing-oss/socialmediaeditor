@@ -2696,6 +2696,9 @@ test('13 吋 MacBook（1280×700）：左欄預覽、按鈕列、色票不用捲
   const a = await newPage('admin', { width: 1280, height: 700 }, rdOpts());
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(a.page);
+  // 矮螢幕膠囊縮成 36px，裡面的按鈕不能比外框高（否則文字偏下）
+  const chips = await a.page.$$eval('#pages .chip', (list) => list.map((c) => [c.clientHeight, c.querySelector('.chip-l').offsetHeight]));
+  assert.ok(chips.length && chips.every(([box, btn]) => btn <= box), JSON.stringify(chips));
   for (const mode of ['image', 'color', 'text']) {
     await a.page.click(`#modeSeg [data-mode=${mode}]`);
     await a.page.waitForTimeout(400);

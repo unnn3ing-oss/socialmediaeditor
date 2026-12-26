@@ -1268,6 +1268,7 @@ html.wide #listCard .list .acts .btn { padding-inline: 6px; }   /* 8px 會差 1p
   html:not(.is-side) .compose > .left .hint { margin-top: var(--space-micro); }
   html:not(.is-side) .post-foot { padding-block: var(--space-tight); }
   html:not(.is-side) .post-foot .chips .chip { height: 36px; }
+  html:not(.is-side) .post-foot .chips .chip button { min-height: 0; }   /* 裡面的按鈕跟著外框高度，文字才會置中 */
   html:not(.is-side) .post-foot .sendrow { margin-top: var(--space-tight); }
   html:not(.is-side) .post-foot .sendrow :is(button, .btn, input[type=text], #rdSlug) { height: 36px; min-height: 36px; padding-block: 0; }
   html.wide .rd-board { padding: var(--space-micro); }
