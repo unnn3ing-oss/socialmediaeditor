@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **2026-12-27：預留 RD 移到值班鈕右邊、今日 RD 預留列、粉專膠囊置中（已併入 main；分支 `claude/fervent-heisenberg-tml23g`；網站待部署 `toolbox-site`；後端、外掛、助手不動不升版）**：電腦版還沒填網址時「今日 RD」顯示提示；頁首「社群即時」兩側留位加大、值班文字過長時省略；矮螢幕粉專膠囊文字垂直置中。驗證：`npm test` 1438、`fbpost` 107、`fbpost-compose` 37、`fbpost-wide` 10、`fbpost-mobile` 4、`fbpost-threads` 11 過；以測試資料看 1440×598 渲染，未做真實帳號與實機驗證。
 - **2026-12-27：今日 RD 移到操作區上方、矮螢幕間距收緊（已併入 main；分支 `claude/fervent-heisenberg-tml23g`；網站待部署 `toolbox-site`；後端、外掛、助手不動不升版）**：①「今日 RD」在模式列下方整列、橫跨圖片預覽與文章網址，固定一行、過多時左右滑（漸層提示）。②視窗高 760px 以下收緊模式列、RD 狀態、版型鈕與底部按鈕，預覽最小值 150px。③修正側邊欄 360px 測試偶發失敗（測試時序，改動前即會發生）。驗證：`npm test` 1438、`fbpost` 107、`fbpost-compose` 37、`fbpost-wide` 10、`fbpost-mobile` 4 過；以測試資料看 1440×598 渲染，未做真實帳號與實機驗證。
 - **2026-12-26：純照片不顯示版型切換列、標題改一行（已併入 main；分支 `claude/fervent-heisenberg-tml23g`；網站待部署 `toolbox-site`；後端、外掛、助手不動不升版）**：帶入或貼上的多行標題併成一行，切回套版時還原分行；手機版型圓點不受影響。同時更新照片框相關的過時 e2e 斷言（前一條記的 `fbpost.e2e.js` 2 敗已解決）。驗證：`npm test` 1438、`fbpost` 107、`fbpost-compose` 37、`fbpost-wide` 10、`fbpost-mobile` 4 過。未做真實帳號與實機驗證。
 - **2026-12-26：重新整理按鈕淺藍三態、控制項改 30px、「貼文 ↗」「重發」（已併入 main；分支 `claude/fervent-heisenberg-tml23g`；網站待部署 `toolbox-site`；後端、外掛、助手不動不升版）**：重新整理類按鈕讀取中淡黃轉圈、成功綠底打勾、失敗抖動（公司頻道、網新影、已排程／已發佈、送出紀錄、今日 RD；管理頁與數據報表未改）；桌面公司頻道列與網新影控制項改 30px，午間／晚間貼合內容。驗證：`npm test` 1438 過（另有一次 1 項失敗未能重現）、`fbvideo` 58、`fbpost-compose` 37、`fbpost-wide` 10、`fbpost-mobile` 4 過；`fbpost.e2e.js` 105 過 2 敗（照片框案例，改動前即失敗）。未做真實帳號與實機驗證。

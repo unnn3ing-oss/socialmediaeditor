@@ -2543,7 +2543,7 @@ for (const W of [1536, 1280, 1100]) test(`社群即時：寬螢幕（${W}px）�
   const a = await newPage('companyOpen', { width: W, height: 800 }, { duty: ['111'], me: ME_T(['view', 'post', 'ticker']), ticker: TICK(2000, TI) });
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await a.page.waitForSelector('#socTick:not([hidden])');
-  const g = await a.page.evaluate(() => { const h = document.querySelector('.fp-head').getBoundingClientRect(), s = document.querySelector('#socTick').getBoundingClientRect(), d = document.querySelector('#dutyBtn').getBoundingClientRect(), c = document.querySelector('.fp-head .conn-pill'); return { hc: (h.left + h.right) / 2, sc: (s.left + s.right) / 2, sl: s.left, sr: s.right, dr: d.right, cl: c ? c.getBoundingClientRect().left : 1e9 }; });
+  const g = await a.page.evaluate(() => { const h = document.querySelector('.fp-head').getBoundingClientRect(), s = document.querySelector('#socTick').getBoundingClientRect(), d = document.querySelector('#rsvBtn').getBoundingClientRect().width ? document.querySelector('#rsvBtn').getBoundingClientRect() : document.querySelector('#dutyBtn').getBoundingClientRect(), c = document.querySelector('.fp-head .conn-pill'); return { hc: (h.left + h.right) / 2, sc: (s.left + s.right) / 2, sl: s.left, sr: s.right, dr: d.right, cl: c ? c.getBoundingClientRect().left : 1e9 }; });
   assert.ok(Math.abs(g.hc - g.sc) <= 1.5, '置中：' + JSON.stringify(g));
   assert.ok(g.sl >= g.dr, '不蓋值班鈕：' + JSON.stringify(g));
   assert.ok(g.sr <= g.cl, '不蓋右邊膠囊：' + JSON.stringify(g));
@@ -2597,17 +2597,19 @@ test('今日 RD：貼上網址只讀新聞粉／少康／娛樂三個區段，�
   await a.page.close();
 });
 
-test('今日 RD：三個區段都沒有這篇＝提示；網址不是新聞編號＝說明；清空網址＝隱藏', async () => {
+test('今日 RD：三個區段都沒有這篇＝提示；網址不是新聞編號＝說明；清空網址＝回到預留列', async () => {
   const a = await newPage('admin', undefined, rdOpts());
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await a.page.waitForSelector('#fbpostApp:not([hidden])');
+  await a.page.waitForSelector('#rdCheck.is-idle');   // 還沒填網址就先顯示預留列
+  assert.equal(await a.page.isVisible('#rdCheck'), true);
   await a.page.fill('#link', 'https://news.tvbs.com.tw/politics/4099999');
   await a.page.waitForSelector('#rdCheck.is-none');
   assert.match(await a.page.textContent('#rdCheck'), /都還沒有這篇/);
   await a.page.fill('#link', 'https://example.com/abc');
   await a.page.waitForFunction(() => /無法比對/.test(document.querySelector('#rdCheck').textContent));
   await a.page.fill('#link', '');
-  await a.page.waitForFunction(() => document.querySelector('#rdCheck').hidden);
+  await a.page.waitForSelector('#rdCheck.is-idle');
   assert.deepEqual(a.errors, []);
   await a.page.close();
 });
@@ -2696,6 +2698,9 @@ test('13 吋 MacBook（1280×700）：左欄預覽、按鈕列、色票不用捲
   const a = await newPage('admin', { width: 1280, height: 700 }, rdOpts());
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(a.page);
+  // 矮螢幕膠囊縮成 36px，裡面的按鈕不能比外框高（否則文字偏下）
+  const chips = await a.page.$$eval('#pages .chip', (list) => list.map((c) => [c.clientHeight, c.querySelector('.chip-l').offsetHeight]));
+  assert.ok(chips.length && chips.every(([box, btn]) => btn <= box), JSON.stringify(chips));
   for (const mode of ['image', 'color', 'text']) {
     await a.page.click(`#modeSeg [data-mode=${mode}]`);
     await a.page.waitForTimeout(400);
