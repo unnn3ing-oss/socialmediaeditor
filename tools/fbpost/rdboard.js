@@ -6,6 +6,7 @@ import { articleId, slugOf, rdText, rdNeedsId } from './slug.js';
 import { $ } from './util.js';
 import { dateStr, check } from './time.js';
 import { buildGrid, pickQ2359 } from './rdgrid.js';
+import * as fx from '../../ui/fx.js';
 
 const PAGES = [['news', '主粉'], ['shaokang', '少康'], ['ent', '娛樂'], ['intl', '國際'], ['threads', '脆']];
 const AUTO_MS = 5 * 60000;
@@ -22,7 +23,7 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   // 標頭
   const head = el('div', 'rdb-head');
   let pendingSlot = null; const h2 = el('h2', 'rdb-title', 'RD 狀態');
-  const reload = el('button', 'btn btn-secondary rdb-reload', '↻ 重新讀取'); reload.type = 'button';
+  const reload = el('button', 'btn btn-secondary btn-reload rdb-reload', '↻ 重新讀取'); reload.type = 'button';
   reload.setAttribute('aria-label', '重新讀取 RD');
   h2.append(reload);
   const dateBar = el('div', 'rdb-date');
@@ -83,14 +84,15 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   function paintHead() {
     dateLbl.textContent = dayLabel(st.day);
     for (const b of segBtns) { const on = b.dataset.page === st.page; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
-    reload.disabled = st.loading;
     paintCountdown();
   }
 
   function paintCountdown() {
     const remaining = st.triedAt ? Math.max(0, AUTO_MS - (Date.now() - st.triedAt)) : AUTO_MS;
     const seconds = Math.ceil(remaining / 1000);
-    reload.textContent = st.loading ? '讀取中…' : '↻ 重讀 ' + pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+    if (st.loading) { fx.busy(reload, '讀取中'); return; }
+    if (reload.classList.contains('fx-ok')) return;   // 打勾的 1.5 秒內不蓋掉
+    reload.textContent = '↻ 重讀 ' + pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
     reload.style.setProperty('--rd-progress', (remaining / AUTO_MS * 100) + '%');
   }
   function skeleton() {
@@ -164,7 +166,7 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
     if (st.err) {
       const box = el('div', 'rdb-err');
       box.append(el('p', '', st.err));
-      const retry = el('button', 'btn btn-secondary', '重新讀取'); retry.type = 'button'; retry.addEventListener('click', () => load(true));
+      const retry = el('button', 'btn btn-secondary btn-reload', '重新讀取'); retry.type = 'button'; retry.addEventListener('click', () => load(true));
       box.append(retry);
       list.replaceChildren(box);
       if (badge) badge.hidden = true;
@@ -280,7 +282,11 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
         : e && e.code === 'rundown_off' ? 'RD 尚未設定（管理頁「Rundown 連線」）。'
         : 'RD 讀取失敗：' + ((e && e.message) || '失敗');
     } finally {
-      if (seq === st.seq) { st.triedAt = Date.now(); st.loading = false; paint(); }
+      if (seq === st.seq) {
+        st.triedAt = Date.now(); st.loading = false;
+        if (st.err || st.stale) fx.fail(reload, null); else fx.ok(reload, '已更新', null, paintCountdown);
+        paint();
+      }
     }
   }
 

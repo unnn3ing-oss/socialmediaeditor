@@ -78,7 +78,7 @@
         <span>公司頻道</span>
         <select id="companyYtSource"></select>
       </label>
-      <button type="button" class="btn btn-secondary" id="companyYtLoad">重新整理</button>
+      <button type="button" class="btn btn-secondary btn-reload" id="companyYtLoad">重新整理</button>
     </div>
     <p class="yt-note yt-catalog-note" id="companyYtNote" role="status"></p>
     <ul class="yt-catalog" id="companyYtVideos" aria-label="YouTube 影片" hidden></ul>
@@ -119,7 +119,7 @@
           <button type="button" data-per="晚間" aria-pressed="false">晚間</button>
         </div>
       </div>
-      <button type="button" class="btn btn-secondary" id="nasReload">重新讀取</button>
+      <button type="button" class="btn btn-secondary btn-reload" id="nasReload">重新讀取</button>
     </div>
     <p class="nas-path" id="nasPath"></p>
     <div class="nas-list-box" id="nasBody" aria-live="polite"></div>
@@ -166,7 +166,7 @@
   <!-- 送出紀錄 -->
   <section id="tab-log" class="card" role="tabpanel" aria-labelledby="videoTabLog" hidden>
     <div class="bar">
-      <button type="button" class="btn btn-secondary btn-sm" id="logReload">刷新</button>
+      <button type="button" class="btn btn-secondary btn-sm btn-reload" id="logReload">刷新</button>
       <p class="hint" id="logHint" role="status">按「刷新」讀取最近 7 天這個工具送出的影片</p>
     </div>
     <ul class="log" id="logList"></ul>

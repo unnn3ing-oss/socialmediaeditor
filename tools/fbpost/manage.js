@@ -84,7 +84,7 @@ function openBtn(it) {
   const href = (it.url && /^https:\/\/(www\.|m\.)?facebook\.com\//.test(it.url)) ? it.url : fbPostUrl(it.id);
   if (!href) return null;
   const a = document.createElement('a'); a.className = 'btn btn-sm btn-secondary act-open'; a.href = href; a.target = '_blank'; a.rel = 'noopener';
-  a.innerHTML = '開啟<span class="open-long">貼文</span> ↗'; a.setAttribute('aria-label', '開啟貼文');   // 側邊欄與手機只顯示「開啟 ↗」（CSS）
+  a.innerHTML = '貼文 ↗'; a.setAttribute('aria-label', '開啟貼文');
   a.title = '在新分頁開啟這則貼文';
   return a;
 }
@@ -276,7 +276,7 @@ function makeList({ ids, fetchBatch, build, sort, empty, recIndex, kindSel }) {
 }
 
 // history：送出記錄（只在這個瀏覽器，7 天）；onResend(記錄)：再發一次；getDuty()：值班粉專 id 陣列（第一個＝預設）
-const NO_REC = '沒有記錄：只有這台電腦、這個瀏覽器 7 天內送出的貼文才能再發一次';
+const NO_REC = '沒有記錄：只有這台電腦、這個瀏覽器 7 天內送出的貼文才能重發';
 // onDirect(貼文, 粉專, 按鈕)：幫直出（已發佈）
 // 寬版左欄 RD 對帳（rdboard.js）：已排程列加「RD ✓／RD 沒有」；RD 讀不到或沒文章 ID 不顯示
 let rdBoard = null, rdPageOf = () => '';
@@ -320,7 +320,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
   const recIndex = () => (history ? history.index() : Promise.resolve(new Map()));
   function resendBtn(it, idx) {
     const rec = idx.get(postKey(it.id));
-    const b = btn('再發一次', 'btn-secondary act-resend', rec ? () => onResend && onResend(rec) : null);
+    const b = btn('重發', 'btn-secondary act-resend', rec ? () => onResend && onResend(rec) : null);
     if (!rec) { b.disabled = true; b.title = NO_REC; b.setAttribute('aria-description', NO_REC); }
     return b;
   }

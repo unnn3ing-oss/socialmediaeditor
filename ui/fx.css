@@ -49,3 +49,7 @@ button.danger.fx-busy[disabled], button.danger.fx-busy[disabled]:hover, .btn-dan
   .fx-chk path { stroke-dashoffset: 0; }
   .fx-spin { border-right-color: currentColor; opacity: .6; }
 }
+/* 重新整理類按鈕（.btn-reload）：淺藍；讀取中淡黃底深黃圈；成功沿用 .fx-ok 綠底打勾、失敗沿用 .fx-bad。min-width 讓三種狀態寬度不跳 */
+.btn.btn-reload { min-width: 96px; white-space: nowrap; background: var(--reload-bg); border-color: var(--reload-line); color: var(--accent-strong); }
+.btn.btn-reload:hover { border-color: var(--accent); color: var(--accent-strong); }
+.btn.btn-reload.fx-busy[disabled], .btn.btn-reload.fx-busy[disabled]:hover { background: var(--warn-bg); border-color: var(--warn-line); color: var(--reload-busy); }

@@ -57,6 +57,13 @@ export function initListBar() {
     reload.classList.remove('spin'); void reload.offsetWidth; reload.classList.add('spin');
     $(`${tab()}Reload`)?.click();
   });
+  // 代理鈕跟著目前分頁的「刷新」鈕變色（讀取中／成功／失敗）
+  const mirror = () => {
+    const c = $(`${tab()}Reload`)?.classList;
+    reload.dataset.state = c?.contains('fx-busy') ? 'busy' : c?.contains('fx-ok') ? 'ok' : c?.contains('fx-bad') ? 'bad' : '';
+  };
+  for (const id of ['schedReload', 'pubReload']) if ($(id)) new MutationObserver(mirror).observe($(id), { attributes: true, attributeFilter: ['class'] });
+  tabs.addEventListener('click', () => setTimeout(mirror, 0));
   lb.querySelector('.lb-view').addEventListener('click', (e) => {
     const b = e.target.closest('[data-lbview]'); if (!b) return;
     ctl()?.querySelector(`[data-view="${b.dataset.lbview}"]`)?.click(); sync();

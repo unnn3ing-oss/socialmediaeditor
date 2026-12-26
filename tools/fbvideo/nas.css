@@ -67,3 +67,6 @@
 .nas-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
 .nas-dur { position: absolute; inset-inline-end: 4px; inset-block-end: 4px; padding: 0 5px; border-radius: 4px; background: rgba(0,0,0,.72); color: #fff; font-size: 11px; line-height: 16px; }
 @media (max-width: 520px) { .nas-thumb { inline-size: 72px; } }
+/* 時段切換鈕貼合內容，右側不留空白 */
+.nas-ctl .seg { align-self: flex-start; }
+@media (min-width: 561px) { .nas-ctl .field:has(.seg) { flex: none; } }
