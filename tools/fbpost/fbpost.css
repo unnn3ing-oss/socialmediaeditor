@@ -1221,3 +1221,13 @@ html.wide #postModes { container-type: inline-size; flex: 1 1 628px; max-width: 
 @container (max-width: 740px) {
   html.wide #postModes .seg button { padding-inline: var(--space-tight); }
 }
+
+/* 網頁版左欄：預覽大小由 dialog.js 依剩餘高度給 --fit（沒給時沿用原公式） */
+@media (min-width: 821px) {
+  html:not(.is-side) .compose > .left > #imgArea, html:not(.is-side) .compose > .left > #noImg { display: flow-root; }   /* 子元素外距算進高度 */
+  html:not(.is-side) .compose > .left > [hidden] { display: none; }
+  html:not(.is-side) .compose > .left .canvas-wrap, html:not(.is-side) .compose > .left .bg-prev { width: min(100%, var(--fit, max(200px, calc(100dvh - 410px)))); margin-inline: auto; }
+}
+@media (min-width: 821px) and (max-height: 860px) {
+  html:not(.is-side) .compose > .left { padding-block: var(--space-snug); }
+}

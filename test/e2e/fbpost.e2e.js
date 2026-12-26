@@ -2684,3 +2684,18 @@ test('今日 RD 在右欄底部（分隔線上面），左欄全高：比對結�
     await a.page.close();
   }
 });
+
+test('13 吋 MacBook（1280×700）：左欄預覽、按鈕列、色票不用捲就看得到全部', async () => {
+  const a = await newPage('admin', { width: 1280, height: 700 }, rdOpts());
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(a.page);
+  for (const mode of ['image', 'color', 'text']) {
+    await a.page.click(`#modeSeg [data-mode=${mode}]`);
+    await a.page.waitForTimeout(400);
+    const r = await a.page.$eval('.compose > .left', (el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
+    assert.ok(r.scroll <= r.client + 1, `${mode}：左欄超出 ${r.scroll - r.client}px`);
+    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `fit-${mode}.png`) });
+  }
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+});

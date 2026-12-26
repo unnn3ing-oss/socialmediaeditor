@@ -47,6 +47,20 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     if (hadFocus && document.activeElement !== $('link')) $('link').focus();
   };
   placeLink(); mq.addEventListener('change', placeLink);
+  // 網頁版：左欄預覽縮放到「扣掉按鈕列、色票後剩下的高度」，最小尺寸（13 吋 MacBook）不用捲就看得到全部
+  const fitPreview = () => {
+    const left = document.querySelector('.compose > .left');
+    const area = $('imgArea').offsetHeight ? $('imgArea') : $('noImg'), view = area === $('imgArea') ? $('cvWrap') : $('bgPrev');
+    if (document.documentElement.classList.contains('is-side') || mq.matches) return left.style.removeProperty('--fit');
+    if (!view.offsetHeight) return;
+    const pad = getComputedStyle(left);
+    // T寶／馬賽克面板打開時不算（不然預覽會縮到很小、貼圖難放），讓左欄捲動
+    const used = area.getBoundingClientRect().bottom - left.getBoundingClientRect().top + left.scrollTop + parseFloat(pad.paddingBottom);
+    const rest = used - view.offsetHeight - $('fxBar').offsetHeight;
+    left.style.setProperty('--fit', `${Math.max(180, Math.floor(left.clientHeight - rest))}px`);
+  };
+  const fitWatch = new ResizeObserver(() => requestAnimationFrame(fitPreview));
+  for (const el of [document.querySelector('.compose > .left'), $('imgArea'), $('noImg')]) fitWatch.observe(el);
   // Move only the toolbar into the preview header, leaving its editor in the existing DOM.
   function useWideImageToolbar() {
     if (root.classList.contains('is-side')) return;
