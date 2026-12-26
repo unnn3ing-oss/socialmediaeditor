@@ -1249,3 +1249,6 @@ html.wide #postModes { container-type: inline-size; flex: 1 1 628px; max-width: 
 /* 寬版右欄較窄：貼文的五顆按鈕收緊，排成一行 */
 html.wide #listCard .list .acts { column-gap: var(--space-micro); }
 html.wide #listCard .list .acts .btn { padding-inline: 6px; }   /* 8px 會差 1px 換行 */
+/* 純照片：預覽下方不顯示版型切換列（切回「照片套版」用上方模式鈕）。寫兩個選擇器蓋過 .frame-row 與各版面的顯示設定 */
+#frameRow.is-raw, html.wide #frameRow.is-raw { display: none; }
+.title-row:has(> #titleLines[hidden]) { column-gap: 0; }   /* 沒有字數欄時，標題框和下面的貼文內容同寬 */

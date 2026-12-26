@@ -74,6 +74,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     return { img: h.img, view: h.view, w: SPLIT_W };
   };
   const isRaw = () => st.mode === 'image' && st.frame === 'photo';   // 照片框：不套框、不畫標題
+  let titleBreaks = null;   // 純照片併成一行前的分行標題 { orig, joined }
   const usesPhoto = () => st.mode === 'image';
   // 有公司素材但公司標題字型沒載入：標題會改用 Noto Sans TC，提示原因
   if (assets.company && !assets.fontLoaded) {
@@ -316,7 +317,14 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     $('imgArea').hidden = st.mode === 'text';
     $('noImg').hidden = st.mode !== 'text';
     $('frameRow').hidden = st.mode !== 'image' || (side && isRaw());
+    // 純照片不套框：版型切換列不顯示。用 class 不用 hidden：手機的版型圓點看 hidden 決定要不要出現
+    $('frameRow').classList.toggle('is-raw', isRaw());
     $('swatchBox').hidden = st.mode !== 'color';
+    $('title').rows = isRaw() ? 1 : 4;   // 純照片的標題一行就好
+    if (!isRaw() && titleBreaks) {   // 離開純照片：標題沒改過就把原本的分行放回去
+      if ($('title').value === titleBreaks.joined) $('title').value = titleBreaks.orig;
+      titleBreaks = null;
+    }
     const text = st.mode === 'text';
     const raw = isRaw();
     $('sideRawMode').setAttribute('aria-pressed', String(raw));
@@ -437,6 +445,11 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       return;
     }
     if (isRaw()) {   // 照片框：標題不畫在圖上，不算每行字數
+      const ta = $('title');
+      if (ta.value.includes('\n')) {   // 帶入或貼上的分行併成一行
+        titleBreaks = { orig: ta.value, joined: ta.value.split('\n').map((l) => l.trim()).filter(Boolean).join(' ') };
+        ta.value = titleBreaks.joined;
+      }
       $('titleCount').textContent = ''; $('titleCount').classList.remove('bad'); $('titleLines').textContent = '';
       if ($('title').offsetParent) grow($('title'));
       return;
@@ -487,6 +500,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     }
   }
   $('title').addEventListener('input', titleChanged);
+  $('title').addEventListener('keydown', (e) => { if (e.key === 'Enter' && isRaw()) e.preventDefault(); });
   // 使用者改標題（標題欄或預覽上直接改）→ 貼文內容的【標題】那一行跟著換；程式帶入時不經這裡
   $('title').addEventListener('input', () => {
     const m = $('msg'), next = syncTitleLine(m.value, $('title').value);

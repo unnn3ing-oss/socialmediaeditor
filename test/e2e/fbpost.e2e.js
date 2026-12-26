@@ -1915,7 +1915,7 @@ test('幫直出（多圖）：照片套版＋「照片」框、帶入照片與�
   await page.waitForSelector('#postDlg:not([hidden])');
   await page.waitForFunction(() => document.querySelectorAll('#psList .ps-thumb').length === 2);
   assert.deepEqual(api.sources, [{ id: '111_5', page: '111' }]);
-  assert.equal(await page.getAttribute('#modeSeg [data-mode=image]', 'aria-pressed'), 'true');
+  assert.equal(await page.getAttribute('#sideRawMode', 'aria-pressed'), 'true', '照片框＝上方「純照片」亮');
   assert.equal((await page.textContent('#modeSeg [data-mode=image]')).trim(), '照片套版');
   assert.equal(await page.locator('#modeSeg [data-mode]').count(), 3, '模式只有三個');
   assert.equal(await page.getAttribute('#frameRow [data-frame=photo]', 'aria-pressed'), 'true', '「照片」框');
@@ -1967,7 +1967,7 @@ test('「照片」框：加多張、縮圖調順序／移除、不套框不加�
   assert.equal(await page.isVisible('#photoStrip'), true);
   for (let k = 0; k < 3; k++) await pasteImage(page, fakeAsset());
   await page.waitForFunction(() => document.querySelectorAll('#psList .ps-thumb').length === 3);
-  assert.equal(await page.getAttribute('#modeSeg [data-mode=image]', 'aria-pressed'), 'true');
+  assert.equal(await page.getAttribute('#sideRawMode', 'aria-pressed'), 'true', '照片框＝上方「純照片」亮');
   assert.equal(await page.getAttribute('#frameRow [data-frame=photo]', 'aria-pressed'), 'true', '貼照片＝加一張，框不變');
   assert.equal(await page.isHidden('#fxBtn'), true, '照片框不加貼圖');
   assert.match(await page.textContent('#psCount'), /共 3 張/);
@@ -1976,12 +1976,12 @@ test('「照片」框：加多張、縮圖調順序／移除、不套框不加�
   if (SHOT) await page.screenshot({ path: SHOT + '/fbpost-photo-frame.png' });
   await page.click('#psList .ps-item:nth-child(2) [aria-label$="往前"]');
   // 切回套版：只送第 1 張（套版 PNG），其他保留
-  await page.click('#frameSeg [data-frame=generic]');
+  await page.click('#modeSeg [data-mode=image]');
   assert.match(await page.textContent('#pullHint'), /套版只會用第 1 張/);
   assert.equal(await page.isHidden('#photoStrip'), true);
   await page.click('#frameRow [data-frame=photo]');
   assert.equal(await page.locator('#psList .ps-thumb').count(), 2, '切回照片：其他張還在');
-  await page.click('#frameSeg [data-frame=generic]');
+  await page.click('#modeSeg [data-mode=image]');
   await page.fill('#link', 'https://example.com/a');
   await setTitle(page, '標題');
   await page.click(chip(111) + ' .chip-l');
