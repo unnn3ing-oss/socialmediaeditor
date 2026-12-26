@@ -83,12 +83,11 @@ export function initMobileNew() {
     post.classList.toggle('m-more', o); more.setAttribute('aria-expanded', String(o));
     if ($('fxBar').hidden === o) $('fxBtn').click();
   });
-  // 「今日 RD」提示不佔頂部：手機搬到預覽下方、貼文內容上面（電腦版放回標題列）
-  const rd = $('rdCheck'), rdHome = { parent: rd.parentElement, next: rd.nextSibling }, right = post.querySelector('.compose .right');
+  // 「今日 RD」：手機版網址是底部輸入卡片，提示放在貼文內容上面（電腦版跟著網址欄，見 dialog.js）
+  const rd = $('rdCheck'), right = post.querySelector('.compose .right');
   const mqPhone = matchMedia('(max-width: 820px)');
   const placeRd = () => {
-    if (mqPhone.matches && !document.documentElement.classList.contains('is-side')) { if (rd.parentElement !== right) right.prepend(rd); }
-    else if (rd.parentElement !== rdHome.parent) rdHome.parent.insertBefore(rd, rdHome.next && rdHome.next.parentElement === rdHome.parent ? rdHome.next : null);
+    if (mqPhone.matches && !document.documentElement.classList.contains('is-side') && rd.parentElement !== right) right.prepend(rd);
   };
   mqPhone.addEventListener('change', placeRd);
   placeRd();
