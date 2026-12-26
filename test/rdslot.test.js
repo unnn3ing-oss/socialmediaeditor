@@ -123,9 +123,11 @@ test('rdslOverflow：區塊每格都有字、內容不到 15 → 在區塊最後
 
 test('rdSlotAdd（假試算表）：欄滿換欄的寫入順序＝插整列 → 插儲存格 → 標題（沿用格式）→ 內容置中', () => {
   const V = bigSheet(15, { '5,4': '別天稿' }); V[0][2] = '';
-  const ops = [];
+  const ops = [], fonts = [];
   const rng = (r, c, h = 1, w = 1) => ({
     setValue(v) { ops.push(['set', r, c, v]); return this; }, setHorizontalAlignment() { return this; },
+    setFontSize(v) { fonts.push([r, c, 'size', v]); return this; }, setFontFamily(v) { fonts.push([r, c, 'family', v]); return this; },
+    setFontWeight(v) { fonts.push([r, c, 'weight', v]); return this; }, setFontColor(v) { fonts.push([r, c, 'color', v]); return this; },
     copyTo(t, what) { ops.push(['fmt', r, c, 'to']); return this; }, insertCells(d) { ops.push(['insCells', r, c, h, d]); return this; }
   });
   const sh = {
@@ -219,9 +221,11 @@ test('標題區：放待排 2359 同一套讀法（藍色粗體標題、不切�
 
 test('rdSlotAdd：開新欄時先推格子、寫標題、鋪 12 格佔位，這則寫第一格；不插列', () => {
   const V = live([12, 12, 12, 12]); V[0][1] = '1226';
-  const ops = [];
+  const ops = [], fonts = [];
   const rng = (r, c) => ({
     setValue(v) { ops.push(['set', r, c, v]); return this; }, setHorizontalAlignment() { return this; },
+    setFontSize(v) { fonts.push([r, c, 'size', v]); return this; }, setFontFamily(v) { fonts.push([r, c, 'family', v]); return this; },
+    setFontWeight(v) { fonts.push([r, c, 'weight', v]); return this; }, setFontColor(v) { fonts.push([r, c, 'color', v]); return this; },
     copyTo() { return this; }, insertCells() { ops.push(['insCells', r, c]); return this; }
   });
   const sh = { getDataRange: () => ({ getDisplayValues: () => V }), getRange: rng, getMaxColumns: () => 20, insertRowsAfter: () => ops.push(['insRows']), insertColumnsAfter: () => ops.push(['insCols']) };
@@ -235,4 +239,5 @@ test('rdSlotAdd：開新欄時先推格子、寫標題、鋪 12 格佔位，這�
   assert.equal(sets[0][3], '純影已上傳');
   assert.equal(sets.filter((o) => o[3] === '純影/').length, 12);
   assert.deepEqual(JSON.parse(JSON.stringify(sets.at(-1))), ['set', 5, 8, '純影/新片']);
+  assert.deepEqual(fonts.filter((f) => f[0] === 5 && f[1] === 8).slice(-4).map((f) => f.slice(2)), [['size', 12], ['family', 'Arial'], ['weight', 'bold'], ['color', '#38761d']], '12pt Arial 粗體綠字');
 });

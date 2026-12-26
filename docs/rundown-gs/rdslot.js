@@ -216,6 +216,9 @@ function rdQ2359List(ss, body) {
   return { ok: true, date: body.date, page: body.page, sheet: name, blocks: p.blocks };
 }
 
+// 影片寫進預留格的字樣：12pt Arial 粗體綠（同 rdAddOne 的 style 'video'）
+function rdslFont(cell) { cell.setFontSize(12).setFontFamily('Arial').setFontWeight('bold').setFontColor('#38761d'); }
+
 // ---- 以下只在 Apps Script 執行（rdAddOne 開頭加：if (en.slot) return rdSlotAdd(ss, names, en);）----
 function rdSlotAdd(ss, names, en) {
   var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rdStr(en.date)), text = rdStr(en.text);
@@ -241,10 +244,10 @@ function rdSlotAdd(ss, names, en) {
     for (var k = 1; k <= (p.header.slots || 0); k++) {   // 新欄鋪預留格：沿用左欄同一列的格式
       var slot = sh.getRange(p.header.row + 1 + k, p.header.col + 1);
       sh.getRange(p.header.row + 1 + k, p.header.from + 1).copyTo(slot, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-      slot.setValue(p.header.ph || '純影/').setHorizontalAlignment('center');
+      rdslFont(slot.setValue(p.header.ph || '純影/').setHorizontalAlignment('center'));
     }
   }
-  sh.getRange(p.row + 1, p.col + 1).setValue(text).setHorizontalAlignment('center');   // 換文字並置中，其他格式保留預留格原本的
+  rdslFont(sh.getRange(p.row + 1, p.col + 1).setValue(text).setHorizontalAlignment('center'));   // 寫到沒上過格式的空格也要是影片的字樣
   return { ok: true, page: en.page, status: 'slot', cell: name + '!' + rdA1(p.row, p.col), time: rdStr(en.time) };
 }
 
