@@ -397,7 +397,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   // 列表一列：內容一行截斷、相片．粉專．留言、編輯（即將推出）／改時間／刪除、時間欄
   assert.equal(await page.$eval('#schedList .msg', (e) => getComputedStyle(e).whiteSpace), 'nowrap');
   assert.match(await page.$eval('#schedList .meta', (m) => m.querySelector('.kind').textContent + m.querySelector('.cm').textContent), /^相片．新聞．留言：/);
-  assert.deepEqual(await page.$$eval('#schedList li:first-child .acts button', (b) => b.map((x) => [x.textContent, x.disabled])), [['編輯', true], ['再發一次', true], ['改時間', false], ['刪除', false]]);
+  assert.deepEqual(await page.$$eval('#schedList li:first-child .acts button', (b) => b.map((x) => [x.textContent, x.disabled])), [['編輯', true], ['重發', true], ['改時間', false], ['刪除', false]]);
   assert.match(await page.textContent('#schedList .when'), /^\d+月\d+日 \d\d:\d\d$/);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-sched-desktop.png') });
   await page.click('#schedList li >> text=改時間');
@@ -434,7 +434,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   assert.equal(await page.getAttribute('#pubList .pv-arm', 'aria-expanded'), 'true');
   await page.keyboard.press('Escape');
   assert.equal(await page.isVisible('#pubList .pv-open'), false);
-  assert.deepEqual(await page.$$eval('#pubList li:first-child .acts button', (b) => b.map((x) => x.textContent)), ['編輯', '再發一次', '幫直出', '刪除']);
+  assert.deepEqual(await page.$$eval('#pubList li:first-child .acts button', (b) => b.map((x) => x.textContent)), ['編輯', '重發', '幫直出', '刪除']);
   await page.click('#pubList li >> text=刪除');
   await page.waitForSelector('#tbxConfirm[open]');
   await page.click('#tbxCfYes');

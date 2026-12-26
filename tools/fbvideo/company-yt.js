@@ -414,8 +414,9 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       setNote(cards.size ? '' : '這個頻道或播放清單目前沒有影片。');
       return;
     }
-    fx.busy(load, '讀取中');
+    fx.busy(load, '整理中');
     setNote('正在讀取影片清單。');
+    let done = false;
     try {
       await ensureReady();
       if (id !== revision) return;
@@ -424,11 +425,12 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       const items = Array.isArray(result.items) ? result.items : [];
       views.set(url, { items, first: 0 });
       renderCatalog(items);
+      done = true;
       setNote(cards.size ? '' : '這個頻道或播放清單目前沒有影片。');
     } catch (error) {
       if (id === revision) setNote(helperMessage(error, '讀取影片失敗，請重試。'), true);
     } finally {
-      if (id === revision) fx.idle(load, '重新整理');
+      if (id === revision) { if (done) fx.ok(load, '已更新', '重新整理'); else fx.fail(load, '重新整理'); }
     }
   }
   source.addEventListener('change', () => { void loadVideos(); });

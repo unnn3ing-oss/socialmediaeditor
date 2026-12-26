@@ -26,6 +26,7 @@
   --radius-menu: 12px;
   --radius-dialog: 20px;
   --ok-bg: #ecfdf3; --ok-line: #abefc6; --ok-text: #067647;
+  --reload-bg: #dbe8ff; --reload-line: #a9c4fb; --reload-busy: #b54708;
   --warn-bg: #fffaeb; --warn-line: #fedf89; --warn-text: #93370d;
   --bad-bg: #fef3f2; --bad-line: #fecdca; --bad-text: #b42318;
   /* 流量來源配色（數據報表圖表與圖例） */

@@ -2,6 +2,7 @@
 // 檔名、txt 內容都來自 NAS，一律用 textContent 顯示。
 import { appendTemporaryVideo, prepareForInstagram, removeOrphans, TEMP_DIR } from './company-yt.js';
 import { sizeText, durText } from './util.js';
+import * as fx from '../../ui/fx.js';
 import {
   PERIODS, defaultPeriod, dayText, parseDay, folderText, rootProblem, loadRoot, saveRoot, loadArchive, saveArchive, licenseState, nasMessage, itemKey,
   cardTitle,
@@ -202,7 +203,8 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
     }
     if (!day) { notice('warn', '日期不正確', '請填 YYYY-MM-DD，例如 ' + dayText() + '。'); return; }
     const id = ++state.loadId;
-    reloadBtn.disabled = true;
+    fx.busy(reloadBtn, '讀取中');
+    let done = false;
     notice('', '', '正在透過下載助手讀取資料夾…');
     body.firstChild.setAttribute('role', 'status');
     try {
@@ -214,6 +216,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
       state.truncated = result?.truncated === true;
       state.picked = new Set(selectable().map((item) => itemKey(state.folder, item)));
       renderItems();
+      done = true;
       void loadInfo(state.loadId);
     } catch (error) {
       if (id !== state.loadId) return;
@@ -221,7 +224,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
       notice(error?.code === 'host_outdated' || error?.code === 'host_disconnected' || error?.code === 'no_extension' ? 'warn' : 'bad',
         error?.code === 'nas_folder_missing' ? '找不到這一天的資料夾' : '無法讀取 NAS 資料夾', nasMessage(error));
     } finally {
-      if (id === state.loadId) reloadBtn.disabled = false;
+      if (id === state.loadId) { if (done) fx.ok(reloadBtn, '已更新', '重新讀取'); else fx.fail(reloadBtn, '重新讀取'); }
     }
   }
 

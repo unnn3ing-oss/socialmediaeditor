@@ -351,3 +351,14 @@
   .in-post .yt-actions { padding-block: 0 var(--space-micro); }
   .in-post .yt-queue { padding-inline: var(--space-micro); }
 }
+/* 桌面（有滑鼠）：公司頻道列、網新影、送出紀錄的控制項和已排程列表同高 30px；手機／觸控維持 44px */
+@media (min-width: 821px) and (hover: hover) and (pointer: fine) {
+  .yt-bar select, .yt-bar .btn, .nas-ctl input, .nas-ctl .btn, #logReload { box-sizing: border-box; height: 30px; min-height: 30px; font-size: 14px; }
+  .yt-bar select { padding: 0 var(--space-tight); }
+  .yt-bar .btn, .nas-ctl .btn, #logReload { padding: 0 var(--space-snug); }
+  .nas-ctl input { padding: 0 var(--space-tight); }
+  .nas-ctl .seg { box-sizing: border-box; height: 30px; padding: 2px; gap: 2px; border-radius: var(--radius-control); }
+  .nas-ctl .seg button { height: 26px; min-height: 26px; padding: 0 var(--space-snug); border-radius: 8px; font-size: 13px; }
+  .yt-bar .yt-source, .in-post .yt-bar .yt-source { flex: 0 1 auto; flex-direction: row; align-items: center; gap: var(--space-tight); }
+  .yt-bar .yt-source select, .in-post .yt-bar .yt-source select { flex: 0 1 auto; width: auto; min-width: 120px; }
+}
