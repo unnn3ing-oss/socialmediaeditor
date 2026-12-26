@@ -2,7 +2,7 @@
 //   時間已過＝視為已發（只看 RD 填的時間，不去臉書確認）；還沒到＝預排。只提示，不擋送出。
 //   資料：POST /rundown/day（同左欄 RD 狀態）；文章 ID 規則同 rdgrid.js articleId（RD 格「4051394/圖文/SLUG」開頭）
 //   RD 沒設定／沒權限／全部讀不到：整條隱藏，不跳錯誤。
-import { $ } from './util.js';
+import { $, hscroll } from './util.js';
 import { dateStr } from './time.js';
 import { articleId as urlId } from './slug.js';
 import { articleId as cellId, isFilled } from './rdgrid.js';
@@ -32,8 +32,10 @@ export function createRdCheck({ tb, canRead = () => true }) {
   const cache = new Map();   // `${date}|${page}` → { at, rows }
 
   const hide = () => { root.hidden = true; root.replaceChildren(); };
-  const shell = (cls) => { root.hidden = false; root.className = 'rdc ' + cls; root.replaceChildren(el('b', 'rdc-k', '今日 RD')); };
-  const say = (cls, text) => { shell(cls); root.append(el('span', 'rdc-t', text)); };
+  const track = el('div', 'rdc-track sf sf-x');   // 時段過多時左右滑；有框的是外層，漸層放裡面
+  hscroll(track);
+  const shell = (cls) => { root.hidden = false; root.className = 'rdc ' + cls; track.replaceChildren(); root.replaceChildren(el('b', 'rdc-k', '今日 RD'), track); };
+  const say = (cls, text) => { shell(cls); track.append(el('span', 'rdc-t', text)); };
 
   async function read(date, page, fresh) {
     const key = date + '|' + page, hit = cache.get(key);
@@ -68,11 +70,11 @@ export function createRdCheck({ tb, canRead = () => true }) {
         if (!hits.length) { g.classList.add('none'); g.append(el('i', '', '—')); }
         for (const h of hits) { any = true; g.append(el('i', h.past ? 'done' : 'plan', h.past ? '✓ ' + h.t : h.t + ' 預排')); }
       }
-      root.append(g);
+      track.append(g);
     });
     root.className = 'rdc ' + (any ? 'is-posted' : 'is-none');
     root.title = '依 RD 填的時間判斷：時間已過視為已發，不會去臉書確認';
-    if (!any && res.every((x) => x.status === 'fulfilled')) { root.replaceChildren(el('b', 'rdc-k', '今日 RD'), el('span', 'rdc-t', '新聞粉、少康、娛樂都還沒有這篇')); root.title = ''; }
+    if (!any && res.every((x) => x.status === 'fulfilled')) { track.replaceChildren(el('span', 'rdc-t', '新聞粉、少康、娛樂都還沒有這篇')); root.title = ''; }
   }
 
   const later = () => { clearTimeout(timer); timer = setTimeout(() => run(), DEBOUNCE_MS); };

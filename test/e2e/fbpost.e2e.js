@@ -2660,7 +2660,7 @@ test('預留 RD：值班粉專的 RD 區段、起訖可改、顯示結果', asyn
   } finally { await page.close(); }
 });
 
-test('今日 RD 在右欄底部（分隔線上面），左欄全高：比對結果出現時，模式列、網址欄、分隔線都不位移', async () => {
+test('今日 RD 在模式列下方整列（橫跨預覽與網址欄）、固定一行：比對結果出現時，模式列、網址欄、分隔線都不位移', async () => {
   for (const width of [1158, 1366, 1920]) {
     const a = await newPage('admin', { width, height: 850 }, rdOpts());
     await a.page.goto(srv.url + 'tools/fbpost/index.html');
@@ -2673,13 +2673,19 @@ test('今日 RD 在右欄底部（分隔線上面），左欄全高：比對結�
     await a.page.waitForSelector('#rdCheck.is-posted');
     await a.page.waitForTimeout(300);
     assert.deepEqual(await pos(), before, `W${width} 版面位移`);
-    const rd = await a.page.locator('#rdCheck').boundingBox(), foot = await a.page.locator('#postFoot').boundingBox();
-    assert.ok(rd.y + rd.height <= foot.y && foot.y - rd.y - rd.height < 16, `W${width} 今日 RD 要貼在分隔線上面`);
+    const rd = await a.page.locator('#rdCheck').boundingBox(), head = await a.page.locator('.post-head').boundingBox();
     const left = await a.page.locator('.compose > .left').boundingBox(), right = await a.page.locator('.compose > .right').boundingBox();
-    assert.ok(rd.x >= left.x + left.width, `W${width} 今日 RD 不能壓到左欄`);
-    assert.ok(foot.y - left.y - left.height < 2 && left.y + left.height > rd.y + rd.height, `W${width} 左欄要到分隔線`);
-    assert.equal(await a.page.$eval('#rdCheck', (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), true, `W${width} 三個區段都要看得到`);
-    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `rd-right-${width}.png`) });
+    assert.ok(rd.y >= head.y + head.height && rd.y + rd.height <= left.y + 1, `W${width} 今日 RD 要在模式列分隔線下方、兩欄上方`);
+    assert.ok(rd.x < left.x + left.width && rd.x + rd.width > right.x, `W${width} 今日 RD 要橫跨兩欄`);
+    assert.ok(rd.height < 36, `W${width} 固定一行`);
+    // 時段過多：不換行、左右可滑，還有內容那一側淡出
+    const track = await a.page.$eval('#rdCheck .rdc-track', async (t) => {
+      for (let i = 0; i < 40; i++) t.insertAdjacentHTML('beforeend', '<span class="rdc-g"><i class="done">12:00</i></span>');
+      await new Promise((r) => setTimeout(r, 200));
+      return { more: t.scrollWidth > t.clientWidth, fade: t.style.getPropertyValue('--sf-r'), h: t.parentElement.offsetHeight };
+    });
+    assert.ok(track.more && track.fade === '40px' && track.h < 36, JSON.stringify(track));
+    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `rd-row-${width}.png`) });
     assert.deepEqual(a.errors, []);
     await a.page.close();
   }
