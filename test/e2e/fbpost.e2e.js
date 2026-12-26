@@ -2660,7 +2660,7 @@ test('預留 RD：值班粉專的 RD 區段、起訖可改、顯示結果', asyn
   } finally { await page.close(); }
 });
 
-test('今日 RD 在分隔線上面（操作區最底）：比對結果出現時，模式列、網址欄、分隔線都不位移', async () => {
+test('今日 RD 在右欄底部（分隔線上面），左欄全高：比對結果出現時，模式列、網址欄、分隔線都不位移', async () => {
   for (const width of [1158, 1366, 1920]) {
     const a = await newPage('admin', { width, height: 850 }, rdOpts());
     await a.page.goto(srv.url + 'tools/fbpost/index.html');
@@ -2675,8 +2675,11 @@ test('今日 RD 在分隔線上面（操作區最底）：比對結果出現時�
     assert.deepEqual(await pos(), before, `W${width} 版面位移`);
     const rd = await a.page.locator('#rdCheck').boundingBox(), foot = await a.page.locator('#postFoot').boundingBox();
     assert.ok(rd.y + rd.height <= foot.y && foot.y - rd.y - rd.height < 16, `W${width} 今日 RD 要貼在分隔線上面`);
+    const left = await a.page.locator('.compose > .left').boundingBox(), right = await a.page.locator('.compose > .right').boundingBox();
+    assert.ok(rd.x >= left.x + left.width, `W${width} 今日 RD 不能壓到左欄`);
+    assert.ok(foot.y - left.y - left.height < 2 && left.y + left.height > rd.y + rd.height, `W${width} 左欄要到分隔線`);
     assert.equal(await a.page.$eval('#rdCheck', (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), true, `W${width} 三個區段都要看得到`);
-    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `rd-above-line-${width}.png`) });
+    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `rd-right-${width}.png`) });
     assert.deepEqual(a.errors, []);
     await a.page.close();
   }
