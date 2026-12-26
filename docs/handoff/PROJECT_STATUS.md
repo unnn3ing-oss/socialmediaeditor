@@ -4,6 +4,7 @@
 
 ## 目前進度
 
+- **2026-12-26：新增發文整合影片發布與 Shorts（已併入 main，網站待部署）**。中欄沿用影片卡片與發布列表，切換保留草稿和下載進度。手機模式列可橫滑，不讀取網新影。隱藏文字背景色名。36 項單元與 14 項瀏覽器測試通過，真實助手及 NAS 待實測。詳見 [交接](2026-12-21-fbvideo-shorts.md)。
 - **2026-12-25：排程發布／影片發布成功率 B 批（已併入 main，網站與後端待部署 `toolbox-site`；分支 `claude/intelligent-feynman-gdcsgf`；外掛不動不升版；無資料表變更）**：影片上傳中斷可續傳；臉書限流隔 15／30／60 分鐘重試（重試中就先提醒）；Reels 重試免重傳；傳完才發現排程太近可列內改時間發布；已送出 6 小時沒進度的上傳標失敗；另補 Threads 重送對上原工作時的操作紀錄（排程清單靠它）。`npm test` 1439 項、e2e `fbvideo`／`fbpost`／`fbpost-threads` 172 項通過（稍早合跑時「送出紀錄」偶發失敗過 2 次，原因未查）；未用真實臉書驗證。交接：`docs/handoff/2026-12-25-publish-stability.md`。
 - **2026-12-25：Threads 排程可在右側清單改時間、刪除（已併入 main，網站與後端待部署；分支 `claude/determined-fermi-ukvsz7`；外掛版號不動）**：「已排程」粉專選單多「〇〇 Threads」，改時間時 RD 跟著搬；已排好的從操作紀錄找回。順修：暫存圖只留 2 天、排超過 2 天的帶圖 Threads 會抓不到圖 → 改留 32 天。設計／計畫見 `docs/superpowers/{specs,plans}/2026-12-25-threads-schedule-manage*`。未在正式環境實測。
 - **2026-12-25：排程發布／影片發布穩定性 A 批（已併入 main，網站與後端待部署 `toolbox-site`；分支 `claude/intelligent-feynman-gdcsgf`；外掛不動不升版；無資料表變更）**：取消後不再被執行中的工作蓋掉、對臉書／Threads 與影片上傳請求加逾時、UTM 查詢失敗不擋送出、Threads 重送固定同一工作 ID。`npm test` 1430 項、e2e `fbpost`／`fbpost-threads`／`fbvideo` 通過；未用真實臉書／Threads 驗證，逾時秒數是估計值。B 批（續傳、限流重試、Reels 取片重試、改排程時間、卡住紀錄結案）未做。交接：`docs/handoff/2026-12-25-publish-stability.md`。

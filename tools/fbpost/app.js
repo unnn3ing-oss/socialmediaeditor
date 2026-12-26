@@ -10,6 +10,7 @@ import * as fx from '../../ui/fx.js';
 import { createManage } from './manage.js';
 import { initConnPill } from '../../ui/connpill.js';
 import { createSteps } from './steps.js';
+import { initVideoModes } from './video-modes.js';
 import { initMobileNew } from './mnew.js';
 import { initListBar } from './listbar.js';
 import { createDialog } from './dialog.js';
@@ -45,6 +46,7 @@ rovingTabs($('tabs'), { panelPrefix: 'tab-' });   // ←→ 換分頁、面板�
 // 骨架收掉：ok＝能用（顯示列表），否則顯示停用卡片
 initConnPill({ pill: $('connPill'), tip: $('connTip'), label: $('connLbl'), state: $('pagesState') });
 initListBar();     // 手機列表工具列（≤820px 才顯示，代理原本的篩選鈕）
+initVideoModes();
 initMobileNew();   // 手機新增發文 ①：網址卡片、左右滑版型、圖片設定圖示鈕
 // 停用頁只顯示其中一張卡片
 const netDown = (e) => !e || !e.code || /^http_5/.test(e.code) || e.code === 'bad_response' || e.code === 'misconfigured';

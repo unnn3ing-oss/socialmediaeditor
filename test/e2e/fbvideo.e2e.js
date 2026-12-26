@@ -1534,6 +1534,12 @@ test('公司影片：讀 100 支分頁顯示；舊助手退回 50 支，窄版�
     await page.getByRole('button', { name: '下一頁 ›' }).click();
     assert.equal(await page.locator('.yt-card:visible').count(), 3);
     assert.equal(await page.getByRole('button', { name: '下一頁 ›' }).isDisabled(), true);
+    await page.click('#videoTabShorts');
+    await page.getByText('第 1 / 3 頁').waitFor();
+    assert.equal(await page.evaluate(() => window.companySources.at(-1)), 'https://www.youtube.com/@company/shorts');
+    await page.click('#videoTabYoutube');
+    await page.getByText('第 3 / 3 頁').waitFor();
+    assert.equal(await page.locator('.yt-card:visible').count(), 3);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -1546,7 +1552,7 @@ test('公司影片：沒有啟用來源時顯示設定指引，仍可返回發�
     assert.deepEqual(await page.evaluate(() => window.companySources), []);
     await page.getByRole('tab', { name: '發佈列表' }).click();
     // 網新影在 YouTube 影片與發佈列表之間；送出紀錄是最後一個分頁
-    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['YouTube 影片', '網新影', '發佈列表', '送出紀錄']);
+    assert.deepEqual(await page.getByRole('tab').allTextContents(), ['YouTube 影片', 'Shorts', '網新影', '發佈列表', '送出紀錄']);
     await page.getByRole('tab', { name: '送出紀錄' }).click();
     assert.equal(await page.getByRole('tab', { name: '送出紀錄' }).getAttribute('aria-selected'), 'true');
     assert.equal(await page.isVisible('#tab-log'), true);
@@ -1656,20 +1662,33 @@ test('從 NAS 載入：找不到資料夾、沒有影片、助手過舊都顯示
   } finally { await page.close(); }
 });
 
-test('從 NAS 載入：手機寬度沒有橫向溢位', async () => {
+test('網新影：手機不初始化或讀取 NAS，切回桌面才可讀取', async () => {
   const { page, errors } = await newPage('admin', { width: 390, height: 844 }, { nas: true });
   try {
     await page.waitForSelector('#app:not([hidden])');
     await page.evaluate((root) => localStorage.setItem('tbx.fbvideo.nasRoot', root), NAS_ROOT);
     await page.reload();
     await page.waitForSelector('#app:not([hidden])');
+    assert.equal(await page.isVisible('#videoTabNas'), false);
+    await page.setViewportSize({ width: 320, height: 844 });
+    const tabs = page.locator('#tabs');
+    assert.equal(await tabs.evaluate(el => new Set([...el.querySelectorAll('button:not([hidden])')].map(b => b.offsetTop)).size), 1);
+    await tabs.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    assert.ok(await tabs.evaluate(el => el.scrollLeft > 0));
+    await page.click('#videoTabLog');
+    await page.waitForSelector('#tab-log:not([hidden])');
+    await page.click('#videoTabNew');
+    assert.equal(await page.inputValue('#nasRoot'), '');
+    await page.evaluate(() => document.querySelector('#videoTabNas').click());
+    assert.deepEqual(await page.evaluate(() => window.nasLists), []);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.setViewportSize({ width: 1280, height: 800 });
     await nasOpen(page);
     await page.waitForSelector('#nasBody .nas-item');
-    if (SHOT) await page.screenshot({ path: SHOT + '/nas-tab-mobile.png' });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('tab-nas').scrollWidth <= document.getElementById('tab-nas').clientWidth), true);
-    await page.click('#nasAdd');
-    await page.waitForFunction(() => document.querySelectorAll('.vq-item').length === 4, null, { timeout: 8000 });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForSelector('#tab-new:not([hidden])');
+    assert.equal(await page.isVisible('#videoTabNas'), false);
+    assert.equal(await page.evaluate(() => window.nasLists.length), 1);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

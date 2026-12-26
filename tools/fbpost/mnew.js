@@ -90,13 +90,8 @@ export function initMobileNew() {
     if (mqPhone.matches && !document.documentElement.classList.contains('is-side')) { if (rd.parentElement !== right) right.prepend(rd); }
     else if (rd.parentElement !== rdHome.parent) rdHome.parent.insertBefore(rd, rdHome.next && rdHome.next.parentElement === rdHome.parent ? rdHome.next : null);
   };
-  // 模式切換（照片套版／純文字圖／純文字）：手機搬進內容區最上面、跟著捲走，固定的頂部只剩一排
-  const modeSeg = $('modeSeg'), modeHome = { parent: modeSeg.parentElement, next: modeSeg.nextSibling }, body = post.querySelector('.post-body');
-  const placeMode = () => {
-    if (mqPhone.matches && !document.documentElement.classList.contains('is-side')) { if (modeSeg.parentElement !== body) body.prepend(modeSeg); }
-    else if (modeSeg.parentElement !== modeHome.parent) modeHome.parent.insertBefore(modeSeg, modeHome.next && modeHome.next.parentElement === modeHome.parent ? modeHome.next : null);
-  };
-  mqPhone.addEventListener('change', () => { placeRd(); placeMode(); }); placeRd(); placeMode();
+  mqPhone.addEventListener('change', placeRd);
+  placeRd();
 
   // ---- 左右滑「圓點列」切版型（預覽區本身留給拖曳照片、點兩下選照片，不搶手勢）----
   const go = (dir) => {

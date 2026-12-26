@@ -49,18 +49,31 @@ function setNasPreparing(active) {
 }
 
 // ===== 分頁 =====
+const embedded = window.frameElement?.id === 'postVideoFrame';
+const mobileLayout = (embedded ? window.parent : window).matchMedia('(max-width: 820px)');
 function showTab(name) {
+  if (name === 'nas' && mobileLayout.matches) name = 'new';
   for (const t of $('tabs').querySelectorAll('[data-tab]')) {
     const on = t.dataset.tab === name;
-    t.classList.toggle('is-on', on); t.setAttribute('aria-selected', String(on));
+    t.classList.toggle('is-on', on);
+    if (!embedded) t.setAttribute('aria-selected', String(on));
   }
-  for (const pane of ['new', 'youtube', 'nas', 'log']) $('tab-' + pane).hidden = pane !== name;
+  const panel = name === 'shorts' ? 'youtube' : name;
+  for (const pane of ['new', 'youtube', 'nas', 'log']) $('tab-' + pane).hidden = pane !== panel;
+  $('tab-youtube').setAttribute('aria-labelledby', name === 'shorts' ? 'videoTabShorts' : 'videoTabYoutube');
+  $('companyYtVideos').setAttribute('aria-label', name === 'shorts' ? 'Shorts' : 'YouTube 影片');
+  if (embedded) {
+    $('tabs').hidden = !['new', 'log'].includes(name);
+    $('videoTabLog').hidden = name === 'log';
+    $('videoTabNew').hidden = name !== 'log';
+    window.frameElement.dispatchEvent(new CustomEvent('video-mode', { detail: name }));
+  }
   $('foot').hidden = name !== 'new';
   if (name === 'log' && !logLoaded) loadLog();
   document.dispatchEvent(new CustomEvent('fbvideo:tab', { detail: name }));
 }
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
-rovingTabs($('tabs'), { panelPrefix: 'tab-' });   // ←→ 換分頁、面板關聯
+if (!embedded) rovingTabs($('tabs'), { panelPrefix: 'tab-' });   // ←→ 換分頁、面板關聯
 
 // ===== 啟動：權限同排程發布 =====
 // 骨架收掉：ok＝能用（顯示內容），否則顯示停用卡片
@@ -1194,7 +1207,16 @@ $('logReload').addEventListener('click', loadLog);
 updateFoot();
 
 initNotices();
-nasApi = initNas({ tb, addNasVideo, setPending: setPendingVideo, toast, onActive: setNasPreparing, onAdded: () => showTab('new') });
+function syncNasLayout() {
+  $('videoTabNas').hidden = embedded || mobileLayout.matches;
+  if (mobileLayout.matches) {
+    if (!$('tab-nas').hidden) showTab('new');
+    return;
+  }
+  if (!nasApi) nasApi = initNas({ tb, addNasVideo, setPending: setPendingVideo, toast, onActive: setNasPreparing, onAdded: () => showTab('new') });
+}
+mobileLayout.addEventListener('change', syncNasLayout);
+syncNasLayout();
 initCompanyYt({
   setPending: setPendingVideo,
   tb, companyDestinations, addCompanyVideo, onActive: setCompanyPreparing,
@@ -1203,3 +1225,22 @@ initCompanyYt({
     ? S.settings.youtubeSources.filter(({ enabled }) => enabled)
     : S.settings.youtubeSource ? [{ name: '公司 YouTube', url: S.settings.youtubeSource }] : [],
 });
+
+// 中欄沿用同一份影片工具與下載佇列。只在權限與設定讀取完成後接收切換。
+if (embedded) {
+  document.documentElement.classList.add('in-post');
+  $('videoTabYoutube').hidden = $('videoTabShorts').hidden = true;
+  $('tabs').setAttribute('role', 'group');
+  for (const button of $('tabs').querySelectorAll('button')) {
+    button.removeAttribute('role');
+    button.removeAttribute('aria-selected');
+  }
+  $('videoTabNew').textContent = '返回發布列表';
+  ready.then(() => {
+    if ($('app').hidden) return;
+    const frame = window.frameElement;
+    const select = () => showTab(frame.dataset.mode);
+    frame.addEventListener('select-video', select);
+    select();
+  });
+}

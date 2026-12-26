@@ -143,11 +143,19 @@
   <section class="post" role="dialog" aria-modal="true" aria-labelledby="postTitle" id="tab-new">
     <header class="post-head">
       <h2 id="postTitle">新增發文</h2>
+      <div id="postModes">
       <div class="seg" id="modeSeg" role="group" aria-label="圖片">
         <button type="button" data-mode="image">照片套版</button>
         <button type="button" data-mode="color">純文字圖</button>
         <button type="button" data-mode="text">純文字</button>
         <button type="button" id="sideRawMode" aria-pressed="false">純照片</button>
+      </div>
+      <div class="seg" id="videoModes" role="group" aria-label="影片發布">
+        <button type="button" data-video="youtube">頻道影片</button>
+        <button type="button" data-video="shorts">Shorts</button>
+        <button type="button" data-video="nas">網新影</button>
+        <button type="button" data-video="new">發布列表</button>
+      </div>
       </div>
       <span class="rdc" id="rdCheck" hidden></span>
       <span class="grow" id="postBuddy" aria-hidden="true"></span>
@@ -156,6 +164,7 @@
       <div class="bgq-pop" id="bgqPop" role="dialog" aria-label="背景送出" hidden><div class="bgq-live" id="bgqLive" hidden></div><ul class="bgq-list" id="bgqList"></ul></div>
       <button type="button" class="xbtn" id="dlgClose" aria-label="關閉">×</button>
     </header>
+    <iframe id="postVideoFrame" title="影片發布" hidden></iframe>
     <div class="restore-bar" id="restoreBar" role="status" hidden><p id="restoreMsg"></p><p class="restore-late" id="restoreLate" hidden></p></div>
     <div class="post-body sf sf-y">
       <div class="compose">
@@ -205,7 +214,7 @@
             <p class="hint side-rule" id="bgRule" role="status" hidden></p>
             <p class="noimg" id="noImgTxt">純文字：這則貼文不附圖，只發貼文內容。</p>
             <div class="bg-box" id="bgBox" hidden>
-              <div class="sw-head"><strong>文字背景</strong><span id="bgName">無</span></div>
+              <div class="sw-head"><strong>文字背景</strong><span id="bgName" hidden>無</span></div>
               <div class="swatches pick-sws bg-sws hscroll" id="bgSws" role="group" aria-label="文字背景"></div>
             </div>
           </div>

@@ -216,6 +216,7 @@ test('純文字文字背景：預設隨機純色／漸層、選「無」不顯�
   await frame.waitForSelector('#bgBox:not([hidden])');
   assert.equal(await frame.locator('#bgSws .sw').count(), 4, '「無」＋圖樣 1＋純色漸層 2');
   assert.equal(await frame.isVisible('#bgPrev'), true, '預設隨機一個背景');
+  assert.equal(await frame.isVisible('#bgName'), false);
   assert.notEqual(await frame.textContent('#bgName'), '無');
   await frame.click('#bgSws .sw.bg-none');
   assert.match(await frame.getAttribute('#bgPrev', 'class'), /\bplain\b/, '「無」：預覽變白底卡片（可直接打字）');
@@ -1095,4 +1096,51 @@ test('拼圖：有照片才可按；按下分成左右兩半、預設同一張�
     assert.deepEqual(errors, []);
     await page.close();
   }
+});
+
+test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單列隱藏網新影', async () => {
+  const { page, frame, errors } = await openFb();
+  try {
+    await page.route(API_BASE + '/fb/{me,video/settings}', route => {
+      const data = route.request().url().endsWith('/me') ? { admin: true } : { youtubeSource: 'https://www.youtube.com/@company/videos' };
+      return route.fulfill({ headers: CORS, json: { ok: true, data } });
+    });
+    await page.addInitScript(() => {
+      window.addEventListener('message', ({ data: msg }) => {
+        if (msg?.source !== 'tbx-web' || !msg.nonce) return;
+        const data = msg.op === 'ytdl.get_status'
+          ? { state: 'running', ready: { companyTransfer: true, outputDir: '/tmp' } }
+          : { items: [{ id: 'abcdefghijk', title: msg.payload?.url }] };
+        window.postMessage({ source: 'tbx-ext', nonce: msg.nonce, ok: true, data }, '*');
+      });
+    });
+    await page.route('https://i.ytimg.com/**', r => r.fulfill({ body: PHOTO, contentType: 'image/png' }));
+    await frame.click('#modeSeg [data-mode=text]');
+    await frame.fill('#link', '保留草稿');
+    await frame.click('[data-video=shorts]');
+    const video = frame.frameLocator('#postVideoFrame');
+    await video.locator('.yt-title').waitFor({ timeout: 7000 });
+    assert.equal(await video.locator('.yt-title').innerText(), 'https://www.youtube.com/@company/shorts');
+    if (SHOT) await page.screenshot({path: SHOT + "/embedded-desktop.png"});
+    assert.ok(await frame.locator('#postModes').evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.equal(await frame.isVisible('#postFoot'), false);
+    assert.ok((await frame.locator('#postVideoFrame').boundingBox()).height > 400);
+    await frame.click('[data-video=new]');
+    await video.locator('#foot').waitFor();
+    await video.locator('#videoTabLog').click();
+    await video.locator('#tab-log').waitFor();
+    await frame.click('#modeSeg [data-mode=text]');
+    assert.equal(await frame.inputValue('#link'), '保留草稿');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await frame.click('[data-video=shorts]');
+    await video.locator('.yt-title').waitFor();
+    if (SHOT) await page.screenshot({path: SHOT + "/embedded-mobile.png"});
+    assert.equal(await frame.isVisible('[data-video=nas]'), false);
+    assert.equal(await frame.isVisible('#sideRawMode'), true);
+    assert.equal(await frame.evaluate(() => {
+      const row = document.querySelector('#postModes');
+      return row.scrollWidth > row.clientWidth && row.children[0].offsetTop === row.children[1].offsetTop;
+    }), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
 });

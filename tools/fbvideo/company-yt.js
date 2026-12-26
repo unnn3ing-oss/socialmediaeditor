@@ -102,8 +102,10 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
   const pager = $('Pager'), prev = $('Prev'), next = $('Next');
   let page = 0;
   let initialized = false;
-  let loadedSource = '';
-  let loading = false;
+  let shorts = false;
+  let revision = 0;
+  const views = new Map(); // 每個頻道的影片和 Shorts 各自保留頁碼
+  let current = '';
   let pushRevision = 0;
   let pollTimer;
   let polling = false;
@@ -137,7 +139,12 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       setNote(helperMessage(error, '無法讀取公司頻道設定，請重試。'), true);
     }
   }
-  document.addEventListener('fbvideo:tab', ({ detail }) => { if (detail === 'youtube') void activate(); });
+  document.addEventListener('fbvideo:tab', ({ detail }) => {
+    if (detail !== 'youtube' && detail !== 'shorts') return;
+    shorts = detail === 'shorts';
+    if (!initialized) void activate();
+    else if (source.value) void loadVideos();
+  });
 
   async function ensureReady() {
     const ready = async () => request('get_status', undefined, 5000);
@@ -307,30 +314,51 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     }
   }
 
-  async function loadVideos() {
-    if (loading || !source.value) return;
-    const url = source.value;
-    loading = true;
-    if (loadedSource !== url) renderCatalog([]);
-    source.disabled = true;
+  function catalogUrl(value) {
+    const url = new URL(value);
+    const channel = url.pathname.match(/^\/(@[^/]+|(?:channel|c|user)\/[^/]+)(?:\/(?:videos|shorts|streams))?\/?$/);
+    if (!channel) return shorts ? '' : value;
+    return url.origin + '/' + channel[1] + (shorts ? '/shorts' : '/videos');
+  }
+
+  async function loadVideos(refresh = false) {
+    if (!source.value) return;
+    const url = catalogUrl(source.value);
+    if (views.has(current)) views.get(current).page = page;
+    const id = ++revision;
+    if (load.disabled) fx.idle(load, '重新整理');
+    if (url !== current) renderCatalog([]);
+    current = url;
+    if (!url) {
+      setNote('播放清單不提供 Shorts，請選擇 YouTube 頻道。');
+      return;
+    }
+    const cached = views.get(url);
+    if (!refresh && cached) {
+      renderCatalog(cached.items);
+      showPage(cached.page);
+      setNote(cards.size ? '' : '這個頻道或播放清單目前沒有影片。');
+      return;
+    }
     fx.busy(load, '讀取中');
     setNote('正在讀取影片清單。');
     try {
       await ensureReady();
-      const { items } = await listVideos(url);
-      renderCatalog(Array.isArray(items) ? items : []);
-      loadedSource = url;
+      if (id !== revision) return;
+      const result = await listVideos(url);
+      if (id !== revision) return;
+      const items = Array.isArray(result.items) ? result.items : [];
+      views.set(url, { items, page: 0 });
+      renderCatalog(items);
       setNote(cards.size ? '' : '這個頻道或播放清單目前沒有影片。');
     } catch (error) {
-      setNote(helperMessage(error, '讀取影片失敗，請重試。'), true);
+      if (id === revision) setNote(helperMessage(error, '讀取影片失敗，請重試。'), true);
     } finally {
-      loading = false;
-      source.disabled = false;
-      fx.idle(load, '重新整理');
+      if (id === revision) fx.idle(load, '重新整理');
     }
   }
   source.addEventListener('change', () => { void loadVideos(); });
-  load.addEventListener('click', () => { void loadVideos(); });
+  load.addEventListener('click', () => { void loadVideos(true); });
 
   function startVideo(video) {
     let job = jobs.get(video.id);

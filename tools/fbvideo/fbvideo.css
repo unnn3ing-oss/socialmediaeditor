@@ -408,3 +408,16 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .notice-x:hover { background: var(--fill); }
 .notice-empty { margin: 0; padding: 12px; color: var(--muted); font-size: 14px; }
 .notice-empty[hidden] { display: none; }
+
+/* 分頁維持單列，窄螢幕只捲動工具列。 */
+.fv-head #tabs {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  flex-wrap: nowrap;
+}
+.fv-head #tabs button { flex: none; white-space: nowrap; }
+.in-post .fv-head h1 { display: none; }
+.in-post .fv { padding-inline: var(--space-snug); }
+.in-post #tabs button { height: 34px; }

@@ -20,7 +20,7 @@ export function rovingTabs(list, { panelPrefix = '' } = {}) {
     }
   }
   list.addEventListener('keydown', (e) => {
-    const all = tabs(), i = all.indexOf(document.activeElement);
+    const all = tabs().filter(t => !t.hidden && !t.disabled), i = all.indexOf(document.activeElement);
     if (i < 0) return;
     let j = i;
     if (e.key === 'ArrowRight') j = (i + 1) % all.length;

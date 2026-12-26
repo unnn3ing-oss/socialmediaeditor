@@ -321,10 +321,9 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
     const raw = isRaw();
     $('sideRawMode').setAttribute('aria-pressed', String(raw));
     $('sideRawMode').classList.toggle('is-on', raw);
-    if (side || document.documentElement.classList.contains('wide')) {
-      if (raw) $('modeSeg').querySelector('[data-mode=image]').setAttribute('aria-pressed', 'false');
-      $('modeSeg').querySelector('[data-mode=image]').classList.toggle('is-on', st.mode === 'image' && !raw);
-    }
+    const photoMode = $('modeSeg').querySelector('[data-mode=image]');
+    photoMode.setAttribute('aria-pressed', String(st.mode === 'image' && !raw));
+    photoMode.classList.toggle('is-on', st.mode === 'image' && !raw);
     if (side) {
       $('imgArea').classList.toggle('side-raw', raw);
       $('sideAddPhoto').hidden = !raw;
@@ -370,7 +369,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
   const setMode = segmented($('modeSeg'), 'mode', (v) => {
     if (titleEd) titleEd.end();
     st.mode = v;
-    if ((side || document.documentElement.classList.contains('wide')) && v === 'image' && st.frame === 'photo') pickFrame(defaultFrame());
+    if (v === 'image' && st.frame === 'photo') pickFrame(defaultFrame());
     showMode();
   });
   const applyFrame = (v) => {
