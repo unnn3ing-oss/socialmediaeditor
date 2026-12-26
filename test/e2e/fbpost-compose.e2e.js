@@ -1269,6 +1269,15 @@ test('影片模式（桌面）：上傳狀態收成頁首膠囊，移上去才�
     await video.locator('.up-box').first().evaluate((el) => { el.querySelector('.up-msg').textContent = '上傳失敗：x'; el.querySelector('.up-msg').classList.add('bad'); });
     await video.locator('.up-box').first().waitFor();   // 出問題自動打開
     assert.equal(await video.locator('#upPill').getAttribute('data-state'), 'bad');
+    // 13 吋 MacBook：影片列表在左、設定在右
+    for (const [width, height] of [[1280, 700], [1440, 780]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(400);
+      const side = await video.locator('.side').boundingBox(), main = await video.locator('#tab-new .main').boundingBox();
+      assert.ok(main.x >= side.x + side.width && Math.abs(main.y - side.y) < 4, `W${width} 要左右並排`);
+      assert.equal(await video.locator('#app').evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `W${width} 不可橫向超出`);
+      if (SHOT) await page.screenshot({ path: SHOT + `/side-by-side-${width}.png` });
+    }
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

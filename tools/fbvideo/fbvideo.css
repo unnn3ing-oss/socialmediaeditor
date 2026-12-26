@@ -441,3 +441,17 @@ html:not(.in-post) .fv-head #tabs {
 .up-compact .conn-wrap:has(.conn-pill.ok) { display: none; }   /* 只拿掉正常狀態；連線失敗仍顯示 */
 .up-compact #tab-new .up-box:not([hidden]) { display: none; position: fixed; z-index: 60; top: var(--up-top, 56px); right: var(--up-right, 12px); width: min(440px, calc(100vw - 16px)); max-height: calc(100vh - var(--up-top, 56px) - 12px); overflow-y: auto; box-sizing: border-box; margin: 0; box-shadow: 0 10px 30px rgba(16, 24, 40, .18); }
 .up-compact.up-open #tab-new .up-box:not([hidden]) { display: block; }
+
+/* 嵌在排程發布中欄（桌面）且寬 561～820（13 吋 MacBook）：影片列表與設定仍左右並排，不套手機的上下排 */
+@media (min-width: 561px) and (max-width: 820px) {
+  .up-compact.in-post .fv { padding-bottom: 90px; }
+  .up-compact .fv-grid { grid-template-columns: 200px minmax(0, 1fr); gap: 10px; }
+  .up-compact .side { position: sticky; top: 8px; max-height: calc(100dvh - 90px); overflow: auto; }
+  .up-compact .side-head { flex-wrap: wrap; gap: 6px; }
+  .up-compact .side-head > :first-child { flex: 1 0 100%; }
+  .up-compact .side-head .grow { display: none; }
+  .up-compact .side-head button { flex: 1; padding-inline: 4px; white-space: nowrap; font-size: 13px; }
+  .up-compact .vq-list { display: block; overflow: visible; padding: 8px 0 0; }
+  .up-compact .vq-item { flex-direction: column; margin-bottom: 8px; }
+  .up-compact .vq-item.fx-gone { height: 0 !important; margin-bottom: 0; }
+}
