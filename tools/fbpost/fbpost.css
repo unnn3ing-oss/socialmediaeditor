@@ -1052,11 +1052,15 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
 
 /* 新增發文標題列「今日 RD」：貼網址後比對新聞粉／少康／娛樂（rdcheck.js）；放不下會換到頁籤下一行 */
 .rdc[hidden] { display: none; }
-/* 文章網址上面：固定兩行高（三個區段都有時間時換第二行）；網頁版先留好位置，比對結果出現時網址欄不往下跳 */
+/* 側邊欄（文章網址上面）與手機：固定兩行高（三個區段都有時間時換第二行） */
 .right > .rdc, .post-body > .rdc { display: flex; flex: none; box-sizing: border-box; height: 56px; width: 100%; flex-wrap: wrap; align-content: center; gap: var(--space-micro) var(--space-tight); margin: 0 0 var(--space-tight); white-space: nowrap; overflow: hidden auto; }
 .right > .rdc > *, .post-body > .rdc > * { flex: none; }
 .right > .rdc[hidden], .post-body > .rdc[hidden] { display: none; }
-@media (min-width: 821px) { html:not(.is-side) .right > .rdc[hidden] { display: flex !important; visibility: hidden; } }
+/* 網頁版：操作區最底（分隔線上面）固定一行；先留好位置，比對結果出現時上面的內容不跳 */
+@media (min-width: 821px) {
+  html:not(.is-side) .post-body > .rdc { height: 32px; width: fit-content; max-width: calc(100% - 2 * var(--space-comfortable)); flex-wrap: nowrap; overflow: auto hidden; margin: var(--space-tight) var(--space-comfortable); }
+  html:not(.is-side) .post-body > .rdc[hidden] { display: flex !important; visibility: hidden; }
+}
 .rdc { display: inline-flex; align-items: center; gap: var(--space-snug); min-height: 32px; max-width: 100%; padding: 0 var(--space-snug); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; }
 .rdc-k { flex: none; font-weight: 700; color: var(--accent-strong); }
 .rdc-g { display: inline-flex; align-items: center; gap: 6px; padding-left: var(--space-snug); border-left: 1px solid var(--line); }

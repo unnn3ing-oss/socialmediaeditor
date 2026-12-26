@@ -1286,7 +1286,7 @@ test('網頁版：窄版網址是底部輸入卡片（在 .post 底下、不在�
   const { page, errors } = await newPage('admin', { width: 1280, height: 900 });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
-  assert.equal(await page.$eval('.link-box', (e) => e.parentElement.classList.contains('right') && e.previousElementSibling?.id === 'rdCheck' && !e.previousElementSibling.previousElementSibling), true);   // 右欄最上面：今日 RD → 網址
+  assert.equal(await page.$eval('.link-box', (e) => e.parentElement.classList.contains('right') && !e.previousElementSibling), true);
   await page.setViewportSize({ width: 390, height: 800 });
   await page.waitForFunction(() => document.querySelector('.link-box').parentElement.id === 'tab-new');
   await page.click('#mNext');
@@ -2660,23 +2660,23 @@ test('預留 RD：值班粉專的 RD 區段、起訖可改、顯示結果', asyn
   } finally { await page.close(); }
 });
 
-test('今日 RD 在文章網址上面：比對結果出現時，模式列與網址欄都不位移', async () => {
+test('今日 RD 在分隔線上面（操作區最底）：比對結果出現時，模式列、網址欄、分隔線都不位移', async () => {
   for (const width of [1158, 1366, 1920]) {
     const a = await newPage('admin', { width, height: 850 }, rdOpts());
     await a.page.goto(srv.url + 'tools/fbpost/index.html');
     await openPost(a.page);
     await a.page.click('#modeSeg [data-mode=text]');
     await a.page.waitForTimeout(500);
-    const pos = () => a.page.evaluate(() => ['#modeSeg button', '#videoModes button', '#link'].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return s === '#link' ? `y${Math.round(b.y)}` : `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)}`; }));   // 網址欄只看高度位置（中欄出現捲軸時會左右讓出幾 px）
+    const pos = () => a.page.evaluate(() => ['#modeSeg button', '#videoModes button', '#link', '#postFoot'].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return s === '#link' ? `y${Math.round(b.y)}` : `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)}`; }));   // 網址欄只看高度位置（中欄出現捲軸時會左右讓出幾 px）
     const before = await pos();
     await a.page.fill('#link', 'https://news.tvbs.com.tw/politics/4046330');
     await a.page.waitForSelector('#rdCheck.is-posted');
     await a.page.waitForTimeout(300);
     assert.deepEqual(await pos(), before, `W${width} 版面位移`);
-    const rd = await a.page.locator('#rdCheck').boundingBox(), link = await a.page.locator('#link').boundingBox();
-    assert.ok(rd.y + rd.height <= link.y && Math.abs(rd.x - link.x) < 4, `W${width} 今日 RD 要在網址欄上面`);
+    const rd = await a.page.locator('#rdCheck').boundingBox(), foot = await a.page.locator('#postFoot').boundingBox();
+    assert.ok(rd.y + rd.height <= foot.y && foot.y - rd.y - rd.height < 16, `W${width} 今日 RD 要貼在分隔線上面`);
     assert.equal(await a.page.$eval('#rdCheck', (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), true, `W${width} 三個區段都要看得到`);
-    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `rd-above-link-${width}.png`) });
+    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `rd-above-line-${width}.png`) });
     assert.deepEqual(a.errors, []);
     await a.page.close();
   }

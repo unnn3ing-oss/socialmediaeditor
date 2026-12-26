@@ -40,8 +40,10 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     if (document.documentElement.classList.contains('is-side')) { if (box.parentElement !== compose.parentElement) compose.parentElement.prepend(box); }
     else if (mq.matches) { if (box.parentElement !== $('tab-new')) $('tab-new').append(box); }   // 手機：網址是底部輸入卡片（mnew.js），放在有捲動漸層遮罩的 .post-body 外面才不會被漸層蓋住
     else if (box.parentElement !== compose.querySelector('.right')) compose.querySelector('.right').prepend(box);
-    // 「今日 RD」貼在文章網址上面（放標題列會跟模式列搶寬度，比對中整排左右跳）；手機由 mnew.js 放
-    if (!mq.matches || document.documentElement.classList.contains('is-side')) box.before($('rdCheck'));
+    // 「今日 RD」：網頁版放操作區最底（分隔線上面），側邊欄放文章網址上面；手機由 mnew.js 放
+    // （放標題列會跟模式列搶寬度，比對中整排左右跳）
+    if (document.documentElement.classList.contains('is-side')) box.before($('rdCheck'));
+    else if (!mq.matches) compose.parentElement.append($('rdCheck'));
     if (hadFocus && document.activeElement !== $('link')) $('link').focus();
   };
   placeLink(); mq.addEventListener('change', placeLink);
