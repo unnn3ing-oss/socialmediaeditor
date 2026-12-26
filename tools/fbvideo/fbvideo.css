@@ -410,7 +410,7 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .notice-empty[hidden] { display: none; }
 
 /* 分頁維持單列，窄螢幕只捲動工具列。 */
-.fv-head #tabs {
+html:not(.in-post) .fv-head #tabs {
   min-inline-size: 0;
   max-inline-size: 100%;
   overflow-x: auto;
@@ -420,4 +420,7 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .fv-head #tabs button { flex: none; white-space: nowrap; }
 .in-post .fv-head h1 { display: none; }
 .in-post .fv { padding-inline: var(--space-snug); }
+/* 中欄只顯示單一操作，保留完整按鈕寬度，不使用多分頁的滑塊。 */
+.in-post #tabs { flex: none; inline-size: max-content; }
+.in-post #tabs .seg-slide-thumb { display: none; }
 .in-post #tabs button { height: 34px; }

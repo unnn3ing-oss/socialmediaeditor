@@ -1110,7 +1110,7 @@ test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單�
         if (msg?.source !== 'tbx-web' || !msg.nonce) return;
         const data = msg.op === 'ytdl.get_status'
           ? { state: 'running', ready: { companyTransfer: true, outputDir: '/tmp' } }
-          : { items: [{ id: 'abcdefghijk', title: msg.payload?.url }] };
+          : { items: Array.from({ length: 23 }, (_, i) => ({ id: 'preview' + String(i).padStart(4, '0'), title: msg.payload?.url })) };
         window.postMessage({ source: 'tbx-ext', nonce: msg.nonce, ok: true, data }, '*');
       });
     });
@@ -1119,21 +1119,50 @@ test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單�
     await frame.fill('#link', '保留草稿');
     await frame.click('[data-video=shorts]');
     const video = frame.frameLocator('#postVideoFrame');
-    await video.locator('.yt-title').waitFor({ timeout: 7000 });
-    assert.equal(await video.locator('.yt-title').innerText(), 'https://www.youtube.com/@company/shorts');
+    await video.locator('.yt-title').first().waitFor({ timeout: 7000 });
+    assert.equal(await video.locator('.yt-title').first().innerText(), 'https://www.youtube.com/@company/shorts');
+    const fits = () => video.locator('#app').evaluate(app => {
+      const pill = app.querySelector('#connPill').getBoundingClientRect();
+      const bar = app.querySelector('#companyYtBar').getBoundingClientRect();
+      return pill.top >= bar.top && pill.right <= bar.right + 1 && pill.right >= bar.right - 1
+        && document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await video.locator('#companyYtNext').click();
+    assert.ok(await fits());
+    await video.locator('.yt-card:visible .yt-title').first().click();
+    await video.locator('#ytCoverDialog[open]').waitFor();
+    assert.match(await video.locator('#ytCoverImage').getAttribute('src'), /maxresdefault/);
+    await page.keyboard.press('Escape');
+    await video.locator('#ytCoverDialog').waitFor({ state: 'hidden' });
+    await video.locator('#companyYtPrev').click();
     if (SHOT) await page.screenshot({path: SHOT + "/embedded-desktop.png"});
     assert.ok(await frame.locator('#postModes').evaluate(el => el.scrollWidth <= el.clientWidth));
     assert.equal(await frame.isVisible('#postFoot'), false);
     assert.ok((await frame.locator('#postVideoFrame').boundingBox()).height > 400);
     await frame.click('[data-video=new]');
     await video.locator('#foot').waitFor();
+    const checkAction = async () => {
+      assert.ok(await video.locator('#tabs').evaluate(el => {
+        const button = el.querySelector('button:not([hidden])');
+        const box = button.getBoundingClientRect();
+        return el.scrollWidth <= el.clientWidth && getComputedStyle(el).overflowX === 'visible'
+          && box.left >= 0 && box.right <= innerWidth && button.scrollWidth <= button.clientWidth;
+      }));
+    };
+    await checkAction();
+    if (SHOT) await frame.locator('#tab-new').screenshot({ path: SHOT + '/log-desktop.png' });
     await video.locator('#videoTabLog').click();
     await video.locator('#tab-log').waitFor();
+    await checkAction();
     await frame.click('#modeSeg [data-mode=text]');
     assert.equal(await frame.inputValue('#link'), '保留草稿');
     await page.setViewportSize({ width: 390, height: 844 });
     await frame.click('[data-video=shorts]');
-    await video.locator('.yt-title').waitFor();
+    await video.locator('.yt-title').first().waitFor();
+    await video.locator('.yt-card:visible .yt-media').first().press('Enter');
+    await video.locator('#ytCoverDialog button').click();
+    assert.ok(await fits());
     if (SHOT) await page.screenshot({path: SHOT + "/embedded-mobile.png"});
     assert.equal(await frame.isVisible('[data-video=nas]'), false);
     assert.equal(await frame.isVisible('#sideRawMode'), true);
@@ -1141,6 +1170,10 @@ test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單�
       const row = document.querySelector('#postModes');
       return row.scrollWidth > row.clientWidth && row.children[0].offsetTop === row.children[1].offsetTop;
     }), true);
+    await frame.click('[data-video=new]');
+    await video.locator('#videoTabLog').waitFor();
+    await checkAction();
+    if (SHOT) await frame.locator('#tab-new').screenshot({ path: SHOT + '/log-mobile.png' });
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

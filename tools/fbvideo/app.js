@@ -63,6 +63,11 @@ function showTab(name) {
   $('tab-youtube').setAttribute('aria-labelledby', name === 'shorts' ? 'videoTabShorts' : 'videoTabYoutube');
   $('companyYtVideos').setAttribute('aria-label', name === 'shorts' ? 'Shorts' : 'YouTube 影片');
   if (embedded) {
+    const head = $('tabs').parentElement;
+    const pill = $('connPill').parentElement;
+    if (panel === 'youtube') $('companyYtBar').append(pill);
+    else head.prepend(pill);
+    head.hidden = panel === 'youtube';
     $('tabs').hidden = !['new', 'log'].includes(name);
     $('videoTabLog').hidden = name === 'log';
     $('videoTabNew').hidden = name !== 'log';

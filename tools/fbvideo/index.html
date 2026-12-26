@@ -89,6 +89,13 @@
     </div>
   </section>
 
+  <dialog id="ytCoverDialog" class="yt-cover-dialog" aria-labelledby="ytCoverTitle">
+    <img id="ytCoverImage" alt="影片封面" referrerpolicy="no-referrer">
+    <div><strong id="ytCoverTitle"></strong>
+      <form method="dialog"><button class="btn btn-secondary" autofocus>關閉</button></form>
+    </div>
+  </dialog>
+
   <!-- NAS 資料夾：依日期與午間／晚間讀資料夾，挑影片加進發佈列表 -->
   <section id="tab-nas" class="card nas-panel" role="tabpanel" aria-labelledby="videoTabNas" hidden>
     <details class="nas-folder" id="nasSet">

@@ -100,7 +100,27 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
   const jobs = new Map();
   const cards = new Map();
   const pager = $('Pager'), prev = $('Prev'), next = $('Next');
-  let page = 0;
+  let page = 0, pageSize = PAGE_SIZE;
+  const inPost = window.frameElement?.id === 'postVideoFrame';
+  const dialog = document.getElementById('ytCoverDialog');
+  const coverImage = document.getElementById('ytCoverImage');
+  dialog.addEventListener('click', event => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    coverImage.onerror = null;
+    coverImage.removeAttribute('src');
+  });
+  function openCover(id, title, thumbnail) {
+    document.getElementById('ytCoverTitle').textContent = title;
+    coverImage.alt = title + ' 的封面';
+    coverImage.onerror = () => {
+      coverImage.onerror = null;
+      coverImage.src = thumbnail.src;
+    };
+    coverImage.src = 'https://i.ytimg.com/vi/' + id + '/maxresdefault.jpg';
+    dialog.showModal();
+  }
   let initialized = false;
   let shorts = false;
   let revision = 0;
@@ -239,7 +259,10 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       const title = typeof item.title === 'string' && item.title.trim() || id;
       const url = 'https://www.youtube.com/watch?v=' + id;
       const row = text('li', '', 'yt-card');
-      const media = text('div', '', 'yt-media');
+      const media = text('button', '', 'yt-media');
+      media.type = 'button';
+      media.setAttribute('aria-label', '放大封面：' + title);
+      media.setAttribute('aria-haspopup', 'dialog');
       const thumbnail = document.createElement('img');
       thumbnail.src = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
       thumbnail.alt = '';
@@ -280,27 +303,58 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       state.append(note, progress);
       cards.set(id, { button, note, progress, state });
       renderCardJob(id);
+      row.addEventListener('click', event => {
+        if (event.target.closest('.yt-actions, .yt-job')) return;
+        openCover(id, heading.textContent, thumbnail);
+      });
       row.append(media, info, actions, state);
       rows.push(row);
     }
     catalog.replaceChildren(...rows);
     catalog.hidden = rows.length === 0;
     showPage(0);
+    fitCatalog();
   }
 
   // 卡片全部建好、只顯示目前這一頁：下載進度照常更新，翻頁不用重讀清單
   function showPage(index) {
-    const count = Math.ceil(catalog.children.length / PAGE_SIZE);
+    const count = Math.ceil(catalog.children.length / pageSize);
     page = Math.max(0, Math.min(index, count - 1));
-    [...catalog.children].forEach((row, n) => { row.hidden = Math.floor(n / PAGE_SIZE) !== page; });
+    [...catalog.children].forEach((row, n) => { row.hidden = Math.floor(n / pageSize) !== page; });
     pager.hidden = count < 2;
     $('Page').textContent = `第 ${page + 1} / ${count} 頁`;
     prev.disabled = page === 0;
     next.disabled = page >= count - 1;
   }
+  // 中欄尺寸會隨側欄拖曳、視窗旋轉與提示列變動。依實際卡片和翻頁列高度逐列試排。
+  function fitCatalog(shrinkOnly = false) {
+    if (!inPost || !catalog.offsetWidth || !catalog.children.length) return;
+    const first = page * pageSize;
+    const columns = getComputedStyle(catalog).gridTemplateColumns.split(' ').length;
+    const app = document.getElementById('app');
+    const limit = shrinkOnly ? pageSize : PAGE_SIZE;
+    const rows = Math.max(1, Math.floor(limit / columns));
+    for (let n = rows; n >= 1; n--) {
+      pageSize = columns * n;
+      showPage(0);
+      if (n > 1 && app.offsetHeight > innerHeight) continue;
+      showPage(Math.floor(first / pageSize));
+      if (app.offsetHeight <= innerHeight) break;
+    }
+  }
+  if (inPost) {
+    const observer = new ResizeObserver(() => fitCatalog());
+    for (const el of [bar, sourceNote, $('KeepOpen'), document.getElementById('tokWarn')]) observer.observe(el);
+    window.addEventListener('resize', () => fitCatalog());
+    document.fonts.ready.then(() => fitCatalog());
+    // 下載進度、錯誤提示可能增加卡片高度。末頁較短時不擴大頁容量，以免跳頁。
+    new ResizeObserver(() => {
+      if (document.getElementById('app').offsetHeight > innerHeight) fitCatalog(true);
+    }).observe(catalog);
+  }
   function turnPage(step) {
     showPage(page + step);
-    bar.scrollIntoView({ block: 'nearest' });
+    if (!inPost) bar.scrollIntoView({ block: 'nearest' });
   }
   prev.addEventListener('click', () => turnPage(-1));
   next.addEventListener('click', () => turnPage(1));
@@ -324,7 +378,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
   async function loadVideos(refresh = false) {
     if (!source.value) return;
     const url = catalogUrl(source.value);
-    if (views.has(current)) views.get(current).page = page;
+    if (views.has(current)) views.get(current).first = page * pageSize;
     const id = ++revision;
     if (load.disabled) fx.idle(load, '重新整理');
     if (url !== current) renderCatalog([]);
@@ -336,7 +390,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     const cached = views.get(url);
     if (!refresh && cached) {
       renderCatalog(cached.items);
-      showPage(cached.page);
+      showPage(Math.floor(cached.first / pageSize));
       setNote(cards.size ? '' : '這個頻道或播放清單目前沒有影片。');
       return;
     }
@@ -348,7 +402,7 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       const result = await listVideos(url);
       if (id !== revision) return;
       const items = Array.isArray(result.items) ? result.items : [];
-      views.set(url, { items, page: 0 });
+      views.set(url, { items, first: 0 });
       renderCatalog(items);
       setNote(cards.size ? '' : '這個頻道或播放清單目前沒有影片。');
     } catch (error) {
