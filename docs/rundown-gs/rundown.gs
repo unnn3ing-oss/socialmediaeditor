@@ -22,7 +22,7 @@
 // 填入的稿子一律用和現有「/圖文/」相同的樣式：字級 12、粗體、紫色；所有寫入都文字置中
 var RD_STYLE = { size: 12, bold: true, color: '#9900ff' };
 var RD_SECTIONS = { news: ['主粉'], ent: ['娛樂粉'], shaokang: ['少康粉'], intl: ['國際＋粉', '國際+粉'], threads: ['新聞脆']};
-var RD_VERSION = '2026-12-26.1';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
+var RD_VERSION = '2026-12-26.2';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
 var RD_DEFAULT_SHEET = '';   // 試算表 ID 不進 repo：請在 Apps Script「專案設定 → 指令碼屬性」設 SHEET_ID（doPost 優先讀它）
 
 function rdStr(v) { return String(v == null ? '' : v).trim(); }
@@ -271,24 +271,18 @@ if (typeof module !== 'undefined') module.exports = { rdFindSheetName: rdFindShe
 // 這段貼在 rundown.gs 最後面；用到 rundown.gs 原有的 rdStr、rdFindSection、rdBlocks、rdFindSheetName、rdFindDateCol、rdPad。
 // 不插新列；只把格子文字換成 純影/SLUG（Reels/SLUG）並置中，其他格式保留預留格原本的（本來就是綠色）。
 //
-// 規則（今天欄＝x，看右邊第 1～8 欄）
-//   草稿：只找現在前後 3 小時內的時段區塊，由近到遠（2026-12-26）；多文：從「現在」所在區塊開始，再往前後相近的區塊找：
-//   橫式草稿：標記「純影已上傳」下面第一格「純影/」；標記「草稿內」下面第一格「純影/」或「網新/」
-//   Reels 草稿：標記含「2359」（例：2359、排2359）下面第一格「reels/」（不分大小寫）
-//   以上都沒有空格 → 同區塊其他欄（不含「多文」欄）的第一格「純影/」（Reels：「reels/」）
-//   多文：標記「多文」或「多文內」下面，最後一格有內容的下面第一格「純影/」（沒有就失敗，不退回別欄）
-// 2026-12-25「純影已上傳」欄改規則：預留格用完**不寫到欄位下面**，往右接同標題欄的「純影/」（超過第 8 欄也接）；
-//   每欄都沒預留格才在右邊加一欄：寫同樣的標題，並鋪和最右欄同數量的「純影/」（沿用原格式）。下面的「欄滿」規則只剩其他標記欄使用。
-// 2026-12-14 追加（欄滿自動換欄）：每個標記欄往下最多 RDSL_CAP（15）格內容（標題不算）；找不到可填的預留格時：
-//   1. 原標記欄下面還沒滿 15 → 寫在內容下面第一個空白格（區塊裡沒空間 → 在區塊最後一列下面插 2 列）
-//   2. 滿了 → 往右找：同標題的欄（先前自動換出來的）接著填；空欄（標題格空、下面只有空白或預留格）直接寫並覆蓋預留格；
-//      有別的東西 → 只在這個區塊的列範圍把該欄起的格子往右推一欄（insertCells），再寫
-//      新的欄第一格寫標題（和原標記同字、同格式），內容從標題下一格開始
-//   3. 寫入的格子若是區塊最後一列（貼近下一個時段），在區塊最後一列下面插入一整列，兩個時段之間至少留一列
+// 規則（今天欄＝x）
+// ▍草稿、放待排 2359（2026-12-26.2）：以「標題區」為單位，標題不必切齊 A 欄的時間分段
+//   標題：橫式「純影已上傳」（整段沒有才用「草稿內」）；Reels 草稿「2359」；放待排 2359＝藍色粗體「2359」
+//   標題區＝標題列往下 12 格（標題不算）；區內任何時段在現在前後 3 小時內就算，取最接近的一區（不跑去更遠的區）
+//   同一標題列由左欄往右欄、由上往下找第一個佔位或空格；遇到另一個標題就停
+//   全滿 → 最右邊那欄的右側開新欄（同標題、鋪佔位）；右邊有東西就只把這一區往右推。不插列、不往上寫
+// ▍多文：從「現在」所在的時段區塊開始找「多文／多文內」下面最後一則的下一格「純影/」（沒有就照下面的欄滿規則）
+//   欄滿（每欄 15 格）：往下接寫／往右換欄／必要時插列
 // 回傳多了：header:{row,col,text}、insertCells:{from,to,col}、insertRows:{after,n}、gapAfter（0 起算＝插在該列後面）
 // 標記＝不含「/」的格子（避免「4042359/文字/…」被當成 2359）；比對前去掉空白。
 
-var RDSL_SPAN = 8, RDSL_DRAFT_NEAR = 180;   // 草稿只填現在前後 3 小時內的時段
+var RDSL_SPAN = 8, RDSL_DRAFT_NEAR = 180, RDSL_AREA = 12;
 function rdslNorm(v) { return String(v == null ? '' : v).replace(/\s+/g, ''); }
 function rdslMarker(v) {
   var s = rdslNorm(v);
@@ -300,14 +294,6 @@ function rdslMarker(v) {
   return '';
 }
 function rdslIs(v, list) { var s = rdslNorm(v).toLowerCase(); return list.indexOf(s) >= 0; }
-// 這種標記收哪些預留格；slot 不用這種標記回 null
-function rdslAccept(mark, slot, kind) {
-  if (slot === 'cross') return mark === 'cross' ? ['純影/'] : null;
-  if (kind === 'reel') return mark === 'reel' ? ['reels/'] : null;
-  if (mark === 'video') return ['純影/'];
-  if (mark === 'draft') return ['純影/', '網新/'];
-  return null;
-}
 // 區塊找的順序：現在所在的區塊、再往後、往前交替
 function rdslOrder(blocks, want) {
   var cur = 0;
@@ -319,24 +305,16 @@ function rdslOrder(blocks, want) {
   }
   return out.map(function (i) { return blocks[i]; });
 }
-// 前後 near 分鐘內的區塊，由近到遠（一樣近先找較晚的）
-function rdslNear(blocks, want, near) {
-  return blocks.filter(function (b) { return Math.abs(b.min - want) <= near; })
-    .sort(function (a, b) { return Math.abs(a.min - want) - Math.abs(b.min - want) || b.min - a.min; });
-}
 // 這一欄在區塊裡的標記（第一個標記格）：{ row, mark } 或 null
 function rdslMarkOf(V, blk, c) {
   for (var r = blk.start; r < blk.end; r++) { var m = rdslMarker(V[r][c]); if (m) return { row: r, mark: m }; }
   return null;
 }
-function rdslInMarked(V, blk, c, m, accept, slot) {
-  if (slot === 'cross') {
-    var last = m.row;
-    for (var r = m.row + 1; r < blk.end; r++) { var s = rdslNorm(V[r][c]); if (s && !rdslIs(s, accept)) last = r; }
-    for (var r2 = last + 1; r2 < blk.end; r2++) if (rdslIs(V[r2][c], accept)) return r2;
-    return -1;
-  }
-  for (var r3 = m.row + 1; r3 < blk.end; r3++) if (rdslIs(V[r3][c], accept)) return r3;
+// 多文：標記下最後一則內容之後的第一格「純影/」
+function rdslInMarked(V, blk, c, m) {
+  var last = m.row;
+  for (var r = m.row + 1; r < blk.end; r++) { var s = rdslNorm(V[r][c]); if (s && !rdslIs(s, ['純影/'])) last = r; }
+  for (var r2 = last + 1; r2 < blk.end; r2++) if (rdslIs(V[r2][c], ['純影/'])) return r2;
   return -1;
 }
 
@@ -352,42 +330,9 @@ function rdslColTarget(V, blk, c, hr) {
 }
 // 寫的格子貼著下一個時段 → 加 gapAfter（在區塊最後一列後面插一整列）
 function rdslFinish(blk, p) { if (p.row === blk.end - 1 && !p.insertRows) p.gapAfter = blk.end - 1; return p; }
-// 同一排相鄰的「純影已上傳」欄（超過 RDSL_SPAN 也算在內）
-function rdslSameRun(V, blk, c) {
-  var a = rdslMarkOf(V, blk, c - 1), b = rdslMarkOf(V, blk, c);
-  return !!a && !!b && a.mark === 'video' && b.mark === 'video' && a.row === b.row;
-}
-// 把該欄起、只在這個區塊列範圍的格子往右推，或直接用空欄
-function rdslNewCol(V, blk, col, hr, from, width) {
-  var free = (col < width ? rdslNorm(V[hr][col]) : '') === '';
-  for (var r = hr + 1; r < blk.end && free; r++) { var s = rdslNorm(col < width ? V[r][col] : ''); if (s && !rdslIsPh(s)) free = false; }
-  var plan = { row: hr + 1, col: col, header: { row: hr, col: col, text: rdStr(V[hr][from]), from: from } };
-  if (!free) plan.insertCells = { from: blk.start, to: blk.end - 1, col: col };
-  return plan;
-}
-// 「純影已上傳」欄 c 沒有預留格：往右接同標題欄的「純影/」；都沒有才加一欄
-function rdslNextVideo(V, blk, c, hr, width) {
-  var norm = rdslNorm(V[hr][c]), col, r, last = c;
-  for (col = c; col < width && rdslNorm(V[hr][col]) === norm; col++) {
-    var empty = true;
-    for (r = hr + 1; r < blk.end; r++) {
-      if (rdslIs(V[r][col], ['純影/'])) return rdslFinish(blk, { row: r, col: col });
-      if (rdslNorm(V[r][col])) empty = false;
-    }
-    if (empty && hr + 1 < blk.end) return rdslFinish(blk, { row: hr + 1, col: col });   // 只有標題的欄
-    last = col;
-  }
-  var n = 0;
-  while (n < RDSL_CAP && hr + 1 + n < blk.end && rdslNorm(V[hr + 1 + n][last])) n++;
-  if (!n) return { row: blk.end, col: c, insertRows: { after: blk.end - 1, n: 2 } };   // 區塊只有標題列
-  var plan = rdslNewCol(V, blk, col, hr, last, width);
-  plan.header.slots = n;
-  return rdslFinish(blk, plan);
-}
-// 標記欄 c（標題在 m.row）沒有可填的預留格時：往下接著寫，滿了換欄（「純影已上傳」走 rdslNextVideo）
+// 多文：標記欄 c（標題在 m.row）沒有可填的預留格時：往下接著寫，滿了換欄
 function rdslOverflow(V, blk, c, m, width) {
   var hr = m.row, title = rdStr(V[hr][c]), norm = rdslNorm(title), col, t, h, r, free;
-  if (m.mark === 'video') return rdslNextVideo(V, blk, c, hr, width);
   function place(cc, tt) { return tt.row >= 0 ? rdslFinish(blk, { row: tt.row, col: cc }) : { row: blk.end, col: cc, insertRows: { after: blk.end - 1, n: 2 } }; }
   t = rdslColTarget(V, blk, c, hr);
   if (!t.full) return place(c, t);
@@ -403,6 +348,53 @@ function rdslOverflow(V, blk, c, m, width) {
   return { error: '右邊找不到可以換欄的位置' };
 }
 
+// ---- 標題區（草稿、放待排 2359）----
+// 區段裡「某一列有這種標題」就是一區：{ hr, cols, end（不含）, min, max }；回現在前後 3 小時內的，由近到遠
+function rdslAreas(V, x, sec, blocks, from, to, isHead, want) {
+  var width = V[0] ? V[0].length : 0, areas = [], r, c;
+  for (r = sec.start; r < sec.end; r++) {
+    var cols = [];
+    for (c = x + from; c < width; c++) {
+      var head = isHead(r, c);
+      if (head && (c <= x + to || cols[cols.length - 1] === c - 1)) cols.push(c);
+    }
+    if (cols.length) areas.push({ hr: r, cols: cols });
+  }
+  areas.forEach(function (a, i) {
+    a.end = Math.min(a.hr + 1 + RDSL_AREA, sec.end, i + 1 < areas.length ? areas[i + 1].hr : sec.end);
+    var mins = [];
+    for (var r = a.hr; r < a.end; r++) if (rdIsLabel(V[r][0])) mins.push(rdLabelMin(V[r][0]));
+    if (!mins.length) blocks.forEach(function (b) { if (a.hr >= b.start && a.hr < b.end) mins.push(b.min); });
+    a.min = mins.length ? Math.min.apply(null, mins) : -9999;
+    a.max = mins.length ? Math.max.apply(null, mins) : -9999;
+    a.dist = want < a.min ? a.min - want : want > a.max ? want - a.max : 0;
+  });
+  return areas.filter(function (a) { return a.dist <= RDSL_DRAFT_NEAR; })
+    .sort(function (a, b) { return a.dist - b.dist || b.min - a.min; });
+}
+// 在一區裡找要寫的格子：左欄到右欄、由上往下；全滿就在最右欄的右側開新欄
+function rdslInArea(V, sec, area, accept, ph) {
+  for (var i = 0; i < area.cols.length; i++) {
+    var c = area.cols[i];
+    for (var r = area.hr + 1; r < area.end; r++) {
+      var s = rdslNorm(V[r][c]);
+      if (!s || rdslIs(s, accept)) return { row: r, col: c };
+      if (s.indexOf('/') < 0) break;   // 另一個標題
+    }
+  }
+  var last = area.cols[area.cols.length - 1], col = last + 1, width = V[0].length, n = area.end - area.hr - 1;
+  if (n < 1) return { error: '標題下面沒有可寫的列' };
+  var free = col >= width || !rdslNorm(V[area.hr][col]);
+  for (var k = area.hr + 1; k < area.end && free; k++) { var v = rdslNorm(col < width ? V[k][col] : ''); if (v && !rdslIsPh(v)) free = false; }
+  var plan = { row: area.hr + 1, col: col, header: { row: area.hr, col: col, text: rdStr(V[area.hr][last]), from: last, slots: n, ph: ph } };
+  if (!free) {
+    var until = area.end - 1;
+    while (until + 1 < sec.end && rdslNorm(V[until + 1][col])) until++;   // 右邊那欄更長就整欄一起搬，不拆開
+    plan.insertCells = { from: area.hr, to: until, col: col };
+  }
+  return plan;
+}
+
 // V：getDisplayValues()；x：今天欄（0 起算）；hhmm：'HH:MM'；slot：'draft'｜'cross'；kind：'video'｜'reel'
 // 回 { row, col }（0 起算）或 { error }
 function rdSlotPlan(V, x, page, hhmm, slot, kind) {
@@ -411,38 +403,34 @@ function rdSlotPlan(V, x, page, hhmm, slot, kind) {
   var blocks = rdBlocks(V, sec);
   if (!blocks.length) return { error: '區段裡沒有時段' };
   var want = +hhmm.slice(0, 2) * 60 + +hhmm.slice(3, 5);
-  var order = slot === 'draft' ? rdslNear(blocks, want, RDSL_DRAFT_NEAR) : rdslOrder(blocks, want), width = V[0] ? V[0].length : 0, i, c, blk, first = null;
-  if (!order.length) return { error: '前後 3 小時內沒有時段' };
+  if (slot !== 'cross') {
+    var find = function (mark) { return rdslAreas(V, x, sec, blocks, 1, RDSL_SPAN, function (r, c) { return rdslMarker(V[r][c]) === mark; }, want); };
+    if (kind === 'reel') {
+      var reel = find('reel')[0];
+      return reel ? rdslInArea(V, sec, reel, ['reels/'], 'reels/') : { error: '前後 3 小時內找不到「2359」欄' };
+    }
+    var video = find('video')[0];
+    if (video) return rdslInArea(V, sec, video, ['純影/'], '純影/');
+    var draft = find('draft')[0];
+    return draft ? rdslInArea(V, sec, draft, ['純影/', '網新/'], '純影/') : { error: '前後 3 小時內找不到「純影已上傳」欄' };
+  }
+  var order = rdslOrder(blocks, want), width = V[0] ? V[0].length : 0, i, c, blk, first = null;
   for (i = 0; i < order.length; i++) {
     blk = order[i];
-    for (c = x + 1; c < width && (c <= x + RDSL_SPAN || rdslSameRun(V, blk, c)); c++) {
+    for (c = x + 1; c < width && c <= x + RDSL_SPAN; c++) {
       var m = rdslMarkOf(V, blk, c);
-      var accept = m && rdslAccept(m.mark, slot, kind);
-      if (!accept) continue;
+      if (!m || m.mark !== 'cross') continue;
       if (!first) first = { blk: blk, c: c, m: m };
-      var row = rdslInMarked(V, blk, c, m, accept, slot);
+      var row = rdslInMarked(V, blk, c, m);
       if (row >= 0) return { row: row, col: c };
     }
   }
-  if (slot === 'cross') return first ? rdslOverflow(V, first.blk, first.c, first.m, width) : { error: '找不到「多文」欄下面空的「純影/」' };
-  if (first) return rdslOverflow(V, first.blk, first.c, first.m, width);   // 有標記欄就照欄滿換欄的規則（不再去找沒標記欄的預留格）
-  var base = kind === 'reel' ? ['reels/'] : ['純影/'];
-  for (i = 0; i < order.length; i++) {
-    blk = order[i];
-    for (c = x + 1; c <= x + RDSL_SPAN && c < width; c++) {
-      var mk = rdslMarkOf(V, blk, c);
-      if (mk && mk.mark === 'cross') continue;
-      for (var r = blk.start; r < blk.end; r++) if (rdslIs(V[r][c], base)) return { row: r, col: c };
-    }
-  }
-  var missing = kind === 'reel' ? '找不到空的「reels/」' : '找不到空的「純影/」';
-  return { error: slot === 'draft' ? '前後 3 小時內' + missing : missing };
+  return first ? rdslOverflow(V, first.blk, first.c, first.m, width) : { error: '找不到「多文」欄下面空的「純影/」' };
 }
 
 // ---- 放待排 2359（slot 'q2359'，影片發布直式「放待排 2359」；臉書排到當天 23:59，值班再從後台重排）----
-// 今天欄右邊第 3～10 欄；按送出當下最接近的時段區塊，前後 2 小時內由近到遠（一樣近先找較晚的）；
-// 標記＝文字色 #3c78d8＋粗體＋含「2359」（不含 /）；寫到標記下第一個「reels/」空預留格（不分大小寫）
-var RDQ_FROM = 3, RDQ_TO = 10, RDQ_NEAR = 120, RDQ_COLOR = '#3c78d8';
+// 今天欄右邊第 3～10 欄；標記＝文字色 #3c78d8＋粗體＋含「2359」（不含 /）；讀法同草稿的標題區（前後 3 小時內）
+var RDQ_FROM = 3, RDQ_TO = 10, RDQ_COLOR = '#3c78d8';
 function rdqMarker(v, color, weight) {
   var s = rdslNorm(v);
   return !!s && s.indexOf('/') < 0 && s.indexOf('2359') >= 0 && String(color || '').toLowerCase() === RDQ_COLOR && String(weight || '') === 'bold';
@@ -452,22 +440,8 @@ function rdQ2359Plan(V, F, W, x, page, hhmm) {
   var sec = rdFindSection(V, page);
   if (!sec) return { error: '找不到「' + (RD_SECTIONS[page] || [page])[0] + '」區段' };
   var want = +hhmm.slice(0, 2) * 60 + +hhmm.slice(3, 5);
-  var blocks = rdBlocks(V, sec).filter(function (b) { return Math.abs(b.min - want) <= RDQ_NEAR; });
-  blocks.sort(function (a, b) { var d = Math.abs(a.min - want) - Math.abs(b.min - want); return d || b.min - a.min; });
-  var width = V[0] ? V[0].length : 0, first = null;
-  for (var i = 0; i < blocks.length; i++) {
-    var blk = blocks[i];
-    for (var c = x + RDQ_FROM; c <= x + RDQ_TO && c < width; c++) {
-      for (var r = blk.start; r < blk.end; r++) {
-        if (!rdqMarker(V[r][c], F[r] && F[r][c], W[r] && W[r][c])) continue;
-        if (!first) first = { blk: blk, c: c, m: { row: r } };
-        for (var r2 = r + 1; r2 < blk.end; r2++) if (rdslIs(V[r2][c], ['reels/'])) return { row: r2, col: c };
-        break;   // 這一欄的標記下面沒空位，換下一欄
-      }
-    }
-  }
-  if (first) return rdslOverflow(V, first.blk, first.c, first.m, width);
-  return { error: '前後 2 小時內找不到藍色粗體「2359」下空的「reels/」' };
+  var area = rdslAreas(V, x, sec, rdBlocks(V, sec), RDQ_FROM, RDQ_TO, function (r, c) { return rdqMarker(V[r][c], F[r] && F[r][c], W[r] && W[r][c]); }, want)[0];
+  return area ? rdslInArea(V, sec, area, ['reels/'], 'reels/') : { error: '前後 3 小時內找不到藍色粗體「2359」欄' };
 }
 
 // ---- 讀「2359／網新 清單」（唯讀；排程發布左欄 RD 狀態下方）----
@@ -536,7 +510,7 @@ function rdSlotAdd(ss, names, en) {
     for (var k = 1; k <= (p.header.slots || 0); k++) {   // 新欄鋪預留格：沿用左欄同一列的格式
       var slot = sh.getRange(p.header.row + 1 + k, p.header.col + 1);
       sh.getRange(p.header.row + 1 + k, p.header.from + 1).copyTo(slot, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-      slot.setValue('純影/').setHorizontalAlignment('center');
+      slot.setValue(p.header.ph || '純影/').setHorizontalAlignment('center');
     }
   }
   sh.getRange(p.row + 1, p.col + 1).setValue(text).setHorizontalAlignment('center');   // 換文字並置中，其他格式保留預留格原本的
