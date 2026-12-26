@@ -206,6 +206,11 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
           }, 600);
           break;
         case 'ytdl.queue_get': data = { state }; break;
+        case 'ytdl.queue_remove':
+          window.queueRemoves = (window.queueRemoves || []).concat(payload.uid);
+          state.items = state.items.filter((i) => i.uid !== payload.uid);
+          data = {};
+          break;
         case 'ytdl.company_file_info':
           if (failTicket && window.companyDownloadRequests === 1) {
             window.postMessage({ source: 'tbx-ext', nonce: message.nonce, ok: false, code: 'company_file_unavailable', error: '影片讀取期限已結束' }, '*');
@@ -582,6 +587,10 @@ test('公司影片：YouTube 下載的影片自動帶入封面，確定上傳完
     assert.ok(await until(() => api.cover.length === 1), '封面照常送到後端');
     await new Promise((r) => setTimeout(r, 800));
     assert.equal(await page.evaluate(() => window.companyCleanups.length), 1);
+    assert.equal(await page.evaluate(() => window.queueRemoves), undefined, '還在列表上，下載清單不動');
+    await page.click('#clearBtn');
+    await page.locator('dialog[open] button:has-text("清除列表")').click();
+    assert.ok(await until(async () => (await page.evaluate(() => (window.queueRemoves || []).join())) === '1'), '清除列表時下載清單一起移除');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -598,6 +607,10 @@ test('公司影片：抓不到封面照樣加入影片；清除失敗只提示�
     assert.match(await page.textContent('#noticeList'), /不自動清除/);
     await new Promise((r) => setTimeout(r, 800));
     assert.equal(await page.evaluate(() => window.companyCleanups.length), 1, '失敗不重試');
+    await page.click('#clearBtn');
+    await page.locator('dialog[open] button:has-text("清除列表")').click();
+    await page.waitForFunction(() => !document.querySelector('.vq-item'));
+    assert.equal(await page.evaluate(() => window.queueRemoves), undefined, '檔案沒清成：下載清單保留');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
