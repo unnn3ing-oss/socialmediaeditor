@@ -49,7 +49,8 @@ export function createRdCheck({ tb, canRead = () => true }) {
   async function run(fresh = false) {
     const text = link.value.trim();
     const n = ++seq;
-    if (!text || !canRead()) return hide();
+    if (!canRead()) return hide();
+    if (!text) return say('is-idle', '貼上文章網址後，顯示這篇今天排在哪些時間');
     const id = urlId(text);
     if (!id) {
       let ok = false; try { ok = /^https?:$/.test(new URL(text).protocol); } catch { /* 還在打字 */ }
@@ -80,6 +81,8 @@ export function createRdCheck({ tb, canRead = () => true }) {
   const later = () => { clearTimeout(timer); timer = setTimeout(() => run(), DEBOUNCE_MS); };
   link.addEventListener('input', later);
   link.addEventListener('change', later);
+  document.addEventListener('fbpost:cleared', () => { clearTimeout(timer); run(); });
+  run();
   document.addEventListener('fbpost:rd-written', () => { if (link.value.trim()) { clearTimeout(timer); run(true); } });
   return { refresh: () => run(true) };
 }

@@ -1045,7 +1045,9 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
 @media (prefers-reduced-motion: reduce) { .soc-roll, .soc-num .n { transition: none; } .soc-k.sweep::after { animation: none; } }
 /* 電腦版寬螢幕：「社群即時」整條對齊頁首正中央（左右各留標題／值班與膠囊的位置，放不下就退回一般排列） */
 @media (min-width: 1100px) {
-  html:not(.is-side) .fp-head > .soc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, calc(100% - 640px)); flex: none; max-width: none; }
+  html:not(.is-side) .fp-head > .soc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(960px, calc(100% - 760px)); flex: none; max-width: none; }
+  html:not(.is-side) .fp-head > .duty-btn { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  html:not(.is-side) .fp-head > .duty-btn[hidden] { display: none; }
 }
 
 /* 新增發文標題列「今日 RD」：貼網址後比對新聞粉／少康／娛樂（rdcheck.js）；放不下會換到頁籤下一行 */
@@ -1056,9 +1058,11 @@ html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--ac
 .right > .rdc[hidden], .post-body > .rdc[hidden], .compose > .rdc[hidden] { display: none; }
 /* 網頁版：模式列分隔線下方整列，橫跨圖片預覽與文章網址；固定一行、時段過多時左右滑（rdcheck.js 的 .rdc-track），先留好位置讓下面不跳 */
 .rdc-track { display: contents; }
+.rdc.is-idle { display: none; }   /* 還沒填網址的預留列只在電腦版整列出現（下面覆寫） */
 @media (min-width: 821px) {
   html:not(.is-side) .post-body > .rdc { display: flex; flex: none; flex-wrap: nowrap; justify-content: flex-start; box-sizing: border-box; width: auto; height: auto; min-height: 28px; overflow: hidden; gap: var(--space-tight); margin: var(--space-tight) var(--space-comfortable) 0; padding-block: 0; }
   html:not(.is-side) .post-body > .rdc[hidden] { display: flex !important; visibility: hidden; }
+  html:not(.is-side) .post-body > .rdc.is-idle { display: flex; }
   html:not(.is-side) .post-body > .rdc ~ .compose > :is(.left, .right) { padding-top: var(--space-tight); }
   html:not(.is-side) .post-body > .rdc > .rdc-k { flex: none; }
   html:not(.is-side) .post-body > .rdc > .rdc-track { display: flex; flex: 1 1 0; min-width: 0; align-self: stretch; align-items: center; gap: var(--space-tight); white-space: nowrap; }
