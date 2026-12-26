@@ -1,6 +1,7 @@
 // 排程發布：貼網址帶入＋套版（共用畫圖核心）。公司模式用測試外殼、公司素材一律假圖。
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { serve } = require('../helpers/serve.js');
 const { launch } = require('../helpers/browser.js');
@@ -1122,10 +1123,12 @@ test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單�
     await video.locator('.yt-title').first().waitFor({ timeout: 7000 });
     assert.equal(await video.locator('.yt-title').first().innerText(), 'https://www.youtube.com/@company/shorts');
     const fits = () => video.locator('#app').evaluate(app => {
-      const pill = app.querySelector('#connPill').getBoundingClientRect();
+      // 桌面版不顯示「已連線」；手機版仍在頻道列右側
+      const wrap = app.querySelector('#connPill').parentElement, pill = wrap.getBoundingClientRect();
       const bar = app.querySelector('#companyYtBar').getBoundingClientRect();
-      return pill.top >= bar.top && pill.right <= bar.right + 1 && pill.right >= bar.right - 1
-        && document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
+      const placed = getComputedStyle(wrap).display === 'none'
+        || (pill.top >= bar.top && pill.right <= bar.right + 1 && pill.right >= bar.right - 1);
+      return placed && document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
     });
     await page.setViewportSize({ width: 1280, height: 720 });
     await video.locator('#companyYtNext').click();
@@ -1227,6 +1230,44 @@ test('影片模式：按「加入排序」後下載狀態留在卡片內，卡�
       assert.deepEqual(await layout(), before, `${width}×${height} 已加入後版面改變`);
     }
     assert.ok(n >= 2);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('影片模式（桌面）：上傳狀態收成頁首膠囊，移上去才展開；拿掉「已連線」', async () => {
+  const { page, frame, errors } = await openFb();
+  try {
+    await page.route(API_BASE + '/fb/{me,video/settings}', route => {
+      const data = route.request().url().endsWith('/me') ? { admin: true } : { prefixes: [], suffixes: [], reelsTag: '', tags: [] };
+      return route.fulfill({ headers: CORS, json: { ok: true, data } });
+    });
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await frame.click('[data-video=new]');
+    const video = frame.frameLocator('#postVideoFrame');
+    await video.locator('#videoTabLog').waitFor();
+    assert.equal(await video.locator('#connPill').isVisible(), false, '已連線不顯示');
+    assert.equal(await video.locator('#upPill').isVisible(), false, '沒有上傳就沒有膠囊');
+    await video.locator('#fileIn').setInputFiles({ name: '新片.mp4', mimeType: 'video/mp4', buffer: fs.readFileSync(path.join(__dirname, '../fixtures/fbvideo/wide.mp4')) });
+    await video.locator('.ed:visible').first().waitFor();
+    // 直接填上傳明細（上傳流程由 fbvideo.e2e 驗）
+    await video.locator('.up-box').first().evaluate((el) => { el.hidden = false; el.querySelector('.up-msg').textContent = '上傳完成'; });
+    await video.locator('#upPill').waitFor();
+    assert.equal(await video.locator('#upPill').innerText(), '上傳完成');
+    assert.equal(await video.locator('.up-box').first().isVisible(), false);
+    const pill = await video.locator('#upPill').boundingBox(), log = await video.locator('#videoTabLog').boundingBox();
+    assert.ok(pill.x + pill.width <= log.x, '膠囊在送出紀錄左邊');
+    await video.locator('#upPill').hover();
+    await video.locator('.up-box').first().waitFor();
+    const box = await video.locator('.up-box').first().boundingBox();
+    assert.ok(box.y >= pill.y + pill.height && Math.abs(box.x + box.width - (pill.x + pill.width)) < 3, '明細浮在膠囊下面靠右');
+    if (SHOT) await page.screenshot({ path: SHOT + '/up-pill-open.png' });
+    await video.locator('.up-box').first().hover();
+    assert.equal(await video.locator('.up-box').first().isVisible(), true, '移到明細上不收');
+    await video.locator('#videoTabLog').hover();
+    await video.locator('.up-box').first().waitFor({ state: 'hidden' });
+    await video.locator('.up-box').first().evaluate((el) => { el.querySelector('.up-msg').textContent = '上傳失敗：x'; el.querySelector('.up-msg').classList.add('bad'); });
+    await video.locator('.up-box').first().waitFor();   // 出問題自動打開
+    assert.equal(await video.locator('#upPill').getAttribute('data-state'), 'bad');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

@@ -424,3 +424,15 @@ html:not(.in-post) .fv-head #tabs {
 .in-post #tabs { flex: none; inline-size: max-content; }
 .in-post #tabs .seg-slide-thumb { display: none; }
 .in-post #tabs button { height: 34px; }
+
+/* 嵌在排程發布中欄（桌面）：上傳狀態收成頁首膠囊（up-pill.js）、拿掉「已連線」、頁首下加分隔線 */
+.up-wrap { flex: none; }
+.up-wrap[hidden] { display: none; }
+.up-pill { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid #a7e3bf; background: #ecfdf3; color: #067647; font: 600 12px var(--font); white-space: nowrap; cursor: pointer; }
+.up-pill i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.up-pill[data-state=busy] { border-color: #b2ccff; background: #eff4ff; color: #175cd3; }
+.up-pill[data-state=bad] { border-color: #fecdca; background: #fef3f2; color: #b42318; }
+.up-compact.in-post .fv-head { padding-bottom: 10px; border-bottom: 1px solid var(--line, #e3e8ef); }
+.up-compact .conn-wrap:has(.conn-pill.ok) { display: none; }   /* 只拿掉正常狀態；連線失敗仍顯示 */
+.up-compact #tab-new .up-box:not([hidden]) { display: none; position: fixed; z-index: 60; top: var(--up-top, 56px); right: var(--up-right, 12px); width: min(440px, calc(100vw - 16px)); max-height: calc(100vh - var(--up-top, 56px) - 12px); overflow-y: auto; box-sizing: border-box; margin: 0; box-shadow: 0 10px 30px rgba(16, 24, 40, .18); }
+.up-compact.up-open #tab-new .up-box:not([hidden]) { display: block; }

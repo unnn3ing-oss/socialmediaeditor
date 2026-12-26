@@ -6,6 +6,7 @@
 // 工具內切換一律用 hidden，不重建畫面。
 import { tb } from '../../sdk/toolbox.js';
 import { initConnPill } from '../../ui/connpill.js';
+import { initUpPill } from './up-pill.js';
 import { autoKind, rdFields, routeOf, titleFromSource } from './rules.js';
 import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
@@ -1237,6 +1238,7 @@ if (embedded) {
     button.removeAttribute('aria-selected');
   }
   $('videoTabNew').textContent = '返回發布列表';
+  initUpPill({ head: $('tabs').parentElement, before: $('tabs'), panel: $('tab-new'), mobile: mobileLayout });
   ready.then(() => {
     if ($('app').hidden) return;
     const frame = window.frameElement;
