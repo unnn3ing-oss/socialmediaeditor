@@ -433,6 +433,11 @@ html:not(.in-post) .fv-head #tabs {
 .up-pill[data-state=busy] { border-color: #b2ccff; background: #eff4ff; color: #175cd3; }
 .up-pill[data-state=bad] { border-color: #fecdca; background: #fef3f2; color: #b42318; }
 .up-compact.in-post .fv-head { padding-bottom: 10px; border-bottom: 1px solid var(--line, #e3e8ef); }
+/* 上傳膠囊和「送出紀錄」同尺寸：同寬同高同圓角 */
+.up-compact .up-pill, .up-compact.in-post #tabs button { box-sizing: border-box; width: 128px; height: 34px; min-height: 34px; padding: 0 var(--space-snug); border-radius: 999px; justify-content: center; }
+.up-compact .up-pill span { overflow: hidden; text-overflow: ellipsis; }
+.up-compact.in-post #tabs { padding: 0; background: none; }
+.up-compact.in-post #tabs button { border: 1px solid #e7ecf3; background: #e7ecf3; }
 .up-compact .conn-wrap:has(.conn-pill.ok) { display: none; }   /* 只拿掉正常狀態；連線失敗仍顯示 */
 .up-compact #tab-new .up-box:not([hidden]) { display: none; position: fixed; z-index: 60; top: var(--up-top, 56px); right: var(--up-right, 12px); width: min(440px, calc(100vw - 16px)); max-height: calc(100vh - var(--up-top, 56px) - 12px); overflow-y: auto; box-sizing: border-box; margin: 0; box-shadow: 0 10px 30px rgba(16, 24, 40, .18); }
 .up-compact.up-open #tab-new .up-box:not([hidden]) { display: block; }

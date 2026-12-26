@@ -1256,6 +1256,7 @@ test('影片模式（桌面）：上傳狀態收成頁首膠囊，移上去才�
     assert.equal(await video.locator('.up-box').first().isVisible(), false);
     const pill = await video.locator('#upPill').boundingBox(), log = await video.locator('#videoTabLog').boundingBox();
     assert.ok(pill.x + pill.width <= log.x, '膠囊在送出紀錄左邊');
+    assert.deepEqual([Math.round(pill.width), Math.round(pill.height)], [Math.round(log.width), Math.round(log.height)], '兩顆同尺寸');
     await video.locator('#upPill').hover();
     await video.locator('.up-box').first().waitFor();
     const box = await video.locator('.up-box').first().boundingBox();
