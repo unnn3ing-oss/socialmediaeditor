@@ -1177,3 +1177,54 @@ test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單�
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+test('影片模式：按「加入排序」後下載狀態留在卡片內，卡片尺寸與每頁支數不變', async () => {
+  const { page, frame, errors } = await openFb();
+  try {
+    await page.route(API_BASE + '/fb/{me,video/settings}', route => {
+      const data = route.request().url().endsWith('/me') ? { admin: true } : { youtubeSource: 'https://www.youtube.com/@company/videos' };
+      return route.fulfill({ headers: CORS, json: { ok: true, data } });
+    });
+    await page.addInitScript(() => {
+      const items = [];
+      window.addEventListener('message', ({ data: msg }) => {
+        if (msg?.source !== 'tbx-web' || !msg.nonce) return;
+        const reply = (data) => window.postMessage({ source: 'tbx-ext', nonce: msg.nonce, ok: true, data }, '*');
+        if (msg.op === 'ytdl.get_status') return reply({ state: 'running', ready: { companyTransfer: true, outputDir: '/tmp' } });
+        if (msg.op === 'ytdl.company_list') return reply({ items: Array.from({ length: 23 }, (_, i) => ({ id: 'preview' + String(i).padStart(4, '0'), title: '台鐵出軌撞月台 單線雙向通行西部列車延誤 ' + i, duration: 59, uploaded: Math.floor(Date.now() / 1000) - 7200 })) });
+        if (msg.op === 'ytdl.company_download') { const uid = items.length + 1; items.push({ uid, status: uid === 1 ? 'downloading' : 'failed', percent: 40, error: '下載失敗：YouTube 暫時拒絕這次請求，請稍後按重試下載，或改用下載資料夾手動加入影片。' }); return reply({ uid }); }
+        if (msg.op === 'ytdl.queue_get') return reply({ state: { running: true, hostConnected: true, items } });
+      });
+    });
+    await page.route('https://i.ytimg.com/**', r => r.fulfill({ body: PHOTO, contentType: 'image/png' }));
+    await frame.click('[data-video=youtube]');
+    const video = frame.frameLocator('#postVideoFrame');
+    await video.locator('.yt-title').first().waitFor({ timeout: 7000 });
+    const layout = () => video.locator('#companyYtVideos').evaluate(list => ({
+      page: list.ownerDocument.getElementById('companyYtPage').textContent,
+      cards: [...list.children].filter(c => !c.hidden).map(c => `${Math.round(c.offsetWidth)}x${Math.round(c.offsetHeight)}`),
+    }));
+    let n = 0;
+    for (const [width, height] of [[1280, 720], [1158, 800], [1280, 820], [1280, 830], [1280, 840], [1280, 850], [900, 800], [390, 844]]) {
+      await video.locator('#companyYtKeepOpen').evaluate(el => { el.hidden = true; });   // 每個尺寸都從「還沒按加入」的狀態量起
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(300);
+      if (!await video.locator('#app').count() || !await video.locator('.yt-card:visible').count()) await frame.click('[data-video=youtube]');
+      const before = await layout();
+      for (let i = 0; i < 2; i++) {
+        const button = video.locator('.yt-card:visible .yt-queue:enabled').filter({ hasText: '加入排序' }).first();
+        if (await button.count()) { await button.click(); n++; }
+      }
+      await video.locator('#companyYtKeepOpen').evaluate(el => { el.hidden = false; });   // 下載中的提示列也不能讓每頁支數變少
+      await page.waitForTimeout(600);
+      if (SHOT) await page.screenshot({ path: `${SHOT}/queued-${width}.png` });
+      assert.deepEqual(await layout(), before, `${width}×${height} 加入排序後版面改變`);
+      // 下載完成後按鈕字變長，底列也不能換行撐高卡片
+      await video.locator('.yt-card:visible .yt-queue').last().evaluate(b => { b.textContent = '已加入發佈列表'; });
+      await page.waitForTimeout(300);
+      assert.deepEqual(await layout(), before, `${width}×${height} 已加入後版面改變`);
+    }
+    assert.ok(n >= 2);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
