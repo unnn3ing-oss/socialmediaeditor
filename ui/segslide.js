@@ -77,7 +77,8 @@
 
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
     const jobs = entries.map(en => ({ c: en.target, m: states.has(en.target) ? measure(en.target, states.get(en.target)) : null }));
-    for (const j of jobs) apply(j.c, j.m, false);
+    // 剛換選中鈕、正在滑動時（粗體讓寬度多 1～2px 會觸發這裡）沿用動畫，不直接到位把滑動打斷
+    for (const j of jobs) apply(j.c, j.m, !!states.get(j.c)?.thumb.classList.contains('is-moving'));
   }) : null;
 
   function enhance(c) {

@@ -1205,6 +1205,15 @@ html:not(.is-side) .post:not(.step2) #postModes {
   margin: 0;
 }
 #postModes .seg button { flex: none; white-space: nowrap; }
+/* 寬度放不下兩組時，沒在用的那組收成一顆鈕；底色、圓角與分段鈕外框一致（video-modes.js 加 is-compact） */
+.mode-pill { display: none; flex: none; align-items: center; gap: var(--space-tight); box-sizing: border-box; align-self: center; height: 48px; padding: 0 5px 0 var(--space-default); border: 0; border-radius: 18px; background: #e7ecf3; font: 500 13px var(--font); color: #475467; white-space: nowrap; cursor: pointer; }
+.mode-pill b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--accent); box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.mode-pill svg { width: 16px; height: 16px; }
+@keyframes mode-in { from { opacity: 0; transform: translateX(-12px); } }
+#postModes > .mode-in { animation: mode-in .25s cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) { #postModes > .mode-in { animation: none; } }
+html:not(.is-side) .post:not(.video-open) #postModes.is-compact > #videoModes, html:not(.is-side) .post.video-open #postModes.is-compact > #modeSeg { display: none; }
+html:not(.is-side) .post:not(.video-open) #postModes.is-compact > #videoPill, html:not(.is-side) .post.video-open #postModes.is-compact > #postPill { display: inline-flex; }
 html.wide .post-head #videoModes button { height: 34px; min-height: 34px; font-size: 14px; }
 .post.video-open > :not(.post-head,#postVideoFrame),
 .post.video-open .post-head :is(#mUrlChip,.live-wrap,#rdCheck),

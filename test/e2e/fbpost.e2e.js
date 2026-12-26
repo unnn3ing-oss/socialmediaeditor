@@ -2699,3 +2699,32 @@ test('13 吋 MacBook（1280×700）：左欄預覽、按鈕列、色票不用捲
   assert.deepEqual(a.errors, []);
   await a.page.close();
 });
+
+test('模式列放不下兩組時，沒在用的那組收成鈕；點了展開並切過去；放得下就都展開', async () => {
+  const a = await newPage('admin', { width: 1158, height: 700 }, rdOpts());
+  await a.page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(a.page);
+  await a.page.click('#modeSeg [data-mode=color]');
+  const shown = () => a.page.evaluate(() => Object.fromEntries(['modeSeg', 'videoModes', 'postPill', 'videoPill'].map((id) => [id, document.getElementById(id).offsetWidth > 0])));
+  const fits = () => a.page.$eval('#postModes', (el) => el.scrollWidth <= el.clientWidth + 1);
+  await a.page.waitForSelector('#videoPill', { state: 'visible' });
+  assert.deepEqual(await shown(), { modeSeg: true, videoModes: false, postPill: false, videoPill: true });
+  assert.equal(await fits(), true);
+  assert.equal(await a.page.evaluate(() => document.getElementById('videoPill').offsetHeight === document.getElementById('modeSeg').offsetHeight), true, '收合鈕和分段鈕同高');
+  if (SHOT) await a.page.screenshot({ path: path.join(SHOT, 'pill-post.png') });
+  await a.page.click('#videoPill');
+  await a.page.waitForSelector('#postPill', { state: 'visible' });
+  assert.deepEqual(await shown(), { modeSeg: false, videoModes: true, postPill: true, videoPill: false });
+  assert.equal(await fits(), true);
+  assert.equal(await a.page.getAttribute('#videoModes [data-video=youtube]', 'aria-pressed'), 'true');
+  if (SHOT) await a.page.screenshot({ path: path.join(SHOT, 'pill-video.png') });
+  await a.page.click('#postPill');
+  await a.page.waitForSelector('#videoPill', { state: 'visible' });
+  assert.equal(await a.page.getAttribute('#modeSeg [data-mode=color]', 'aria-pressed'), 'true', '回到原本的發文形式');
+  assert.equal(await a.page.isHidden('#postVideoFrame'), true);
+  await a.page.setViewportSize({ width: 1920, height: 850 });
+  await a.page.waitForSelector('#videoPill', { state: 'hidden' });
+  assert.deepEqual(await shown(), { modeSeg: true, videoModes: true, postPill: false, videoPill: false });
+  assert.deepEqual(a.errors, []);
+  await a.page.close();
+});

@@ -6,11 +6,20 @@ export function initVideoModes() {
   const post = $('tab-new'), frame = $('postVideoFrame');
   const modes = $('videoModes'), buttons = [...modes.querySelectorAll('[data-video]')];
   const mobile = matchMedia('(max-width: 820px)');
-  let active = false;
+  const box = $('postModes');
+  let active = false, lastVideo = 'youtube';
+
+  // 兩組放不下時，沒在用的那組收成一顆鈕（手機維持整列橫滑）
+  function fit() {
+    box.classList.remove('is-compact');
+    if (!mobile.matches && box.clientWidth) box.classList.toggle('is-compact', box.scrollWidth > box.clientWidth + 1);
+  }
 
   function paint(mode) {
     post.classList.toggle('video-open', active);
     frame.hidden = !active;
+    if (active && mode) lastVideo = mode;
+    fit();
     for (const button of $('modeSeg').querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(!active && button.classList.contains('is-on')));
     }
@@ -52,6 +61,22 @@ export function initVideoModes() {
     frame.dataset.mode = event.detail === 'log' ? 'new' : event.detail;
     paint(frame.dataset.mode);
   });
+  // 收合鈕展開時，整組由左滑入（只在按鈕展開時加，避免量寬度時重播）
+  const slideIn = (el) => { el.classList.add('mode-in'); el.addEventListener('animationend', () => el.classList.remove('mode-in'), { once: true }); };
+  $('videoPill').addEventListener('click', () => {
+    active = true;
+    select(lastVideo);
+    slideIn(modes);
+  });
+  // 回發文類＝點原本選著的那一顆，狀態和直接點分段鈕一樣
+  $('postPill').addEventListener('click', () => {
+    slideIn($('modeSeg'));
+    const raw = $('sideRawMode');
+    (raw.classList.contains('is-on') ? raw : $('modeSeg').querySelector('[data-mode].is-on') || $('modeSeg').querySelector('button')).click();
+  });
+  let queued = 0;
+  const watch = new ResizeObserver(() => { cancelAnimationFrame(queued); queued = requestAnimationFrame(fit); });
+  for (const el of [box, $('modeSeg'), modes]) watch.observe(el);
   $('modeSeg').addEventListener('click', event => {
     if (!event.target.closest('button')) return;
     active = false;

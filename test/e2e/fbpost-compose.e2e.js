@@ -1168,7 +1168,7 @@ test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單�
     assert.equal(await frame.isVisible('#sideRawMode'), true);
     assert.equal(await frame.evaluate(() => {
       const row = document.querySelector('#postModes');
-      return row.scrollWidth > row.clientWidth && row.children[0].offsetTop === row.children[1].offsetTop;
+      return row.scrollWidth > row.clientWidth && row.querySelector('#modeSeg').offsetTop === row.querySelector('#videoModes').offsetTop;
     }), true);
     await frame.click('[data-video=new]');
     await video.locator('#videoTabLog').waitFor();

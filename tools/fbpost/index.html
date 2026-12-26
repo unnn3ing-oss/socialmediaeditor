@@ -144,12 +144,14 @@
     <header class="post-head">
       <h2 id="postTitle">新增發文</h2>
       <div id="postModes">
+      <button type="button" class="mode-pill" id="postPill" aria-label="展開排程發文">排程發文<b aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg></b></button>
       <div class="seg" id="modeSeg" role="group" aria-label="圖片">
         <button type="button" data-mode="image">照片套版</button>
         <button type="button" data-mode="color">純文字圖</button>
         <button type="button" data-mode="text">純文字</button>
         <button type="button" id="sideRawMode" aria-pressed="false">純照片</button>
       </div>
+      <button type="button" class="mode-pill" id="videoPill" aria-label="展開影片發布">影片發布<b aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg></b></button>
       <div class="seg" id="videoModes" role="group" aria-label="影片發布">
         <button type="button" data-video="youtube">頻道影片</button>
         <button type="button" data-video="shorts">Shorts</button>
