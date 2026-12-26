@@ -37,9 +37,13 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
   const placeLink = () => {
     const box = document.querySelector('.link-box'), compose = document.querySelector('.compose');
     const hadFocus = document.activeElement === $('link');   // 搬動 DOM 會失焦，搬完補回
-    if (document.documentElement.classList.contains('is-side')) { if (compose.parentElement.firstElementChild !== box) compose.parentElement.prepend(box); }
+    if (document.documentElement.classList.contains('is-side')) { if (box.parentElement !== compose.parentElement) compose.parentElement.prepend(box); }
     else if (mq.matches) { if (box.parentElement !== $('tab-new')) $('tab-new').append(box); }   // 手機：網址是底部輸入卡片（mnew.js），放在有捲動漸層遮罩的 .post-body 外面才不會被漸層蓋住
     else if (box.parentElement !== compose.querySelector('.right')) compose.querySelector('.right').prepend(box);
+    // 「今日 RD」：網頁版放操作區最底（分隔線上面），側邊欄放文章網址上面；手機由 mnew.js 放
+    // （放標題列會跟模式列搶寬度，比對中整排左右跳）
+    if (document.documentElement.classList.contains('is-side')) box.before($('rdCheck'));
+    else if (!mq.matches) compose.parentElement.append($('rdCheck'));
     if (hadFocus && document.activeElement !== $('link')) $('link').focus();
   };
   placeLink(); mq.addEventListener('change', placeLink);
@@ -72,7 +76,7 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
   // 外掛側邊欄：「＋ 新增發文」搬到「已排程／已發佈」右邊；不能檢視列表（卡片隱藏）時放回標題列
   if (document.documentElement.classList.contains('is-side')) {
     const post = document.querySelector('.post-body');
-    post.insertBefore($('modeSeg'), post.firstElementChild.nextSibling);
+    post.querySelector(':scope > .link-box').after($('modeSeg'));
     $('sideRawMode').hidden = false;
     $('sideImageBar').hidden = false;
     $('sideImageBar').insertBefore($('fxBtn'), $('sideAddPhoto'));

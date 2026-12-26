@@ -8,7 +8,7 @@ Apps Script 本身在使用者的 Google 帳號，repo 改不到，所以**這�
 | `rdslot.js` | 影片草稿／多文／放待排 2359 填預留格、2359 清單（`docs/rundown-gs-draft-slot.md`） |
 | `rdread.js` | 讀某天稿子（排程發布左欄）、備註時間、寫稿後補右側時間碼（`docs/rundown-gs-read.md`） |
 | `rdmove.js` | 改時間後搬舊格子（`docs/rundown-gs-move.md`） |
-| `rdreserve.js` | 值班粉專預留佔位（`/文字/`＋分鐘碼） |
+| `rdreserve.js` | 值班粉專預留佔位（`/文字/`＋藍色分鐘碼）。前一天的分鐘碼直接蓋掉（時間記到左邊稿子備註）；已排稿子依時間往下移 |
 | `build.js` | 把上面五份依序組成 `rundown.gs` |
 | `rundown.gs` | **組好的整份**（自動產生，勿手改；`test/rundown-gs-build.test.js` 會擋沒更新的版本） |
 
