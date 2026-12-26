@@ -17,7 +17,7 @@ export function reserveDefaults(ms, shiftKey) {
 function lineOf(x) {
   const label = LABEL[x.page] || x.page;
   if (!x.ok) return `${label}：失敗（${x.error || '未知原因'}）`;
-  const extra = [x.exists && `${x.exists} 格原本就有`, x.full && `${x.full} 格沒有空位`, x.blocked && `${x.blocked} 格因右欄已有稿子沒填`].filter(Boolean);
+  const extra = [x.moved && `${x.moved} 則稿子往下移`, x.exists && `${x.exists} 格原本就有`, x.full && `${x.full} 格沒有空位`, x.blocked && `${x.blocked} 格因右欄已有稿子沒填`].filter(Boolean);
   return `${label}：填了 ${x.filled} 格${extra.length ? `（${extra.join('、')}）` : ''}`;
 }
 
