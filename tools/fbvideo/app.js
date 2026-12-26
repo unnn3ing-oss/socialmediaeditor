@@ -527,6 +527,7 @@ function renderQueue() {
     if (v.removing && v.li && v.li.classList.contains('fx-gone')) { list.append(v.li); return; }   // 收合中：沿用正在收合的那一列，不重畫成完整高度
     const li = document.createElement('li'); li.className = 'vq-item' + (v === S.cur ? ' is-cur' : '') + (v.fxIn ? ' fx-enter' : '');
     v.fxIn = false; v.li = li;
+    if (v.formatted?.length) li.dataset.formatted = v.formatted.join('、');   // IG 格式整理不寫在列表上，只留紀錄供查問題
     const pick = document.createElement('button'); pick.type = 'button'; pick.className = 'vq-pick';
     pick.setAttribute('aria-current', String(v === S.cur));
     const th = document.createElement('span'); th.className = 'vq-thumb' + (v.height > v.width ? ' tall' : '');
@@ -539,11 +540,6 @@ function renderQueue() {
     const meta = document.createElement('span'); meta.className = 'vq-meta';
     const badge = document.createElement('span'); badge.className = 'badge' + (v.kind === 'reel' ? ' reel' : ''); badge.textContent = v.kind === 'reel' ? 'Reels' : '橫式';
     meta.append(badge, document.createTextNode(queueState(v)));
-    if (v.formatted?.length) {   // 格式整理只是告知，寫在這支影片上，不彈出擋住操作
-      const fixed = document.createElement('span'); fixed.className = 'vq-fixed'; fixed.textContent = '．已整理 IG 格式';
-      fixed.title = '已整理成 Instagram 收得下的格式（' + v.formatted.join('、') + '）';
-      meta.append(fixed);
-    }
     const file = document.createElement('span'); file.className = 'vq-file';
     file.textContent = [v.name, sizeText(v.size), v.width ? `${v.width}×${v.height}` : ''].filter(Boolean).join('．');
     tx.append(nm, file, meta);
