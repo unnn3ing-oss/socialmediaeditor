@@ -40,10 +40,10 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     if (document.documentElement.classList.contains('is-side')) { if (box.parentElement !== compose.parentElement) compose.parentElement.prepend(box); }
     else if (mq.matches) { if (box.parentElement !== $('tab-new')) $('tab-new').append(box); }   // 手機：網址是底部輸入卡片（mnew.js），放在有捲動漸層遮罩的 .post-body 外面才不會被漸層蓋住
     else if (box.parentElement !== compose.querySelector('.right')) compose.querySelector('.right').prepend(box);
-    // 「今日 RD」：網頁版放右欄底部（分隔線上面，不佔左欄高度），側邊欄放文章網址上面；手機由 mnew.js 放
+    // 「今日 RD」：網頁版放模式列分隔線下方整列（橫跨圖片預覽與文章網址），側邊欄放文章網址上面；手機由 mnew.js 放
     // （放標題列會跟模式列搶寬度，比對中整排左右跳）
     if (document.documentElement.classList.contains('is-side')) box.before($('rdCheck'));
-    else if (!mq.matches) compose.append($('rdCheck'));
+    else if (!mq.matches) compose.before($('rdCheck'));
     if (hadFocus && document.activeElement !== $('link')) $('link').focus();
   };
   placeLink(); mq.addEventListener('change', placeLink);
@@ -57,10 +57,10 @@ export function createDialog({ beforeOpen, onOpen, onClose } = {}) {
     // T寶／馬賽克面板打開時不算（不然預覽會縮到很小、貼圖難放），讓左欄捲動
     const used = area.getBoundingClientRect().bottom - left.getBoundingClientRect().top + left.scrollTop + parseFloat(pad.paddingBottom);
     const rest = used - view.offsetHeight - $('fxBar').offsetHeight;
-    left.style.setProperty('--fit', `${Math.max(180, Math.floor(left.clientHeight - rest))}px`);
+    left.style.setProperty('--fit', `${Math.max(150, Math.floor(left.clientHeight - rest))}px`);
   };
   const fitWatch = new ResizeObserver(() => requestAnimationFrame(fitPreview));
-  for (const el of [document.querySelector('.compose > .left'), $('imgArea'), $('noImg')]) fitWatch.observe(el);
+  for (const el of [document.querySelector('.compose > .left'), $('imgArea'), $('noImg'), $('rdCheck')]) fitWatch.observe(el);
   // Move only the toolbar into the preview header, leaving its editor in the existing DOM.
   function useWideImageToolbar() {
     if (root.classList.contains('is-side')) return;
