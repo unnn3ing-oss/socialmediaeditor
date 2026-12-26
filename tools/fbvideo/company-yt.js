@@ -248,7 +248,13 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
     if (label !== card.note.textContent) card.note.textContent = label;
     card.note.dataset.error = String(failed);
     card.state.hidden = !label && !job?.progress;
+    card.state.dataset.failed = String(failed);
+    if (!failed) delete card.state.dataset.full;
     card.progress.hidden = !job?.progress;
+    const pct = job?.progress?.max > 0 ? Math.min(100, Math.max(0, Math.round(job.progress.value / job.progress.max * 100))) : null;
+    card.percent.hidden = pct === null;
+    card.percent.textContent = pct === null ? '' : pct + '%';
+    card.state.style.setProperty('--done', (pct ?? 0) + '%');   // 白色遮罩從這裡蓋到右緣
     if (job?.progress) {
       card.progress.max = job.progress.max;
       card.progress.value = job.progress.value;
@@ -305,8 +311,14 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       const progress = document.createElement('progress');
       progress.setAttribute('aria-label', title + '的進度');
       const state = text('div', '', 'yt-job');
-      state.append(note, progress);
-      cards.set(id, { button, note, progress, state });
+      const percent = text('strong', '', 'yt-percent');
+      percent.setAttribute('aria-hidden', 'true');   // 進度值由 progress 讀出
+      const brief = text('p', '下載失敗\n請按「重試下載」', 'yt-brief');
+      brief.setAttribute('aria-hidden', 'true');   // 完整原因在 note
+      state.append(percent, brief, note, progress);
+      // 失敗時封面只放短訊息；點一下看完整原因（手機沒有滑鼠提示）
+      state.addEventListener('click', () => { state.dataset.full = String(state.dataset.full !== 'true'); });
+      cards.set(id, { button, note, percent, progress, state });
       renderCardJob(id);
       row.addEventListener('click', event => {
         if (event.target.closest('.yt-actions, .yt-job')) return;

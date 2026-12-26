@@ -156,18 +156,82 @@
 }
 .yt-job {
   position: absolute;
-  inset: 0 0 auto;
+  inset: 0;
   display: grid;
-  gap: var(--space-micro);
-  max-block-size: 100%;
-  box-sizing: border-box;
+  place-content: safe center;
+  justify-items: center;
   overflow-y: auto;
-  padding: var(--space-micro) var(--space-tight);
-  border-block-end: 1px solid var(--line);
-  background: var(--surface);
+  padding: var(--space-tight);
+  color: var(--text);
+  text-align: center;
+  text-shadow: 0 0 4px #fff, 0 0 8px #fff;
+  pointer-events: none; /* 下載中仍可點封面放大 */
+  isolation: isolate;
+}
+.yt-job::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: var(--done, 0%) 0;
+  z-index: -1;
+  background: rgb(255 255 255 / 72%);
 }
 .yt-job[hidden] {
   display: none;
+}
+.yt-job .yt-note {
+  color: var(--text);
+  font-weight: 700;
+}
+.yt-percent {
+  font-size: var(--fs-xl, 1.6rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.yt-percent[hidden], .yt-brief {
+  display: none;
+}
+.yt-job[data-failed="true"] {
+  cursor: pointer;
+  pointer-events: auto;
+}
+.yt-job[data-failed="true"] .yt-brief {
+  display: block;
+  margin: 0;
+  color: var(--danger-strong);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: pre-line;
+}
+.yt-job[data-failed="true"]:not([data-full="true"]) .yt-note {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.yt-job[data-full="true"] .yt-brief {
+  display: none;
+}
+.yt-job[data-full="true"] .yt-note {
+  color: var(--danger-strong);
+}
+.yt-job progress {
+  position: absolute;
+  inset: auto 0 0;
+  block-size: 4px;
+  border: 0;
+  appearance: none;
+  background: transparent;
+}
+.yt-job progress::-webkit-progress-bar {
+  background: transparent;
+}
+.yt-job progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.yt-job progress::-moz-progress-bar {
+  background: var(--accent);
 }
 .yt-job progress, .yt-pending progress {
   inline-size: 100%;

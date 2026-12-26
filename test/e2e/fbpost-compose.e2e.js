@@ -1215,6 +1215,8 @@ test('影片模式：按「加入排序」後下載狀態留在卡片內，卡�
         const button = video.locator('.yt-card:visible .yt-queue:enabled').filter({ hasText: '加入排序' }).first();
         if (await button.count()) { await button.click(); n++; }
       }
+      // 進度遮罩蓋滿整張封面
+      for (const gap of await video.locator('.yt-card:visible .yt-job:not([hidden])').evaluateAll(jobs => jobs.map(j => { const a = j.getBoundingClientRect(), b = j.parentElement.querySelector('.yt-media').getBoundingClientRect(); return Math.abs(a.width - b.width) + Math.abs(a.height - b.height); }))) assert.ok(gap < 1.5);
       await video.locator('#companyYtKeepOpen').evaluate(el => { el.hidden = false; });   // 下載中的提示列也不能讓每頁支數變少
       await page.waitForTimeout(600);
       if (SHOT) await page.screenshot({ path: `${SHOT}/queued-${width}.png` });
