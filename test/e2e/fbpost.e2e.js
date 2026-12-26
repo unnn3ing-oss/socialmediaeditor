@@ -1259,8 +1259,9 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
 
 test('外掛側邊欄（is-side，360px）：按鈕縮小、RD 開關與 SLUG 同列、文章網址在預覽上面且聚焦', async () => {
   const { page, errors } = await newPage('admin', { width: 360, height: 760 });
+  // 真的側邊欄在頁面載入時就由 ancestorOrigins 標成 is-side；載入後才加會跟模組初始化搶先後，模式列偶爾沒搬走
+  await page.addInitScript(() => document.addEventListener('readystatechange', () => document.documentElement.classList.add('is-side'), { once: true }));
   await page.goto(srv.url + 'tools/fbpost/index.html');
-  await page.evaluate(() => document.documentElement.classList.add('is-side'));   // 真的側邊欄由 ancestorOrigins 判斷，測試直接加
   await openPost(page);
   const h = (sel) => page.$eval(sel, (e) => Math.round(e.getBoundingClientRect().height));
   assert.equal(await h('#dlgClose'), 32);
