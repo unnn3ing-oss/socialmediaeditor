@@ -275,3 +275,22 @@ test('rdSlotAdd：加新欄時寫標題、這則稿子、其餘預留格，格�
   assert.deepEqual(sets.at(-1), ['set', 4, 7, '純影/新片'], '這則寫在第一格');
   assert.ok(!ops.some((o) => o[0] === 'insRows' || o[0] === 'insCells'), '右邊是空欄，不推格子');
 });
+
+// ---- 草稿只填「現在前後 3 小時內、最接近」的時段（2026-12-26）----
+const spanSheet = (blocks) => [row('', { 1: '1119' }), row('主粉'), ...blocks.flatMap(([t, cell]) => [row(t, { 6: '草稿內' }), row('', { 6: cell })])];
+
+test('草稿：取時間最接近的時段（不是固定先取目前所在區塊）', () => {
+  const V = spanSheet([['0800', '純影/'], ['1000', '純影/']]);   // 列 2/3、4/5
+  assert.deepEqual({ ...plan(V, 1, 'news', '09:50', 'draft', 'video') }, { row: 5, col: 6 });
+});
+
+test('草稿：超過 3 小時的預留格不填，改寫在 3 小時內最近的時段', () => {
+  const V = spanSheet([['0600', '純影/'], ['1000', '純影/a'], ['1900', '純影/']]);   // 目前 10:05，只有 0600／1900 還有預留格
+  const p = plan(V, 1, 'news', '10:05', 'draft', 'video');
+  assert.ok(p.row === 6 || p.insertRows?.after === 5, JSON.stringify(p));   // 寫在 1000 區塊（列 4～5 之後）
+});
+
+test('草稿：剛好 3 小時算在內；整天只有更遠的標記欄就回報失敗', () => {
+  assert.deepEqual({ ...plan(spanSheet([['0700', '純影/']]), 1, 'news', '10:00', 'draft', 'video') }, { row: 3, col: 6 });
+  assert.match(plan(spanSheet([['0700', '純影/']]), 1, 'news', '10:01', 'draft', 'video').error, /前後 3 小時內/);
+});

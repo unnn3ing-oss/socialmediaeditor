@@ -2,7 +2,8 @@
 // 這段貼在 rundown.gs 最後面；用到 rundown.gs 原有的 rdStr、rdFindSection、rdBlocks、rdFindSheetName、rdFindDateCol、rdPad。
 // 不插新列；只把格子文字換成 純影/SLUG（Reels/SLUG）並置中，其他格式保留預留格原本的（本來就是綠色）。
 //
-// 規則（今天欄＝x，看右邊第 1～8 欄；從「現在」所在的時段區塊開始，再往前後相近的區塊找）：
+// 規則（今天欄＝x，看右邊第 1～8 欄）
+//   草稿：只找現在前後 3 小時內的時段區塊，由近到遠（2026-12-26）；多文：從「現在」所在區塊開始，再往前後相近的區塊找：
 //   橫式草稿：標記「純影已上傳」下面第一格「純影/」；標記「草稿內」下面第一格「純影/」或「網新/」
 //   Reels 草稿：標記含「2359」（例：2359、排2359）下面第一格「reels/」（不分大小寫）
 //   以上都沒有空格 → 同區塊其他欄（不含「多文」欄）的第一格「純影/」（Reels：「reels/」）
@@ -18,7 +19,7 @@
 // 回傳多了：header:{row,col,text}、insertCells:{from,to,col}、insertRows:{after,n}、gapAfter（0 起算＝插在該列後面）
 // 標記＝不含「/」的格子（避免「4042359/文字/…」被當成 2359）；比對前去掉空白。
 
-var RDSL_SPAN = 8;
+var RDSL_SPAN = 8, RDSL_DRAFT_NEAR = 180;   // 草稿只填現在前後 3 小時內的時段
 function rdslNorm(v) { return String(v == null ? '' : v).replace(/\s+/g, ''); }
 function rdslMarker(v) {
   var s = rdslNorm(v);
@@ -48,6 +49,11 @@ function rdslOrder(blocks, want) {
     if (cur - d >= 0) out.push(cur - d);
   }
   return out.map(function (i) { return blocks[i]; });
+}
+// 前後 near 分鐘內的區塊，由近到遠（一樣近先找較晚的）
+function rdslNear(blocks, want, near) {
+  return blocks.filter(function (b) { return Math.abs(b.min - want) <= near; })
+    .sort(function (a, b) { return Math.abs(a.min - want) - Math.abs(b.min - want) || b.min - a.min; });
 }
 // 這一欄在區塊裡的標記（第一個標記格）：{ row, mark } 或 null
 function rdslMarkOf(V, blk, c) {
@@ -136,7 +142,8 @@ function rdSlotPlan(V, x, page, hhmm, slot, kind) {
   var blocks = rdBlocks(V, sec);
   if (!blocks.length) return { error: '區段裡沒有時段' };
   var want = +hhmm.slice(0, 2) * 60 + +hhmm.slice(3, 5);
-  var order = rdslOrder(blocks, want), width = V[0] ? V[0].length : 0, i, c, blk, first = null;
+  var order = slot === 'draft' ? rdslNear(blocks, want, RDSL_DRAFT_NEAR) : rdslOrder(blocks, want), width = V[0] ? V[0].length : 0, i, c, blk, first = null;
+  if (!order.length) return { error: '前後 3 小時內沒有時段' };
   for (i = 0; i < order.length; i++) {
     blk = order[i];
     for (c = x + 1; c < width && (c <= x + RDSL_SPAN || rdslSameRun(V, blk, c)); c++) {
@@ -159,7 +166,8 @@ function rdSlotPlan(V, x, page, hhmm, slot, kind) {
       for (var r = blk.start; r < blk.end; r++) if (rdslIs(V[r][c], base)) return { row: r, col: c };
     }
   }
-  return { error: kind === 'reel' ? '找不到空的「reels/」' : '找不到空的「純影/」' };
+  var missing = kind === 'reel' ? '找不到空的「reels/」' : '找不到空的「純影/」';
+  return { error: slot === 'draft' ? '前後 3 小時內' + missing : missing };
 }
 
 // ---- 放待排 2359（slot 'q2359'，影片發布直式「放待排 2359」；臉書排到當天 23:59，值班再從後台重排）----
