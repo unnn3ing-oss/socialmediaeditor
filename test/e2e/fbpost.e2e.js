@@ -178,14 +178,14 @@ test('背景送出：按送出立刻清空，頁首膠囊轉圈顯示送出中�
   await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
   await page.click(chip(111) + ' .chip-l');
   await page.click('#sendBtn');
-  await page.waitForSelector('#bgqBtn.is-run');
+  await page.waitForSelector('#bgqBtn.is-run', { state: 'attached' });
   assert.match(await page.textContent('#bgqBtn'), /背景送出中 1 則/);
   assert.equal(await page.inputValue('#title'), '', '按送出就清空');
   assert.equal(await page.inputValue('#link'), '');
-  // 膠囊在右側、與關閉鈕留距離
+  // 彈窗版面（窄版）：膠囊在右側、與關閉鈕留距離
   const pill = await page.locator('#bgqBtn').boundingBox(), x = await page.locator('#dlgClose').boundingBox();
   assert.ok(x.x - (pill.x + pill.width) >= 14, `膠囊與 × 距離 ${x.x - (pill.x + pill.width)}`);
-  await page.click('#bgqBtn');
+  await toggleBgq(page);
   await page.waitForSelector('#bgqList li.is-run');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-bgq-running.png') });
   await page.waitForSelector('#bgqList li.is-ok');
@@ -194,6 +194,28 @@ test('背景送出：按送出立刻清空，頁首膠囊轉圈顯示送出中�
   assert.equal(api.posts.length, 1);
   await page.click('#bgqList li.is-ok .bgq-x');
   await page.waitForSelector('#bgqWrap', { state: 'hidden' });
+  await page.close();
+});
+
+test('背景送出（網頁寬版）：併進右上角「即時狀態」，新增發文標題列不放膠囊', async () => {
+  const { page, errors } = await newPage('admin', undefined, { postDelay: 600 });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await openPost(page);
+  await page.click('#modeSeg [data-mode=text]');
+  await setTitle(page, '寬版送出');
+  await page.evaluate(() => { document.getElementById('link').value = 'https://news.tvbs.com.tw/life/1'; });
+  await page.click(chip(111) + ' .chip-l');
+  await page.click('#sendBtn');
+  await page.waitForFunction(() => /送出中 1/.test(document.getElementById('liveText').textContent));
+  assert.equal(await page.isVisible('#bgqBtn'), false);
+  await page.waitForFunction(() => document.getElementById('liveText').textContent === '即時狀態・已送出 1', null, { timeout: 10000 });
+  assert.equal(await page.isVisible('#bgqBtn'), false);
+  await page.click('#liveState');
+  await page.waitForSelector('#bgqList li.is-ok');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-bgq-wide.png') });
+  await page.click('#bgqList li.is-ok .bgq-x');
+  await page.waitForFunction(() => document.getElementById('liveText').textContent === '即時狀態');
+  assert.deepEqual(errors, []);
   await page.close();
 });
 
@@ -241,12 +263,14 @@ async function openPost(page) {
   await page.waitForSelector('#pages .chip', { state: 'attached' });
 }
 const chip = (id) => `#pages .chip[data-page="${id}"]`;
-// 背景送出清單：打開（網頁頁首膠囊）並回傳文字
+// 打開／關閉背景送出清單：網頁寬版按右上角「即時狀態」，窄版按新增發文標題列的膠囊
+const toggleBgq = async (page) => page.click(await page.isVisible('#bgqBtn') ? '#bgqBtn' : '#liveState');
+// 背景送出清單：打開並回傳文字
 async function queueText(page) {
-  if (await page.isHidden('#bgqPop')) await page.click('#bgqBtn');
+  if (await page.isHidden('#bgqPop')) await toggleBgq(page);
   await page.waitForSelector('#bgqList li');
   const t = await page.textContent('#bgqList');
-  await page.click('#bgqBtn');   // 關掉，避免蓋住下面的欄位
+  await toggleBgq(page);   // 關掉，避免蓋住下面的欄位
   return t;
 }
 // 模擬在新增發文視窗按 Ctrl+V 貼上圖片
@@ -330,7 +354,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   await page.fill('#link', 'https://news.tvbs.com.tw/life/1');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-new-desktop.png') });
   await page.click('#sendBtn');
-  await page.waitForSelector('#bgqBtn.is-bad');
+  await page.waitForSelector('#bgqBtn.is-bad', { state: 'attached' });
   assert.equal(await page.inputValue('#msg'), '', '按送出就清空，可以接著寫下一則');
   assert.equal(api.posts.length, 1);
   const body = api.posts[0];
@@ -345,7 +369,7 @@ test('管理員：進入是已排程／已發佈；新增發文彈出、膠囊�
   assert.match(rows, /娛樂：貼文失敗（臉書拒絕）/);
   assert.equal(api.rundown.length, 0, 'RD 預設關');
   // 重新編輯：整則回到送出當下、新聞（已成功）鎖住、娛樂勾著、黃色提示一行、按鈕「再試一次」
-  await page.click('#bgqBtn');
+  await toggleBgq(page);
   await page.click('#bgqList .bgq-acts .btn-secondary');
   await page.waitForSelector('#restoreBar:not([hidden])');
   assert.equal(await page.inputValue('#msg'), '測試貼文');
@@ -799,7 +823,7 @@ test('RD 寫入失敗：仍算送出成功，清單提醒並可一鍵複製 RD �
   await withPhoto(page);
   await sendAndWait(page);
   assert.match(await page.textContent('#bgqBtn'), /已送出 1 則/, 'RD 失敗仍算送出成功');
-  await page.click('#bgqBtn');
+  await toggleBgq(page);
   await page.waitForSelector('#bgqList .bgq-rd');
   assert.match(await page.textContent('#bgqList .bgq-rd'), /RD 沒寫進去，請手動貼上：4320000\/圖文\/我是測試（主粉 \d\d:\d\d）/);
   assert.match(await page.textContent('#bgqList'), /RD 主粉：失敗（找不到時段）/);
@@ -1188,7 +1212,7 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
   assert.match(sid, /^[A-Za-z0-9-]{8,64}$/);
   assert.equal(field(api.posts[0], 'retry'), null);
   // 重新編輯：沿用 sendId；再送先問，返回＝不送
-  await page.click('#bgqBtn');
+  await toggleBgq(page);
   await page.click('#bgqList .bgq-acts .btn-secondary');
   await page.waitForSelector('#restoreBar:not([hidden])');
   assert.equal(await page.textContent('#restoreMsg'), '國際粉專發布失敗（結果不明），按送出只重送國際・新聞已成功');
@@ -1210,7 +1234,7 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
   assert.equal(field(api.posts[1], 'retry'), '["333"]');
   assert.deepEqual(JSON.parse(field(api.posts[1], 'targets')).map((t) => t.page), ['333']);
   // 還是待確認：清單「再試一次」也先問，確定才送（同 sendId）
-  await page.click('#bgqBtn');
+  await toggleBgq(page);
   await page.click('#bgqList .bgq-acts .btn-primary');
   await page.waitForSelector('#tbxConfirm[open]');
   await page.click('#tbxCfYes');
@@ -1218,7 +1242,7 @@ test('防重複：同一則再送沿用 sendId；結果不明先確認，確定�
   assert.equal(field(api.posts[2], 'sendId'), sid);
   assert.equal(field(api.posts[2], 'retry'), '["333"]');
   assert.match(await page.textContent('#bgqList'), /新聞：發布成功/, '先前成功的結果保留');
-  await page.click('#bgqBtn');
+  await toggleBgq(page);
   await page.waitForFunction(() => !document.getElementById('sendBtn').classList.contains('fx-ok'), null, { timeout: 3000 });
   // 新的一則：換 sendId、不再問待確認
   await pasteImage(page, fakeAsset());
@@ -2298,7 +2322,7 @@ test('背景送出清單：失敗排最上面，再來是完成；完成只留�
   };
   await send('失敗那則', '222');
   for (let i = 1; i <= 6; i++) await send('成功' + i, '111');
-  if (await page.isHidden('#bgqPop')) await page.click('#bgqBtn');
+  if (await page.isHidden('#bgqPop')) await toggleBgq(page);
   await page.waitForSelector('#bgqList li');
   const names = await page.$$eval('#bgqList .bgq-name', (els) => els.map((e) => e.textContent));
   assert.deepEqual(names, ['失敗那則', '成功6', '成功5', '成功4', '成功3', '成功2'], names.join('、'));
@@ -2355,7 +2379,7 @@ test('即時狀態：失敗分「貼文失敗」「留言失敗」，貼文尚�
   if (await page.waitForSelector('#tbxConfirm[open]', { timeout: 800 }).catch(() => null)) await page.click('#tbxCfYes');
   await page.waitForFunction(() => document.getElementById('bgqBtn').dataset.active === '0' && document.getElementById('bgqBtn').dataset.done === '1');
   assert.match(await page.textContent('#bgqText'), /貼文失敗 1 則/);
-  if (await page.isHidden('#bgqPop')) await page.click('#bgqBtn');
+  if (await page.isHidden('#bgqPop')) await toggleBgq(page);
   assert.match(await page.textContent('#bgqList .is-fail'), /貼文.*會失敗[\s\S]*娛樂：貼文失敗（臉書拒絕）/);
   await page.close();
 });

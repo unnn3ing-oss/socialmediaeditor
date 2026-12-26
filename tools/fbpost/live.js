@@ -34,7 +34,8 @@ export function createLive({ tb, onClick, onQueueClick } = {}) {
       : q.active ? `${pre}送出中 ${q.active}`
       : parts.length === 2 ? parts.join('・')
       : parts.length ? pre + parts[0]
-      : cw ? `${pre}等待發布 ${cw}` : '即時狀態';
+      : cw ? `${pre}等待發布 ${cw}`
+      : q.ok && !document.documentElement.classList.contains('is-side') ? `${pre}已送出 ${q.ok}` : '即時狀態';
     const pages = [...new Set(items.map((x) => x.pageName))].join('、');
     const text = cf ? `留言失敗 ${cf} 則（${pages}）` : cw ? `貼文尚未發布 ${cw} 則（${pages}）` : '留言都正常';
     el.removeAttribute('title');   // 改用小視窗，不用瀏覽器的提示

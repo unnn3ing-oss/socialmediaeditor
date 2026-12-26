@@ -103,7 +103,7 @@ test('勾 Threads 送出：打 /fb/threads/post（帶文字、連結、帳號）
   assert.match(b, /name="text"\r\n\r\n只有文字\r\n/);
   assert.match(b, /name="link"\r\n\r\nhttps:\/\/news\.tvbs\.com\.tw\/life\/1\r\n/);
   assert.equal(api.status.length > 0, true);
-  await page.click('#bgqBtn');
+  await page.click(await page.isVisible('#bgqBtn') ? '#bgqBtn' : '#liveState');
   assert.match(await page.textContent('#bgqList'), /新聞 Threads：發布成功/);
   assert.deepEqual(errors, []);
   await page.close();

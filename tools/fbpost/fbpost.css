@@ -854,6 +854,8 @@ body.no-scroll { overflow: hidden; }
 .bgq-h { margin: 0 0 var(--space-micro); font-weight: 600; color: #b42318; }
 .bgq-live ul { margin: 0 0 var(--space-tight); padding-left: 18px; }
 .is-side .bgq-wrap { display: none; }
+/* 網頁寬版右上角的「即時狀態」一直看得到：背景送出併在那裡，新增發文標題列不再放膠囊 */
+html.wide:not(.is-side) .post-head .bgq-wrap { display: none; }
 
 /* ---- 重新編輯：黃色一行提示＋排程已過紅字；已成功粉專灰掉、排程已過紅框 ---- */
 .restore-bar { flex: none; padding: var(--space-tight) var(--space-comfortable); background: #fffaeb; border-bottom: 1px solid #fedf89; color: #93370d; font-size: 14px; }
