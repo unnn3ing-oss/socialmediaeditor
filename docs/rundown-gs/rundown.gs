@@ -22,7 +22,7 @@
 // 填入的稿子一律用和現有「/圖文/」相同的樣式：字級 12、粗體、紫色；所有寫入都文字置中
 var RD_STYLE = { size: 12, bold: true, color: '#9900ff' };
 var RD_SECTIONS = { news: ['主粉'], ent: ['娛樂粉'], shaokang: ['少康粉'], intl: ['國際＋粉', '國際+粉'], threads: ['新聞脆']};
-var RD_VERSION = '2026-12-26.3';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
+var RD_VERSION = '2026-12-26.4';   // 改邏輯就遞增；瀏覽器開網頁應用程式網址（doGet）或 ping 看得到，用來確認「部署的是新版」
 var RD_DEFAULT_SHEET = '';   // 試算表 ID 不進 repo：請在 Apps Script「專案設定 → 指令碼屬性」設 SHEET_ID（doPost 優先讀它）
 
 function rdStr(v) { return String(v == null ? '' : v).trim(); }
@@ -485,6 +485,9 @@ function rdQ2359List(ss, body) {
   return { ok: true, date: body.date, page: body.page, sheet: name, blocks: p.blocks };
 }
 
+// 影片寫進預留格的字樣：12pt Arial 粗體綠（同 rdAddOne 的 style 'video'）
+function rdslFont(cell) { cell.setFontSize(12).setFontFamily('Arial').setFontWeight('bold').setFontColor('#38761d'); }
+
 // ---- 以下只在 Apps Script 執行（rdAddOne 開頭加：if (en.slot) return rdSlotAdd(ss, names, en);）----
 function rdSlotAdd(ss, names, en) {
   var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rdStr(en.date)), text = rdStr(en.text);
@@ -510,10 +513,10 @@ function rdSlotAdd(ss, names, en) {
     for (var k = 1; k <= (p.header.slots || 0); k++) {   // 新欄鋪預留格：沿用左欄同一列的格式
       var slot = sh.getRange(p.header.row + 1 + k, p.header.col + 1);
       sh.getRange(p.header.row + 1 + k, p.header.from + 1).copyTo(slot, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
-      slot.setValue(p.header.ph || '純影/').setHorizontalAlignment('center');
+      rdslFont(slot.setValue(p.header.ph || '純影/').setHorizontalAlignment('center'));
     }
   }
-  sh.getRange(p.row + 1, p.col + 1).setValue(text).setHorizontalAlignment('center');   // 換文字並置中，其他格式保留預留格原本的
+  rdslFont(sh.getRange(p.row + 1, p.col + 1).setValue(text).setHorizontalAlignment('center'));   // 寫到沒上過格式的空格也要是影片的字樣
   return { ok: true, page: en.page, status: 'slot', cell: name + '!' + rdA1(p.row, p.col), time: rdStr(en.time) };
 }
 

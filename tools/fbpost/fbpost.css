@@ -998,7 +998,7 @@ html.wide #listCard .pager { flex-wrap: wrap; gap: var(--space-snug); }
 /* 網頁版中欄沿用外掛的發文模式與留言泡泡。 */
 html.wide #frameRow .raw-btn { display:none; }
 html:not(.is-side) #sideImageBar { display:flex; align-items:center; gap:var(--space-tight); margin-bottom:var(--space-tight); }
-html.wide #fxBtn { height:32px; min-height:32px; padding-inline:var(--space-snug); font-size:var(--fs-sm); }
+html.wide :is(#fxBtn, #splitBtn) { height:32px; min-height:32px; padding-inline:var(--space-snug); font-size:var(--fs-sm); }
 html:not(.is-side) #leadPreview #lead:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
 /* 留言預覽整體等比放大約 1.25 倍（2026-12-08 使用者確認示意圖）：頭像、字級、內距、圓角一起放大，框架寬度不變 */
@@ -1205,6 +1205,15 @@ html:not(.is-side) .post:not(.step2) #postModes {
   margin: 0;
 }
 #postModes .seg button { flex: none; white-space: nowrap; }
+/* 寬度放不下兩組時，沒在用的那組收成一顆鈕；底色、圓角與分段鈕外框一致（video-modes.js 加 is-compact） */
+.mode-pill { display: none; flex: none; align-items: center; gap: var(--space-tight); box-sizing: border-box; align-self: center; height: 48px; padding: 0 5px 0 var(--space-default); border: 0; border-radius: 18px; background: #e7ecf3; font: 500 13px var(--font); color: #475467; white-space: nowrap; cursor: pointer; }
+.mode-pill b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--accent); box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.mode-pill svg { width: 16px; height: 16px; }
+@keyframes mode-in { from { opacity: 0; transform: translateX(-12px); } }
+#postModes > .mode-in { animation: mode-in .25s cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) { #postModes > .mode-in { animation: none; } }
+html:not(.is-side) .post:not(.video-open) #postModes.is-compact > #videoModes, html:not(.is-side) .post.video-open #postModes.is-compact > #modeSeg { display: none; }
+html:not(.is-side) .post:not(.video-open) #postModes.is-compact > #videoPill, html:not(.is-side) .post.video-open #postModes.is-compact > #postPill { display: inline-flex; }
 html.wide .post-head #videoModes button { height: 34px; min-height: 34px; font-size: 14px; }
 .post.video-open > :not(.post-head,#postVideoFrame),
 .post.video-open .post-head :is(#mUrlChip,.live-wrap,#rdCheck),
@@ -1220,4 +1229,14 @@ html.wide .post-head #videoModes button { height: 34px; min-height: 34px; font-s
 html.wide #postModes { container-type: inline-size; flex: 1 1 628px; max-width: 760px; }
 @container (max-width: 740px) {
   html.wide #postModes .seg button { padding-inline: var(--space-tight); }
+}
+
+/* 網頁版左欄：預覽大小由 dialog.js 依剩餘高度給 --fit（沒給時沿用原公式） */
+@media (min-width: 821px) {
+  html:not(.is-side) .compose > .left > #imgArea, html:not(.is-side) .compose > .left > #noImg { display: flow-root; }   /* 子元素外距算進高度 */
+  html:not(.is-side) .compose > .left > [hidden] { display: none; }
+  html:not(.is-side) .compose > .left .canvas-wrap, html:not(.is-side) .compose > .left .bg-prev { width: min(100%, var(--fit, max(200px, calc(100dvh - 410px)))); margin-inline: auto; }
+}
+@media (min-width: 821px) and (max-height: 860px) {
+  html:not(.is-side) .compose > .left { padding-block: var(--space-snug); }
 }

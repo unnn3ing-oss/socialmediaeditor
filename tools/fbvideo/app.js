@@ -6,6 +6,7 @@
 // 工具內切換一律用 hidden，不重建畫面。
 import { tb } from '../../sdk/toolbox.js';
 import { initConnPill } from '../../ui/connpill.js';
+import { initUpPill } from './up-pill.js';
 import { autoKind, rdFields, routeOf, titleFromSource } from './rules.js';
 import { createEditor, STATE_TEXT, CROSS_TEXT } from './editor.js';
 import { pickCover } from './cover.js';
@@ -624,6 +625,7 @@ async function removeVideo(v) {
   URL.revokeObjectURL(v.url);
   if (v.cover) URL.revokeObjectURL(v.cover.url);
   if (v.dispose) void Promise.resolve().then(v.dispose).catch(() => {});
+  dropDownloadRow(v).catch(() => {});   // 移不掉就留在下載清單，不影響這裡
   if (S.cur === v) S.cur = null;
   if (!S.cur && S.videos.length) select(S.videos[Math.min(i, S.videos.length - 1)]);
   if (!S.videos.length) renderFoot();
@@ -650,13 +652,22 @@ function maybeCleanupDownload(v) {
   if (!uploadConfirmed(v, igJobs(v)) || isUploading(v) || igBusy(v)) return;
   v.ytCleaned = 'running';
   const name = v.ed.titleText() || v.name;
-  tb.ext.call('ytdl.company_cleanup', { ticket: v.ytTicket }, { timeout: 35000 }).then((r) => {
+  v.ytCleanup = tb.ext.call('ytdl.company_cleanup', { ticket: v.ytTicket }, { timeout: 35000 }).then((r) => {
     v.ytCleaned = 'done';
     toast(`已清掉助手下載的「${name}」影片${r?.removed?.length > 1 ? '與封面' : ''}`, null, 6000);
   }).catch((e) => {
     v.ytCleaned = 'failed';
     problem(`「${name}」已上傳，但沒有清掉助手下載的檔案：${e?.message || '請到下載資料夾手動刪除'}`);
   });
+}
+// 從列表清掉已傳的影片時，外掛下載清單那一列也一起移除。只移「下載檔已經清掉」的；沒清成的留著讓人找得到檔案
+async function dropDownloadRow(v) {
+  if (!v.ytTicket || !v.sent) return;
+  await v.ytCleanup;
+  if (v.ytCleaned !== 'done') return;
+  const { state } = await tb.ext.call('ytdl.queue_get', undefined, { timeout: 5000 });
+  const row = state?.items?.find((item) => item.fileTicket === v.ytTicket);
+  if (row) await tb.ext.call('ytdl.queue_remove', { uid: row.uid }, { timeout: 5000 });
 }
 function maybeArchiveNas(v) {
   if (!nasApi || !v.nasTicket || v.nasArchived || !nasApi.archiveEnabled()) return;
@@ -1237,6 +1248,7 @@ if (embedded) {
     button.removeAttribute('aria-selected');
   }
   $('videoTabNew').textContent = '返回發布列表';
+  initUpPill({ head: $('tabs').parentElement, before: $('tabs'), panel: $('tab-new'), mobile: mobileLayout });
   ready.then(() => {
     if ($('app').hidden) return;
     const frame = window.frameElement;
