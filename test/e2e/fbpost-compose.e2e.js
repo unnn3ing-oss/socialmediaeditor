@@ -605,13 +605,15 @@ test('改標題同步貼文內容的【標題】：預覽上改、標題欄改�
   await page.close();
 });
 
-test('標題（照片框）、貼文內容預設 4 行，多打幾行自動長高、不出現框內捲軸', async () => {
+test('純照片：版型列不顯示、標題一行；貼文內容預設 4 行、多打幾行自動長高', async () => {
   const { page, frame, errors } = await openFb();
   await frame.click('#sideRawMode');   // 只有純照片有標題框；寬版入口是上方「純照片」，版型列的「圖片」鈕隱藏
   const box = (id) => frame.$eval(id, (e) => { const cs = getComputedStyle(e); return { h: e.offsetHeight, sh: e.scrollHeight, ch: e.clientHeight, lh: parseFloat(cs.lineHeight), rows: (e.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight) }; });
   const t0 = await box('#title'), m0 = await box('#msg');
   assert.equal(await frame.getAttribute('#msg', 'rows'), '4');
-  for (const b of [t0, m0]) assert.ok(b.rows > 3.6 && b.rows < 4.6, `預設 4 行：${b.rows}`);
+  assert.ok(m0.rows > 3.6 && m0.rows < 4.6, `預設 4 行：${m0.rows}`);
+  assert.ok(t0.rows < 1.8, `標題一行：${t0.rows}`);
+  assert.equal(await frame.isVisible('#frameRow'), false, '純照片不顯示版型切換');
   await frame.fill('#msg', '一\n二\n三\n四\n五\n六\n七\n八');
   const m1 = await box('#msg');
   assert.ok(m1.h > m0.h + m0.lh * 3, `內文長高：${m0.h}→${m1.h}`);
@@ -619,7 +621,12 @@ test('標題（照片框）、貼文內容預設 4 行，多打幾行自動長�
   await frame.fill('#msg', '');
   assert.equal((await box('#msg')).h, m0.h, '清掉回到 4 行');
   await setTitle(frame, '一\n二\n三\n四\n五\n六');
-  assert.ok((await box('#title')).h > t0.h, '標題長高');
+  assert.equal(await frame.inputValue('#title'), '一 二 三 四 五 六', '分行併成一行');
+  assert.equal((await box('#title')).h, t0.h, '標題維持一行');
+  await frame.click('#title'); await frame.press('#title', 'Enter');
+  assert.equal(await frame.inputValue('#title'), '一 二 三 四 五 六', 'Enter 不換行');
+  await frame.click('#modeSeg [data-mode=image]');
+  assert.equal(await frame.isVisible('#frameRow'), true);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -775,7 +782,8 @@ test('網頁編輯器：依照單次選檔、拖曳及貼上的張數切換，�
     }, { type, count, selector });
     await add('paste', 1, '#cv');
     await frame.waitForFunction(() => document.querySelectorAll('#psList .ps-thumb').length === 4);
-    await frame.click('#frameSeg [data-frame=news]');
+    assert.equal(await frame.isVisible('#frameRow'), false, '純照片不顯示版型切換');
+    await frame.click('#modeSeg [data-mode=image]');
     assert.match(await frame.inputValue('#msg'), /（圖／TVBS）/);
     await frame.click('#modeSeg [data-mode=text]');
     await add('drop', 2, '#noImg');
