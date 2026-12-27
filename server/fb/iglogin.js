@@ -8,6 +8,7 @@
 //   自己擁有或管理、且已加進 App 後台的帳號只需 Standard Access；分段續傳（rupload）只給 Facebook Login for Business，這條路要用 video_url。
 // 這一支只做「連結帳號」：App 設定、OAuth 回呼、帳號表（權杖加密）、每日續期、管理頁端點。發布走另一階段。
 // D1：fb_settings k='ig_login_app'（Instagram App ID＋AES-GCM 加密的密鑰）；igl_accounts（每個 IG 帳號一筆，權杖加密）。
+import { zhMeta } from './errzh.js';
 import { ok, fail, readBody, selfBase } from '../core/http.js';
 import { ensureOnce, ensureSettings } from '../core/once.js';
 import { encryptToken, decryptToken, appCred } from './tokenstore.js';
@@ -52,7 +53,7 @@ export async function igl(method, url, params = {}, token = '') {
   const er = d && (d.error || (d.error_type ? { message: d.error_message, code: d.code } : null));
   if (!res.ok || er) {
     const e = er || {};
-    throw new IglError('Instagram：' + String(e.message || 'HTTP ' + res.status).slice(0, 200), { code: e.code, status: res.status, uncertain: res.status >= 500 });
+    throw new IglError(zhMeta('Instagram', e.code, e.message || 'HTTP ' + res.status), { code: e.code, status: res.status, uncertain: res.status >= 500 });
   }
   return d || {};
 }

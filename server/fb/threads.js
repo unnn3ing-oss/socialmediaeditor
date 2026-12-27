@@ -16,6 +16,7 @@ import { aidOf } from './manage.js';
 import { parseExtras, parseWarn, timeOk, MAX_IMAGE, MAX_IMAGES, MAX_IMAGES_TOTAL } from './post.js';
 import { audit } from '../core/staff.js';
 import { saveThreadsUrl } from '../core/auditsocial.js';
+import { zhMeta, zhContainer } from './errzh.js';
 import { logEvent } from '../core/logs.js';
 import { postlogLinkJob } from './postlog.js';
 import { ADMIN_URL } from '../core/admin.js';
@@ -60,7 +61,7 @@ export async function th(method, path, params = {}, token = '') {
   try { d = JSON.parse(text); } catch { /* 空回應 */ }
   if (!res.ok || (d && d.error)) {
     const er = (d && d.error) || {};
-    throw new ThreadsError('Threads：' + String(er.message || 'HTTP ' + res.status).slice(0, 200), { code: er.code, status: res.status, uncertain: res.status >= 500, limited: LIMIT_CODES.includes(er.code) });
+    throw new ThreadsError(zhMeta('Threads', er.code, er.message || 'HTTP ' + res.status), { code: er.code, status: res.status, uncertain: res.status >= 500, limited: LIMIT_CODES.includes(er.code) });
   }
   return d || {};
 }
@@ -307,7 +308,7 @@ async function ready(token, id, S, key) {
   const d = await th('GET', '/v1.0/' + id, { fields: 'status,error_message' }, token);
   if (!d.status || d.status === 'FINISHED') return null;
   if (d.status === 'IN_PROGRESS') return { wait: 10 };
-  return { status: d.status, fail: 'Threads 處理失敗（' + d.status + (d.error_message ? '：' + String(d.error_message).slice(0, 100) : '') + '）' };
+  return { status: d.status, fail: 'Threads 處理失敗（' + d.status + (d.error_message ? '：' + zhContainer(d.error_message) : '') + '）' };
 }
 async function findRecent(token, P, S) {
   const d = await th('GET', '/v1.0/me/threads', { fields: 'id,text,timestamp', limit: 10 }, token);
