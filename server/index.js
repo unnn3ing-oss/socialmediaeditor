@@ -85,6 +85,14 @@ export const dailyDue = (event) => Math.floor((Number(event && event.scheduledTi
 export const POLL_CRON = '* * * * *';
 export const sweepDue = (event) => Math.floor((Number(event && event.scheduledTime) || Date.now()) / 60000) % 4 === 0;
 
+// 缺檔的請求會進到這裡；_headers 的 /_v/* 長快取連 404 一起套用，部署切換瞬間抓到缺檔會被瀏覽器記一年
+function uncachedError(res) {
+  if (res.status < 400) return res;
+  const out = new Response(res.body, res);
+  out.headers.set('cache-control', 'no-store');
+  return out;
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -92,7 +100,7 @@ export default {
       // 舊部署沒有 ASSETS，路徑照舊（也容許 /api 前綴）
       const pathname = new URL(request.url).pathname;
       const stripped = stripApiPrefix(pathname);
-      if (stripped === null && env.ASSETS && typeof env.ASSETS.fetch === 'function') return env.ASSETS.fetch(request);
+      if (stripped === null && env.ASSETS && typeof env.ASSETS.fetch === 'function') return uncachedError(await env.ASSETS.fetch(request));
       if (request.method === 'OPTIONS') return preflight(request, env);
       if (stripped !== null) setApiPrefix(request, API_PREFIX);
       const path = (stripped !== null ? stripped : pathname).replace(/\/+$/, '') || '/';

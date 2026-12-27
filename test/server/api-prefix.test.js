@@ -129,3 +129,22 @@ test('每分鐘 cron：UTC 19:17 那一分鐘才做每日清理（一天一次�
   const row = await env.DB.prepare("SELECT updated FROM fb_settings WHERE k = 'daily_run'").first();
   assert.equal(row.updated, 1, '同一天再觸發不會再記一次（dailyOnce 擋掉）');
 });
+
+// 缺檔請求會進 Worker；_headers 的 /_v/* 一年長快取連 404 也套用，部署切換瞬間抓到缺檔會讓瀏覽器一直拿到壞結果（2026-12-28）
+test('有 ASSETS：缺檔（4xx／5xx）不可長快取；正常檔案與 304 的快取標頭不動', async () => {
+  const { default: worker } = await import('../../server/index.js');
+  const cc = 'public, max-age=31536000, immutable';
+  const get = async (status) => {
+    const env = mkEnv();
+    env.ASSETS = { fetch: async () => new Response(status === 304 ? null : 'x', { status, headers: { 'cache-control': cc, 'x-content-type-options': 'nosniff' } }) };
+    return worker.fetch(new Request('https://site.test/_v/abc/admin/admin.js'), env, {});
+  };
+  for (const status of [404, 500]) {
+    const res = await get(status);
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', '其他標頭保留');
+    assert.equal(await res.text(), 'x');
+  }
+  for (const status of [200, 304]) assert.equal((await get(status)).headers.get('cache-control'), cc);
+});
