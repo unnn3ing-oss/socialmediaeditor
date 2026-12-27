@@ -15,6 +15,7 @@ import { commentText, MAX_LEAD as MAX_COMMENT_LEAD } from './comment.js';
 import { aidOf } from './manage.js';
 import { parseExtras, parseWarn, timeOk, MAX_IMAGE, MAX_IMAGES, MAX_IMAGES_TOTAL } from './post.js';
 import { audit } from '../core/staff.js';
+import { saveThreadsUrl } from '../core/auditsocial.js';
 import { logEvent } from '../core/logs.js';
 import { postlogLinkJob } from './postlog.js';
 import { ADMIN_URL } from '../core/admin.js';
@@ -427,6 +428,7 @@ registerJob('threads', {
     // 發文紀錄：送出時已寫的那一列補上貼文連結（沒有紀錄就略過）
     if (job.status === 'done' && job.result && job.result.permalink) await postlogLinkJob(env, job.id, job.result.permalink).catch(() => {});
     const P = job.payload || {};
+    if (job.status === 'done' && job.result) await saveThreadsUrl(env, job.id, job.result.permalink);   // 操作紀錄的「開啟貼文」
     // 重試過的回覆（含最後成功的）：留下步驟與錯誤碼，方便查 Threads 為什麼失敗
     const retried = job.state && job.state.retried;
     if (retried && retried.length) await logEvent(env, 'fbpost', 'threads_reply_retried', '', '@' + (P.username || P.account) + '：' + retried.map((x) => '第' + x.n + '則 ' + x.error).join('；'), { post: job.state.postId, title: P.title, ptype: P.kind }).catch(() => {});

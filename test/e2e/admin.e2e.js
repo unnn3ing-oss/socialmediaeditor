@@ -191,7 +191,9 @@ function staffRoute(req, u, key) {
     { id: 4, at: Date.UTC(2026, 10, 17, 3, 5), uid: 'ADMIN', name: '', action: 'reset', page: '', post: '', detail: 'A001' },
     { id: 3, at: Date.UTC(2026, 10, 17, 2, 30), uid: 'A001', name: '王小明', action: 'publish', page: '111', post: '111_444', detail: 'kind=textimg' },
     { id: 2, at: Date.UTC(2026, 10, 17, 2, 5), uid: 'A001', name: '王小明', action: 'schedule', page: '111', post: '111_222', detail: 'at=1795000000 kind=template' },
-    { id: 1, at: Date.UTC(2026, 10, 16, 2, 5), uid: 'ADMIN', name: '', action: 'delete', page: '111', post: '111_333', detail: '' }] }; }
+    { id: 1, at: Date.UTC(2026, 10, 16, 2, 5), uid: 'ADMIN', name: '', action: 'delete', page: '111', post: '111_333', detail: '' },
+    { id: 0, at: Date.UTC(2026, 10, 16, 1, 5), uid: 'A001', name: '王小明', action: 'threads_publish', page: '26000000000000001', post: 'th-26000000000000001-0123456789ab', detail: 'kind=text', account: 'TVBS', accountTip: 'Threads @tvbs_news', url: 'https://www.threads.com/@tvbs_news/post/AbC' },
+    { id: -1, at: Date.UTC(2026, 10, 16, 1, 0), uid: 'A001', name: '王小明', action: 'threads_schedule', page: '26000000000000001', post: 'th-26000000000000001-ba9876543210', detail: 'at=1795000000', account: 'TVBS', accountTip: 'Threads @tvbs_news', linkState: '尚未發布' }] }; }
   if (key === 'GET /admin/staff') return { ok: true, data: sfState() };
   if (key === 'POST /admin/staff') { STAFF.push({ ...body, enabled: true, created: 1, lastLogin: null, pw: 'setup', setupExp: Date.now() + 86400000 }); return { ok: true, data: { ...sfState(), ...(SF.withCode ? { setup: { id: body.id, code: '482913', exp: Date.now() + 86400000 } } : {}) } }; }
   const um = p.match(/^\/admin\/staff\/(.+)\/unlock$/);
@@ -900,12 +902,13 @@ test('操作紀錄：查詢帶期間與員工編號或姓名；來源欄與篩�
   await page.waitForSelector('#auWrap:not([hidden])');
   assert.equal(SF.audit.pop(), '?days=30&limit=21&offset=0&q=a001');
   await page.fill('#auUid', '王小明'); await page.press('#auUid', 'Enter');
-  await page.waitForFunction(() => document.getElementById('auBtn').disabled === false && document.querySelectorAll('#auRows tr').length === 7);
+  await page.waitForFunction(() => document.getElementById('auBtn').disabled === false && document.querySelectorAll('#auRows tr').length === 9);
   assert.equal(SF.audit.pop(), '?days=30&limit=21&offset=0&q=' + encodeURIComponent('王小明'));
   const rows = await page.$$eval('#auRows tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent)));
-  assert.deepEqual(rows.map((r) => [r[3], r[4]]), [['使用', 'LINE 推播・載入 Super8（新聞，2 張）'], ['使用', 'YT 批量下載・下載（3 支）'], ['使用', '數據報表・進入'], ['後台', '重置密碼'], ['工具', '立即發布（字圖）'], ['工具', '排程（套版）'], ['工具', '刪除']]);
+  assert.deepEqual(rows.map((r) => [r[3], r[4]]), [['使用', 'LINE 推播・載入 Super8（新聞，2 張）'], ['使用', 'YT 批量下載・下載（3 支）'], ['使用', '數據報表・進入'], ['後台', '重置密碼'], ['工具', '立即發布（字圖）'], ['工具', '排程（套版）'], ['工具', '刪除'], ['工具', 'Threads 立即發布（文字）'], ['工具', 'Threads 排程']]);
   const links = await page.$$eval('#auRows a.au-open', (as) => as.map((a) => [a.href, a.target, a.rel, a.textContent]));
-  assert.deepEqual(links, [['https://www.facebook.com/111/posts/444', '_blank', 'noopener noreferrer', '開啟貼文 ↗'], ['https://www.facebook.com/111/posts/222', '_blank', 'noopener noreferrer', '開啟貼文 ↗']]);
+  assert.deepEqual(links, [['https://www.facebook.com/111/posts/444', '_blank', 'noopener noreferrer', '開啟貼文 ↗'], ['https://www.facebook.com/111/posts/222', '_blank', 'noopener noreferrer', '開啟貼文 ↗'], ['https://www.threads.com/@tvbs_news/post/AbC', '_blank', 'noopener noreferrer', '開啟貼文 ↗']]);
+  assert.deepEqual([rows[7][5], rows[7][6], rows[8][6]], ['TVBS', '開啟貼文 ↗', '尚未發布'], 'Threads：帳號名稱、貼文按鈕');
   assert.equal(rows[6][6], '111_333', '刪除的貼文只顯示 ID');
   assert.equal(rows[3][6], 'A001', '後台動作在最後一欄顯示對象與明細');
   assert.equal(await page.textContent('#auCard thead th:last-child'), '貼文／對象');

@@ -1764,7 +1764,7 @@ if (window.top !== window.self) {
 
     // ---- 員工帳號／權限組／操作紀錄（後端 /admin/staff、/admin/staff-groups、/admin/audit）----
   var sfState = null, staffLoaded = false;
-  var SF_ACT = { reset: '重置密碼', staff_unlock: '解除鎖定', admin_unlock: '解除管理密碼冷卻', add: '新增人員', staff_rename: '修改姓名', publish: '立即發布', schedule: '排程', reschedule: '改時間', threads_reschedule: '改時間（Threads）', delete: '刪除', video_publish: '影片立即發布', video_schedule: '影片排程', video_draft: '影片存草稿', guard_mode: '留言管理模式', guard_hide: '隱藏留言', guard_unhide: '取消隱藏留言', comment_retry: '重新留言', msg_send: '發送通知', msg_recall: '撤回通知', post_gone: '貼文已刪除（系統偵測）', geo_probe: '探測限台灣',
+  var SF_ACT = { threads_publish: 'Threads 立即發布', threads_schedule: 'Threads 排程', ig_publish: 'IG 立即發布', ig_schedule: 'IG 排程', reset: '重置密碼', staff_unlock: '解除鎖定', admin_unlock: '解除管理密碼冷卻', add: '新增人員', staff_rename: '修改姓名', publish: '立即發布', schedule: '排程', reschedule: '改時間', threads_reschedule: '改時間（Threads）', delete: '刪除', video_publish: '影片立即發布', video_schedule: '影片排程', video_draft: '影片存草稿', guard_mode: '留言管理模式', guard_hide: '隱藏留言', guard_unhide: '取消隱藏留言', comment_retry: '重新留言', msg_send: '發送通知', msg_recall: '撤回通知', post_gone: '貼文已刪除（系統偵測）', geo_probe: '探測限台灣',
     staff_edit: '修改帳號', staff_delete: '移除帳號', group_add: '新增權限組', group_edit: '修改權限組', group_del: '刪除權限組',
     sw_access: '發布工具開關', sw_postlog: '發文紀錄開關', sw_selfreg: '自行註冊設定', sw_vis: '未登入隱藏工具', sw_dash: '後台首頁項目', sw_labs: '實驗功能',
     tok_group_add: '新增權杖組', tok_group_edit: '修改權杖組', tok_group_use: '切換使用中權杖組', tok_group_del: '刪除權杖組', tok_save: '儲存臉書權杖', tok_clear: '清除臉書權杖',
@@ -2054,7 +2054,7 @@ if (window.top !== window.self) {
     });
   };
   // 操作紀錄：類別（工具／後台）依動作判斷；發文類型從 detail 的 kind= 讀（舊紀錄沒有）
-  var AU_TOOL = { publish: 1, schedule: 1, reschedule: 1, delete: 1, video_publish: 1, video_schedule: 1, video_draft: 1, comment_retry: 1, post_gone: 1, geo_probe: 1 };
+  var AU_TOOL = { publish: 1, schedule: 1, reschedule: 1, delete: 1, video_publish: 1, video_schedule: 1, video_draft: 1, comment_retry: 1, post_gone: 1, geo_probe: 1, threads_publish: 1, threads_schedule: 1, threads_reschedule: 1, ig_publish: 1, ig_schedule: 1 };
   var AU_OPEN = { publish: 1, schedule: 1, reschedule: 1, video_publish: 1, video_schedule: 1, video_draft: 1, comment_retry: 1, geo_probe: 1 };   // 這些的 post 是貼文／影片 ID
   var AU_KIND = { template: '套版', textimg: '字圖', text: '文字', photo: '照片' };
   function auKind(detail) { var m = /(?:^|\s)kind=(\w+)/.exec(detail || ''); return m && AU_KIND[m[1]] ? AU_KIND[m[1]] : ''; }
@@ -2079,14 +2079,20 @@ if (window.top !== window.self) {
       tr.appendChild(sfEl('td', '', r.uid === 'ADMIN' ? 'ADMIN（管理員密碼）' : r.uid === 'SYSTEM' ? '系統' : r.uid)); tr.appendChild(sfEl('td', '', r.name || ''));
       var ts = document.createElement('td'); ts.appendChild(sfEl('span', 'au-src' + (use ? ' is-use' : tool ? '' : ' is-admin'), use ? '使用' : tool ? '工具' : '後台')); tr.appendChild(ts);
       var k = auKind(r.detail), act = SF_ACT[r.action] || r.action;
+      if (r.action === 'delete' && /^th-/.test(r.post || '')) act = '刪除（Threads）';
       tr.appendChild(sfEl('td', '', use || (k ? act + '（' + k + '）' : act)));
-      var tdPg = sfEl('td', r.pageName ? '' : 'num', r.pageName || r.page || ''); if (r.pageName) tdPg.title = '粉專 ID ' + r.page; tr.appendChild(tdPg);   // 顯示簡稱，游標移上去看 ID
+      // 顯示簡稱／帳號名，游標移上去看 ID 或完整帳號
+      var tdPg = sfEl('td', r.account || r.pageName ? '' : 'num', r.account || r.pageName || r.page || ''); if (r.account || r.pageName) tdPg.title = r.accountTip || '粉專 ID ' + r.page; tr.appendChild(tdPg);
       var tp = document.createElement('td');
-      if (r.post && AU_OPEN[r.action] && /^\d{1,30}(_\d{1,30})?$/.test(r.post)) {
-        var a = document.createElement('a'); a.className = 'au-open'; a.href = fbPostUrl(r.post); a.target = '_blank'; a.rel = 'noopener noreferrer';
-        a.textContent = '開啟貼文 ↗'; a.title = r.post; a.setAttribute('aria-label', '開啟貼文 ' + r.post + '（另開分頁）');
+      // Threads／IG 的網址由後端給（r.url）；臉書用貼文 ID 組
+      var social = /^(threads|ig)_/.test(r.action) || /^th-/.test(r.post || '');
+      var url = social ? r.url : r.post && AU_OPEN[r.action] && /^\d{1,30}(_\d{1,30})?$/.test(r.post) ? fbPostUrl(r.post) : '';
+      if (url) {
+        var a = document.createElement('a'); a.className = 'au-open'; a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        a.textContent = '開啟貼文 ↗'; a.title = social ? url : r.post; a.setAttribute('aria-label', '開啟貼文 ' + (social ? url : r.post) + '（另開分頁）');
         tp.appendChild(a);
-      } else if (tool || use) { if (r.post) { tp.className = 'num'; tp.textContent = r.post; tp.style.color = '#5b6472'; } }
+      } else if (social) { tp.textContent = r.linkState || '—'; tp.style.color = '#5b6472'; }
+      else if (tool || use) { if (r.post) { tp.className = 'num'; tp.textContent = r.post; tp.style.color = '#5b6472'; } }
       else { tp.textContent = [r.post, r.detail].filter(Boolean).join('　'); tp.style.color = '#5b6472'; }   // 後台動作：對象＋明細
       tr.appendChild(tp);
       tb.appendChild(tr);
