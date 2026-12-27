@@ -45,6 +45,10 @@ test('按「更新」→ 紀錄逐行出現、不誤報斷線、紀錄行不吃�
   assert.equal(await page.$eval('#b2', (e) => e.disabled), true, '不在 main 時不能部署');
   assert.match(await page.textContent('#why2'), /不在 main/);
 
+  assert.equal(await page.$eval('#status .pill', (e) => getComputedStyle(e).display), 'inline-flex', '膠囊文字要能置中');
+  const boxes = () => page.$$eval('.panel', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+  const before = await boxes();
+
   await page.click('#b1');
   await page.waitForFunction(() => /更新完成/.test(document.getElementById('log').textContent), null, { timeout: 20000 });
   const logText = await page.textContent('#log');
@@ -59,6 +63,8 @@ test('按「更新」→ 紀錄逐行出現、不誤報斷線、紀錄行不吃�
   await page.waitForFunction(() => !document.getElementById('b2').disabled, null, { timeout: 10000 });
   assert.equal(await page.$eval('#b1', (e) => e.disabled), false, '工作結束後按鈕要恢復');
   assert.equal(await page.$eval('#b2', (e) => e.disabled), false, '更新完才能部署');
+
+  assert.deepEqual(await boxes(), before, '狀態與紀錄內容增減後，三區塊高度不變');
 
   await page.click('#b2');
   assert.equal(await page.$eval('#dlg', (d) => d.open), true);
