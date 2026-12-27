@@ -2236,7 +2236,7 @@ if (window.top !== window.self) {
     };
     return load;
   }
-  var labLoads = [makeLab('lab', '/admin/fb/comment-opts', 'edit'), makeLab('labV', '/admin/fb/video-opts', 'stream'), makeLab('labP', '/admin/fb/preview-opts', 'on')];
+  var labLoads = [makeLab('lab', '/admin/fb/comment-opts', 'edit'), makeLab('labV', '/admin/fb/video-opts', 'stream'), makeLab('labP', '/admin/fb/preview-opts', 'on'), makeLab('labR2', '/admin/fb/r2-stream-opts', 'stream')];
   // 依序讀：權杖過期時只彈一次（第一個讀到 unauthorized 就停）
   function labLoad() { labLoaded = true; return labLoads.reduce(function (p, f) { return p.then(function () { if (labLoaded) return f(); }); }, Promise.resolve()); }
   // ---- 進階設定「發文紀錄 開放／關閉」（GET／POST /admin/postlog/switch，只有已解鎖系統管理者）----

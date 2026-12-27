@@ -701,6 +701,19 @@
           <p class="msg" id="labVMsg" role="status"></p>
         </div>
         <div class="lab-item">
+          <h3>新版影片串流上傳（R2 暫存）</h3>
+          <p class="hint">Facebook Reels 和 Instagram 多段影片可邊上傳邊寫入 R2，最後一段沿用原流程。與上方的臉書串流分開設定。建議先選「指定員工」測試，儲存後約 1 分鐘生效。</p>
+          <label class="check"><input type="checkbox" id="labR2On"> 啟用</label>
+          <fieldset class="lab-who" id="labR2WhoBox">
+            <legend>對象</legend>
+            <label class="check"><input type="radio" name="labR2Who" value="all" checked> 全部人</label>
+            <label class="check"><input type="radio" name="labR2Who" value="some"> 指定員工</label>
+          </fieldset>
+          <div id="labR2People" class="lab-people" hidden></div>
+          <div class="row"><button class="primary" id="labR2Save" type="button" disabled>儲存</button></div>
+          <p class="msg" id="labR2Msg" role="status"></p>
+        </div>
+        <div class="lab-item">
           <h3>第一則留言移除連結預覽</h3>
           <p class="hint">排程發布多一個「移除預覽」勾選，<b>只對該次送出有效</b>；屬推測做法，臉書回成功也不代表預覽消失，請到粉專確認。對象為<b>發文的人</b>，約 1 分鐘生效。</p>
           <label class="check"><input type="checkbox" id="labPOn"> 啟用</label>

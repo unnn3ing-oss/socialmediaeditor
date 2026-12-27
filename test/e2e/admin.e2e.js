@@ -62,6 +62,7 @@ const DASH_ITEMS = [
   { key: 'rundown', name: 'Rundown 連線', level: 'ok', text: '已設定', tab: 'conn' },
   { key: 'online', name: '目前在線', level: 'info', text: '3 人', tab: 'people' }];
 const CO = { edit: false, who: 'all', staff: [], people: [{ id: 'A001', name: '王小明', enabled: true }, { id: 'A002', name: '李小華', enabled: false }], posts: [] };
+let r2Opts = { stream: false, who: 'some', staff: [] };
 const VO = { stream: false, who: 'all', staff: [], posts: [] };
 const HO = { on: false, who: 'all', staff: [], method: 'a', posts: [] };
 const TV = { on: false, hide: ['fbpost', 'fbvideo', 'fbreports'], posts: [] };
@@ -103,6 +104,8 @@ const DATA = {
   'POST /admin/fb/comment-opts': (b) => { CO.edit = b.edit; CO.who = b.who; CO.staff = b.staff; CO.posts.push(b); return { edit: CO.edit, who: CO.who, staff: CO.staff, people: CO.people }; },
   'GET /admin/fb/preview-opts': () => ({ on: HO.on, who: HO.who, staff: HO.staff, method: HO.method, people: CO.people }),
   'POST /admin/fb/preview-opts': (b) => { HO.on = b.on; HO.who = b.who; HO.staff = b.staff; HO.method = b.method; HO.posts.push(b); return { on: HO.on, who: HO.who, staff: HO.staff, method: HO.method, people: CO.people }; },
+  'GET /admin/fb/r2-stream-opts': () => ({ ...r2Opts, people: CO.people }),
+  'POST /admin/fb/r2-stream-opts': (b) => { r2Opts = b; return { ...b, people: CO.people }; },
   'GET /admin/fb/video-opts': () => ({ stream: VO.stream, who: VO.who, staff: VO.staff, people: CO.people }),
   'POST /admin/fb/video-opts': (b) => { VO.stream = b.stream; VO.who = b.who; VO.staff = b.staff; VO.posts.push(b); return { stream: VO.stream, who: VO.who, staff: VO.staff, people: CO.people }; },
   'POST /admin/fb/backgrounds/fetch': (b) => { BG.fetches.push(b); return { done: 0, failed: 1, left: 0 }; },
@@ -1935,4 +1938,27 @@ test('錯誤紀錄：Threads 紀錄的「開啟貼文」開 Threads 貼文，不
     await popup.waitForURL('https://www.threads.com/@tvbslivenews/post/AbC');
     await page.context().close();
   } finally { DATA['GET /admin/logs'] = keep; delete DATA['GET /admin/logs/link']; }
+});
+
+for (const width of [1280, 390]) test('新版 R2 串流可獨立勾選指定員工與關閉 ' + width, async () => {
+  r2Opts = { stream: false, who: 'some', staff: [] };
+  VO.stream = true; VO.who = 'all'; VO.staff = []; VO.posts = [];
+  const { page } = await open({ width, height: 900 }, '#post');
+  await login(page);
+  await page.click('#tab-adv'); await show(page, 'labCard');
+  await page.waitForSelector('#labR2Save:enabled');
+  assert.equal(await page.isChecked('#labR2On'), false);
+  await page.check('#labR2On');
+  await page.check('#labR2People input[value=A001]');
+  await page.click('#labR2Save');
+  await page.waitForFunction(() => document.querySelector('#labR2Msg').textContent.includes('指定 1 位'));
+  assert.deepEqual(r2Opts, { stream: true, who: 'some', staff: ['A001'] });
+  assert.equal(await page.isChecked('#labVOn'), true);
+  assert.equal(await page.locator('#labR2On').evaluate(el => el.closest('.lab-item').getBoundingClientRect().right <= innerWidth), true);
+  if (SHOT) await page.locator('.lab-item:has(#labR2On)').screenshot({ path: path.join(SHOT, 'r2-' + width + '.png') });
+  await page.uncheck('#labR2On');
+  await page.click('#labR2Save');
+  await page.waitForFunction(() => document.querySelector('#labR2Msg').textContent.includes('已關閉'));
+  assert.equal(r2Opts.stream, false);
+  assert.equal(VO.posts.length, 0);
 });

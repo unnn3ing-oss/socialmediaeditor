@@ -323,3 +323,27 @@ test('Reels 續傳上限依檔案大小：至少 12，128MB 檔可續傳到分�
   assert.equal(maxRewinds(134632725), Math.ceil(134632725 / reelChunk(134632725)) * 2 + 4);
   assert.ok(maxRewinds(134632725) > 12, '2026-12-08 實際失敗的檔案（12 次用完）現在有足夠次數');
 });
+
+test('R2 串流僅管理者可儲存，指定、全員與關閉獨立於 FB 轉送', async (t) => {
+  const { env, headers, adm } = await setup(t, {});
+  const path = '/admin/fb/r2-stream-opts';
+  const { streamCandidate } = await import('../../server/fb/videostream.js');
+  const applies = async uid => !!await streamCandidate(env, new Request('https://api.test/', {
+    method: 'POST', body: 'abc', headers: { 'content-length': '3' }
+  }), { who: { uid } }, 10);
+  await turnOn(env, adm);
+  assert.equal((await call(env, headers, path)).status, 403);
+  assert.equal((await call(env, headers, path, { stream: true })).status, 403);
+  assert.equal((await call(env, adm, path)).body.data.stream, false);
+  assert.equal(await applies('SYS1'), false);
+  assert.equal((await call(env, adm, path, { stream: true, who: 'some', staff: [] })).status, 400);
+  await call(env, adm, path, { stream: true, who: 'some', staff: ['sys1'] });
+  assert.equal(await applies('SYS1'), true);
+  assert.equal(await applies('A001'), false);
+  await call(env, adm, path, { stream: true, who: 'all' });
+  assert.equal(await applies('A001'), true);
+  env.VIDEO_R2_STREAM_STAFF = 'SYS1';
+  await call(env, adm, path, { stream: false });
+  assert.equal(await applies('SYS1'), false);
+  assert.equal((await call(env, adm, '/admin/fb/video-opts')).body.data.stream, true);
+});

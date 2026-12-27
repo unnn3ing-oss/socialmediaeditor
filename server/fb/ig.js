@@ -22,7 +22,8 @@ import { forProfile, profileId, tokenProfile, DEFAULT_PROFILE } from './tokensto
 import { rows as fbRows, ruploadPart, ruploadError, validUploadId, errText } from './video.js';
 import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
 import { putPublic, dropPublic } from '../core/pubimg.js';
-import { streamCandidate, fullVideo, videoUrl, dropVideo, keepChunk } from '../core/pubvideo.js';
+import { streamCandidate } from './videostream.js';
+import { fullVideo, videoUrl, dropVideo, keepChunk } from '../core/pubvideo.js';
 import { listAccounts as listDirect, getAccount as getDirect } from './iglogin.js';
 
 export const IG_CHUNK = 16 * 1024 * 1024;          // 一段最多 16MB（使用者指定；每次請求短、記憶體少、失敗重傳量小）
@@ -641,7 +642,7 @@ export function registerIg(route) {
     if (!validUploadId(ref) || !/^\d{1,30}$/.test(page) || !Number.isInteger(start) || start < 0) return fail(request, env, 'bad_request');
     const t0 = Date.now();
     const origin = selfBase(request);
-    const candidate = origin && env.FILES && env.SESSION_SECRET && streamCandidate(env, request, me, IG_CHUNK);
+    const candidate = origin && env.FILES && env.SESSION_SECRET && await streamCandidate(env, request, me, IG_CHUNK);
     const job = candidate && (await rows(env, ref, page))[0];
     const stream = job && whoOf(job).uid === candidate.uid && job.state === 'uploading' &&
       start === job.next_start && candidate.length === IG_CHUNK && start + IG_CHUNK < job.size;

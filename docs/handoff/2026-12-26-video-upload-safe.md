@@ -21,3 +21,9 @@
 ## 本機驗證
 
 Node 22.24.0，影片相關 88 項通過，組裝檢查與 git diff --check 通過。全套 1442 項中 1436 項通過，6 項 sidepanel 被 Chromium 政策封鎖 file URL，改用暫存測試副本與專案 localhost HTTP 伺服器補驗 6 項通過。影片 E2E 使用系統 Chromium 與模擬平台，57/58，唯一送出紀錄排序失敗也在未修改基準重現。測試固定兩張卡片建立時間後該項重跑通過。獨立審查後已處理計時、段長與未消費的請求本文。尚無正式成本、吞吐量、壓力或真實平台數據。
+
+## 管理後台勾選 R2 串流（codex/r2-lab，已併入 main，待部署）
+
+進階設定 → 實驗功能 → 新版影片串流上傳（R2 暫存）。解鎖管理員後透過 /admin/fb/r2-stream-opts 儲存至 fb_settings.r2_stream_opts。首次未儲存才沿用 VIDEO_R2_STREAM_STAFF，沒有名單預設關閉、指定員工。儲存後約 1 分鐘生效，關閉不回讀環境變數，讀取失敗沿用原上傳。獨立於 video_opts 與 VIDEO_KEEP_FB_RETRY。先部署後端再更新管理頁。
+
+AI-01、REVIEW-01 通過。沿用 lab-item、makeLab 和既有表單樣式，未新增 Token 例外。Node 22 後端 84 項、Chromium 管理頁實驗功能 5 項通過（模擬 API，1280／390px 指定員工、儲存、關閉與原開關獨立），組裝檢查通過。未連線正式服務。

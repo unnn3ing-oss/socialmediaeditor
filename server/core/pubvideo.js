@@ -18,15 +18,6 @@ export async function videoToken(env, ref) {
 }
 export const videoUrl = (origin, tok) => String(origin).replace(/\/+$/, '') + '/pubv/' + tok + '.mp4';
 
-// 獨立於 FB 轉送開關。僅限指定員工、原生已知長度、整段只寫 R2 的路徑。
-export function streamCandidate(env, request, me, max) {
-  const uid = String(me.who?.uid || '');
-  if (!uid || !String(env.VIDEO_R2_STREAM_STAFF || '').split(',').includes(uid)) return null;
-  const length = Number(request.headers.get('content-length'));
-  if (!request.body || request.headers.has('content-encoding') || !Number.isSafeInteger(length) || length <= 0 || length > max) return null;
-  return { body: request.body, length, uid };
-}
-
 // 存一段（失敗由呼叫端吞掉：缺段時 fullVideo 會判斷不完整，IG 改回瀏覽器分段）
 export async function keepChunk(env, ref, start, bytes, metrics) {
   if (!env.FILES || !env.SESSION_SECRET || !bytes || !bytes.length || start + bytes.length > IGV_MAX) return false;

@@ -12,6 +12,7 @@ import { ensureSettings, cached, forget } from '../core/once.js';
 
 // ---- 設定 ----
 const OPTS_KEY = 'video_opts';
+export const R2_KEY = 'r2_stream_opts';
 // 沿用留言實驗的格式檢查（欄位名 edit → stream）
 export function normVideoOpts(v) {
   const o = normOpts(v ? { edit: v.stream, who: v.who, staff: v.staff } : null);
@@ -24,23 +25,31 @@ export function validVideoOpts(b) {
   if (who === 'some' && (!Array.isArray(b.staff) || b.staff.length > MAX_LAB_STAFF || !b.staff.every((x) => typeof x === 'string' && STAFF_RE.test(x.trim())))) return null;
   return normVideoOpts({ ...b, who });
 }
-async function readOpts(env) {
+async function readOpts(env, key) {
   await ensureSettings(env);
-  const r = await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(OPTS_KEY).first();
+  const r = await env.DB.prepare('SELECT v FROM fb_settings WHERE k = ?').bind(key).first();
+  // 既有員工名單僅在後台尚未儲存時採用。明確關閉後不可被環境變數重新開啟。
+  if (!r && key === R2_KEY) {
+    const staff = String(env.VIDEO_R2_STREAM_STAFF || '').split(',').map(x => x.trim()).filter(Boolean);
+    return normVideoOpts({ stream: staff.length > 0, who: 'some', staff });
+  }
   let v = null;
   try { v = r ? JSON.parse(r.v) : null; } catch { v = null; }
   return normVideoOpts(v);
 }
-export async function videoOpts(env) {
+export async function videoOpts(env, key = OPTS_KEY) {
   if (!env || !env.DB) return normVideoOpts(null);
-  try { return await cached(env.DB, OPTS_KEY, 60000, () => readOpts(env)); } catch { return normVideoOpts(null); }
+  try { return await cached(env.DB, key, 60000, () => readOpts(env, key)); } catch (e) {
+    if (key === R2_KEY) throw e;
+    return normVideoOpts(null);
+  }
 }
-export async function saveVideoOpts(env, opts) {
+export async function saveVideoOpts(env, opts, key = OPTS_KEY) {
   await ensureSettings(env);
   await env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated')
-    .bind(OPTS_KEY, JSON.stringify(normVideoOpts(opts)), Date.now()).run();
-  forget(env.DB, OPTS_KEY);
-  return readOpts(env);
+    .bind(key, JSON.stringify(normVideoOpts(opts)), Date.now()).run();
+  forget(env.DB, key);
+  return readOpts(env, key);
 }
 // 這個上傳的人（員工編號）適不適用
 export const streamApplies = (opts, uid) => !!opts.stream && (opts.who === 'all' || (!!uid && opts.staff.includes(String(uid).toUpperCase())));
@@ -163,4 +172,16 @@ export async function receiveChunkStream(env, request, uploadId, start, len, job
   await finishReady(env, uploadId);
   if (retryMsg) return { error: 'fb_retry', message: '這段影片沒有完整傳到臉書（' + retryMsg + '），會自動重送。' };
   return result(env, uploadId);
+}
+
+// 獨立於 FB 轉送開關。僅限指定員工、原生已知長度、整段只寫 R2 的路徑。
+export async function streamCandidate(env, request, me, max) {
+  const uid = String(me.who?.uid || '');
+  if (!uid) return null;
+  const length = Number(request.headers.get('content-length'));
+  if (!request.body || request.headers.has('content-encoding') || !Number.isSafeInteger(length) || length <= 0 || length > max) return null;
+  try {
+    if (!streamApplies(await videoOpts(env, R2_KEY), uid)) return null;
+  } catch { return null; } // 設定讀取失敗沿用原本緩衝方式
+  return { body: request.body, length, uid };
 }

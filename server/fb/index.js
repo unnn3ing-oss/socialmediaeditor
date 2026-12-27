@@ -13,8 +13,8 @@ import { postlogAdd } from './postlog.js';
 import { postlogSearch, postlogConfigGet, postlogConfigSet } from './postlog-search.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
 import { commentOpts, saveCommentOpts, validOpts, npOpts, saveNpOpts, validNpOpts, npApplies } from './comment.js';
-import { streamCandidate, IGV_MAX } from '../core/pubvideo.js';
-import { videoOpts, saveVideoOpts, validVideoOpts, streamApplies, receiveChunkStream } from './videostream.js';
+import { IGV_MAX } from '../core/pubvideo.js';
+import { R2_KEY, streamCandidate, videoOpts, saveVideoOpts, validVideoOpts, streamApplies, receiveChunkStream } from './videostream.js';
 import { ensureStaff } from '../core/staff.js';
 import { listBackgrounds, findBackground } from './bgpresets.js';
 import { adminState as bgAdminState, parseImport as bgParseImport, importDiff as bgImportDiff, importApply as bgImportApply, updateOne as bgUpdate, setRandom as bgSetRandom, deleteOne as bgDelete, fetchBatch as bgFetchBatch, readImage as bgReadImage, ID_RE as BG_ID_RE, MAX_NAME as BG_MAX_NAME } from './bgstore.js';
@@ -188,7 +188,7 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   // 實驗功能「影片串流上傳」：有開、上傳的人適用、Content-Length 合理才串流；不能串流（回 null）照現行做法
   const len = Number(request.headers.get('content-length'));
   const origin = selfBase(request);
-  const candidate = !keep && streamCandidate(env, request, me, MAX_CHUNK);
+  const candidate = !keep && await streamCandidate(env, request, me, MAX_CHUNK);
   const direct = !keep && request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid);
   const jobs = direct || candidate ? await rows(env, u) : null;
   const staged = jobs?.some((r) => reelStaged(env, r, origin));
@@ -332,6 +332,12 @@ adminRoute('POST', /^\/admin\/fb\/video-opts$/, async (request, env) => {
   const opts = validVideoOpts(await readJsonBody(request, 40000));
   if (!opts) return fail(request, env, 'bad_request');
   return ok(request, env, { ...(await saveVideoOpts(env, opts)), people: await labPeople(env) });
+});
+adminRoute('GET', /^\/admin\/fb\/r2-stream-opts$/, async (request, env) => ok(request, env, { ...(await videoOpts(env, R2_KEY)), people: await labPeople(env) }));
+adminRoute('POST', /^\/admin\/fb\/r2-stream-opts$/, async (request, env) => {
+  const opts = validVideoOpts(await readJsonBody(request, 40000));
+  if (!opts || (opts.stream && opts.who === 'some' && !opts.staff.length)) return fail(request, env, 'bad_request');
+  return ok(request, env, { ...(await saveVideoOpts(env, opts, R2_KEY)), people: await labPeople(env) });
 });
 // 實驗功能：第一則留言移除連結預覽（看發文的人；method a｜b）；回傳附同一份員工名單
 adminRoute('GET', /^\/admin\/fb\/preview-opts$/, async (request, env) => ok(request, env, { ...(await npOpts(env)), people: await labPeople(env) }));
