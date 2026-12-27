@@ -297,7 +297,7 @@ test('左欄 2359／網新 清單：只列已填 SLUG、現在前後 2 小時、
   await page.close();
 });
 
-test('兩側欄寬可拖曳、記住、雙擊恢復；發文形式切換與右欄分頁同高；中欄先縮輸入框', async () => {
+test('兩側欄寬可拖曳、記住、雙擊恢復；發文形式切換與右欄分頁同高；預覽與輸入欄維持 4：6', async () => {
   const { page, errors } = await open({ width: 1920, height: 1000 });
   await waitPost(page);
   // 發文形式切換 34px＝右欄「已排程｜已發佈」
@@ -312,11 +312,12 @@ test('兩側欄寬可拖曳、記住、雙擊恢復；發文形式切換與右�
   await page.mouse.move(g.x + g.w / 2 + 100, g.y + 200, { steps: 5 }); await page.mouse.up();
   assert.equal((await box(page, '#rdBoard')).w, 420);
   assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('tbx.fbpost.colw'))), { l: 420, r: 380 });
-  // 拖右欄到最大：中欄縮，先縮輸入框、預覽維持 400
+  // 拖右欄到最大：中欄縮，預覽欄跟著比例縮（輸入欄維持約 6 成）
   await page.focus('#gripR');
   for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
   assert.equal((await box(page, '#listCard')).w, 560, '右欄最大 560');
-  assert.equal((await box(page, '#cvWrap')).w, 400, '中欄還夠：預覽不縮');
+  const lw = (await box(page, '.compose > .left')).w, rw = (await box(page, '.compose > .right')).w, share = lw / (lw + rw);
+  assert.ok(share > 0.37 && share < 0.43, '預覽欄比例 ' + share);
   // 重新整理記得
   await page.reload(); await waitPost(page);
   assert.equal((await box(page, '#rdBoard')).w, 420);
