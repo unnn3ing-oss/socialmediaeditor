@@ -1952,7 +1952,7 @@ for (const width of [1280, 390]) test('新版 R2 串流可獨立勾選指定員�
   await page.check('#labR2People input[value=A001]');
   await page.click('#labR2Save');
   await page.waitForFunction(() => document.querySelector('#labR2Msg').textContent.includes('指定 1 位'));
-  assert.deepEqual(r2Opts, { stream: true, who: 'some', staff: ['A001'] });
+  assert.deepEqual(r2Opts, { platforms: ['fb'], stream: true, who: 'some', staff: ['A001'] });
   assert.equal(await page.isChecked('#labVOn'), true);
   assert.equal(await page.locator('#labR2On').evaluate(el => el.closest('.lab-item').getBoundingClientRect().right <= innerWidth), true);
   if (SHOT) await page.locator('.lab-item:has(#labR2On)').screenshot({ path: path.join(SHOT, 'r2-' + width + '.png') });

@@ -833,7 +833,7 @@ test('IG 串流中途取消，保留 FB 重試需要的分段，不復活 IG 工
   assert.equal(env.FILES.store.size, 0);
 });
 
-test('IG 白名單串流中間段，尾段仍採原路徑，取片可讀完整長度', async (t) => {
+for (const [mode, stream] of [['指定員工', true], ['未指定員工', false], ['只開 FB', false]]) test('IG 分段寫入與完整取片 ' + mode, async (t) => {
   const { IG_CHUNK } = await import('../../server/fb/ig.js');
   const size = IG_CHUNK + 2;
   let length;
@@ -844,7 +844,9 @@ test('IG 白名單串流中間段，尾段仍採原路徑，取片可讀完整�
       length = res.headers.get('content-length');
       return { success: true };
     } });
-  env.VIDEO_R2_STREAM_STAFF = 'SYS1';
+  const { saveVideoOpts, R2_KEY } = await import('../../server/fb/videostream.js');
+  await saveVideoOpts(env, { stream: true, who: 'all', staff: [] });
+  await saveVideoOpts(env, { stream: true, who: 'some', staff: [mode === '未指定員工' ? 'A001' : 'SYS1'], platforms: mode === '只開 FB' ? ['fb'] : ['fb', 'ig'] }, R2_KEY);
   const put = env.FILES.put;
   const types = [];
   env.FILES.put = async (key, body) => {
@@ -857,10 +859,10 @@ test('IG 白名單串流中間段，尾段仍採原路徑，取片可讀完整�
   const send = (offset, n) => call(env, { ...headers, 'content-length': String(n) },
     '/fb/ig/chunk?u=' + UID + '&p=111&start=' + offset, undefined, bytes(n));
   const r = await send(0, IG_CHUNK);
-  assert.equal(r.body.data.ms.r2Stream, true);
+  assert.equal(!!r.body.data.ms.r2Stream, stream);
   assert.equal(r.body.data.next.start, IG_CHUNK);
   await send(IG_CHUNK, 2);
-  assert.deepEqual(types, [true, false]);
+  assert.deepEqual(types, [stream, false]);
   assert.equal(length, String(size));
 });
 

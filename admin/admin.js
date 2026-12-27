@@ -2188,11 +2188,15 @@ if (window.top !== window.self) {
     function sync() {
       var on = $(p + 'On').checked;
       $(p + 'WhoBox').disabled = !on;
+      if (p === 'labR2') $('labR2Platforms').disabled = !on;
       if ($(p + 'MethodBox')) $(p + 'MethodBox').disabled = !on;
       $(p + 'People').hidden = !(on && who() === 'some');
     }
     function render(d) {
       $(p + 'On').checked = !!d[field];
+      if (p === 'labR2') $('labR2Platforms').querySelectorAll('input').forEach(function (c) {
+        c.checked = (d.platforms || (d.stream ? ['fb', 'ig'] : ['fb'])).includes(c.value);
+      });
       Array.prototype.forEach.call(document.querySelectorAll('input[name=' + p + 'Who]'), function (r) { r.checked = r.value === (d.who || 'all'); });
       Array.prototype.forEach.call(document.querySelectorAll('input[name=' + p + 'Method]'), function (r) { r.checked = r.value === (d.method || 'a'); });
       var people = d.people || [], box = $(p + 'People'), picked = d.staff || [];
@@ -2224,10 +2228,13 @@ if (window.top !== window.self) {
     Array.prototype.forEach.call(document.querySelectorAll('input[name=' + p + 'Who]'), function (r) { r.onchange = sync; });
     $(p + 'Save').onclick = function () {
       var w = who();
+      var platforms = p === 'labR2' ? Array.from($('labR2Platforms').querySelectorAll('input:checked'), function (c) { return c.value; }) : null;
+      if (platforms && $(p + 'On').checked && !platforms.length) return say($(p + 'Msg'), '請至少勾選一個平台。', 'err');
       var staff = w === 'some' ? Array.prototype.map.call($(p + 'People').querySelectorAll('input:checked'), function (c) { return c.value; }) : [];
       if ($(p + 'On').checked && w === 'some' && !staff.length) return say($(p + 'Msg'), '選「指定員工」要至少勾一位。', 'err');
       fxStart($(p + 'Save'), '儲存中'); say($(p + 'Msg'), '儲存中…');
       var body = { who: w, staff: staff }; body[field] = $(p + 'On').checked;
+      if (platforms) body.platforms = platforms;
       var mt = document.querySelector('input[name=' + p + 'Method]:checked'); if (mt) body.method = mt.value;
       api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
         if (res.ok) { render(res.data); var d = res.data; say($(p + 'Msg'), !d[field] ? '已關閉' : d.who === 'all' ? '已啟用：全部人（約 1 分鐘內生效）' : '已啟用：指定 ' + d.staff.length + ' 位員工（約 1 分鐘內生效）', 'good'); }

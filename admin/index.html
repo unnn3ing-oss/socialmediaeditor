@@ -704,6 +704,12 @@
           <h3>新版影片串流上傳（R2 暫存）</h3>
           <p class="hint">Facebook Reels 和 Instagram 多段影片可邊上傳邊寫入 R2，最後一段沿用原流程。與上方的臉書串流分開設定。建議先選「指定員工」測試，儲存後約 1 分鐘生效。</p>
           <label class="check"><input type="checkbox" id="labR2On"> 啟用</label>
+          <fieldset class="lab-who" id="labR2Platforms">
+            <legend>適用平台</legend>
+            <label class="check"><input type="checkbox" value="fb"> Facebook Reels</label>
+            <label class="check"><input type="checkbox" value="ig"> Instagram</label>
+          </fieldset>
+          <p class="hint">只開 Facebook 時，兩平台同發請先選 Instagram，再選 Facebook，兩者會共用緩衝暫存。若 Facebook 已開始串流，Instagram 會另外上傳。</p>
           <fieldset class="lab-who" id="labR2WhoBox">
             <legend>對象</legend>
             <label class="check"><input type="radio" name="labR2Who" value="all" checked> 全部人</label>

@@ -328,9 +328,9 @@ test('R2 串流僅管理者可儲存，指定、全員與關閉獨立於 FB 轉�
   const { env, headers, adm } = await setup(t, {});
   const path = '/admin/fb/r2-stream-opts';
   const { streamCandidate } = await import('../../server/fb/videostream.js');
-  const applies = async uid => !!await streamCandidate(env, new Request('https://api.test/', {
+  const applies = async (uid, platform, shared) => !!await streamCandidate(env, new Request('https://api.test/', {
     method: 'POST', body: 'abc', headers: { 'content-length': '3' }
-  }), { who: { uid } }, 10);
+  }), { who: { uid } }, 10, platform, shared);
   await turnOn(env, adm);
   assert.equal((await call(env, headers, path)).status, 403);
   assert.equal((await call(env, headers, path, { stream: true })).status, 403);
@@ -342,6 +342,15 @@ test('R2 串流僅管理者可儲存，指定、全員與關閉獨立於 FB 轉�
   assert.equal(await applies('A001'), false);
   await call(env, adm, path, { stream: true, who: 'all' });
   assert.equal(await applies('A001'), true);
+  for (const platforms of [[], ['bad'], 'fb']) assert.equal((await call(env, adm, path, { stream: true, platforms })).status, 400);
+  for (const platforms of [['fb'], ['ig'], ['fb', 'ig']]) {
+    await call(env, adm, path, { stream: true, platforms });
+    await call(env, adm, path, { stream: true });
+    assert.deepEqual((await call(env, adm, path)).body.data.platforms, platforms);
+    assert.equal(await applies('SYS1', 'fb'), platforms.includes('fb'));
+    assert.equal(await applies('SYS1', 'ig'), platforms.includes('ig'));
+    assert.equal(await applies('SYS1', 'fb', true), platforms.length === 2);
+  }
   env.VIDEO_R2_STREAM_STAFF = 'SYS1';
   await call(env, adm, path, { stream: false });
   assert.equal(await applies('SYS1'), false);

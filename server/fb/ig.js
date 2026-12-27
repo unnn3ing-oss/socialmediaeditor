@@ -678,7 +678,7 @@ export function registerIg(route) {
     if (!validUploadId(ref) || !/^\d{1,30}$/.test(page) || !Number.isInteger(start) || start < 0) return fail(request, env, 'bad_request');
     const t0 = Date.now();
     const origin = selfBase(request);
-    const candidate = origin && env.FILES && env.SESSION_SECRET && await streamCandidate(env, request, me, IG_CHUNK);
+    const candidate = origin && env.FILES && env.SESSION_SECRET && await streamCandidate(env, request, me, IG_CHUNK, 'ig');
     const job = candidate && (await rows(env, ref, page))[0];
     const stream = job && whoOf(job).uid === candidate.uid && job.state === 'uploading' &&
       start === job.next_start && candidate.length === IG_CHUNK && start + IG_CHUNK < job.size;

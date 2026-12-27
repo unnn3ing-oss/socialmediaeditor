@@ -18,12 +18,18 @@ export function normVideoOpts(v) {
   const o = normOpts(v ? { edit: v.stream, who: v.who, staff: v.staff } : null);
   return { stream: o.edit, who: o.who, staff: o.staff };
 }
-export function validVideoOpts(b) {
+const platforms = ['fb', 'ig'];
+export function validVideoOpts(b, key = OPTS_KEY) {
   if (!b || typeof b.stream !== 'boolean') return null;
   const who = b.who === undefined ? 'all' : b.who;
   if (!['all', 'some'].includes(who)) return null;
   if (who === 'some' && (!Array.isArray(b.staff) || b.staff.length > MAX_LAB_STAFF || !b.staff.every((x) => typeof x === 'string' && STAFF_RE.test(x.trim())))) return null;
-  return normVideoOpts({ ...b, who });
+  const opts = normVideoOpts({ ...b, who });
+  if (key === R2_KEY && b.platforms !== undefined) {
+    if (!Array.isArray(b.platforms) || (b.stream && !b.platforms.length) || !b.platforms.every(p => platforms.includes(p))) return null;
+    opts.platforms = platforms.filter(p => b.platforms.includes(p));
+  }
+  return opts;
 }
 async function readOpts(env, key) {
   await ensureSettings(env);
@@ -31,11 +37,14 @@ async function readOpts(env, key) {
   // 既有員工名單僅在後台尚未儲存時採用。明確關閉後不可被環境變數重新開啟。
   if (!r && key === R2_KEY) {
     const staff = String(env.VIDEO_R2_STREAM_STAFF || '').split(',').map(x => x.trim()).filter(Boolean);
-    return normVideoOpts({ stream: staff.length > 0, who: 'some', staff });
+    return { ...normVideoOpts({ stream: staff.length > 0, who: 'some', staff }), platforms: staff.length ? platforms : ['fb'] };
   }
   let v = null;
   try { v = r ? JSON.parse(r.v) : null; } catch { v = null; }
-  return normVideoOpts(v);
+  const opts = normVideoOpts(v);
+  // 舊設定未分平台，維持兩邊適用。格式損壞時改回緩衝。
+  if (key === R2_KEY) opts.platforms = v?.platforms === undefined ? platforms : platforms.filter(p => Array.isArray(v.platforms) && v.platforms.includes(p));
+  return opts;
 }
 export async function videoOpts(env, key = OPTS_KEY) {
   if (!env || !env.DB) return normVideoOpts(null);
@@ -46,8 +55,10 @@ export async function videoOpts(env, key = OPTS_KEY) {
 }
 export async function saveVideoOpts(env, opts, key = OPTS_KEY) {
   await ensureSettings(env);
+  const saved = normVideoOpts(opts);
+  if (key === R2_KEY) saved.platforms = opts.platforms ?? (await readOpts(env, key)).platforms;
   await env.DB.prepare('INSERT INTO fb_settings (k, v, updated) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated')
-    .bind(key, JSON.stringify(normVideoOpts(opts)), Date.now()).run();
+    .bind(key, JSON.stringify(saved), Date.now()).run();
   forget(env.DB, key);
   return readOpts(env, key);
 }
@@ -175,13 +186,18 @@ export async function receiveChunkStream(env, request, uploadId, start, len, job
 }
 
 // 獨立於 FB 轉送開關。僅限指定員工、原生已知長度、整段只寫 R2 的路徑。
-export async function streamCandidate(env, request, me, max) {
+export async function streamCandidate(env, request, me, max, platform = 'fb', sharedIg = false) {
   const uid = String(me.who?.uid || '');
   if (!uid) return null;
   const length = Number(request.headers.get('content-length'));
   if (!request.body || request.headers.has('content-encoding') || !Number.isSafeInteger(length) || length <= 0 || length > max) return null;
   try {
-    if (!streamApplies(await videoOpts(env, R2_KEY), uid)) return null;
+    const opts = await videoOpts(env, R2_KEY);
+    if (!streamApplies(opts, uid) || !opts.platforms.includes(platform)) return null;
+    if (platform === 'fb' && !opts.platforms.includes('ig')) {
+      if (sharedIg) return null;
+      return { body: request.body, length, uid, fbOnly: true };
+    }
   } catch { return null; } // 設定讀取失敗沿用原本緩衝方式
   return { body: request.body, length, uid };
 }

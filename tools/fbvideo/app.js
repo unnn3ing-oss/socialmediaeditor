@@ -470,9 +470,9 @@ function renderFoot() {
 }
 // 封面：先傳到後端暫存（發布成功後由後端換到各粉專的影片）；失敗不擋送出
 // igOnly：只發 Instagram 的影片臉書那邊沒有上傳紀錄，/fb/video/cover 會回「找不到」；改存到 IG 自己的封面路徑（同一個暫存鍵，建立 IG 容器時讀）
-async function sendCover(v, { igOnly = false } = {}) {
+async function sendCover(v, { igOnly = false, ref = v.uploadId } = {}) {
   if (!v.cover) return;
-  try { await tb.api.call((igOnly ? '/fb/ig/cover?u=' : '/fb/video/cover?u=') + v.uploadId, { method: 'POST', body: v.cover.blob, binary: true }); }
+  try { await tb.api.call((igOnly ? '/fb/ig/cover?u=' : '/fb/video/cover?u=') + ref, { method: 'POST', body: v.cover.blob, binary: true }); }
   catch (e) { problem(`「${v.ed.titleText()}」封面沒有送出（${errText(e)}），會用${igOnly ? ' Instagram ' : '臉書'}自動封面`); }
 }
 // 下載／讀取中的影片（YouTube 下載、網新影讀取）：還沒有檔案，先用占位列顯示在影片排序裡，和手動加的影片同一個列表；
@@ -725,6 +725,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pumpable = (x) => x.next && !x.pumping && !x.dropping && !x.stopReq && x.upload !== 'stopped' && x.upload !== 'error' && isUploading(x);
 // 計時：v.timing 跟著 uploadId（重新上傳＝新的計時）；只算成功的那次請求，重試次數另計
 async function sendChunk(v, id, start, end) {
+  // 回應遺失後重送同一段，仍使用第一次送出時的共用條件。
+  if (v.chunkScope?.id !== id || v.chunkScope.start !== start) {
+    v.chunkScope = { id, start, shared: !v.igDraft && v.ed.selected().some(isIg) };
+  }
+  const shared = v.chunkScope.shared ? '&sharedIg=1' : '&sharedIg=0';
   for (let i = 0; ; i++) {
     const t0 = performance.now();
     try {
@@ -732,7 +737,8 @@ async function sendChunk(v, id, start, end) {
       //   不等勾 IG：上傳在勾臉書粉專時就開始，晚勾 IG 前面的段就沒存到；沒發 IG 的暫存 1 天內自動清
       // 2026-12-05 暫停：帶 keep 的分段在正式環境 Failed to fetch（推論：關掉串流＋存 R2 超出 Worker 資源），先回原本做法，IG 由瀏覽器分段
       const keep = KEEP_ON && S.igPages.length && !igWhy(v) ? '&keep=1' : '';
-      const r = await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}${keep}`, { method: 'POST', body: v.file.slice(start, end), binary: true, timeout: chunkTimeout(end - start, end >= v.size) });
+      const r = await tb.api.call(`/fb/video/chunk?u=${id}&start=${start}${keep}${shared}`, { method: 'POST', body: v.file.slice(start, end), binary: true, timeout: chunkTimeout(end - start, end >= v.size) });
+      if (r?.ms?.fbOnly && id === v.uploadId) v.fbOnlyId = id;
       if (v.timing && v.timing.id === id) addChunk(v.timing, { bytes: end - start, total: performance.now() - t0, ms: r && r.ms, retries: i });
       return r;
     }
@@ -982,8 +988,15 @@ function startIg(v, items, caption) {
   igChain = igChain.then(async () => {
     const draw = () => drawIg(v);
     // 臉書那份還在傳：等它傳完（停止或失敗也結束等待，後端會改回瀏覽器分段）
-    const waitFb = v.jobs.length ? async () => { while (isUploading(v) || v.pumping) await sleep(1000); } : null;
-    await runIg(tb, v, items, { caption, onChange: draw, waitFb });
+    const waitFb = async () => {
+      while (v.jobs.length && (isUploading(v) || v.pumping)) await sleep(1000);
+      // 晚勾 IG 時已有 FB 專用分段。另用一組 IG 代號，重試與查詢沿用，不能覆寫 FB 暫存。
+      if (v.fbOnlyId && v.fbOnlyId === v.sentRef) {
+        v.igRef = newId();
+        v.prepareIgCover = () => sendCover(v, { igOnly: true, ref: v.igRef });
+      }
+    };
+    await runIg(tb, v, items, { caption, onChange: draw, waitFb: v.jobs.length || v.fbOnlyId ? waitFb : null });
     await igDone(v, draw);
   }).catch(() => {});
 }

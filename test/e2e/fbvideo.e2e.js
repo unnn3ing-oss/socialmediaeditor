@@ -81,6 +81,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/video/chunk') {
       const id = url.searchParams.get('u'), s = Number(url.searchParams.get('start'));
       const len = req.postDataBuffer().length;
+      if (url.searchParams.get('sharedIg') === '1') api.sharedIg = true;
       api.chunk.push([id, s, len, url.searchParams.get('keep') === '1']);
       if (hold) await hold;
       if (failN > 0) { failN--; return json({ ok: false, code: 'fb_error', error: '連線中斷' }, 502); }
@@ -1255,6 +1256,24 @@ test('Instagram：影片只傳一次暫停中——臉書分段不帶 keep，IG 
   await page.close();
 });
 
+for (const late of [false, true]) test('R2 平台分流，晚選 IG=' + late, async () => {
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, fbMs: late ? { fbOnly: true, r2Stream: true, r2: 10 } : { r2: 10 } });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_IG.mp4', 'tall'));
+  await page.waitForSelector(ED);
+  if (!late) await pickPage(page, 'ig:111');
+  await pickPage(page, '111');
+  await until(() => api.chunk.length >= 1);
+  if (late) await pickPage(page, 'ig:111');
+  else assert.equal(api.sharedIg, true);
+  await page.fill(ED + ' .msg', '測試影片');
+  await page.click('#sendBtn');
+  await until(() => api.igChunk.length > 0, 15000);
+  assert.equal(api.igStart[0].ref === api.chunk[0][0], !late);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、結果與開啟 IG 貼文；送出紀錄有 IG 列；全套用跳過 IG 不支援的方式', async () => {
   const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, fbMs: { stream: true, fwd: 1632 }, igMs: { r2Stream: true, r2: 10 } });
   await page.waitForSelector('#app:not([hidden])');
@@ -1291,7 +1310,7 @@ test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、
 });
 
 test('Instagram：分段遇到伺服器忙碌自動重試；失敗後「重新上傳 IG」從斷掉的地方接著傳、不重發臉書', async () => {
-  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, igFail: [{ start: 400, code: 'busy' }, { start: 800, code: 'unauthorized' }] });
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, fbMs: { fbOnly: true, r2Stream: true, r2: 10 }, igFail: [{ start: 400, code: 'busy' }, { start: 800, code: 'unauthorized' }] });
   await page.waitForSelector('#app:not([hidden])');
   await page.setInputFiles('#fileIn', file('Reels_IG_重試.mp4', 'tall'));
   await page.waitForSelector(ED);
@@ -1308,6 +1327,8 @@ test('Instagram：分段遇到伺服器忙碌自動重試；失敗後「重新�
   await retry.click();
   await until(async () => (await page.textContent(ED + ' .up-list')).includes('已發布'), 15000);
   assert.equal(api.igStart.length, 2);
+  assert.notEqual(api.igStart[0].ref, api.chunk[0][0]);
+  assert.equal(api.igStart[1].ref, api.igStart[0].ref);
   assert.equal(api.igChunk.filter((c) => c[2] === 0).length, 1, '接著傳，不從頭');
   assert.equal(api.publish.length, pubN, '不重發臉書');
   assert.ok(await retry.isHidden());

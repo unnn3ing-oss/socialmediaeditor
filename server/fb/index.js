@@ -188,7 +188,7 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   // 實驗功能「影片串流上傳」：有開、上傳的人適用、Content-Length 合理才串流；不能串流（回 null）照現行做法
   const len = Number(request.headers.get('content-length'));
   const origin = selfBase(request);
-  const candidate = !keep && await streamCandidate(env, request, me, MAX_CHUNK);
+  const candidate = !keep && await streamCandidate(env, request, me, MAX_CHUNK, 'fb', q.get('sharedIg') !== '0');
   const direct = !keep && request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid);
   const jobs = direct || candidate ? await rows(env, u) : null;
   const staged = jobs?.some((r) => reelStaged(env, r, origin));
@@ -205,7 +205,7 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   if (!buf) return fail(request, env, 'too_large');
   if (!buf.length) return fail(request, env, 'bad_request');
   const t1 = Date.now();
-  const metrics = stream ? { r2Stream: true } : {};
+  const metrics = stream ? { r2Stream: true, ...(candidate.fbOnly ? { fbOnly: true } : {}) } : {};
   const r = await receiveChunk(env, u, start, buf, { origin, keep, jobs: stream ? jobs : null, metrics });   // keep：順便存一份給 IG；Reels 超過一段也靠這份 R2 暫存（file_url）
   if (stream && !request.bodyUsed) await request.body.cancel().catch(() => {});
   console.log('fb video chunk out', JSON.stringify({ ...diag, path: stream ? 'r2-stream' : 'buffer', ...metrics, read: t1 - t0, fwd: Date.now() - t1 }));
@@ -335,7 +335,7 @@ adminRoute('POST', /^\/admin\/fb\/video-opts$/, async (request, env) => {
 });
 adminRoute('GET', /^\/admin\/fb\/r2-stream-opts$/, async (request, env) => ok(request, env, { ...(await videoOpts(env, R2_KEY)), people: await labPeople(env) }));
 adminRoute('POST', /^\/admin\/fb\/r2-stream-opts$/, async (request, env) => {
-  const opts = validVideoOpts(await readJsonBody(request, 40000));
+  const opts = validVideoOpts(await readJsonBody(request, 40000), R2_KEY);
   if (!opts || (opts.stream && opts.who === 'some' && !opts.staff.length)) return fail(request, env, 'bad_request');
   return ok(request, env, { ...(await saveVideoOpts(env, opts, R2_KEY)), people: await labPeople(env) });
 });

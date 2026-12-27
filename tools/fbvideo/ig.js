@@ -193,9 +193,13 @@ export async function discardIgDraft(tb, draft, j, state = 'canceled') {
 }
 
 async function uploadOne(tb, v, j, onChange, { noUrl = false, draft } = {}) {
-  const ref = draft?.ref || v.sentRef || v.uploadId;
+  const ref = draft?.ref || v.igRef || v.sentRef || v.uploadId;
   const set = (r) => { if (!j.stopRequested) { applyJob(j, r); onChange(); } return r; };
   try {
+    if (!draft && v.prepareIgCover) {
+      await v.prepareIgCover();
+      v.prepareIgCover = null;
+    }
     const duration = Number.isFinite(v.duration) ? v.duration : undefined;
     const body = { ref, page: j.igPage, name: v.name, size: v.size, caption: draft?.caption ?? v.igCaption, at: j.at || null,
       collaborators: j.collaborators, duration, ...(noUrl ? { noUrl: true } : {}), ...(draft ? { draft: true } : {}) };
@@ -230,7 +234,7 @@ export async function pollIg(tb, v, onChange) {
   const t0 = Date.now();
   while (v.ig && v.ig.some((j) => j.state === 'processing') && Date.now() - t0 < 20 * 60000) {
     await new Promise((res) => setTimeout(res, 8000));
-    const refFor = (j) => j.releaseRef || v.sentRef || v.uploadId;
+    const refFor = (j) => j.releaseRef || v.igRef || v.sentRef || v.uploadId;
     const refs = new Set(v.ig.filter((j) => j.state === 'processing').map(refFor));
     for (const ref of refs) {
       try {
