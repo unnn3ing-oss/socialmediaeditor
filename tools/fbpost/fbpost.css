@@ -919,7 +919,7 @@ html.wide .wide-seg { display: inline-flex; }
 html.wide .wide-seg button { height: 32px; min-height: 32px; padding: 0 10px; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
 html.wide .wide-seg svg { width: 20px; height: 16px; display: block; }
 /* 中欄：預覽與輸入框一律左右排；空間不夠先縮輸入框（到 300px），再縮預覽（到 260px）；套版切換、T寶列跟著預覽寬 */
-html.wide .post-body > .compose { grid-template-columns: minmax(292px, 432px) minmax(332px, 1fr); }   /* 兩欄各含內距 32：預覽 260～400、輸入框至少 300 */
+html.wide .post-body > .compose { grid-template-columns: clamp(292px, 40%, 432px) minmax(332px, 1fr); }   /* 預覽：輸入＝4：6；兩欄各含內距 32：預覽 260～400、輸入框至少 300 */
 /* 發文形式切換：和右欄「已排程｜已發佈」同高（34px、14px 字） */
 html.wide .post-head #modeSeg button { height: 34px; min-height: 34px; font-size: 14px; }
 /* 兩側欄寬拖曳線（wide.js）：在欄與欄的間隙上；A 抽屜版面不顯示 */
