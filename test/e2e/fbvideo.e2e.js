@@ -1093,10 +1093,11 @@ test('停止上傳：停止請求還沒回來時分段剛好傳完，網頁不�
 });
 
 test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點開列粉專／狀態／發布時間／開啟貼文（失敗不附）；刷新維持展開', async () => {
+  const createdAt = Date.now(); // 列表按建立時間倒序，固定 A 比 B 新，避免跨毫秒時順序改變。
   const jobs = [
-    { uploadId: 'u1', page: '111', kind: 'video', name: 'a.mp4', size: 4, state: 'published', videoId: '9001', sent: true, at: null, title: 'A', error: '', created: Date.now(), cross: [{ page: '222', status: 'done', error: '', videoId: '9002' }, { page: '333', status: 'failed', error: '不行' }] },
-    { uploadId: 'u1', page: '444', kind: 'video', name: 'a.mp4', size: 4, state: 'failed', videoId: '9003', sent: true, at: null, title: 'A', error: '錯', failedAt: Date.parse('2026-12-05T15:00:36.534Z'), created: Date.now(), cross: [] },
-    { uploadId: 'u2', page: '111', kind: 'reel', name: 'b.mp4', size: 4, state: 'scheduled', videoId: '9004', sent: true, at: Math.floor(Date.now() / 1000) + 3600, title: 'B', error: '', created: Date.now(), cross: [] }
+    { uploadId: 'u1', page: '111', kind: 'video', name: 'a.mp4', size: 4, state: 'published', videoId: '9001', sent: true, at: null, title: 'A', error: '', created: createdAt, cross: [{ page: '222', status: 'done', error: '', videoId: '9002' }, { page: '333', status: 'failed', error: '不行' }] },
+    { uploadId: 'u1', page: '444', kind: 'video', name: 'a.mp4', size: 4, state: 'failed', videoId: '9003', sent: true, at: null, title: 'A', error: '錯', failedAt: Date.parse('2026-12-05T15:00:36.534Z'), created: createdAt, cross: [] },
+    { uploadId: 'u2', page: '111', kind: 'reel', name: 'b.mp4', size: 4, state: 'scheduled', videoId: '9004', sent: true, at: Math.floor(Date.now() / 1000) + 3600, title: 'B', error: '', created: createdAt - 1000, cross: [] }
   ];
   const { page, errors } = await newPage('admin', undefined, { jobs });
   await page.waitForSelector('#app:not([hidden])');

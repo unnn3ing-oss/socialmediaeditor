@@ -6,6 +6,8 @@ export const newTiming = (now = Date.now()) => ({ t0: now, t1: 0, bytes: 0, up: 
 // 一段傳完：bytes＝這段大小、total＝前端量到的毫秒、ms＝後端回的 { read, fwd, stream }、retries＝這段重試次數
 export function addChunk(t, { bytes, total, ms, retries = 0, now = Date.now() }) {
   t.bytes += bytes; t.n++; t.retry += retries; t.t1 = now;
+  // R2 串流的寫入與上傳重疊，即使尾段有分項也只能顯示整支總耗時。
+  if (ms?.r2Stream) t.r2Stream = true;
   const fwd = ms && Number(ms.fwd);
   if (Number.isFinite(fwd) && fwd >= 0) {
     if (ms.stream) { t.stream = true; t.fb += total; }
@@ -34,7 +36,8 @@ export function timingText(t, { done = false, now = Date.now() } = {}) {
   const sp = speed(t.bytes, (t.t1 || now) - t.t0);
   if (sp) parts.push('平均 ' + sp);
   const tail = `（${t.n} 段${t.retry ? `，重試 ${t.retry} 次` : ''}）`;
-  if (t.stream) parts.push('轉給臉書（串流，與上傳同時）' + dur(t.fb) + tail);
+  if (t.r2Stream) parts[parts.length - 1] += tail;
+  else if (t.stream) parts.push('轉給臉書（串流，與上傳同時）' + dur(t.fb) + tail);
   else if (t.split) parts.push(`傳到伺服器 ${dur(t.up)}｜轉給臉書 ${dur(t.fb)}` + tail);
   else parts[parts.length - 1] += tail;
   return parts.join('．');

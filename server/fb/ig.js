@@ -19,10 +19,10 @@ import { audit } from '../core/staff.js';
 import { graph, GraphError, isRateLimit, isTokenError } from './graph.js';
 import { listPages, pageTokens, FbSetupError } from './pages.js';
 import { forProfile, profileId, tokenProfile, DEFAULT_PROFILE } from './tokenstore.js';
-import { ruploadPart, ruploadError, validUploadId, errText } from './video.js';
+import { rows as fbRows, ruploadPart, ruploadError, validUploadId, errText } from './video.js';
 import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
 import { putPublic, dropPublic } from '../core/pubimg.js';
-import { fullVideo, videoUrl, dropVideo, keepChunk } from '../core/pubvideo.js';
+import { streamCandidate, fullVideo, videoUrl, dropVideo, keepChunk } from '../core/pubvideo.js';
 import { listAccounts as listDirect, getAccount as getDirect } from './iglogin.js';
 
 export const IG_CHUNK = 16 * 1024 * 1024;          // 一段最多 16MB（使用者指定；每次請求短、記憶體少、失敗重傳量小）
@@ -455,8 +455,8 @@ async function releaseIg(env, ref, page, at, me) {
 
 // ===== chunk：offset 相符才轉給 rupload；最後一段傳完自動排工作 =====
 const retryable = (e) => e instanceof GraphError && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
-export async function chunkIg(env, ref, page, start, bytes, me, origin = '') {
-  const r = (await rows(env, ref, page))[0];
+export async function chunkIg(env, ref, page, start, bytes, me, origin = '', metrics, job) {
+  const r = job ?? (await rows(env, ref, page))[0];
   if (!r) return { error: 'not_found' };
   if (!mayUseDraft(r, me)) return { error: 'forbidden' };
   const wrap = () => partReply(r);
@@ -471,7 +471,12 @@ export async function chunkIg(env, ref, page, start, bytes, me, origin = '') {
   //   所以每段先存 R2，最後一段到了再用 file_url 叫 Instagram 自己來抓（/pubv）。只有一段（≤16MB）照舊單次 POST。
   if (r.size > IG_CHUNK && env.FILES && env.SESSION_SECRET && origin) {
     let kept = false;
-    try { kept = await keepChunk(env, r.ref, start, bytes); } catch { kept = false; }
+    try { kept = await keepChunk(env, r.ref, start, bytes, metrics); } catch { kept = false; }
+    if (bytes.body) {
+      // 僅中間段。中途取消或換容器時，不得用較舊的進度覆蓋新狀態。
+      if (!kept || !await updateDraft(env, r, { next_start: end })) return { error: 'busy' };
+      return wrap();
+    }
     if (!kept) return updateUpload(env, r, { state: 'failed', error: 'Instagram 影片暫存失敗（檔案超過 300MB 或儲存空間不可用）' });
     if (end < r.size) return updateUpload(env, r, { next_start: end });
     return uploadByUrl(env, r, t.token, origin, { staged: true, final: true, done: completeUpload });
@@ -565,7 +570,13 @@ async function syncRow(env, r, j) {
 async function dropVideoIfDone(env, ref, justPage = '') {
   try {
     const list = await rows(env, ref);
-    if (list.every((x) => x.page === justPage || ['published', 'canceled'].includes(x.state))) await dropVideo(env, ref);
+    if (!list.every((x) => x.page === justPage || ['published', 'canceled'].includes(x.state))) return;
+    // 延長保留會增加 R2 峰值。只有核對帳號額度後才開啟，仍受一天清理限制。
+    if (env.VIDEO_KEEP_FB_RETRY === '1') {
+      const fb = await fbRows(env, ref);
+      if (fb.some((x) => x.kind === 'reel' && !['published', 'scheduled', 'draft', 'canceled'].includes(x.state))) return;
+    }
+    await dropVideo(env, ref);
   } catch { /* cron 會清 */ }
 }
 
@@ -629,12 +640,19 @@ export function registerIg(route) {
     const ref = q.get('u') || '', page = q.get('p') || '', start = Number(q.get('start'));
     if (!validUploadId(ref) || !/^\d{1,30}$/.test(page) || !Number.isInteger(start) || start < 0) return fail(request, env, 'bad_request');
     const t0 = Date.now();
-    const buf = await readBody(request, IG_CHUNK);
+    const origin = selfBase(request);
+    const candidate = origin && env.FILES && env.SESSION_SECRET && streamCandidate(env, request, me, IG_CHUNK);
+    const job = candidate && (await rows(env, ref, page))[0];
+    const stream = job && whoOf(job).uid === candidate.uid && job.state === 'uploading' &&
+      start === job.next_start && candidate.length === IG_CHUNK && start + IG_CHUNK < job.size;
+    const buf = stream ? candidate : await readBody(request, IG_CHUNK);
     if (!buf) return fail(request, env, 'too_large');
     if (!buf.length) return fail(request, env, 'bad_request');
     const t1 = Date.now();
-    const r = await chunkIg(env, ref, page, start, buf, me, selfBase(request));
-    return out(request, env, r && !r.error ? { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } } : r);
+    const metrics = stream ? { r2Stream: true } : {};
+    const r = await chunkIg(env, ref, page, start, buf, me, origin, metrics, stream ? job : null);
+    if (stream && !request.bodyUsed) await request.body.cancel().catch(() => {});
+    return out(request, env, r && !r.error ? { ...r, ms: stream ? metrics : { ...metrics, read: t1 - t0, fwd: Date.now() - t1 } } : r);
   }), 'vpost');
   route('POST', /^\/fb\/ig\/release$/, guarded(async (request, env, ctx, m, me) => {
     const b = await body(request, 4096);

@@ -1,0 +1,23 @@
+# 影片上傳效能與安全回復
+
+基準 main 4a249c6，分支 codex/video-upload-safe。已併入 main，未部署或發文。Workers Free，不增加付費服務。
+
+## 預設行為
+
+- 同次請求內 FB 多粉專共用寫入 Promise。防止同一 R2 key 重複寫入，跨請求仍由既有進度及重試機制處理。舊測試只計物件數，新增 put 次數斷言已重現兩次寫入。
+- FB 原串流共用路由剛讀取的工作列。若改讀完整本文，仍重新查詢工作狀態以反映取消。保留條件式更新。
+- 分段回應 ms.r2 為 R2 put 經過時間，串流時包含等待電腦傳輸，不能與總時間相加。ms.r2Stream 代表該段串流至 R2，含此類段的影片僅顯示總時間與速度。
+
+## 預設關閉的後端實驗
+
+- VIDEO_R2_STREAM_STAFF 是逗號分隔的員工編號。未設定即關閉，與原 FB 串流開關獨立。只對本人、已知長度、符合預期大小的非尾段 FB Reels 或 IG 多段 R2 工作使用。尾段沿用原取片與發布流程。失敗回 busy，由瀏覽器重送，禁止重新消費原請求。
+- VIDEO_KEEP_FB_RETRY 設為 1 才在 IG 清理時檢查 FB 工作。若仍可能重試，留待既有 cron 清理超過一天的分段。當下若未再觸發 IG 清理，FB 完成後仍會等 cron。這會提高每日峰值，無法確認全帳號額度時維持關閉。
+- 回復時移除兩個變數；完整回復部署基準版，無資料表或物件格式遷移。正式開啟前需授權，檢查 Workers CPU、記憶體、R2 每日峰值與操作量、D1 用量，測串流斷線重送、多人同傳、取消、Meta 真實取片。免費額度不等於硬性停用。尚未加入跨來源檔案共用、容量預留、直傳或多段並行。
+
+## 官方依據
+
+[Workers Free](https://developers.cloudflare.com/workers/platform/limits/) · [R2 put](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/) · [R2 同鍵限制](https://developers.cloudflare.com/r2/platform/limits/) · [R2 峰值計費](https://developers.cloudflare.com/r2/pricing/)。沿用 Graph v27.0 與現有 file_url 取片方式。
+
+## 本機驗證
+
+Node 22.24.0，影片相關 88 項通過，組裝檢查與 git diff --check 通過。全套 1442 項中 1436 項通過，6 項 sidepanel 被 Chromium 政策封鎖 file URL，改用暫存測試副本與專案 localhost HTTP 伺服器補驗 6 項通過。影片 E2E 使用系統 Chromium 與模擬平台，57/58，唯一送出紀錄排序失敗也在未修改基準重現。測試固定兩張卡片建立時間後該項重跑通過。獨立審查後已處理計時、段長與未消費的請求本文。尚無正式成本、吞吐量、壓力或真實平台數據。

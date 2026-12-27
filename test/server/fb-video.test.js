@@ -605,12 +605,14 @@ test('Reels 超過一段：各段先存 R2、不逐段轉給 rupload；最後一
     ['POST ' + ru('R2')]: () => (reject ? Response.json({ debug_info: { retriable: false, type: 'ProcessingFailedError', message: 'Request processing failed' } }, { status: 400 }) : { success: true })
   });
   const staged = () => [...env.FILES.store.keys()].filter((k) => k.startsWith('tmp/igv/')).length;
+  const writes = t.mock.method(env.FILES, 'put');
   await call(env, headers, '/fb/video/start', { uploadId: UID, name: 'Reels_x.mp4', size, kind: 'reel', pages: ['111', '222'] });
   let r = await call(env, headers, '/fb/video/chunk?u=' + UID + '&start=0', undefined, bytes(REEL_CHUNK));
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(states(r), [['111', 'uploading'], ['222', 'uploading']]);
   assert.equal(f.calls.filter((c) => c.path.includes('rupload')).length, 0, '中間段不轉給臉書（rupload 不累計分段）');
   assert.equal(staged(), 1, '兩個粉專共用同一份暫存');
+  assert.equal(writes.mock.callCount(), 1, '同一段只寫一次 R2');
   reject = true;
   r = await call(env, headers, '/fb/video/chunk?u=' + UID + '&start=' + REEL_CHUNK, undefined, bytes(4));
   assert.equal(staged(), 2);
@@ -624,4 +626,29 @@ test('Reels 超過一段：各段先存 R2、不逐段轉給 rupload；最後一
   assert.equal(byPage['111'].state, 'uploaded');
   assert.equal(byPage['222'].state, 'failed');
   assert.match(byPage['222'].error, /臉書從伺服器取片失敗.*Request processing failed/);
+});
+
+test('多粉專 R2 串流只寫一次，失敗不前進，重送與舊段不重複寫', async (t) => {
+  const { REEL_CHUNK } = await vm();
+  const start = () => ({ video_id: '123', upload_url: 'https://rupload.facebook.com/video-upload/v27.0/123' });
+  const { env, headers } = await setup(t, { 'POST /111/video_reels': start, 'POST /222/video_reels': start });
+  env.VIDEO_R2_STREAM_STAFF = 'SYS1';
+  await call(env, headers, '/fb/video/start', { uploadId: UID, name: 'x.mp4', size: REEL_CHUNK + 1, kind: 'reel', pages: ['111', '222'] });
+  let writes = 0;
+  const put = env.FILES.put;
+  env.FILES.put = async (key, body) => {
+    assert.ok(body instanceof ReadableStream);
+    if (++writes === 1) throw new Error('R2 unavailable');
+    const buf = await new Response(body).arrayBuffer();
+    await put(key, buf);
+    return { size: buf.byteLength };
+  };
+  const send = () => call(env, { ...headers, 'content-length': String(REEL_CHUNK) }, '/fb/video/chunk?u=' + UID + '&start=0', undefined, bytes(REEL_CHUNK));
+  assert.equal((await send()).status, 503);
+  assert.equal(writes, 1);
+  const r = await send();
+  assert.equal(r.body.data.ms.r2Stream, true);
+  assert.equal(r.body.data.next.start, REEL_CHUNK);
+  assert.equal((await send()).body.data.next.start, REEL_CHUNK);
+  assert.equal(writes, 2);
 });

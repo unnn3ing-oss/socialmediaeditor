@@ -114,8 +114,8 @@ async function sendWith(pipe, send) {
 const retryable = (e) => e instanceof GraphError && (e.uncertain || e.retriable || e.status >= 500 || e.code === 1 || e.code === 2);
 
 // 收到一段 [start, start+len)：能串流就串流轉送，回 result；不能串流回 null（本文沒動）
-export async function receiveChunkStream(env, request, uploadId, start, len) {
-  const list = await rows(env, uploadId);
+export async function receiveChunkStream(env, request, uploadId, start, len, jobs) {
+  const list = jobs ?? await rows(env, uploadId);
   if (!list.length) { await request.body.cancel().catch(() => {}); return { error: 'not_found' }; }
   const end = start + len;
   const targets = list.filter((r) => r.state === 'uploading' && r.next_start === start);

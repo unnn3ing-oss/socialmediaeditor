@@ -34,3 +34,13 @@ test('還沒傳任何一段：不顯示；fwd 大於總時間不出現負數', a
   addChunk(t, { bytes: 1, total: 100, ms: { read: 0, fwd: 300 }, now: 100 });
   assert.equal(t.up, 0); assert.equal(t.fb, 100);
 });
+
+test('R2 串流和一般尾段混用時只顯示整支總耗時', async () => {
+  const { newTiming, addChunk, timingText } = await load();
+  const t = newTiming(0);
+  addChunk(t, { bytes: 8388608, total: 4000, ms: { r2Stream: true, r2: 3900 }, now: 4000 });
+  addChunk(t, { bytes: 2048, total: 1000, ms: { read: 200, fwd: 800 }, now: 5000 });
+  const text = timingText(t, { done: true });
+  assert.match(text, /上傳耗時 5 秒.*2 段/);
+  assert.doesNotMatch(text, /傳到伺服器|轉給臉書/);
+});

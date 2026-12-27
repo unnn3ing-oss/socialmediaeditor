@@ -292,14 +292,15 @@ async function ruploadByUrl(env, r, token, origin) {
     throw ruploadError(res.status, data);
   }
 }
-export async function receiveChunk(env, uploadId, start, bytes, { origin = '', keep = false } = {}) {
-  const list = await rows(env, uploadId);
+export async function receiveChunk(env, uploadId, start, bytes, { origin = '', keep = false, jobs, metrics } = {}) {
+  const list = jobs ?? await rows(env, uploadId);
   if (!list.length) return { error: 'not_found' };
   const end = start + bytes.length;
   const tokens = await pageTokens(env);
   const blobs = new Map();
-  let stagedOk = null;   // 這段是否已存進 R2（Reels 超過一段、或有勾 Instagram 時存；只存一次）
-  const stage = async () => { if (stagedOk === null) stagedOk = await keepChunk(env, uploadId, start, bytes).catch(() => false); return stagedOk; };
+  // 同一請求的粉專一起進入 one，必須在第一次 await 前共用寫入工作。
+  let stageTask;
+  const stage = () => stageTask ??= keepChunk(env, uploadId, start, bytes, metrics).catch(() => false);
   const blobOf = (want) => { if (!blobs.has(want)) blobs.set(want, new Blob([bytes.subarray(0, want - start)])); return blobs.get(want); };
   const one = async (r) => {
     const t = tokens.get(r.page);
@@ -321,7 +322,11 @@ export async function receiveChunk(env, uploadId, start, bytes, { origin = '', k
         if (ns >= r.size || ns === ne) await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
         else await updateIf(env, r, { next_start: ns, next_end: ne }, 'uploading', start);
       } else if (reelStaged(env, r, origin)) {
-        if (!(await stage())) { await updateIf(env, r, { state: 'failed', error: '影片暫存失敗（檔案超過 300MB 或儲存空間不可用）' }, 'uploading', start); return; }
+        if (!(await stage())) {
+          if (bytes.body) return; // 串流失敗由外層通知瀏覽器重送，不前進
+          await updateIf(env, r, { state: 'failed', error: '影片暫存失敗（檔案超過 300MB 或儲存空間不可用）' }, 'uploading', start);
+          return;
+        }
         if (end < r.size) { await updateIf(env, r, { next_start: end, next_end: end }, 'uploading', start); return; }
         await withRetry(() => ruploadByUrl(env, r, t.token, origin));
         await updateIf(env, r, { state: 'uploaded', next_start: r.size, next_end: r.size }, 'uploading', start);
@@ -338,7 +343,8 @@ export async function receiveChunk(env, uploadId, start, bytes, { origin = '', k
     }
   };
   await Promise.all(list.filter((r) => r.state === 'uploading' && r.next_start === start).map(one));
-  if (keep && stagedOk === null && !list.some((r) => r.state === 'failed')) await stage();   // 有勾 Instagram：其他情況照舊每段順便存一份
+  if (bytes.body && stageTask && !(await stageTask)) return { error: 'busy' };
+  if (keep && !stageTask && !list.some((r) => r.state === 'failed')) await stage();   // 有勾 Instagram：其他情況照舊每段順便存一份
   await finishReady(env, uploadId);
   return result(env, uploadId);
 }

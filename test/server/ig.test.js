@@ -801,3 +801,62 @@ test('統一登入的 IG：start → chunk → 發布都用它自己的權杖與
   assert.equal(f.calls.find((c) => c.path === '/' + DIRECT + '/media_publish').body.access_token, 'BISU');
   assert.ok(!f.calls.some((c) => c.path === '/' + DIRECT), '不向臉書查 instagram_business_account');
 });
+
+test('IG 串流中途取消，保留 FB 重試需要的分段，不復活 IG 工作', async (t) => {
+  const { IG_CHUNK } = await import('../../server/fb/ig.js');
+  const { env, headers } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }) });
+  const fb = await import('../../server/fb/video.js');
+  await fb.rows(env, UID);
+  await env.DB.prepare("INSERT INTO fb_video_jobs (upload_id,page,kind,size,state,created,updated) VALUES (?, '111','reel',16777220,'failed',1,1)").bind(UID).run();
+  env.VIDEO_KEEP_FB_RETRY = '1';
+  env.VIDEO_R2_STREAM_STAFF = 'SYS1';
+  await call(env, headers, '/fb/ig/start', { ...START, size: IG_CHUNK + 4 });
+  const put = env.FILES.put;
+  let canceled;
+  env.FILES.put = async (key, body) => {
+    assert.ok(body instanceof ReadableStream);
+    const buf = await new Response(body).arrayBuffer();
+    await put(key, buf);
+    canceled = await call(env, headers, '/fb/ig/cancel', { ref: UID });
+    return { size: buf.byteLength };
+  };
+  const r = await call(env, { ...headers, 'content-length': String(IG_CHUNK) }, '/fb/ig/chunk?u=' + UID + '&p=111&start=0', undefined, bytes(IG_CHUNK));
+  assert.equal(canceled?.status, 200);
+  assert.equal(r.status, 503);
+  assert.equal(await env.DB.prepare('SELECT state FROM fb_ig_jobs WHERE ref = ?').bind(UID).first('state'), 'canceled');
+  assert.equal(env.FILES.store.size, 1);
+  await env.DB.prepare("UPDATE fb_video_jobs SET state = 'published' WHERE upload_id = ?").bind(UID).run();
+  await call(env, headers, '/fb/ig/cancel', { ref: UID });
+  assert.equal(env.FILES.store.size, 0);
+});
+
+test('IG 白名單串流中間段，尾段仍採原路徑，取片可讀完整長度', async (t) => {
+  const { IG_CHUNK } = await import('../../server/fb/ig.js');
+  const size = IG_CHUNK + 2;
+  let length;
+  const { env, headers } = await setup(t, { ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    ['POST ' + RU]: async (c) => {
+      const res = await (await load()).fetch(new Request(c.headers.file_url, { method: 'HEAD' }), env, { waitUntil() {} });
+      length = res.headers.get('content-length');
+      return { success: true };
+    } });
+  env.VIDEO_R2_STREAM_STAFF = 'SYS1';
+  const put = env.FILES.put;
+  const types = [];
+  env.FILES.put = async (key, body) => {
+    types.push(body instanceof ReadableStream);
+    const buf = await new Response(body).arrayBuffer();
+    await put(key, buf);
+    return { size: buf.byteLength };
+  };
+  await call(env, headers, '/fb/ig/start', { ...START, size });
+  const send = (offset, n) => call(env, { ...headers, 'content-length': String(n) },
+    '/fb/ig/chunk?u=' + UID + '&p=111&start=' + offset, undefined, bytes(n));
+  const r = await send(0, IG_CHUNK);
+  assert.equal(r.body.data.ms.r2Stream, true);
+  assert.equal(r.body.data.next.start, IG_CHUNK);
+  await send(IG_CHUNK, 2);
+  assert.deepEqual(types, [true, false]);
+  assert.equal(length, String(size));
+});

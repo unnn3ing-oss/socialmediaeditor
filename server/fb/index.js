@@ -13,6 +13,7 @@ import { postlogAdd } from './postlog.js';
 import { postlogSearch, postlogConfigGet, postlogConfigSet } from './postlog-search.js';
 import { listPresets, validPresets, savePresets } from './presets.js';
 import { commentOpts, saveCommentOpts, validOpts, npOpts, saveNpOpts, validNpOpts, npApplies } from './comment.js';
+import { streamCandidate, IGV_MAX } from '../core/pubvideo.js';
 import { videoOpts, saveVideoOpts, validVideoOpts, streamApplies, receiveChunkStream } from './videostream.js';
 import { ensureStaff } from '../core/staff.js';
 import { listBackgrounds, findBackground } from './bgpresets.js';
@@ -21,7 +22,7 @@ import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk
 import { dropLists } from './listcache.js';
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
-import { parseStart, startUpload, retime, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, rows, reelStaged, saveCover, saveIgCover, MAX_COVER } from './video.js';
+import { parseStart, startUpload, retime, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, rows, reelStaged, reelChunk, saveCover, saveIgCover, MAX_COVER } from './video.js';
 import { getVideoSettings, normalizeYouTubeSource, normalizeYouTubeSources, validVideoSettings, saveVideoSettings } from './videoset.js';
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
@@ -186,21 +187,29 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   console.log('fb video chunk in', JSON.stringify(diag));
   // 實驗功能「影片串流上傳」：有開、上傳的人適用、Content-Length 合理才串流；不能串流（回 null）照現行做法
   const len = Number(request.headers.get('content-length'));
-  if (!keep && request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid)
-      && !(await rows(env, u)).some((r) => reelStaged(env, r, selfBase(request)))) {   // Reels 超過一段要先存 R2，不能邊收邊轉
+  const origin = selfBase(request);
+  const candidate = !keep && streamCandidate(env, request, me, MAX_CHUNK);
+  const direct = !keep && request.body && Number.isInteger(len) && len > 0 && len <= MAX_CHUNK && streamApplies(await videoOpts(env), me.who && me.who.uid);
+  const jobs = direct || candidate ? await rows(env, u) : null;
+  const staged = jobs?.some((r) => reelStaged(env, r, origin));
+  if (direct && !staged) {
     const t0 = Date.now();
-    const r = await receiveChunkStream(env, request, u, start, len);
+    const r = await receiveChunkStream(env, request, u, start, len, jobs);
     if (r) { console.log('fb video chunk out', JSON.stringify({ ...diag, path: 'stream', ms: Date.now() - t0 })); return vout(request, env, r.error ? r : { ...r, ms: { fwd: Date.now() - t0, stream: true } }); }
   }
   // 計時（前端顯示「傳到伺服器／轉給臉書」）：read＝讀完這段本文、fwd＝轉給臉書與更新狀態
   const t0 = Date.now();
-  const buf = await readBody(request, MAX_CHUNK);
+  const stream = candidate && staged && jobs.every((r) => reelStaged(env, r, origin) &&
+    r.who === candidate.uid && len === reelChunk(r.size) && start + len < r.size && r.size <= IGV_MAX);
+  const buf = stream ? candidate : await readBody(request, MAX_CHUNK);
   if (!buf) return fail(request, env, 'too_large');
   if (!buf.length) return fail(request, env, 'bad_request');
   const t1 = Date.now();
-  const r = await receiveChunk(env, u, start, buf, { origin: selfBase(request), keep });   // keep：順便存一份給 IG；Reels 超過一段也靠這份 R2 暫存（file_url）
-  console.log('fb video chunk out', JSON.stringify({ ...diag, path: 'buffer', read: t1 - t0, fwd: Date.now() - t1 }));
-  return vout(request, env, r.error ? r : { ...r, ms: { read: t1 - t0, fwd: Date.now() - t1 } });
+  const metrics = stream ? { r2Stream: true } : {};
+  const r = await receiveChunk(env, u, start, buf, { origin, keep, jobs: stream ? jobs : null, metrics });   // keep：順便存一份給 IG；Reels 超過一段也靠這份 R2 暫存（file_url）
+  if (stream && !request.bodyUsed) await request.body.cancel().catch(() => {});
+  console.log('fb video chunk out', JSON.stringify({ ...diag, path: stream ? 'r2-stream' : 'buffer', ...metrics, read: t1 - t0, fwd: Date.now() - t1 }));
+  return vout(request, env, r.error ? r : { ...r, ms: stream ? metrics : { ...metrics, read: t1 - t0, fwd: Date.now() - t1 } });
 }, 'vpost');
 route('POST', /^\/fb\/video\/cover$/, async (request, env) => {
   const u = new URL(request.url).searchParams.get('u') || '';
