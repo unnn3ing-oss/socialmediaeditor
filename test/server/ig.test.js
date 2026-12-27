@@ -629,7 +629,7 @@ test('IG 超過一段：file_url 回失敗、但容器還沒被判 ERROR → 不
 });
 
 test('IG 超過一段：file_url 回失敗後等滿驗證時間仍沒處理完 → 這才判失敗，訊息帶 Instagram 的階段；容器 ERROR 則立刻失敗', async (t) => {
-  const { env, headers, size } = await stagedSetup(t, {
+  const { env, headers, size, f } = await stagedSetup(t, {
     'POST /9001/media': () => ({ id: '5551', uri: RU }),
     ['POST ' + RU]: () => DBG(false, 'Request processing failed'),
     'GET /5551': () => ({ status_code: 'IN_PROGRESS', status: 'In Progress: Media is still being processed.', video_status: { uploading_phase: { status: 'error', bytes_transferred: 0 }, processing_phase: { status: 'error' } } }) });
@@ -640,7 +640,10 @@ test('IG 超過一段：file_url 回失敗後等滿驗證時間仍沒處理完 �
   assert.ok(job.payload.verifyUntil > nowSec(), '有驗證期限');
   job.payload.verifyUntil = nowSec() - 1;   // 模擬已等滿
   await inst.state.storage.put('job', job);
+  const reads = () => f.calls.filter(c => c.path === '/5551').length;
+  assert.equal(reads(), 1);
   const j = await tick(env, JID);
+  assert.equal(reads(), 2, '逾時確認只再查一次');
   assert.equal(j.status, 'failed');
   assert.match(j.error, /Request processing failed.*等了 15 分鐘.*IN_PROGRESS.*上傳階段 error.*已收 0 位元組.*重新上傳 IG/s);
   r = await call(env, headers, '/fb/ig/status?ids=' + UID);
@@ -860,3 +863,82 @@ test('IG 白名單串流中間段，尾段仍採原路徑，取片可讀完整�
   assert.deepEqual(types, [true, false]);
   assert.equal(length, String(size));
 });
+
+for (const endState of ['FINISHED', 'ERROR', 'EXPIRED', 'PUBLISHED', 'canceled']) {
+  test('IG 預傳取片回 400、0 bytes 但仍 IN_PROGRESS：只確認原容器，不發布 ' + endState, async (t) => {
+    let status = 'IN_PROGRESS';
+    const { env, headers, f } = await setup(t, { ...IGACCT,
+      'POST /9001/media': () => ({ id: '5551', uri: RU }),
+      ['POST ' + RU]: () => DBG(false, 'Request processing failed'),
+      'GET /5551': () => ({ status_code: status, status: '原容器說明', video_status: {
+        uploading_phase: { status: 'error', bytes_transferred: 0 }, processing_phase: { status: 'error' }
+      } })
+    });
+    const { IG_CHUNK } = await import('../../server/fb/ig.js');
+    const post = (op) => call(env, headers, '/fb/ig/' + op, { ref: UID, page: '111' });
+    const start = () => call(env, headers, '/fb/ig/start', { ...START, draft: true, size: IG_CHUNK + 4 });
+    await start();
+    const send = (s,n) => call(env, headers, '/fb/ig/chunk?u=' + UID + '&p=111&start=' + s, undefined, bytes(n));
+    await send(0, IG_CHUNK);
+    const last = await send(IG_CHUNK, 4);
+    assert.equal(f.calls.filter(c => c.path === '/5551').length, 1, '錯誤說明與判斷共用一次查詢');
+    assert.equal(last.body.data.jobs[0].state, 'verifying');
+    assert.equal(last.body.data.next, null);
+    assert.equal((await start()).body.data.jobs[0].state, 'verifying');
+    assert.equal((await post('release')).status, 400);
+    assert.equal((await post('draft-status')).body.data.jobs[0].state, 'verifying');
+    if (endState === 'canceled') await post('cancel');
+    status = endState === 'canceled' ? 'FINISHED' : endState;
+    const j = (await post('draft-status')).body.data.jobs[0];
+    assert.equal(j.state, endState === 'FINISHED' ? 'uploaded' : endState === 'PUBLISHED' ? 'published' : endState === 'canceled' ? 'canceled' : 'failed');
+    assert.equal(j.sent, false);
+    if (endState === 'ERROR') assert.match(j.error, /原容器說明/);
+    assert.equal(f.calls.filter(c => c.path === RU).length, 1);
+    assert.equal(f.calls.filter(c => c.path === '/9001/media').length, 1);
+    assert.equal(f.calls.filter(c => c.path === '/9001/media_publish').length, 0);
+  });
+}
+
+test('舊版誤判失敗的預傳重新上傳時復用處理中的容器，狀態查詢暫時失敗不重傳', async (t) => {
+  let code = 'IN_PROGRESS';
+  const { env, headers, f } = await setup(t, { ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }),
+    'GET /5551': () => ({ status_code: code, video_status: { uploading_phase: { status: 'error', bytes_transferred: 0 } } })
+  });
+  const start = () => call(env, headers, '/fb/ig/start', { ...START, size: 201835596, draft: true });
+  await start();
+  await env.DB.prepare("UPDATE fb_ig_jobs SET next_start = 201326592, state = 'failed', error = 'Instagram 從伺服器取片失敗：ProcessingFailedError' WHERE ref = ?").bind(UID).run();
+  const retry = (await start()).body.data;
+  assert.equal(retry.jobs[0].state, 'verifying');
+  assert.equal(retry.next, null);
+  const check = () => call(env, headers, '/fb/ig/draft-status', { ref: UID, page: '111' });
+  code = null;
+  assert.equal((await check()).status, 503);
+  code = 'FINISHED';
+  assert.equal((await check()).body.data.jobs[0].state, 'uploaded');
+  assert.equal(f.calls.filter(c => c.path === '/9001/media').length, 1);
+  assert.equal(env.FB_TIMER.instances.has('job:' + JID), false);
+});
+
+for (const status of ['FINISHED', 'PUBLISHED']) {
+  test('取片被拒但已確認 ' + status + '：不再排額外驗證或重傳', async (t) => {
+    const { env, headers, f, size } = await stagedSetup(t, {
+      'POST /9001/media': () => ({ id: '5551', uri: RU }),
+      ['POST ' + RU]: () => DBG(false, 'Request processing failed'),
+      'GET /5551': () => ({ status_code: status })
+    });
+    const r = await call(env, headers, '/fb/ig/start', { ...START, size });
+    const j = r.body.data.jobs[0];
+    assert.equal(f.calls.filter(c => c.path === '/5551').length, 1);
+    assert.equal(f.calls.filter(c => c.path === '/9001/media_publish').length, 0);
+    assert.equal(r.body.data.next, null);
+    const timer = env.FB_TIMER.instances.get('job:' + JID);
+    if (status === 'PUBLISHED') {
+      assert.equal(j.state, 'published');
+      assert.equal(timer, undefined);
+    } else {
+      assert.equal(j.via, 'url');
+      assert.equal((await timer.state.storage.get('job')).payload.verifyUntil, undefined);
+    }
+  });
+}

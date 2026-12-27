@@ -6,7 +6,7 @@ import { createWarnPicker } from '../../ui/warnings.js';
 import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, relayout, stripLead, stripEmptyLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
 import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators, igJobs } from './ig.js';
 import { segmented, sizeText, fmt, failureTime, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
-import { timingText, dur, speed } from './timing.js';
+import { timingText, uploadMode, dur, speed } from './timing.js';
 
 const MAX_COMMENTS = 3;
 const FIRST_DELAYS = [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 720, 1440];
@@ -535,11 +535,24 @@ export function createEditor(v, ctx) {
       const li = document.createElement('li');
       li.className = ['failed', 'unknown'].includes(j.state) ? 'bad' : '';
       const busy = j.state === 'uploading';
+      const mode = uploadMode(j.t) || (['url', 'video_url', 'verify'].includes(j.via) ? '伺服器取片' : '');
       const igT = j.t && j.t.n ? ['', (busy ? '已花 ' : '耗時 ') + dur((busy ? Date.now() : j.t.t1) - j.t.t0), speed(j.t.bytes, j.t.t1 - j.t.t0)].filter((x, i) => !i || x).join('．') : '';
       const waiting = j.waiting && j.state === 'uploading';
       const via = waiting && j.sent ? '（等臉書傳完，Instagram 再從伺服器取片）' : j.via === 'url' ? '（Instagram 從伺服器取片，不用再傳）' : j.urlError ? '（' + j.urlError + '）' : '';
-      li.textContent = ctx.pageName(j.page) + '：' + (waiting ? '等待上傳' : j.state === 'processing' ? 'Instagram 處理中（處理完成才發布）' : jobText(j)) + via + igT
+      const verifying = j.state === 'verifying';
+      const progress = verifying
+        ? (j.checking ? '正在確認 Instagram 處理結果' : j.checkDraft ? 'Instagram 處理結果待確認' : '等待 Instagram 確認（每分鐘查詢，最多 5 次）') + (j.checkNote ? '・' + j.checkNote : '')
+        : busy && j.lastPending ? '最後一段傳送中，等待 Instagram 回應'
+        : waiting ? '等待上傳' : j.state === 'processing' ? 'Instagram 處理中（處理完成才發布）' : jobText(j);
+      li.textContent = (mode ? '【' + mode + '】' : '') + ctx.pageName(j.page) + '：' + progress + via + igT
         + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用' + (j.coverError ? '：' + j.coverError : '') + '）' : '');
+      if (verifying && j.checkDraft) {
+        const check = document.createElement('button');
+        check.type = 'button'; check.className = 'btn'; check.textContent = '重新確認';
+        check.disabled = j.checking;
+        check.onclick = j.checkDraft;
+        li.append(' ', check);
+      }
       if (j.state === 'published' && j.permalink) {
         const a = document.createElement('a'); a.href = j.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '開啟 IG 貼文 ↗'; a.className = 'log-open';
         li.append(' ', a);
@@ -553,6 +566,8 @@ export function createEditor(v, ctx) {
       if (igFailed || igUnknown || igStopped) {
         upMsg.classList.add('bad');
         upMsg.textContent = [text === '上傳完成' ? 'Facebook 上傳完成' : text, igFailed && `Instagram ${igFailed} 個帳號失敗`, igUnknown && `Instagram ${igUnknown} 個帳號結果待確認`, igStopped && `Instagram ${igStopped} 個帳號已停止`].filter(Boolean).join('・');
+      } else if (ig.some((j) => j.state === 'verifying')) {
+        upMsg.textContent = [text === '上傳完成' ? 'Facebook 上傳完成' : text, '等待 Instagram 確認'].filter(Boolean).join('・');
       } else if (!text) upMsg.textContent = ig.some((j) => j.state === 'uploading') ? 'Instagram 上傳中' : v.sent ? 'Instagram 已送出' : 'Instagram 已上傳，等送出';
     }
     upBox.hidden = !upMsg.textContent && !jobs.length && !ig.length;

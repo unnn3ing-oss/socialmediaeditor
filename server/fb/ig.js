@@ -234,6 +234,10 @@ export async function startIg(env, form, who, origin = '', admin = false) {
       }
     }
     const status = await igUploadStatus(env, old.container, t.token);
+    // 舊版已誤判的預傳，先沿用原容器，不能因 uploading_phase.error 就重開。
+    if (old.draft === 1 && old.error?.includes('Instagram 從伺服器取片失敗') && status.status === 'IN_PROGRESS') {
+      return verifyDraftResult(env, old, status);
+    }
     if (status.status === 'PUBLISHED') {
       return updateUpload(env, old, { state: 'published', error: '', next_start: old.size });
     }
@@ -320,22 +324,25 @@ export async function startIg(env, form, who, origin = '', admin = false) {
 
 // Instagram 上傳階段與已收位元組；欄位缺失或無效時保持未知。
 async function igUploadStatus(env, container, token) {
+  try { return await readContainer(env, container, token); }
+  catch (e) { return { bytes: null, statusError: e instanceof GraphError ? e.code : null }; }
+}
+
+// 同一次判斷只用一份容器狀態。排程工作保留原始錯誤以處理限流及權杖失效。
+async function readContainer(env, container, token, withPhase = true) {
   let d;
   try {
-    try {
-      d = await graph(env, 'GET', '/' + container, { fields: 'id,status,status_code,video_status' }, token);
-    } catch (e) {
-      if (!(e instanceof GraphError) || e.code !== 100) throw e;
-      // video_status 未列在 IG Container 公開欄位，仍可查正式欄位判斷能否發布。
-      d = await graph(env, 'GET', '/' + container, { fields: 'id,status,status_code' }, token);
-    }
+    const fields = withPhase ? 'id,status,status_code,video_status' : 'status_code,status';
+    d = await graph(env, 'GET', '/' + container, { fields }, token);
   } catch (e) {
-    return { bytes: null, statusError: e instanceof GraphError ? e.code : null };
+    if (!withPhase || !(e instanceof GraphError) || e.code !== 100) throw e;
+    // video_status 未列在 IG Container 公開欄位，仍可查正式欄位判斷能否發布。
+    d = await graph(env, 'GET', '/' + container, { fields: 'id,status,status_code' }, token);
   }
   const phase = d?.video_status?.uploading_phase;
   const value = phase?.bytes_transferred ?? phase?.bytes_transfered;
   const n = typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value)) ? Number(value) : NaN;
-  return { bytes: Number.isSafeInteger(n) && n >= 0 ? n : null, status: statusLabel(d?.status_code), phase: statusLabel(phase?.status), processing: statusLabel(d?.video_status?.processing_phase?.status) };
+  return { bytes: Number.isSafeInteger(n) && n >= 0 ? n : null, status: statusLabel(d?.status_code), detail: typeof d?.status === 'string' ? d.status.slice(0, 200) : '', phase: statusLabel(phase?.status), processing: statusLabel(d?.video_status?.processing_phase?.status) };
 }
 const statusLabel = (s) => typeof s === 'string' && /^[a-z_-]{1,40}$/i.test(s) ? s : null;
 const igCanResume = (s) => !['ERROR', 'EXPIRED'].includes(s.status) && s.phase !== 'error';
@@ -345,14 +352,36 @@ export async function igTransferred(env, container, token) { return (await igUpl
 //   暫存還在，按「重新上傳 IG」會直接重試網址上傳，不用重傳影片。final＝最後一段到了，暫存卻不完整也算失敗。
 //   done＝上傳成功後接什麼（預設排工作；預傳草稿只標已上傳）。
 // 失敗原因：rupload 只回通用的 ProcessingFailedError，真正的原因（逾時 2207003、格式不支援 2207026、抓不到網址 2207052…）要到容器的 status 才看得到
-async function igFailureDetail(env, container, token) {
-  try {
-    const d = await graph(env, 'GET', '/' + container, { fields: 'status_code,status' }, token);
-    const text = [d?.status_code, d?.status].filter((x) => typeof x === 'string' && x).join('：');
-    const st = await igUploadStatus(env, container, token);   // video_status：上傳階段是否完成、收了多少位元組、處理階段
-    const phases = [st.phase && '上傳階段 ' + st.phase, st.bytes !== null && '已收 ' + st.bytes + ' 位元組', st.processing && '處理階段 ' + st.processing].filter(Boolean).join('、');
-    return (text + (phases ? '；' + phases : '')).slice(0, 220);
-  } catch { return ''; }
+// 預傳只確認容器，不建立排程。沿用 updateDraft 的容器、狀態及版本比對，避免覆蓋取消。
+async function verifyDraftResult(env, r, st) {
+  if (st.status === 'FINISHED') return completeUpload(env, r, null);
+  if (['ERROR', 'EXPIRED'].includes(st.status)) {
+    const reason = st.status === 'EXPIRED' ? '預傳容器已過期' : '影片處理失敗';
+    return updateUpload(env, r, { state: 'failed', error: 'Instagram ' + reason + (st.detail ? '：' + st.detail : '') });
+  }
+  if (st.status === 'PUBLISHED') return updateUpload(env, r, { state: 'published', next_start: r.size, error: '' });
+  if (r.state === 'verifying') return partReply(r);
+  return updateUpload(env, r, { state: 'verifying', next_start: r.size, error: '', url_error: '' });
+}
+
+async function checkDraft(env, ref, page, me) {
+  const r = (await rows(env, ref, page))[0];
+  if (r?.draft !== 1) return { error: 'not_found' };
+  if (!mayUseDraft(r, me)) return { error: 'forbidden' };
+  if (r.state !== 'verifying') return partReply(r);
+  const t = await targetToken(env, r.page);
+  if (!t) return { error: 'fb_error', message: NO_TOKEN };
+  const st = await igUploadStatus(env, r.container, t.token);
+  if (!st.status) return { error: 'busy', message: '暫時無法確認 Instagram 處理結果。' };
+  return verifyDraftResult(env, r, st);
+}
+
+function phaseText(st) {
+  return [st.phase && '上傳階段 ' + st.phase, st.bytes != null && '已收 ' + st.bytes + ' 位元組', st.processing && '處理階段 ' + st.processing].filter(Boolean).join('、');
+}
+function igFailureDetail(st) {
+  const text = [st.status, st.detail].filter(Boolean).join('：');
+  return [text, phaseText(st)].filter(Boolean).join('；').slice(0, 220);
 }
 // onReject（只在超過一段、file_url 被拒時呼叫）：回 reply＝改走別條路並接手；回 null＝照原本標失敗
 async function uploadByUrl(env, r, token, origin, { staged = false, final = false, done = finishUploaded, onReject = null } = {}) {
@@ -367,13 +396,19 @@ async function uploadByUrl(env, r, token, origin, { staged = false, final = fals
   if (!res || !res.ok || !data || data.error || data.success === false) {
     const why = res ? ruploadError(res.status, data).message : '連不上臉書';
     // Worker 紀錄留完整回應：Meta 只回通用的 ProcessingFailedError 時，這是唯一的線索（檔案規格或取片失敗要靠它分辨）
-    const detail = staged ? await igFailureDetail(env, r.container, token) : '';
+    const st = staged ? await igUploadStatus(env, r.container, token) : null;
+    const detail = st ? igFailureDetail(st) : '';
     console.warn('ig file_url rejected', { status: res ? res.status : null, size: r.size, staged, response: JSON.stringify(data).slice(0, 600), containerStatus: detail });
     if (staged) {
       // 實測（2026-12-23）：rupload 回 ProcessingFailedError、容器當下顯示「上傳階段 error、0 位元組」，影片卻在稍後處理成功並出現在帳號上
       //   → 回失敗不等於失敗。容器還沒被判 ERROR／EXPIRED 就不判死：交給工作輪詢處理狀態，FINISHED 才發布，最久等 VERIFY_SEC；
-      //   容器真的 ERROR 才走下面的失敗／改道。預傳草稿（draft）沒有工作可掛，維持原本的失敗處理。
-      const st = await igUploadStatus(env, r.container, token);
+      //   容器真的 ERROR 才走下面的失敗／改道。預傳草稿由前端查原容器，絕不掛發布工作。
+      if (r.draft === 1) return verifyDraftResult(env, r, st);
+      if (st.status === 'PUBLISHED') return updateUpload(env, r, { state: 'published', next_start: r.size, error: '' });
+      if (st.status === 'FINISHED') {
+        await upd(env, r, { via: 'url', url_error: '' });
+        return done(env, r); // 沿用送出前的防重複檢查，不啟動額外驗證
+      }
       if (!r.draft && !['ERROR', 'EXPIRED'].includes(st.status)) {
         await upd(env, r, { via: 'verify', error: '', url_error: ('Instagram 取片回報失敗（' + why + '），先確認處理狀態，最久等 ' + Math.round(VERIFY_SEC / 60) + ' 分鐘；處理完成才發布').slice(0, 300) });
         return done(env, r, r.at ?? null, { verifyUntil: nowSec() + VERIFY_SEC, urlRejected: why.slice(0, 120) });
@@ -521,17 +556,18 @@ registerJob('ig', {
       if (isTokenError(e)) return { fail: errText(e) };
       return { wait: 60, error: errText(e) };
     };
-    let sc, detail = '';
-    try { const d = await graph(env, 'GET', '/' + p.container, { fields: 'status_code,status' }, t.token); sc = d && d.status_code; detail = String((d && d.status) || ''); }
+    const expired = !!p.verifyUntil && nowSec() > p.verifyUntil;
+    let snapshot;
+    try { snapshot = await readContainer(env, p.container, t.token, expired); }
     catch (e) { return guard(e); }
+    const { status: sc, detail } = snapshot;
     if (sc === 'ERROR') return { fail: MSG.ERROR + (detail ? '（' + detail.slice(0, 120) + '）' : '') };
     if (sc === 'EXPIRED') return { fail: MSG.EXPIRED };
     if (sc === 'PUBLISHED') return { done: true, result: { mediaId: st.mediaId || '', permalink: st.permalink || '' } };   // 結果不明後查到已發布：不重發
     const now = nowSec();
     if (sc !== 'FINISHED') {                                           // IN_PROGRESS 或其他：等處理完
-      if (p.verifyUntil && now > p.verifyUntil) {                     // 取片回報失敗後等了一輪仍沒處理完：這才判失敗，並帶出 Instagram 此刻的階段
-        const u = await igUploadStatus(env, p.container, t.token).catch(() => ({}));
-        const ph = [u.phase && '上傳階段 ' + u.phase, u.bytes != null && '已收 ' + u.bytes + ' 位元組', u.processing && '處理階段 ' + u.processing].filter(Boolean).join('、');
+      if (expired) {
+        const ph = phaseText(snapshot);
         return { fail: ('Instagram 取片回報失敗（' + (p.urlRejected || '') + '），等了 ' + Math.round(VERIFY_SEC / 60) + ' 分鐘影片仍沒處理完成（' + [sc, ph, detail].filter(Boolean).join('；') + '）。影片還暫存著，可按「重新上傳 IG」重試。').slice(0, 520) };
       }
       return { wait: p.verifyUntil ? 15 : 30 };
@@ -597,7 +633,7 @@ export async function cancelIg(env, ref, page = null, me) {
   if (list.some((r) => !mayUseDraft(r, me))) return { error: 'forbidden' };
   for (const r of list) {
     if (r.state === 'releasing') return { error: 'busy', message: '正在確認 Instagram 發布工作，請稍後再試。' };
-    if (r.draft === 1 && ['uploading', 'uploaded', 'failed'].includes(r.state)) {
+    if (r.draft === 1 && ['uploading', 'verifying', 'uploaded', 'failed'].includes(r.state)) {
       if (!await updateDraft(env, r, { state: 'canceled', error: '' })) return { error: 'busy' };
       continue;
     }
@@ -654,6 +690,11 @@ export function registerIg(route) {
     const r = await chunkIg(env, ref, page, start, buf, me, origin, metrics, stream ? job : null);
     if (stream && !request.bodyUsed) await request.body.cancel().catch(() => {});
     return out(request, env, r && !r.error ? { ...r, ms: stream ? metrics : { ...metrics, read: t1 - t0, fwd: Date.now() - t1 } } : r);
+  }), 'vpost');
+  route('POST', /^\/fb\/ig\/draft-status$/, guarded(async (request, env, ctx, m, me) => {
+    const b = await body(request, 4096);
+    if (!b || !validUploadId(b.ref) || !/^\d{1,30}$/.test(String(b.page || ''))) return fail(request, env, 'bad_request');
+    return out(request, env, await checkDraft(env, b.ref, String(b.page), me));
   }), 'vpost');
   route('POST', /^\/fb\/ig\/release$/, guarded(async (request, env, ctx, m, me) => {
     const b = await body(request, 4096);

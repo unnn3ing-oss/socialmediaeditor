@@ -8,7 +8,8 @@ export function addChunk(t, { bytes, total, ms, retries = 0, now = Date.now() })
   t.bytes += bytes; t.n++; t.retry += retries; t.t1 = now;
   // R2 串流的寫入與上傳重疊，即使尾段有分項也只能顯示整支總耗時。
   if (ms?.r2Stream) t.r2Stream = true;
-  const fwd = ms && Number(ms.fwd);
+  if (Number.isFinite(ms?.r2)) t.r2 = true;
+  const fwd = Number(ms?.fwd);
   if (Number.isFinite(fwd) && fwd >= 0) {
     if (ms.stream) { t.stream = true; t.fb += total; }
     else { t.split = true; t.fb += Math.min(fwd, total); t.up += Math.max(0, total - fwd); }
@@ -28,16 +29,23 @@ export function speed(bytes, ms) {
   return v.toFixed(v < 1 ? 2 : 1) + ' MB/秒';
 }
 
+// 依成功回應辨識整支影片曾用的模式。R2 尾段走緩衝，不覆蓋前段的串流標示。
+export function uploadMode(t) {
+  if (t?.r2Stream) return 'R2 串流';
+  if (t?.stream) return 'FB 串流';
+  if (t?.r2) return 'R2 緩衝';
+  return t?.split ? '一般緩衝' : '';
+}
+
 // 一行文字：done＝已傳完（「上傳耗時」）否則「已花」
 export function timingText(t, { done = false, now = Date.now() } = {}) {
   if (!t || !t.n) return '';
   const total = (done ? t.t1 : now) - t.t0;
-  const parts = [(done ? '上傳耗時 ' : '已花 ') + dur(total)];
+  const parts = [uploadMode(t), (done ? '上傳耗時 ' : '已花 ') + dur(total)].filter(Boolean);
   const sp = speed(t.bytes, (t.t1 || now) - t.t0);
   if (sp) parts.push('平均 ' + sp);
   const tail = `（${t.n} 段${t.retry ? `，重試 ${t.retry} 次` : ''}）`;
-  if (t.r2Stream) parts[parts.length - 1] += tail;
-  else if (t.stream) parts.push('轉給臉書（串流，與上傳同時）' + dur(t.fb) + tail);
+  if (t.r2Stream || t.stream || t.r2) parts[parts.length - 1] += tail;
   else if (t.split) parts.push(`傳到伺服器 ${dur(t.up)}｜轉給臉書 ${dur(t.fb)}` + tail);
   else parts[parts.length - 1] += tail;
   return parts.join('．');

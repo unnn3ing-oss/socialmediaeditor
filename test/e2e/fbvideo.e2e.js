@@ -88,7 +88,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       if (failPage && u.pages[failPage]?.sent) { u.pages[failPage].state = 'failed'; failPage = ''; }
       for (const j of Object.values(u.pages)) if (j.state === 'uploading' && j.next === s) { j.next = s + len; if (j.next >= u.size) j.state = 'uploaded'; }
       finish(u);
-      return json(opts.noMs ? view(id) : { ...view(id), ms: { read: 0, fwd: 0 } });
+      return json(opts.noMs ? view(id) : { ...view(id), ms: opts.fbMs || { read: 0, fwd: 0 } });
     }
     if (p === '/fb/ig/cover') { const b = req.postDataBuffer(); api.igCover.push([url.searchParams.get('u'), b.length]); return json({ ok: true }); }
     if (p === '/fb/video/cover') { const b = req.postDataBuffer(); api.cover.push([url.searchParams.get('u'), b.length, b[0] === 0xff && b[1] === 0xd8]); return json(view(url.searchParams.get('u'))); }
@@ -133,8 +133,18 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       const bad = (opts.igFail || []).find((x) => x.start === s && !x.used);
       if (bad) { bad.used = true; return json({ ok: false, code: bad.code, error: bad.code === 'busy' ? '伺服器暫時忙碌，請稍後再試。' : '需要登入。' }, bad.code === 'busy' ? 503 : 401); }
       const j = igJobs.get(id + ':' + pg); j.next = s + len;
-      if (j.next >= j.size) j.state = !j.sent ? 'uploaded' : j.at ? 'scheduled' : 'processing';
-      return json({ jobs: [{ ...j, uploaded: j.state === 'uploading' ? j.next : j.size }], next: j.state === 'uploading' ? { start: j.next, end: Math.min(j.next + CH, j.size) } : null });
+      if (!j.sent && j.next >= j.size && opts.verifyDraft) {
+        await new Promise(resolve => setTimeout(resolve, 1600));
+        j.state = 'verifying';
+      } else if (j.next >= j.size) j.state = !j.sent ? 'uploaded' : j.at ? 'scheduled' : 'processing';
+      return json({ ms: opts.igMs, jobs: [{ ...j, uploaded: j.state === 'uploading' ? j.next : j.size }], next: j.state === 'uploading' ? { start: j.next, end: Math.min(j.next + CH, j.size) } : null });
+    }
+    if (p === '/fb/ig/draft-status') {
+      const b = JSON.parse(req.postData());
+      const j = igJobs.get(b.ref + ':' + b.page);
+      api.checks = (api.checks || 0) + 1;
+      if (api.checks === 6) j.state = opts.verifyDraft;
+      return json({ jobs: [{ ...j, uploaded: j.size }], next: null });
     }
     if (p === '/fb/ig/cancel') {
       const b = JSON.parse(req.postData()); api.igCancel.push(b);
@@ -413,7 +423,7 @@ test('上傳計時：上傳狀態下顯示耗時、平均速度與兩段時間�
     const tm = page.locator(ED + ' .up-time');
     await tm.waitFor();
     const text = await tm.textContent();
-    assert.match(text, new RegExp(`^上傳耗時 \\d+ 秒．平均 [\\d.]+ [MK]B/秒.*（${api.chunk.length} 段）$`), text);
+    assert.match(text, new RegExp(`^${noMs ? '' : '一般緩衝．'}上傳耗時 \\d+ 秒．平均 [\\d.]+ [MK]B/秒.*（${api.chunk.length} 段）$`), text);
     assert.equal(/傳到伺服器 \d+ 秒｜轉給臉書 \d+ 秒/.test(text), !noMs, text);
     assert.deepEqual(errors, []);
     await page.close();
@@ -1246,7 +1256,7 @@ test('Instagram：影片只傳一次暫停中——臉書分段不帶 keep，IG 
 });
 
 test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、結果與開啟 IG 貼文；送出紀錄有 IG 列；全套用跳過 IG 不支援的方式', async () => {
-  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA });
+  const { page, errors, api } = await newPage('admin', undefined, { ig: IGA, fbMs: { stream: true, fwd: 1632 }, igMs: { r2Stream: true, r2: 10 } });
   await page.waitForSelector('#app:not([hidden])');
   await page.setInputFiles('#fileIn', file('Reels_IG_測試.mp4', 'tall'));
   await page.waitForSelector(ED);
@@ -1265,7 +1275,8 @@ test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、
   assert.deepEqual(api.igChunk.map((c) => c[2]), api.igChunk.map((c, i) => i * 400), '依序分段（每段 400 bytes）');
   await until(async () => (await page.textContent(ED + ' .up-list')).includes('已發布') && (await page.locator(ED + ' .up-list a.log-open').count()) === 1, 15000);
   const txt = await page.textContent(ED + ' .up-list');
-  assert.match(txt, /新聞 IG：已發布．耗時 \d+ 秒．[\d.]+ [MK]B\/秒（封面已套用）/, 'IG 列有耗時與速度');
+  assert.match(await page.textContent(ED + ' .up-time'), /^FB 串流/);
+  assert.match(txt, /【R2 串流】新聞 IG：已發布．耗時 \d+ 秒．[\d.]+ [MK]B\/秒（封面已套用）/, 'IG 列有耗時與速度');
   assert.equal(await page.getAttribute(ED + ' .up-list a.log-open', 'href'), 'https://www.instagram.com/reel/abc/');
   if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-sent.png' });
   await page.click('#videoTabLog'); await page.click('#logReload');
@@ -1991,6 +2002,40 @@ test('通知中心：錯誤進鈴鐺清單不自動消失、可逐則關閉；�
     await page.click('#noticeList .notice-x');
     assert.equal(await page.locator('#noticeList .notice-item').count(), 0);
     assert.equal(await page.locator('#noticeBadge').isHidden(), true);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+for (const verifyDraft of ['uploaded', 'published']) test('IG 預傳確認五次後手動確認原容器，防止誤發 ' + verifyDraft, async () => {
+  const { page, api, errors } = await newPage('admin', undefined, {
+    companyYt: true, youtubeSource: 'https://www.youtube.com/@company/videos', ig: IGA, verifyDraft
+  });
+  try {
+    await page.evaluate(() => {
+      const schedule = window.setTimeout.bind(window);
+      window.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 60000 ? 120 : ms, ...args);
+    });
+    await page.getByRole('tab', { name: 'YouTube 影片' }).click();
+    await page.locator('.yt-card').filter({ hasText: '公司影片測試' }).getByRole('button', { name: '＋ 加入排序' }).click();
+    await page.getByRole('tab', { name: '發佈列表' }).click();
+    await pickPage(page, 'ig:111');
+    const list = page.locator(ED + ' .up-list');
+    await list.getByText(/最後一段傳送中/).waitFor({timeout: 12000});
+    const confirm = list.getByRole('button', { name: '重新確認' });
+    await confirm.waitFor({timeout: 12000});
+    assert.equal(api.checks, 5);
+    const n = api.igChunk.length;
+    await confirm.click();
+    await list.getByText(verifyDraft === 'published' ? /已發布/ : /已上傳，等送出/).waitFor({timeout: 5000});
+    assert.equal(api.igRelease.length, 0);
+    assert.equal(api.igChunk.length, n);
+    assert.equal(api.checks, 6);
+    await page.click('#sendBtn');
+    if (verifyDraft === 'published') {
+      await page.getByText(/以免重複發布/).first().waitFor({timeout: 5000});
+      assert.equal(api.igRelease.length, 0);
+    } else assert.ok(await until(() => api.igRelease.length === 1));
+    assert.equal(api.igStart.length, 1);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

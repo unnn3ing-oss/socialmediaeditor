@@ -453,12 +453,13 @@ function renderFoot() {
     total += v.size;
     done += live.length ? Math.min(...live.map((j) => (j.state === 'uploading' ? j.uploaded : j.size))) : 0;
     if (v.upload === 'error' || v.upload === 'stopped' || live.length < jobs.length) bad++;
-    else if (!jobs.some((j) => j.state === 'uploading')) ok++;
+    else if (!jobs.some((j) => j.state === 'uploading' || j.state === 'verifying')) ok++;
   }
   const pct = total ? Math.floor((done / total) * 100) : 0;
   const up = S.videos.filter((v) => isUploading(v) || companyIgBusy(v)).length;
   let msg = '';
-  if (up) msg = `上傳中 ${pct}%・已上傳 ${ok}／${list.length} 支`;
+  if (up && list.every((v) => !visibleUploadJobs(v).some((j) => j.state === 'uploading'))) msg = '等待 Instagram 確認';
+  else if (up) msg = `上傳中 ${pct}%・已上傳 ${ok}／${list.length} 支`;
   else if (list.length) msg = ok === list.length ? `上傳完成 ${ok}／${list.length} 支` : `已上傳 ${ok}／${list.length} 支`;
   if (bad) msg += `・${bad} 支失敗或停止（看左側列表）`;
   fill.style.width = (list.length ? pct : 0) + '%';
@@ -580,6 +581,7 @@ function queueState(v) {
   if (v.upload === 'stopped') return '已停止';
   if (v.upload === 'error') return '上傳失敗';
   if (v.sent) return [...new Set(v.jobs.filter((j) => j.sent).map((j) => STATE_TEXT[j.state] || j.state))].join('／') || '已送出';
+  if (!isUploading(v) && igJobs(v).some((j) => j.state === 'verifying')) return '等待 IG 確認';
   if (isUploading(v) || companyIgBusy(v)) return `上傳中 ${uploadPct(v)}%`;
   if (visibleUploadJobs(v).some((j) => j.state === 'uploaded')) return '已上傳';
   return v.ed.selected().length ? '' : '未選粉專';   // 含 Instagram（只發 IG 也算選了）
@@ -804,7 +806,7 @@ $('stopBtn').addEventListener('click', async () => {
   });
   for (const v of list.filter(companyIgBusy)) {
     const draft = v.igDraft;
-    for (const j of draft.jobs.filter((j) => j.state === 'uploading')) stops.push(discardIgDraft(tb, draft, j, 'stopped'));
+    for (const j of draft.jobs.filter((j) => j.state === 'uploading' || j.state === 'verifying')) stops.push(discardIgDraft(tb, draft, j, 'stopped'));
     drawIg(v);
   }
   await Promise.all(stops);
@@ -862,7 +864,13 @@ $('sendBtn').addEventListener('click', async () => {
     if (c.error) { select(v); problem(label + '：' + c.error); return; }
     const p = v.ed.pagesForSend();
     if (p.error) { select(v); v.ed.openPicker({ focus: true, page: p.page }); problem(label + '：' + p.error); return; }
-    if (companyIgBusy(v)) { select(v); problem(label + '：Instagram 還在上傳，完成後就能送出。'); return; }
+    const published = v.igDraft?.jobs.find((j) => j.state === 'published' && p.pages.some((x) => x.page === j.page));
+    if (published) {
+      select(v);
+      problem(label + '：' + pageName(published.page) + ' 已發布，請取消勾選該帳號，以免重複發布。');
+      return;
+    }
+    if (companyIgBusy(v)) { select(v); problem(label + '：Instagram 還在上傳或確認處理結果，完成後就能送出。'); return; }
     if (v.upload === 'stopped' || v.upload === 'error') { select(v); problem(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
     const fbPages = p.pages.filter((x) => !isIg(x.page));   // 只勾 Instagram 時 fbPages 空：不呼叫臉書，直接走 IG 流程
     forms.push({ v, taiwanOnly: p.taiwanOnly, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });

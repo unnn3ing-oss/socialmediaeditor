@@ -90,7 +90,7 @@ async function withRetry(fn, onOk) {
 }
 export const igJob = (v, page) => ({ page, igPage: page.slice(IG_PREFIX.length), kind: 'ig', state: 'uploading', uploaded: 0, size: v.size, error: '', permalink: '' });
 export const igJobs = (v) => v.sent ? (v.ig || []) : (v.igDraft?.jobs || []);
-export const igBusy = (v) => igJobs(v).some((j) => j.state === 'uploading');
+export const igBusy = (v) => igJobs(v).some((j) => j.state === 'uploading' || j.state === 'verifying');
 
 function applyJob(j, r) {
   const next = r?.jobs?.[0];
@@ -137,10 +137,49 @@ async function publishOne(tb, v, j, onChange, options) {
 
 export async function uploadIgDraft(tb, v, draft, j, onChange) {
   await uploadOne(tb, v, j, onChange, { draft, noUrl: true });
+  if (!j.stopRequested && j.state === 'verifying') watchDraft(tb, draft, j, onChange);
+}
+
+// 不佔用 igChain。每分鐘查一次，五次後只接受手動確認；取消後忽略在途回應。
+function watchDraft(tb, draft, j, onChange) {
+  let timer, attempts = 0;
+  const active = () => j.stopWatching === stop && !j.stopRequested && j.state === 'verifying';
+  function stop() {
+    clearTimeout(timer);
+    j.stopWatching = j.checkDraft = null;
+    j.checking = false;
+    j.checkNote = '';
+  }
+  async function check() {
+    if (!active() || j.checking) return;
+    clearTimeout(timer);
+    j.checking = true;
+    attempts++;
+    onChange();
+    try {
+      const r = await tb.api.call('/fb/ig/draft-status', {
+        method: 'POST', body: { ref: draft.ref, page: j.igPage }, timeout: 30000
+      });
+      if (!active()) return;
+      applyJob(j, r);
+      j.checkNote = '';
+    } catch (e) {
+      if (!active()) return;
+      j.checkNote = e?.message || '暫時查不到結果';
+    }
+    j.checking = false;
+    if (!active()) stop();
+    else if (attempts < 5) timer = setTimeout(check, 60000);
+    else j.checkDraft = check;
+    onChange();
+  }
+  j.stopWatching = stop;
+  timer = setTimeout(check, 60000);
 }
 
 export async function discardIgDraft(tb, draft, j, state = 'canceled') {
   if (j.discarding) return j.discarding;
+  j.stopWatching?.();
   j.stopRequested = true;
   j.state = state;
   j.discarding = (async () => {
@@ -170,8 +209,18 @@ async function uploadOne(tb, v, j, onChange, { noUrl = false, draft } = {}) {
       if (++guard > 5000) throw new Error('上傳段數太多');
       const { start, end } = r.next;
       if (!j.t) j.t = newTiming();   // 計時：從第一段開始（重新上傳 IG 會重算）
-      r = set(await withRetry(() => j.stopRequested ? {} : tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true, timeout: chunkTimeout(end - start, end >= v.size) }),
-        (res, total, k) => addChunk(j.t, { bytes: end - start, total, ms: res && res.ms, retries: k })));
+      // 最後一段請求也包含伺服器等待 IG 回應，尚無法分辨兩者的交界。
+      const timer = end === v.size ? setTimeout(() => {
+        if (!j.stopRequested) { j.lastPending = true; onChange(); }
+      }, 1000) : null;
+      try {
+        r = await withRetry(() => j.stopRequested ? {} : tb.api.call(`/fb/ig/chunk?u=${ref}&p=${j.igPage}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true, timeout: chunkTimeout(end - start, end >= v.size) }),
+          (res, total, k) => addChunk(j.t, { bytes: end - start, total, ms: res && res.ms, retries: k }));
+      } finally {
+        clearTimeout(timer);
+        j.lastPending = false;
+      }
+      set(r);
     }
     if (j.state === 'uploading' && !j.stopRequested) throw new Error('Instagram 沒有回傳完整的上傳結果。');
   } catch (e) { if (!j.stopRequested) { failJob(j, e); onChange(); } }

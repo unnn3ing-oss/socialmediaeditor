@@ -25,3 +25,13 @@
 ## 部署後請回報
 實傳一支 >16MB 並勾 IG 的影片：IG 列是否進到「處理中」；失敗請貼紅字原文，並用 `wrangler tail` 抓 `ig upload rejected`／`/pubv` 的紀錄。
 若 file_url 也被拒，下一步是改用 Graph 標準 `video_url`（不走 resumable），或單次串流（需確認 Worker 方案的請求本文上限）。
+
+## 12/27 預傳取片失敗後確認原容器
+
+分支 codex/upload-mode，基準 4da9567，已併入 main，待部署。保留 FB 轉送及 R2 串流開關，未改帳號設定。模式依回應標記，尾段不覆蓋 R2 串流。最後一段超過 1 秒提示傳輸及等待 IG，無法精確切分兩階段。
+
+預傳收到取片拒絕時，容器未確認終止就進 verifying。POST /fb/ig/draft-status 只供草稿本人或管理員查原容器，不能發布。依 [Meta Content Publishing](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/content-publishing/) 的查詢建議，頁面開啟時每分鐘查一次，最多五次，之後手動確認。FINISHED 才改為已上傳待送出。ERROR、EXPIRED 回報失敗，PUBLISHED 擋住重複送出。查詢不佔 IG 上傳佇列；取消停止查詢，條件更新避免覆蓋取消。既有正式發布工作不變。無資料表變更。網站和後端需配套更新，舊頁面需重新載入。回復版本前應先確認沒有 verifying 中的預傳。
+
+AI-01、REVIEW-01 沿用既有狀態列與按鈕，Node 22 模擬後端及 Chromium 測試。未操作真實社群帳號，未確認個案最終處理結果。
+
+取片被拒時，診斷與狀態判斷共用一次回應。若詳細欄位不支援，仍改查基本狀態。Node 22 相關測試 98 項、影片瀏覽器測試 6 項及組裝檢查通過。
