@@ -231,12 +231,16 @@ if (window.top !== window.self) {
   }
 
   // ---- 錯誤紀錄（/admin/logs）：留言失敗帶粉專、貼文摘要、類型、發布時間；狀態＝與首頁留言失敗通知同一套 ----
-  var LG_TOOL = { fbpost: '排程發布', fbvideo: '影片發布' };
+  var LG_TOOL = { fbpost: '排程發布', fbvideo: '影片發布', auth: '登入', sweep: '背景巡檢', duty: '值班流量', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', fbreports: '數據報表', livereq: '直播需求單', ytdl: 'YT 批量下載', postlog: '發文紀錄' };
+  var LG_CODE = {
+    read_denied: '讀不到貼文狀態', fb_throttle: '臉書限流', fb_code_1: '臉書暫時未知錯誤（臉書碼 1）', fb_kind_empty: '讀不到貼文類型', fb_list_lean: '貼文列表改用精簡欄位', reel_offset_412: 'Reels 上傳進度不一致（412）',
+    threads_failed: 'Threads 發文失敗', threads_reply_failed: 'Threads 回覆失敗', threads_reply_retried: 'Threads 回覆曾重試', threads_refresh_failed: 'Threads 權杖續期失敗', igl_refresh_failed: 'Instagram 權杖續期失敗',
+    staff_db: '員工名單讀取失敗', crash: '背景工作異常', 'export-failed': '匯出失敗', 'design-ui-load-failed': '設計介面載入失敗', 'pattern-load-failed': '圖片套版載入失敗'
+  };
   var LG_TYPE = { template: '套版', textimg: '字圖', text: '文字', photo: '照片', video: '橫式影片', reels: 'Reels' };
   function lgCode(code) {
     var m = /^comment_failed(?::(\d+))?$/.exec(code || '');
-    if (code === 'read_denied') return '讀不到貼文狀態';
-    return m ? '留言失敗' + (m[1] ? '（臉書碼 ' + m[1] + '）' : '') : code;
+    return m ? '留言失敗' + (m[1] ? '（臉書碼 ' + m[1] + '）' : '') : LG_CODE[code] || code;
   }
   // Threads 紀錄的貼文 ID 組不出網址：點了才向後端查（先開空白分頁，避免被擋彈出視窗）
   function lgThreadsLink(r, a) {
@@ -273,7 +277,7 @@ if (window.top !== window.self) {
       r.page || pg ? '粉專：' + [pg, r.page ? 'ID ' + r.page : ''].filter(Boolean).join('／') : '',
       r.post ? '貼文：' + (r.title || r.post) + (meta ? '（' + meta + '）' : '') : '',
       /^threads_/.test(r.code) ? (r.url ? '連結：' + r.url : (r.post ? 'Threads 貼文 ID：' + r.post : '')) : (r.post && /^\d{1,30}(_\d{1,30})?$/.test(r.post) ? '連結：' + fbPostUrl(r.post) : ''),
-      '錯誤：' + lgCode(r.code) + (desc ? '\n' + desc : ''),
+      '錯誤：' + lgCode(r.code) + (LG_CODE[r.code] ? '［' + r.code + '］' : '') + (desc ? '\n' + desc : ''),
       raw
     ].filter(Boolean).join('\n');
   }
@@ -293,7 +297,9 @@ if (window.top !== window.self) {
       var tc = sfEl('td', 'lg-code', lgCode(r.code)), det = String(r.detail || '');
       var hasDesc = det.indexOf('臉書原文：') > 0;
       if (hasDesc) tc.appendChild(sfEl('div', 'lg-desc', det.split('\n')[0]));
-      tc.title = det ? (hasDesc || det.indexOf('臉書原文：') === 0 ? det : '臉書原文：' + det) : r.code;
+      // 只有留言失敗與讀不到狀態的 detail 是臉書原文；其他代碼放在提示裡，回報問題時查得到
+      var fbRaw = /^(comment_failed|read_denied)/.test(r.code);
+      tc.title = det ? (fbRaw ? (hasDesc || det.indexOf('臉書原文：') === 0 ? det : '臉書原文：' + det) : r.code + '\n' + det) : r.code;
       var cp = sfEl('button', 'lg-copy', '複製'); cp.type = 'button'; cp.title = '複製這筆錯誤（時間、粉專、貼文、連結、錯誤說明、臉書原文）';
       cp.onclick = function () { lgCopy(r, cp); };
       tc.appendChild(cp);
