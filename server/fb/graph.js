@@ -41,6 +41,9 @@ export async function graph(env, method, path, params, token, base = GRAPH, { fo
 // 路徑（去掉版本與長數字 ID，只留「哪一種呼叫」）：/v27.0/123456789/insights → /:id/insights
 export const pathOf = (url) => { try { return new URL(String(url)).pathname.replace(/^\/v\d+\.\d+/, '').replace(/\d{5,}/g, ':id').slice(0, 80) || '/'; } catch { return ''; } };
 
+// 呼叫的第一段路徑（/v27.0/{粉專 ID}/feed → ID），只供限流紀錄辨認粉專
+const nodeOf = (url) => { try { return new URL(String(url)).pathname.replace(/^\/v\d+\.\d+/, '').split('/')[1] || ''; } catch { return ''; } };
+
 // 送出已組好的請求（url＋init）並用同一套規則處理回應；串流上傳（videostream.js）也走這裡
 //   token 只用來判斷「粉專權杖失效」提醒，不會加進請求
 export async function graphFetch(env, url, init, token, { forceUsage = false } = {}) {
@@ -65,7 +68,7 @@ export async function graphFetch(env, url, init, token, { forceUsage = false } =
     if (isTokenError({ code }) && isPageToken(env, token)) await markBroken(env, token);   // 粉專權杖失效：管理頁與工具顯示提醒
     const raw = String(err.message || '');
     const msg = raw || code > 0 ? zhError(code, err.error_subcode, raw) : '臉書回應錯誤（HTTP ' + res.status + '）';
-    if (isRateLimit({ code })) { try { await noteThrottle(env, code, msg, Date.now(), { path: pathOf(url), kind: isPageToken(env, token) ? 'page' : 'user' }); } catch { /* 記不了就算了 */ } }   // 管理頁「臉書用量」顯示最近一次（含呼叫的路徑與權杖種類，找尖峰來源用）
+    if (isRateLimit({ code })) { try { await noteThrottle(env, code, msg, Date.now(), { path: pathOf(url), kind: isPageToken(env, token) ? 'page' : 'user', node: nodeOf(url), raw }); } catch { /* 記不了就算了 */ } }   // 管理頁「臉書用量」顯示最近一次（含呼叫的路徑與權杖種類，找尖峰來源用）
     throw new GraphError(code, msg, res.status, err.error_subcode, uncertain, raw);
   }
   return data;

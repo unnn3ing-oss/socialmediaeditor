@@ -1701,7 +1701,35 @@ test('錯誤紀錄：每筆「複製」按鈕複製完整錯誤文字（時間�
     await page.click('#logRows .lg-copy');
     await page.waitForFunction(() => document.querySelector('#logRows .lg-copy').textContent === '已複製');
     const t = await page.evaluate(() => navigator.clipboard.readText());
-    for (const re of [/^時間：/, /工具：排程發布/, /粉專：新聞（TVBS 新聞）／ID 220050085932/, /貼文：評鑑竟全合格？（套版・發布 /, /連結：https:\/\/www\.facebook\.com\/220050085932\/posts\/1368607782354030/, /錯誤：留言失敗（臉書碼 100）\n留言：找不到這個物件（臉書碼 100-33）/, /臉書原文：Unsupported post request\./]) assert.match(t, re);
+    for (const re of [/^時間：/, /工具：排程發布/, /社群帳號：新聞（TVBS 新聞）／ID 220050085932/, /貼文：評鑑竟全合格？（套版・發布 /, /連結：https:\/\/www\.facebook\.com\/220050085932\/posts\/1368607782354030/, /錯誤：留言失敗（臉書碼 100）\n留言：找不到這個物件（臉書碼 100-33）/, /臉書原文：Unsupported post request\./]) assert.match(t, re);
+    await page.context().close();
+  } finally { DATA['GET /admin/logs'] = keep; }
+});
+
+test('錯誤紀錄：「詳細」在「複製」前面，視窗分列中文與英文原文；社群帳號欄', async () => {
+  const keep = DATA['GET /admin/logs'];
+  DATA['GET /admin/logs'] = [{ id: 9, at: Date.UTC(2026, 11, 27, 15, 36), tool: 'fbpost', code: 'threads_reply_retried', page: '', detail: '@tvbs：第1則 …', account: 'TVBS 新聞', platform: 'Threads', title: '成功幫助了更多的動物呀',
+    explain: [{ label: '第1則・建立回覆', zh: 'Threads：平台內部錯誤，未提供原因', en: 'Fatal（code -1, HTTP 500）' }, { label: '第2則', zh: 'Threads：平台發生未知錯誤', en: 'An unknown error occurred' }] },
+  { id: 8, at: Date.UTC(2026, 11, 27, 7, 8), tool: 'fbpost', code: 'fb_throttle', page: '', detail: 'code 4', account: '不分帳號', explain: [{ zh: 'App 呼叫太頻繁，臉書暫時限流（臉書碼 4）', en: '' }] }];
+  try {
+    const { page } = await open({ width: 1280, height: 700 }, '#rec/logs');
+    await login(page);
+    await page.click('#sub-rec-logs');
+    await page.click('#logBtn');
+    await page.waitForSelector('#logRows .lg-more');
+    assert.equal(await page.textContent('#lgCard thead th:nth-child(4)'), '社群帳號');
+    assert.deepEqual(await page.$$eval('#logRows tr:first-child .lg-btns button', (b) => b.map((x) => x.textContent)), ['詳細', '複製']);
+    assert.match(await page.textContent('#logRows tr:first-child td:nth-child(4)'), /TVBS 新聞Threads/);
+    if (SHOT) await page.locator('#lgCard').screenshot({ path: path.join(SHOT, 'admin-logs.png') });
+    await page.click('#logRows tr:first-child .lg-more');
+    assert.deepEqual(await page.$$eval('dialog.lg-dlg[open] pre', (p) => p.map((x) => x.textContent)), ['Fatal（code -1, HTTP 500）', 'An unknown error occurred']);
+    assert.match(await page.textContent('dialog.lg-dlg'), /Threads 回覆曾重試[\s\S]*中文說明Threads：平台內部錯誤/);
+    assert.equal(await page.$eval('dialog.lg-dlg', (d) => d.scrollTop), 0, '從標題看起');
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-logs-detail.png') });
+    await page.click('dialog.lg-dlg .lg-close');
+    assert.equal(await page.$('dialog.lg-dlg[open]'), null);
+    await page.click('#logRows tr:nth-child(2) .lg-more');
+    assert.match(await page.textContent('dialog.lg-dlg'), /沒有存英文原文/);
     await page.context().close();
   } finally { DATA['GET /admin/logs'] = keep; }
 });

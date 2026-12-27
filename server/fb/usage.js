@@ -100,7 +100,11 @@ export async function noteThrottle(env, code, message, now = Date.now(), extra =
   const prev = lastThrottleLog.get(env.DB);
   if (!prev || now - prev >= THROTTLE_LOG_GAP) {
     lastThrottleLog.set(env.DB, now);
-    try { await logEvent(env, 'fbpost', 'fb_throttle', '', 'code ' + (Number(code) || 0) + '．' + (kind === 'page' ? '粉專權杖' : kind === 'user' ? '使用者權杖' : '權杖不明') + '．' + (path || '路徑不明')); } catch { /* 記不了不影響 */ }
+    // 路徑開頭是已設定的粉專 ID 才記（影片、貼文 ID 不算）；原文放最後
+    const head = /^\d{5,30}/.exec(String(extra.node || ''));
+    const known = head ? await env.DB.prepare('SELECT id FROM fb_pages WHERE id = ?').bind(head[0]).first().catch(() => null) : null;
+    const raw = String(extra.raw || '').slice(0, 120);
+    try { await logEvent(env, 'fbpost', 'fb_throttle', known ? head[0] : '', 'code ' + (Number(code) || 0) + '．' + (kind === 'page' ? '粉專權杖' : kind === 'user' ? '使用者權杖' : '權杖不明') + '．' + (path || '路徑不明') + (raw ? '．原文：' + raw : '')); } catch { /* 記不了不影響 */ }
   }
 }
 
