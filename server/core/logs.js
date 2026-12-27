@@ -1,6 +1,7 @@
 import { ok, fail, readBody } from './http.js';
 import { all, run } from './db.js';
 import { withPageNames } from './pagenames.js';
+import { withExplain } from './logexplain.js';
 
 // page 欄位（2026-11-22，留言失敗記粉專 ID）、detail 欄位（2026-11-23，臉書英文原文）：舊表自動補欄位；同一執行個體只試一次，並發 ALTER 失敗吞掉
 const pageCol = new WeakSet();   // 已補欄位成功的 D1 綁定
@@ -80,7 +81,7 @@ export async function adminLogs(request, env, path, who) {
   const rows = await all(env,
     'SELECT id, at, tool, code, ver, ua, page, detail, post, title, ptype, pub_at, page_name, st, st_by, st_name, st_at FROM logs WHERE at >= ?' + where + ' ORDER BY at DESC, id DESC LIMIT ? OFFSET ?',
     Date.now() - days * DAY, limit, offset);
-  return ok(request, env, await withPageNames(env, rows));   // 粉專 ID 換成簡稱（pagenames.js）
+  return ok(request, env, await withExplain(env, await withPageNames(env, rows)));   // 粉專 ID 換成簡稱；補社群帳號與中英文錯誤
 }
 
 // GET /admin/logs/link?id=N：Threads 紀錄的「開啟貼文」。紀錄只存媒體 ID（組不出網址），點的時候才向 Threads 查 permalink

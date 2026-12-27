@@ -231,12 +231,16 @@ if (window.top !== window.self) {
   }
 
   // ---- 錯誤紀錄（/admin/logs）：留言失敗帶粉專、貼文摘要、類型、發布時間；狀態＝與首頁留言失敗通知同一套 ----
-  var LG_TOOL = { fbpost: '排程發布', fbvideo: '影片發布' };
+  var LG_TOOL = { fbpost: '排程發布', fbvideo: '影片發布', auth: '登入', sweep: '背景巡檢', duty: '值班流量', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', fbreports: '數據報表', livereq: '直播需求單', ytdl: 'YT 批量下載', postlog: '發文紀錄' };
+  var LG_CODE = {
+    read_denied: '讀不到貼文狀態', fb_throttle: '臉書限流', fb_code_1: '臉書暫時未知錯誤（臉書碼 1）', fb_kind_empty: '讀不到貼文類型', fb_list_lean: '貼文列表改用精簡欄位', reel_offset_412: 'Reels 上傳進度不一致（412）',
+    threads_failed: 'Threads 發文失敗', threads_reply_failed: 'Threads 回覆失敗', threads_reply_retried: 'Threads 回覆曾重試', threads_refresh_failed: 'Threads 權杖續期失敗', igl_refresh_failed: 'Instagram 權杖續期失敗',
+    staff_db: '員工名單讀取失敗', crash: '背景工作異常', 'export-failed': '匯出失敗', 'design-ui-load-failed': '設計介面載入失敗', 'pattern-load-failed': '圖片套版載入失敗'
+  };
   var LG_TYPE = { template: '套版', textimg: '字圖', text: '文字', photo: '照片', video: '橫式影片', reels: 'Reels' };
   function lgCode(code) {
     var m = /^comment_failed(?::(\d+))?$/.exec(code || '');
-    if (code === 'read_denied') return '讀不到貼文狀態';
-    return m ? '留言失敗' + (m[1] ? '（臉書碼 ' + m[1] + '）' : '') : code;
+    return m ? '留言失敗' + (m[1] ? '（臉書碼 ' + m[1] + '）' : '') : LG_CODE[code] || code;
   }
   // Threads 紀錄的貼文 ID 組不出網址：點了才向後端查（先開空白分頁，避免被擋彈出視窗）
   function lgThreadsLink(r, a) {
@@ -265,15 +269,15 @@ if (window.top !== window.self) {
   function lgText(r) {
     var det = String(r.detail || ''), i = det.indexOf('臉書原文：');
     var desc = i > 0 ? det.slice(0, i).trim() : (i < 0 ? det : ''), raw = i >= 0 ? det.slice(i) : '';
-    var pg = [r.pageName, r.page_name && r.page_name !== r.pageName ? '（' + r.page_name + '）' : ''].join('') || '';
+    var pg = r.account ? [r.account, r.platform].filter(Boolean).join('・') : [r.pageName, r.page_name && r.page_name !== r.pageName ? '（' + r.page_name + '）' : ''].join('') || '';
     var meta = [LG_TYPE[r.ptype] || '', r.pub_at ? '發布 ' + fmtTime(r.pub_at * 1000) : ''].filter(Boolean).join('・');
     return [
       '時間：' + fmtTime(r.at),
       '工具：' + (LG_TOOL[r.tool] || r.tool || ''),
-      r.page || pg ? '粉專：' + [pg, r.page ? 'ID ' + r.page : ''].filter(Boolean).join('／') : '',
+      r.page || pg ? '社群帳號：' + [pg, r.page ? 'ID ' + r.page : ''].filter(Boolean).join('／') : '',
       r.post ? '貼文：' + (r.title || r.post) + (meta ? '（' + meta + '）' : '') : '',
       /^threads_/.test(r.code) ? (r.url ? '連結：' + r.url : (r.post ? 'Threads 貼文 ID：' + r.post : '')) : (r.post && /^\d{1,30}(_\d{1,30})?$/.test(r.post) ? '連結：' + fbPostUrl(r.post) : ''),
-      '錯誤：' + lgCode(r.code) + (desc ? '\n' + desc : ''),
+      '錯誤：' + lgCode(r.code) + (LG_CODE[r.code] ? '［' + r.code + '］' : '') + (desc ? '\n' + desc : ''),
       raw
     ].filter(Boolean).join('\n');
   }
@@ -282,6 +286,42 @@ if (window.top !== window.self) {
     var done = function (ok) { btn.textContent = ok ? '已複製' : '複製失敗'; setTimeout(function () { btn.textContent = '複製'; }, 1500); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { done(true); }, function () { window.prompt('請手動複製：', t); done(false); });
     else { window.prompt('請手動複製：', t); done(false); }
+  }
+  // 社群帳號：粉專簡稱（完整名稱）；Threads／IG 用帳號名；都沒有就顯示 ID
+  function lgAccount(r) {
+    if (r.account) return r.account;
+    return r.pageName && r.page_name && r.page_name !== r.pageName ? r.pageName + '（' + r.page_name + '）' : (r.pageName || r.page_name || r.page || '');
+  }
+  // 「詳細」視窗：基本資料＋每一段的中文說明與英文原文
+  var lgDlg = null;
+  function lgDetail(r) {
+    if (!lgDlg) {
+      lgDlg = document.createElement('dialog'); lgDlg.className = 'lg-dlg'; lgDlg.setAttribute('aria-labelledby', 'lgDlgTitle');
+      lgDlg.addEventListener('click', function (e) { if (e.target === lgDlg) lgDlg.close(); });
+      document.body.appendChild(lgDlg);
+    }
+    lgDlg.textContent = '';
+    var head = sfEl('h2', '', lgCode(r.code)); head.id = 'lgDlgTitle'; lgDlg.appendChild(head);
+    lgDlg.appendChild(sfEl('p', 'lg-code-id', r.code));
+    var dl = document.createElement('dl');
+    var add = function (k, v) { if (v) { dl.appendChild(sfEl('dt', '', k)); dl.appendChild(sfEl('dd', '', v)); } };
+    add('時間', fmtTime(r.at)); add('工具', LG_TOOL[r.tool] || r.tool);
+    add('社群帳號', [lgAccount(r), r.platform].filter(Boolean).join('・'));
+    add('貼文', r.title || r.post);
+    lgDlg.appendChild(dl);
+    var list = r.explain && r.explain.length ? r.explain : [{ zh: '', en: String(r.detail || '') }];
+    list.forEach(function (x) {
+      var box = sfEl('section', 'lg-part', '');
+      if (x.label) box.appendChild(sfEl('h3', '', x.label));
+      box.appendChild(sfEl('h4', '', '中文說明')); box.appendChild(sfEl('p', 'lg-zh', x.zh || lgCode(r.code)));
+      box.appendChild(sfEl('h4', '', '英文原文')); box.appendChild(sfEl(x.en ? 'pre' : 'p', x.en ? '' : 'lg-none', x.en || '這筆紀錄沒有存英文原文。'));
+      lgDlg.appendChild(box);
+    });
+    var bar = sfEl('div', 'lg-actions', '');
+    var cp = sfEl('button', 'lg-copy-all', '複製'); cp.type = 'button'; cp.onclick = function () { lgCopy(r, cp); };
+    var no = sfEl('button', 'lg-close', '關閉'); no.type = 'button'; no.onclick = function () { lgDlg.close(); };
+    bar.appendChild(cp); bar.appendChild(no); lgDlg.appendChild(bar);
+    lgDlg.showModal(); no.focus(); lgDlg.scrollTop = 0;   // 先聚焦再捲回頂端，內容長時從標題看起
   }
   function lgRender(rows) {
     var tb = $('logRows'); tb.textContent = '';
@@ -293,14 +333,20 @@ if (window.top !== window.self) {
       var tc = sfEl('td', 'lg-code', lgCode(r.code)), det = String(r.detail || '');
       var hasDesc = det.indexOf('臉書原文：') > 0;
       if (hasDesc) tc.appendChild(sfEl('div', 'lg-desc', det.split('\n')[0]));
-      tc.title = det ? (hasDesc || det.indexOf('臉書原文：') === 0 ? det : '臉書原文：' + det) : r.code;
-      var cp = sfEl('button', 'lg-copy', '複製'); cp.type = 'button'; cp.title = '複製這筆錯誤（時間、粉專、貼文、連結、錯誤說明、臉書原文）';
+      // 只有留言失敗與讀不到狀態的 detail 是臉書原文；其他代碼放在提示裡，回報問題時查得到
+      var fbRaw = /^(comment_failed|read_denied)/.test(r.code);
+      tc.title = det ? (fbRaw ? (hasDesc || det.indexOf('臉書原文：') === 0 ? det : '臉書原文：' + det) : r.code + '\n' + det) : r.code;
+      var more = sfEl('button', 'lg-more', '詳細'); more.type = 'button'; more.title = '看中文說明與英文原文';
+      more.onclick = function () { lgDetail(r); };
+      var cp = sfEl('button', 'lg-copy', '複製'); cp.type = 'button'; cp.title = '複製這筆錯誤（時間、社群帳號、貼文、連結、錯誤說明、原文）';
       cp.onclick = function () { lgCopy(r, cp); };
-      tc.appendChild(cp);
+      var acts = sfEl('div', 'lg-btns', ''); acts.appendChild(more); acts.appendChild(cp); tc.appendChild(acts);
       tr.appendChild(tc);
-      // 粉專：簡稱（完整名稱），游標移上去看 ID
-      var pg = r.pageName && r.page_name && r.page_name !== r.pageName ? r.pageName + '（' + r.page_name + '）' : (r.pageName || r.page_name || r.page || '');
-      var tdPg = sfEl('td', r.pageName || r.page_name ? '' : 'num', pg); if (r.page) tdPg.title = '粉專 ID ' + r.page; tr.appendChild(tdPg);
+      // 社群帳號：游標移上去看粉專 ID 或完整帳號
+      var tdPg = sfEl('td', r.account || r.pageName || r.page_name ? '' : 'num', lgAccount(r) || '—');
+      if (r.accountTip || r.page) tdPg.title = r.accountTip || '粉專 ID ' + r.page;
+      if (r.platform) tdPg.appendChild(sfEl('div', 'lg-meta', r.platform));
+      tr.appendChild(tdPg);
       // 貼文：摘要／類型・發布時間／開啟貼文
       var tp = document.createElement('td');
       if (r.post) {
