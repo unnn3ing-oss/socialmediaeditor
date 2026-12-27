@@ -6,73 +6,101 @@
 <meta name="robots" content="noindex, nofollow, noai, noimageai">
 <title>部署小幫手</title>
 <style>
-/*TOKENS*/
 :root{--surface:#fff;--stage:#f4f6fa;--fill:#edf1f7;--line:#dfe5ee;--line-strong:#7d8da3;--text:#121b2b;--muted:#4f5d73;--btn-text:#121b2b;--accent:#155eef;--accent-strong:#0b49c9;--accent-soft:#e8f0ff;--radius-control:10px;--radius-card:16px;--radius-dialog:20px;--shadow:0 1px 2px rgba(16,24,40,.04);--shadow-menu:0 8px 24px rgba(16,24,40,.14);--ok-bg:#ecfdf3;--ok-line:#abefc6;--ok-text:#067647;--warn-bg:#fffaeb;--warn-line:#fedf89;--warn-text:#93370d;--bad-bg:#fef3f2;--bad-line:#fecdca;--bad-text:#b42318;--space-micro:4px;--space-tight:8px;--space-snug:12px;--space-default:16px;--space-comfortable:24px;--space-section:32px;--fs-xs:12px;--fs-sm:13px;--fs-base:14px;--fs-lg:16px}
+button{font:inherit;height:40px;padding:0 var(--space-default);border-radius:var(--radius-control);border:1px solid var(--line-strong);background:var(--surface);color:var(--btn-text);cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+/*TOKENS*/
 *{box-sizing:border-box}
-body{margin:0;background:var(--stage);color:var(--text);font:var(--fs-base)/1.6 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
-.wrap{max-width:760px;margin:0 auto;padding:var(--space-section) var(--space-default)}
-h1{font-size:22px;margin:0 0 var(--space-micro)}
-.sub{color:var(--muted);margin:0 0 var(--space-comfortable)}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);padding:var(--space-comfortable);margin-bottom:var(--space-default);box-shadow:var(--shadow)}
-.card h2{font-size:var(--fs-lg);margin:0}
-dl{display:grid;grid-template-columns:128px 1fr;gap:var(--space-tight) var(--space-default);margin:0}
-dt{color:var(--muted)} dd{margin:0;min-width:0;overflow-wrap:anywhere}
-code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--fill);padding:1px 6px;border-radius:6px;font-size:var(--fs-sm)}
-.pill{display:inline-block;border-radius:999px;padding:1px 10px;font-size:var(--fs-xs);border:1px solid;margin-left:var(--space-micro)}
+body{margin:0;background:var(--stage);color:var(--text);font:var(--fs-base)/1.6 var(--font,system-ui,sans-serif)}
+header,.panel{background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow)}
+header{border-width:0 0 1px}
+.brand,.wrap{width:min(1184px,94%);margin:auto}
+.brand,.row,.step,.title{display:flex;align-items:center;gap:var(--space-snug)}
+.brand{height:64px;font-size:var(--fs-xl,18px);font-weight:700}
+.brand strong,.num{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--accent);color:white}
+.brand b,dd code:first-child{color:var(--accent)}
+.wrap{margin-block:var(--space-comfortable)}
+.title,.row{justify-content:space-between}
+h1,h2{margin:0;font-size:var(--fs-2xl,22px)}
+h2{font-size:var(--fs-xl,18px)}
+.sub{margin:var(--space-micro) 0 var(--space-default);color:var(--muted)}
+.layout{display:grid;grid-template-columns:42% minmax(0,1fr);gap:var(--space-default)}
+.panel{min-width:0;border-radius:var(--radius-card);padding:var(--space-comfortable)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-snug) var(--space-default);margin:var(--space-default) 0 0}
+dt{color:var(--muted)}
+dd{margin:0;overflow-wrap:anywhere}
+code{font:var(--fs-sm) ui-monospace,Menlo,Consolas,monospace}
+dd .pill{display:inline-block;max-width:100%;white-space:normal;height:auto;border-radius:999px;padding:2px var(--space-tight);font-size:var(--fs-xs);margin-left:var(--space-micro)}
+dd .pill::before{display:none}
 .ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok-text)}
 .warn{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn-text)}
 .bad{background:var(--bad-bg);border-color:var(--bad-line);color:var(--bad-text)}
-.steps{display:grid;gap:var(--space-snug)}
-.step{display:grid;grid-template-columns:36px 1fr auto;gap:var(--space-snug);align-items:center;padding:var(--space-snug);border:1px solid var(--line);border-radius:var(--radius-control)}
-.num{width:32px;height:32px;border-radius:50%;background:var(--accent-soft);color:var(--accent-strong);display:grid;place-items:center;font-weight:700}
+
+.step{margin-top:var(--space-default)}
+.step+.step{padding-top:var(--space-default);border-top:1px solid var(--line)}
+.num{align-self:flex-start;color:var(--accent);background:var(--accent-soft);font-weight:700}
+.step>div:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+.step button{min-width:88px}
+.d{display:block;margin-top:var(--space-micro)}
 .step b{display:block} .step .d{color:var(--muted);font-size:var(--fs-sm)} .step .why{color:var(--warn-text);font-size:var(--fs-sm)}
-button{font:inherit;height:40px;padding:0 var(--space-default);border-radius:var(--radius-control);border:1px solid var(--line-strong);background:var(--surface);color:var(--btn-text);cursor:pointer}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 button.danger{background:#d92d20;border-color:#d92d20;color:#fff}
-button:disabled{opacity:.45;cursor:not-allowed}
-.log{background:#0f1623;color:#d6e2f5;border-radius:var(--radius-control);padding:var(--space-default);font:var(--fs-sm)/1.7 ui-monospace,Menlo,Consolas,monospace;height:240px;overflow:auto;white-space:pre-wrap;margin:var(--space-default) 0 0;overflow-wrap:anywhere}
+
+.output{contain:size;grid-column:2;grid-row:1/3;display:flex;flex-direction:column}
+.log{background:#0f1623;color:#d6e2f5;border-radius:var(--radius-control);padding:var(--space-default);font:var(--fs-base)/1.8 ui-monospace,Menlo,Consolas,monospace;flex:1;height:0;min-height:0;overflow:auto;white-space:pre-wrap;margin:var(--space-default) 0 0;overflow-wrap:anywhere}
 .log div.cmd{color:#8ea3c2} .log div.lhead{color:#9ec1ff;font-weight:700} .log div.g{color:#6ce9a6} .log div.y{color:#fec84b} .log div.r{color:#ff8f86}
-.row{display:flex;gap:var(--space-tight);align-items:center;justify-content:space-between;margin-bottom:var(--space-snug)}
-.foot{text-align:center;margin-top:var(--space-comfortable)}
-.foot button{height:32px;font-size:var(--fs-sm)}
-dialog{border:0;border-radius:var(--radius-dialog);padding:var(--space-comfortable);max-width:460px;box-shadow:var(--shadow-menu)}
+dialog{border:0;border-radius:var(--radius-dialog);padding:var(--space-comfortable);width:min(460px,94%);box-shadow:var(--shadow-menu)}
 dialog::backdrop{background:rgba(16,24,40,.45)}
 dialog h3{margin:0 0 var(--space-tight)} dialog p{margin:0 0 var(--space-default);color:var(--muted)}
 .acts{display:flex;gap:var(--space-tight);justify-content:flex-end}
-@media (max-width:560px){dl{grid-template-columns:1fr}.step{grid-template-columns:36px 1fr}.step button{grid-column:1/-1}}
+
+@media (max-width:900px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .panel{padding:var(--space-default)}
+  .output{contain:none;grid-area:auto}
+  .log{flex:none;height:400px;font-size:var(--fs-sm)}
+  button.btn{height:44px}
+  .step{gap:var(--space-tight)}
+  dl{column-gap:var(--space-tight)}
+}
+@media (max-width:480px){
+  .step{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .step button{grid-column:1/-1}
+}
 </style>
 </head>
 <body>
+<header><div class="brand"><strong aria-hidden="true">編</strong><span>小編<b>工具箱</b></span></div></header>
 <div class="wrap">
-  <h1>部署小幫手</h1>
+  <div class="title"><h1>部署小幫手</h1><button id="quit" type="button" class="btn btn-secondary btn-sm">結束小幫手</button></div>
   <p class="sub">在這台電腦上更新程式碼並部署小編工具箱（<code>toolbox-site</code>）。</p>
 
-  <section class="card" aria-labelledby="h-status">
-    <div class="row"><h2 id="h-status">目前狀態</h2><button id="refresh" type="button">重新檢查</button></div>
+  <main class="layout">
+  <section class="panel" aria-labelledby="h-status">
+    <div class="row"><h2 id="h-status">目前狀態</h2><button id="refresh" type="button" class="btn btn-secondary btn-sm">重新檢查</button></div>
     <dl id="status"><dt>狀態</dt><dd>讀取中…</dd></dl>
   </section>
 
-  <section class="card" aria-labelledby="h-steps">
+  <section class="panel" aria-labelledby="h-steps">
     <div class="row"><h2 id="h-steps">操作</h2></div>
     <div class="steps">
-      <div class="step"><div class="num">1</div><div><b>更新程式碼到 main</b><span class="d">自動暫存你的本機設定檔 → 切到 main → 拉最新 → 還原設定檔。</span><span class="why" id="why1"></span></div><button id="b1" class="primary" type="button" disabled>更新</button></div>
-      <div class="step"><div class="num">2</div><div><b>部署網站與後端</b><span class="d">建置後上傳到 Cloudflare 正式站，會先請你確認。</span><br><span class="why" id="why2"></span></div><button id="b2" class="primary" type="button" disabled>部署…</button></div>
+      <div class="step"><div class="num">1</div><div><b>更新程式碼到 main</b><span class="d">自動暫存你的本機設定檔 → 切到 main → 拉最新 → 還原設定檔。</span><span class="why" id="why1"></span></div><button id="b1" class="btn btn-primary primary" type="button" disabled>更新</button></div>
+      <div class="step"><div class="num">2</div><div><b>部署網站與後端</b><span class="d">建置後上傳到 Cloudflare 正式站，會先請你確認。</span><span class="why" id="why2"></span></div><button id="b2" class="btn btn-primary primary" type="button" disabled>部署…</button></div>
     </div>
   </section>
 
-  <section class="card" aria-labelledby="h-log">
+  <section class="panel output" aria-labelledby="h-log">
     <h2 id="h-log">執行紀錄</h2>
-    <div class="log" id="log" role="log" aria-live="polite"></div>
+    <div class="log" id="log" role="log" tabindex="0" aria-labelledby="h-log" aria-live="polite"></div>
   </section>
-
-  <div class="foot"><button id="quit" type="button">結束小幫手</button></div>
+  </main>
 </div>
 
 <dialog id="dlg" aria-labelledby="dlg-title">
   <h3 id="dlg-title">確定要部署到正式站嗎？</h3>
   <p id="dlg-body"></p>
-  <div class="acts"><button id="no" type="button" autofocus>先不要</button><button id="yes" type="button" class="danger">部署</button></div>
+  <div class="acts"><button id="no" type="button" class="btn btn-secondary" autofocus>先不要</button><button id="yes" type="button" class="btn danger">部署</button></div>
 </dialog>
 
 <script>
