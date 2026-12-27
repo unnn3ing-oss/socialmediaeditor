@@ -7,7 +7,11 @@
 // ?admin=1：假裝是網站管理密碼登入（公司版＋通用版貼圖都列）；?staff=編號：假裝是員工編號登入
 const q = new URLSearchParams(location.search);
 const staff = q.get('staff') ? { id: q.get('staff'), name: '名單姓名', group: '發文' } : null;
-window.tbxShell = { company: () => ({ unlocked: true, admin: q.get('admin') === '1', staff }) };
+let company = { unlocked: true, admin: q.get('admin') === '1', staff, hide: [] };
+const subs = [];
+window.__opened = [];   // 工具要求切換到哪個工具
+window.__setCompany = (next) => { company = next; subs.forEach((fn) => fn({ ...company })); };
+window.tbxShell = { company: () => ({ ...company }), onCompany: (fn) => subs.push(fn), focusTool: (id) => window.__opened.push(id) };
 const id = q.get('tool');
 const f = document.createElement('iframe');
 f.src = '../../tools/' + id + '/index.html';

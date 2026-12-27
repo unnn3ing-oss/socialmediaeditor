@@ -146,6 +146,17 @@
       "icon": "tools/postlog/icon.svg",
       "thumb": "tools/postlog/thumb.svg",
       "entry": "tools/postlog/index.html?v=015b70956c"
+    },
+    {
+      "id": "handbook",
+      "name": "工作手冊",
+      "group": "發文與素材",
+      "desc": "搜尋、收藏與閱讀工作流程、警語與模板",
+      "tier": "company",
+      "requires": [],
+      "icon": "tools/handbook/icon.svg",
+      "thumb": "tools/handbook/thumb.svg",
+      "entry": "tools/handbook/index.html?v=d09266f679"
     }
   ]
 }

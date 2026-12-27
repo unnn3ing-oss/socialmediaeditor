@@ -13,8 +13,8 @@ import { CARDS, GRANTABLE, DASH_ITEMS, readOldLevels } from './levels.js';
 import { ensureSettings } from './once.js';
 
 // 權限 key：排程發布 view／post／edit／delete；影片發布 vview／vpost（vpost 含改時間、刪除）；數據報表 report；
-//   共用 bypass（關閉時仍可使用）；管理頁卡片 card:<key>（只有非敏感卡片能勾，敏感卡片只有系統管理者）
-export const BASE_PERMS = ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report', 'bypass', 'notify', 'postlog', 'postlog_set'];
+//   工作手冊 hb_read；共用 bypass（關閉時仍可使用）；管理頁卡片 card:<key>（只有非敏感卡片能勾，敏感卡片只有系統管理者）
+export const BASE_PERMS = ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report', 'bypass', 'notify', 'postlog', 'postlog_set', 'hb_read'];
 export const CARD_PREFIX = 'card:';
 // 卡片權限依管理頁分類順序排列（和 PERM_SECTIONS 一致）
 const CARD_ORDER = ['pages', 'presets', 'video', 'linepush', 'bg', 'trend', 'thacct', 'guard', 'staff', 'fbstate', 'rundown', 'usage', 'assets', 'audit', 'logs'];
@@ -26,7 +26,7 @@ export const PERMS = [...BASE_PERMS, ...CARD_PERMS, ...DASH_PERMS];
 const CARD_NAME = Object.fromEntries(CARDS.map((c) => [c.key, c.name]));
 export const PERM_LABELS = {
   view: '檢視已排程／已發佈', ticker: '排程發布頁首「社群即時」跑馬燈（值班新聞時）', post: '新增發文（含排入 Rundown）', edit: '改排程時間', delete: '刪除貼文',
-  vview: '檢視影片發布', vpost: '上傳發布影片（含改時間、刪除）', report: '檢視數據報表', bypass: '關閉時仍可使用排程發布／影片發布', notify: '接收所有人的留言失敗通知（發文者本來就收得到自己的）', postlog: '使用發文紀錄查詢', postlog_set: '修改發文紀錄的發文者別名與粉專名稱',
+  vview: '檢視影片發布', vpost: '上傳發布影片（含改時間、刪除）', report: '檢視數據報表', bypass: '關閉時仍可使用排程發布／影片發布', notify: '接收所有人的留言失敗通知（發文者本來就收得到自己的）', postlog: '使用發文紀錄查詢', postlog_set: '修改發文紀錄的發文者別名與粉專名稱', hb_read: '閱讀工作手冊',
   ...Object.fromEntries(GRANTABLE.map((k) => [CARD_PREFIX + k, CARD_NAME[k]])),
   ...Object.fromEntries(DASH_ITEMS.map((d) => [DASH_PREFIX + d.key, d.name]))
 };
@@ -37,6 +37,7 @@ export const PERM_SECTIONS = [
   { name: '數據報表', keys: ['report'] },
   { name: '共用', keys: ['bypass', 'notify'] },
   { name: '發文紀錄', keys: ['postlog', 'postlog_set'] },
+  { name: '工作手冊', keys: ['hb_read'] },
   { name: '管理頁：工具設定', keys: ['card:pages', 'card:presets', 'card:video', 'card:linepush', 'card:bg', 'card:trend', 'card:thacct'] },
   { name: '管理頁：留言守門', keys: ['card:guard'] },
   { name: '管理頁：人員與通知', keys: ['card:staff'] },

@@ -1,7 +1,7 @@
 # 工作手冊（開發規格 V2.0）Phase 0 盤點與 Phase 1 原型
 
 - 目標：只做 Phase 0、1。八個可操作畫面、三條連續路徑，使用者確認畫面與流程後才進正式開發。
-- 狀態：**等待確認**。分支 `claude/determined-bell-fewz4h`，基準 `aeb6745`，開工時工作區乾淨。
+- 狀態：**畫面流程已確認（2026-12-28），Phase 2 已做完（見文末），等使用者看過再進 Phase 3**。分支 `claude/determined-bell-fewz4h`，基準 `aeb6745`，開工時工作區乾淨。
 - 預覽：`docs/design/previews/2026-12-28-handbook-prototype.html`（單一檔案，直接開；資料全部虛構；狀態只在記憶體，重新整理即還原）。
 - 邊界：沒有改任何正式程式、後端、工具清單、建置產物或外掛，沒有部署。規格原文未放進 repo。
 
@@ -95,5 +95,24 @@
 - 未驗：實機、螢幕閱讀器、Safari、繁中正式字型（測試環境沒有 Noto Sans TC）。
 - 例外（AI-01）：原型內嵌元件樣式有少數非 Token 數值（1～6px 光學值、模擬畫面深色），正式實作時收斂。
 
+## 使用者確認（2026-12-28）
+畫面流程確認；直播六項與 `livereq` **維持兩套**；接著做 Phase 2。
+
+## Phase 2：權限、版本基礎與閱讀
+| 項目 | 內容 |
+|---|---|
+| 權限 | 新增 `hb_read`「閱讀工作手冊」。既有權限組資料不改；系統管理者一律可讀。全新安裝的預設「管理」組含全部權限，因此也含它 |
+| 資料表 | `hb_versions`（版本整包快照）、`hb_prefs`（收藏、最近閱讀、已讀版本）。`server/migrations/0002_handbook.sql`，程式執行時也會自建 |
+| 後端 | `server/core/handbook.js`：`index`、`search`、`article/<id>`、`prefs`；每個請求重查員工與權限。`publishVersion` 供 Phase 3 用，**目前沒有發布的 HTTP 入口** |
+| 內容 | `server/core/handbook-seed.js` 虛構示例；有任何發布版本後就不再使用 |
+| 畫面 | `tools/handbook/`（公開發布的只有空殼）。登出、換帳號、撤權、401／403 時清掉畫面與記憶體 |
+| 可見性 | `hiddenToolsFor` 沒有 `hb_read` 就隱藏手冊；`auth.test.js` 的預期清單跟著更新 |
+
+沒做：直播演練與「上次步驟」（Phase 4）、動畫播放器、警語情境挑選頁與引用現有警語／UTM 資料、圖片與折疊／情境分支區塊、後台編輯與審核發布、匯出、發文頁欄位說明。外掛沒改、不升版。
+
+驗證：`npm test` 1477 過；`test/e2e/handbook.e2e.js` 8 過；`node build.js --check`、`node build-dist.js --check` 通過。沒有部署，沒用正式資料。
+
+回復：還原本次 commit 即可移除工具、API 與權限。已部署並執行過的話，另可 `DROP TABLE hb_versions; DROP TABLE hb_prefs;`（先匯出）；權限組裡若已勾 `hb_read`，還原後的 `cleanPerms` 會忽略它（未實測）。
+
 ## 下一步
-使用者確認畫面與流程，並回答：(1) 直播六項與 `livereq` 是否要一致；(2) 審核與發布由誰做；(3) 教學是否需要每步換截圖。確認後才進 Phase 2。
+Phase 3（後台：編輯、衝突處理、審核、發布、停用、回復）。開工前需要：(1) 誰能審核與發布，要不要另外新增 `hb_edit`／`hb_review`／`hb_publish`。Phase 4 前需要：(2) 教學是否每步換截圖。
