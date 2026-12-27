@@ -52,3 +52,29 @@ export function zhError(code, subcode, raw) {
   if (zh) return zh + tag;
   return '臉書回應錯誤' + tag + (raw ? '：' + raw : '');
 }
+
+// ---- Threads／Instagram 登入介面（2026-12-28）----
+// 錯誤碼沿用 Graph API 的對照（developers.facebook.com/docs/graph-api/guides/error-handling/）；中文後面保留碼與原文供追查
+const META = {
+  1: '平台暫時發生未知錯誤，請稍後再試', 2: '服務暫時無法使用，請稍後再試', 3: '這個 App 沒有使用這項功能的權限',
+  4: '呼叫太頻繁，暫時限流，請稍後再試', 10: '權限不足，請重新連結帳號並同意全部權限', 17: '這個帳號呼叫太頻繁，暫時限流，請稍後再試',
+  102: '權杖失效或過期，請到管理頁重新連結', 190: '權杖失效或過期，請到管理頁重新連結', 341: '已達發文上限，請稍後再試',
+  368: '被判定違反社群守則，暫時封鎖這個動作', 506: '重複貼文：不接受和剛才相同的內容', 613: '呼叫太頻繁，暫時限流，請稍後再試'
+};
+export function zhMeta(label, code, raw) {
+  const text = String(raw || '').slice(0, 120);
+  const c = Number(code);
+  let zh = META[c] || (c >= 200 && c <= 299 ? '權限不足，請重新連結帳號並同意全部權限' : '');
+  if (c === 100) zh = /at most|too long|exceeds/i.test(text) ? '內容太長' : '參數不正確或找不到物件';
+  if (!zh && /^fatal$/i.test(text)) zh = '平台內部錯誤，未提供原因';
+  if (!zh && /media download has failed/i.test(text)) zh = '平台下載圖片或影片失敗';
+  if (!zh && /^HTTP 5\d\d$/.test(text)) zh = '平台暫時沒有回應，請稍後再試';
+  return label + '：' + (zh || '回應錯誤') + (c > 0 ? '（碼 ' + c + '：' + text + '）' : '（' + text + '）');
+}
+// 容器的 error_message 代碼（developers.facebook.com/docs/threads/troubleshooting 只列代碼，中文依名稱翻譯）
+const CONTAINER = {
+  FAILED_DOWNLOADING_VIDEO: '影片下載失敗', FAILED_PROCESSING_AUDIO: '音訊處理失敗', FAILED_PROCESSING_VIDEO: '影片處理失敗',
+  INVALID_ASPEC_RATIO: '影片長寬比不符', INVALID_BIT_RATE: '位元率不符', INVALID_DURATION: '影片長度不符', INVALID_FRAME_RATE: '影格率不符',
+  INVALID_AUDIO_CHANNELS: '音訊聲道數不符', INVALID_AUDIO_CHANNEL_LAYOUT: '音訊聲道配置不符', UNKNOWN: '平台未說明原因'
+};
+export const zhContainer = (v) => { const s = String(v || '').slice(0, 100); return Object.hasOwn(CONTAINER, s) ? CONTAINER[s] + '（' + s + '）' : s; };
