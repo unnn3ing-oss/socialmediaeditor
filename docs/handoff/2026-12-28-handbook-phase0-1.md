@@ -131,6 +131,8 @@
 
 **待授權者做**：部署後在權限組勾 `hb_edit`／`hb_publish`，建立並核對初始內容。這次沒有匯入任何內部資料。
 
+驗證：`npm test` 1490 過；全站 e2e 614 項過 613（唯一失敗是既有的 `buddy.e2e.js`「新動作」）；`node build.js --check`、`node build-dist.js --check` 通過。未驗：實機、Safari、真實部署。
+
 回復：還原本次 commit；已部署並用過的話先匯出，再 `DROP TABLE hb_drafts;`。
 
 ## 下一步
