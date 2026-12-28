@@ -28,10 +28,10 @@ export const jobText = (j) => {
 };
 export const CROSS_TEXT = { pending: '等待多文', posting: '多文中', done: '已多文', failed: '多文失敗', unknown: '多文結果不明（請到臉書確認）', canceled: '多文已取消' };
 // 發布方式：立即／排程／草稿／多文發佈（只限橫式）
-export const MODES = [['now', '立即'], ['sched', '排程'], ['draft', '草稿'], ['q2359', '放待排 2359']];
+export const MODES = [['now', '立即'], ['sched', '排程'], ['draft', '草稿'], ['q2359', '排2359']];
 const MODE_NAMES = new Map(MODES);
 const MAX_CROSS = 10; // 和 server/fb/video.js 的上限一致。
-const Q_TEXT = '放待排 2359';
+const Q_TEXT = '排2359';
 const COVER_MAX = 10 * 1024 * 1024;
 // 自訂 hashtag：去空白、補 #
 export const normTag = (s) => { const t = String(s || '').replace(/\s+/g, '').replace(/^#+/, ''); return t ? '#' + t : ''; };
@@ -184,7 +184,10 @@ export function createEditor(v, ctx) {
     return active ? main : '';
   }
 
-  const defaultMode = (p) => !p.ig && (p.rd === 'news' || /^(?:TVBS\s*)?新聞$/i.test(p.short)) ? 'draft' : 'now';
+  // 新聞：Reels_／Shorts_ 直式預設排2359（過了 23:49 改草稿）；公司頻道影片與其他影片預設草稿
+  const isNews = (p) => !p.ig && (p.rd === 'news' || /^(?:TVBS\s*)?新聞$/i.test(p.short));
+  const defaultMode = (p) => !isNews(p) ? 'now'
+    : !v.fromChannel && /^(reels|shorts)_/i.test(v.name) && isTall() && q2359At(Date.now(), MIN_S) !== null ? 'q2359' : 'draft';
   // 點選單外面就收起（選單內、同一顆按鈕、日期欄的彈出層都不算外面）
   document.addEventListener('pointerdown', (event) => {
     if (!el.isConnected) return;
@@ -250,7 +253,7 @@ export function createEditor(v, ctx) {
       crossPanel.append(crossLabel, crossChoices, crossNote);
       if (!p.ig) panel.append(crossPanel);
 
-      const r = { li, cb, open, panel, mode, dt, schedule, crossPanel, crossChoices, crossNote, cross: [], initialMode, ig: !!p.ig };
+      const r = { li, cb, open, panel, mode, dt, schedule, crossPanel, crossChoices, crossNote, cross: [], initialMode, ig: !!p.ig, fallback: isNews(p) ? 'draft' : 'now' };   // fallback：不能用原方式時改成什麼（新聞不可變立即）
       rows.set(p.id, r);
       cb.addEventListener('change', async () => {
         if (!ctx.canChangePages(v)) { cb.checked = !cb.checked; return; }
@@ -269,7 +272,7 @@ export function createEditor(v, ctx) {
         try { await ctx.pagesChanged(v, p.id, picked); } finally {
           if (!picked) {
             r.canceling = false;
-            cb.disabled = r.ig && !!igWhy(v);
+            cb.disabled = false;
           }
         }
       });
@@ -300,15 +303,23 @@ export function createEditor(v, ctx) {
     summary();
   }
 
-  // 不符合 IG 素材限制的帳號不可選。實際上傳前若才讀出格式，原進度仍顯示對應原因。
+  // 不符合 IG 素材限制也照樣可勾：IG 那筆自己失敗並顯示原因，不影響臉書
   function syncIg() {
     const why = igWhy(v);
     for (const r of rows.values()) {
       if (!r.ig) continue;
-      r.cb.disabled = !!why || !!r.canceling;
+      r.cb.disabled = !!r.canceling;
       r.li.title = why;
-      if (why) r.cb.checked = false;
     }
+    paintIgHint();
+  }
+  let igProblems = [];
+  function paintIgHint() {
+    const why = igWhy(v);
+    const list = why ? [why, ...igProblems] : igProblems;
+    const hint = q('.pg-ig-hint');
+    hint.hidden = !list.length;
+    hint.textContent = list.length ? 'Instagram 可能拒收這支影片（臉書不受影響）：' + list.join('；') + '。' : '';
   }
 
   const name = (id) => ctx.pages().find((p) => p.id === id)?.short || id;
@@ -374,11 +385,11 @@ export function createEditor(v, ctx) {
     for (const r of rows.values()) {
       if (r.ig) continue;
       if (reel) r.cross = [];
-      if (!tall && r.mode.value === 'q2359') r.mode.value = 'now';
+      if (!tall && r.mode.value === 'q2359') r.mode.value = r.fallback;
     }
     syncQ();
   }
-  // 放待排 2359 只給直式：讀到長寬就看長寬（高＞寬），不看檔名；讀不到長寬才退回類型
+  // 排2359 只給直式：讀到長寬就看長寬（高＞寬），不看檔名；讀不到長寬才退回類型
   function isTall() { return v.width > 0 && v.height > 0 ? v.height > v.width : v.kind === 'reel'; }
   function syncQ() {
     const tall = isTall(), late = q2359At(Date.now(), MIN_S) === null;
@@ -391,7 +402,7 @@ export function createEditor(v, ctx) {
     }
   }
   const modeText = (r) => r.mode.value === 'sched' && r.dt.value ? '排程 ' + fmt(Date.parse(r.dt.value))
-    : r.mode.value === 'q2359' ? '放待排 2359' : MODE_NAMES.get(r.mode.value) || '立即';
+    : r.mode.value === 'q2359' ? '排2359' : MODE_NAMES.get(r.mode.value) || '立即';
   function summary() {
     const selected = [...rows.entries()].filter(([, r]) => r.cb.checked);
     const igHost = syncCollab(pickedIg());
@@ -609,9 +620,8 @@ export function createEditor(v, ctx) {
     setMeta() { renderCover(); },
     // 影片檔不符合 Instagram 規格時的提醒（臉書不受影響）；list 空＝沒有問題
     setIgHint(list) {
-      const hint = q('.pg-ig-hint');
-      hint.hidden = !list.length;
-      hint.textContent = list.length ? 'Instagram 可能拒收這支影片（臉書不受影響）：' + list.join('；') + '。' : '';
+      igProblems = list;
+      paintIgHint();
     },
     // NAS 同名 txt 的內容當授權：填進授權欄（內文照現有規則放在 hashtag 下一行）
     setLicenseNote(text, file) { licNote = { text, file }; putLicense(text); },
@@ -639,12 +649,12 @@ export function createEditor(v, ctx) {
       const used = new Set();
       for (const [id, r] of rows) {
         let x = settings.get(id);
-        if (x && r.ig && ((x.mode && !['now', 'sched'].includes(x.mode)) || igWhy(v))) x = undefined;
+        if (x && r.ig && x.mode && !['now', 'sched'].includes(x.mode)) x = undefined;
         r.cb.checked = !!x;
         r.cross = [];
         if (!x) continue;
         const wanted = x.mode ?? r.mode.value ?? r.initialMode;
-        r.mode.value = MODE_NAMES.has(wanted) && (wanted !== 'q2359' || isTall()) ? wanted : 'now';
+        r.mode.value = MODE_NAMES.has(wanted) && (wanted !== 'q2359' || isTall()) ? wanted : r.fallback;
         if (x.dt !== undefined) r.dt.value = x.dt;
         if (!r.ig && v.kind !== 'reel') {
           for (const c of x.cross || []) {
@@ -689,9 +699,9 @@ export function createEditor(v, ctx) {
         const destinations = cross.length ? { page, cross } : { page };
         if (r.mode.value === 'draft') { out.push({ ...destinations, at: null, draft: true }); continue; }
         if (r.mode.value === 'q2359') {
-          if (!isTall()) return { error: `${ctx.pageName(page)}：放待排 2359 只能用在直式（高大於寬）影片` };
+          if (!isTall()) return { error: `${ctx.pageName(page)}：排2359 只能用在直式（高大於寬）影片` };
           const at = q2359At(Date.now(), MIN_S);
-          if (at === null) return { page, error: `${ctx.pageName(page)}：已過 23:49，不能放待排 2359（臉書排程至少要提前 10 分鐘）` };
+          if (at === null) return { page, error: `${ctx.pageName(page)}：已過 23:49，不能排2359（臉書排程至少要提前 10 分鐘）` };
           out.push({ page, at, q2359: true });
           continue;
         }

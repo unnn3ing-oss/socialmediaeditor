@@ -181,9 +181,9 @@ function fileProblem(f) {
   return '';
 }
 
-function addVideo(f, { title = '', duration = NaN, dispose = null, selectOnAdd = true } = {}) {
+function addVideo(f, { title = '', duration = NaN, dispose = null, selectOnAdd = true, fromChannel = false } = {}) {
   const v = { id: newId(), file: f, url: URL.createObjectURL(f), name: f.name, size: f.size, width: 0, height: 0, duration, thumb: '',
-    sourceTitle: title, dispose, kind: autoKind(f.name, 0, 0), kindManual: false, checked: true, uploadId: newId(),
+    sourceTitle: title, dispose, fromChannel, kind: autoKind(f.name, 0, 0), kindManual: false, checked: true, uploadId: newId(),
     upload: 'idle', jobs: [], sent: false, rdDone: false, err: '' };
   v.ed = createEditor(v, edCtx);
   v.ed.renderPages();
@@ -234,7 +234,7 @@ export async function addCompanyVideo({ file, title, duration, destinations = []
   const sourceTitle = titleFromSource(raw, S.settings) || raw;   // 依管理頁「檔名與標籤」後綴去尾巴（例：｜TVBS新聞 @TVBSNEWS01）
   const repaired = await repairContainer(file);
   file = repaired.file;
-  const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false });
+  const v = addVideo(file, { title: sourceTitle, duration: Number.isFinite(duration) ? duration : NaN, dispose, selectOnAdd: false, fromChannel: true });
   v.formatted = [...formatted, ...repaired.formatted];
   v.igDraft = { ref: newId(), caption: v.ed.descriptionText(), jobs: [] };
   if (ticket) v.ytTicket = ticket;   // 上傳完成後用它清掉助手下載的影片與封面
@@ -1085,7 +1085,7 @@ async function maybeRd(v) {
     if (!p.rd) continue;   // 管理頁沒設 RD 區段＝這個粉專本來就不寫 RD（例：擠看看），不算問題
     const at = ((v.sentBody && v.sentBody.pages) || []).find((x) => x.page === j.page);
     const ms = at && at.at ? at.at * 1000 : v.sentAt;
-    // 放待排 2359：時間＝按送出當下（找最接近的時段），不是 23:59
+    // 排2359：時間＝按送出當下（找最接近的時段），不是 23:59
     const e = at && at.q2359
       ? { page: p.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), ...rdFields({ kind: v.kind, slug, ad, q2359: v.name }) }
       : { page: p.rd, date: dateStr(ms), time: timeStr(ms), ...rdFields({ kind: v.kind, slug, ad, draft: j.state === 'draft' }) };
@@ -1103,7 +1103,7 @@ async function maybeRd(v) {
     rdProblem(why);
   }
   if (!entries.length) return;
-  // 失敗時複製的文字：第一個失敗粉專那筆的（放待排 2359 可能是 Shorts/）
+  // 失敗時複製的文字：第一個失敗粉專那筆的（排2359 可能是 Shorts/）
   const textOf = (bad) => (entries.find((e) => bad.some((x) => x.page === e.page)) || entries[0]).text;
   try {
     const d = await tb.api.call('/rundown', { method: 'POST', body: { entries } });

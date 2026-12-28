@@ -3,7 +3,7 @@ export const BUILTIN_PREFIXES = ['Reels_', 'Shorts_'];
 export const REEL_MAX_SEC = 90;
 export const REEL_MIN_SEC = 3;
 // 上傳方式（臉書 API）：Reels 專用（/video_reels）只收 3～90 秒；其他一律走一般影片（/videos），臉書後台一樣顯示成 Reels
-//   kind＝使用者看到的類型（橫式／Reels，影響 RD、hashtag、放待排 2359）；route＝實際用哪個 API 上傳
+//   kind＝使用者看到的類型（橫式／Reels，影響 RD、hashtag、排2359）；route＝實際用哪個 API 上傳
 export const routeOf = (kind, duration) => (kind === 'reel' && Number.isFinite(duration) && duration >= REEL_MIN_SEC && duration <= REEL_MAX_SEC ? 'reel' : 'video');
 export function routeText(kind, duration) {
   if (kind !== 'reel') return '上傳方式：一般影片';
@@ -182,18 +182,18 @@ export function slugOf(manual, title) {
 }
 // 橫式：純影/SLUG；Reels：Reels/SLUG
 export const rdText = (kind, slug) => `${kind === 'reel' ? 'Reels' : '純影'}/${slug}`;
-// 放待排 2359 的 RD 文字：檔名 Shorts_ 開頭 → Shorts/SLUG，其他直式 → Reels/SLUG
+// 排2359 的 RD 文字：檔名 Shorts_ 開頭 → Shorts/SLUG，其他直式 → Reels/SLUG
 export const isShortsName = (name) => /^shorts_/i.test(String(name || ''));
 export const rdTextQ = (name, slug) => `${isShortsName(name) ? 'Shorts' : 'Reels'}/${slug}`;
-// RD 一筆的文字與樣式。業配：`業配/業配名稱`（洋紅，同排程發布），草稿／多文／放待排 2359 都照一般時間排入，不填純影／Reels 預留格。
-// q2359＝放待排 2359 的檔名；draft／cross＝草稿、被多文的粉專
+// RD 一筆的文字與樣式。業配：`業配/業配名稱`（洋紅，同排程發布），草稿／多文／排2359 都照一般時間排入，不填純影／Reels 預留格。
+// q2359＝排2359 的檔名；draft／cross＝草稿、被多文的粉專
 export function rdFields({ kind, slug, ad = false, draft = false, cross = false, q2359 = '' }) {
   if (ad) return { text: `業配/${slug}`, style: 'ad' };
   if (q2359) return { text: rdTextQ(q2359, slug), style: 'video', slot: 'q2359', kind: 'reel' };
   if (cross) return { text: rdText('video', slug), style: 'video', slot: 'cross', kind: 'video' };
   return { text: rdText(kind, slug), style: 'video', ...(draft ? { slot: 'draft', kind } : {}) };
 }
-// 放待排 2359：今天（本機時間）23:59:00 的秒數；離現在不到 minS 秒（臉書排程至少提前 10 分鐘，即 23:49 之後）回 null
+// 排2359：今天（本機時間）23:59:00 的秒數；離現在不到 minS 秒（臉書排程至少提前 10 分鐘，即 23:49 之後）回 null
 export function q2359At(nowMs, minS = 600) {
   const d = new Date(nowMs); d.setHours(23, 59, 0, 0);
   const at = Math.floor(d.getTime() / 1000);
