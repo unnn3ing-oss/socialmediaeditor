@@ -136,7 +136,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   let thList = [], thRaw = [], thP = null;   // Threads 帳號（值班視窗可選；管理頁連結過才有）
   let currentPages = pages, targets = null, loading = null, composer = null, sender = null, steps = null;
   const history = createHistory();
-  const duty = createDuty({ pages: () => currentPages, threads: () => thList, canAsk: () => canPost, onChange: () => { if (targets) targets.applyDefaults(); manage.dutyChanged(); syncTicker(); } });
+  const duty = createDuty({ pages: () => currentPages, threads: () => thList, canAsk: () => canPost, onChange: () => { if (targets) targets.applyDefaults(); manage.dutyChanged(); if (rdBoard?.follow) rdBoard.follow(); syncTicker(); } });
   // 頁首「社群即時」：值班粉專含「新聞」才顯示；點一篇文章帶到新增發文（pickArticle）
   createRdCheck({ tb, canRead: () => canPost });   // 新增發文標題列「今日 RD」
   ticker = createTicker({ tb, onPick: (it) => pickArticle(it), canPick: () => canPost });
@@ -223,7 +223,12 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     rdBoard = true;
     const { createRdBoard } = await import('./rdboard.js');
     rdBoard = createRdBoard({ tb, root: $('rdBoardBody'), badge: $('rdRailBadge'), targets: () => targets, mode: () => composer?.mode(),
-      defaultPage: () => { const id = duty.ids()[0]; const p = currentPages.find((x) => x.id === id); return (p && p.rd) || 'news'; } });
+      // 值班社群的 RD 區段：臉書粉專優先，其次 Threads 帳號；都沒有區段＝新聞
+      defaultPage: () => {
+        const rdOf = (id) => (currentPages.find((p) => p.id === id) || thRaw.find((a) => 'th:' + a.id === id) || {}).rd;
+        const all = duty.allIds();
+        return [...duty.ids(), ...all.filter((id) => !duty.ids().includes(id))].map(rdOf).find(Boolean) || 'news';
+      } });
     manage.setRdBoard(rdBoard);
   };
   wide.onChange((on) => { if (on) ensureRdBoard(); });
@@ -295,7 +300,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     say('pullHint', '已帶入已發佈貼文的' + ['貼文內容', n ? `${n} 張圖片` : '', d.link ? '連結' : ''].filter(Boolean).join('、') + '；請勾選要發的粉專' + (miss.length ? '（' + miss.join('；') + '）' : ''), miss.length > 0);
     dialog.open();
   }
-  const manage = createManage({ tb, history, onResend: resend, onDirect: direct, getDuty: () => duty.ids() });
+  const manage = createManage({ tb, history, onResend: resend, onDirect: direct, getDuty: () => duty.allIds() });
   setAdminHook = (v) => manage.setAdmin(v); manage.setAdmin(fbAdmin);
   const showPages = (list) => { currentPages = list; $('pagesState').textContent = `已連線 ${list.length} 個粉專`; if (targets) targets.setPages(list); manage.setPages(list); duty.paint(); syncTicker(); };
   showPages(pages);

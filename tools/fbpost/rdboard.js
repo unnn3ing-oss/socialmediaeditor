@@ -327,6 +327,8 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
 
   return {
     reload: (fresh = true) => load(fresh),
+    // 值班改了：切到值班社群的 RD 區段，沒有對應的回主粉（新聞）
+    follow: () => setPage(PAGES.some(([id]) => id === defaultPage()) ? defaultPage() : 'news'),
     // 對帳：某天某 RD 區段讀過的文章 ID；沒讀過回 null
     idsFor: (date, page) => st.ids.get(`${date}|${page}`) || null,
     current: () => ({ date: st.day, page: st.page }),

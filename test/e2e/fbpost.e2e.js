@@ -2175,14 +2175,17 @@ test('外掛側邊欄：背景還沒讀到就按載入更多＝等它接上；�
   await page.close();
 });
 
-test('預設粉專＝值班粉專第一個；值班改了且沒手動換過就跟著切；手動換過就不動', async () => {
+test('預設粉專＝值班粉專第一個；改值班時列表與 RD 狀態跟著切，沒有對應就回新聞', async () => {
   const { page, errors, fbCalls, api } = await newPage('admin', undefined, { duty: ['222', '333'] });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#schedList li');
   assert.equal(await page.inputValue('#schedPage'), '222');
   assert.equal(await page.inputValue('#pubPage'), '222');
   assert.deepEqual(api.pubPages || [], [], '已發佈沒切過去不讀');
-  // 改值班（沒手動換過）：兩個列表都切到新值班粉專並讀取
+  const rdSeg = () => page.locator('.rdb-seg button.on').getAttribute('data-page');
+  await page.waitForSelector('.rdb-seg button.on');
+  assert.equal(await rdSeg(), 'ent', 'RD 狀態＝值班的娛樂');
+  // 改值班：兩個列表都切到新值班粉專並讀取
   await page.click('#dutyBtn');
   await page.click('#dutyList input[value="222"]');
   await page.click('#dutyList input[value="333"]');
@@ -2191,15 +2194,23 @@ test('預設粉專＝值班粉專第一個；值班改了且沒手動換過就�
   await page.waitForFunction(() => document.getElementById('schedPage').value === '111');
   assert.equal(await page.inputValue('#pubPage'), '111');
   await page.waitForFunction(() => document.getElementById('schedList').getAttribute('aria-busy') === 'false');
-  // 手動換過粉專後，改值班不再動列表
+  assert.equal(await rdSeg(), 'news');
+  // 手動換過粉專後，改值班仍切到值班社群
   await page.selectOption('#schedPage', '333');
   await page.waitForFunction(() => document.getElementById('schedList').getAttribute('aria-busy') === 'false');
   await page.click('#dutyBtn');
   await page.click('#dutyList input[value="111"]');
   await page.click('#dutyList input[value="222"]');
   await page.click('#dutyOk');
-  await page.waitForTimeout(200);
-  assert.equal(await page.inputValue('#schedPage'), '333');
+  await page.waitForFunction(() => document.getElementById('schedPage').value === '222');
+  assert.equal(await rdSeg(), 'ent');
+  // 值班社群沒有 RD 區段（國際）：RD 維持新聞
+  await page.click('#dutyBtn');
+  await page.click('#dutyList input[value="222"]');
+  await page.click('#dutyList input[value="333"]');
+  await page.click('#dutyOk');
+  await page.waitForFunction(() => document.getElementById('schedPage').value === '333');
+  assert.equal(await rdSeg(), 'news');
   assert.ok(fbCalls.length > 0);
   assert.deepEqual(errors, []);
   await page.close();

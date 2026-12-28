@@ -3,6 +3,8 @@
 按任務搜尋相關版本或主題。下方保留原有進度與待辦，交接路徑以專案根目錄為準。
 
 ## 目前進度
+- **2026-12-28：值班社群帶動 RD 狀態與列表（開發分支 `claude/dreamy-johnson-3t0m06`，尚未併入 main；併入後網站需部署 `toolbox-site`；外掛不動不升版；無資料表變更）**：改值班時 RD 狀態、已排程／已發佈切到值班社群（手動換過也會切）；沒有對應的回新聞。fbpost 各瀏覽器測試通過。
+- **2026-12-28：影片發布增加 Threads（開發分支 `claude/dreamy-johnson-3t0m06`，尚未併入 main；併入後網站與後端需部署 `toolbox-site`；外掛不動不升版；無資料表變更）**：影片發布多一列 Threads（立即／排程 23 小時內，可取消排程），上限 5 分鐘、300MB、500 字。需已在管理頁連結 Threads 帳號。模擬測試通過，未用真實 Threads 驗證。未包含：送出紀錄分頁、發文紀錄試算表、全套用。[官方文件](https://developers.facebook.com/docs/threads/posts)
 - **2026-12-28：影片發布排2359預設與 IG 可勾選（已併入 main，網站待部署 `toolbox-site`；分支 `claude/dreamy-johnson-3t0m06`；外掛不動不升版）**：新聞的 Reels_／Shorts_ 直式預設排2359（過 23:49 改草稿），公司頻道影片與其他影片預設草稿；「放待排 2359」改稱「排2359」；IG 超過 300MB 或長度不符時仍可勾選，顯示原因，IG 那筆自行失敗、不影響臉書。影片瀏覽器測試 64 項通過，未用真實平台驗證。
 - **2026-12-28：IG 取片失敗改走備用上傳（已併入 main，後端待部署 `toolbox-site`；分支 `claude/dreamy-johnson-3t0m06`；外掛不動不升版；無資料表變更）**：`file_url` 回報失敗且容器一直收到 0 位元組時，確認 60 秒後改建 `video_url` 容器，只發布新容器。原本只有容器 ERROR 才改道。模擬測試通過，未用真實 Instagram 驗證，281MB 大檔能否成功未知。[交接](2026-12-19-ig-staged-upload.md)
 - **2026-12-28：工作手冊 Phase 0～4（已併入 main，網站與後端待部署 `toolbox-site`；分支 `claude/determined-bell-fewz4h`；外掛不動不升版；新增資料表 `hb_versions`、`hb_prefs`、`hb_drafts`）**：閱讀、搜尋、收藏；管理頁編輯／送審／發布／回復（編輯與發布分權，系統管理者例外）；步驟播放器與直播檢查表。目前只有虛構示例。部署後要在權限組勾「工作手冊」權限。Phase 5（截圖上傳與框選）起未做。交接：[2026-12-28-handbook-phase0-1.md](2026-12-28-handbook-phase0-1.md)。
