@@ -8,6 +8,7 @@ import { ensureOnce } from './once.js';
 import { current, publishVersion, validContent, imagesOf } from './handbook.js';
 import { uploadImage, listImages, imageExists } from './handbook-images.js';
 import { SEED } from './handbook-seed.js';
+import { handleHandbookExport } from './handbook-export.js';
 
 const DRAFTS_SQL = 'CREATE TABLE IF NOT EXISTS hb_drafts (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL)';
 const MAX_BODY = 200000, MAX_NOTE = 200;
@@ -162,6 +163,9 @@ export async function handleHandbookAdmin(request, env, path) {
   await ensureOnce(env.DB, DRAFTS_SQL);
   const what = path.slice('/handbook/admin/'.length);
   const reply = (r) => (typeof r === 'string' ? fail(request, env, r) : ok(request, env, r));
+
+  const exported = await handleHandbookExport(request, env, what, me);
+  if (exported) return exported;
 
   if (request.method === 'GET') {
     if (what === 'list') return reply(await list(env, me));

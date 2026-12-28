@@ -4,6 +4,7 @@
 import { createApi, readCompany, COMPANY_KEY } from '../sdk/api.js';
 import { askConfirm } from '../ui/confirm.js';
 import { createSteps, createShots } from './handbook-steps.js';
+import { createExport } from './handbook-export.js';
 import { createPlayer } from '../tools/handbook/player.js';
 
 const TYPES = { text: '段落', steps: '步驟', checklist: '清單', anim: '教學步驟', drill: '直播檢查表', warning: '警告', tip: '提醒', table: '表格', template: '複製模板', link: '工具連結', rule: '規則引用' };
@@ -36,6 +37,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.g
 export function createHandbookAdmin(root) {
   const api = createApi({ log: false });
   const shots = createShots(api);
+  const exporter = createExport({ api, call: (path, body) => call(path, body), note: (t, bad) => note(t, bad) });
   let epoch = 0, list = null, view = 'content', edit = null, timer = 0, chain = Promise.resolve(), pending = false;
 
   const call = async (path, body) => {
@@ -48,6 +50,7 @@ export function createHandbookAdmin(root) {
     epoch++; clearTimeout(timer);
     list = null; edit = null; view = 'content'; pending = false;
     shots.clear();
+    exporter.clear();
     document.querySelectorAll('dialog.hb-dlg').forEach((d) => d.remove());
     root.replaceChildren();
   }
@@ -91,7 +94,7 @@ export function createHandbookAdmin(root) {
     root.replaceChildren(
       el('h2', {}, '工作手冊'),
       el('div', { class: 'sub-tabs', role: 'tablist', 'aria-label': '手冊後台' },
-        [['content', '內容管理'], ['assets', '教學素材'], ['versions', '版本紀錄']].map(([k, t]) => btn(t, () => go(k), { role: 'tab', 'data-view': k, 'aria-selected': String(view === k) }))),
+        [['content', '內容管理'], ['assets', '教學素材'], ['versions', '版本紀錄'], ...(list.me.publish ? [['export', '文件匯出']] : [])].map(([k, t]) => btn(t, () => go(k), { role: 'tab', 'data-view': k, 'aria-selected': String(view === k) }))),
       el('p', { class: 'msg', id: 'hbMsg', role: 'status' }), ...body.filter(Boolean));
   }
   async function go(next) {
@@ -99,7 +102,7 @@ export function createHandbookAdmin(root) {
       await flush();
       view = next; edit = null;
       list = await call('/list');
-      if (view === 'content') renderList(); else if (view === 'assets') await renderAssets(); else renderVersions();
+      if (view === 'content') renderList(); else if (view === 'assets') await renderAssets(); else if (view === 'export') await renderExport(); else renderVersions();
     } catch (e) { failed(e); }
   }
   const status = (a) => [
@@ -371,6 +374,13 @@ export function createHandbookAdmin(root) {
       }));
     paintActions();
     document.scrollingElement.scrollTop = scroll;
+  }
+
+  /* ---------- 文件匯出 ---------- */
+  async function renderExport() {
+    const box = el('div', {});
+    shell(box);
+    await exporter.show(box, list.me, failed);
   }
 
   /* ---------- 教學素材 ---------- */
