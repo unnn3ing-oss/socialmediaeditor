@@ -447,7 +447,7 @@ registerJob('threads', {
 
 // ---- 排程清單 ----
 // 沒有另外建索引：從操作紀錄找「發布時間還沒到」的工作，再向工作本身確認（時間、是否已刪以工作為準）
-const JOB_ID_RE = /^th-\d{1,30}-[0-9a-f]{12}$/;
+const JOB_ID_RE = /^thv?-\d{1,30}-[0-9a-f]{12}$/;   // th-＝文字／圖片，thv-＝影片發布（threadsvideo.js）
 const LIST_MAX = 200;   // 一次最多問這麼多個工作（Workers 免費方案內部子請求上限 1,000）
 const AUDIT_BACK = 31 * 86400 * 1000;   // 排程最長 30 天
 async function listScheduledThreads(env, account) {
@@ -460,7 +460,7 @@ async function listScheduledThreads(env, account) {
     const P = j.payload, img = (P.images || [])[0];
     // 連結在第 1 則回覆裡（引言＋網址＋UTM）：取出網址算文章 ID（RD 搬移用）
     const aid = aidOf({ items: ((P.replies || [])[0] ? [{ message: P.replies[0].text }] : []) });
-    return { id: j.id, message: P.text || '', at: P.pubAt, picture: img ? img.url : null, kind: img ? 'photo' : 'text', ...(aid ? { aid } : {}) };
+    return { id: j.id, message: P.text || '', at: P.pubAt, picture: img ? img.url : null, kind: P.video ? 'video' : img ? 'photo' : 'text', ...(aid ? { aid } : {}) };
   });
 }
 
@@ -590,9 +590,13 @@ export function registerThreads(route) {
     if (!b || !JOB_ID_RE.test(String(b.jobId || ''))) return fail(request, env, 'bad_request');
     if (at && !timeOk(b.at)) return fail(request, env, 'fb_bad_time');
     const job = await jobDetail(env, b.jobId);
+    const video = job.payload && job.payload.video;
+    // 影片暫存只保留一天：改時間不能超過上傳後 23 小時
+    if (at && video && b.at > (video.maxAt || job.payload.pubAt)) return fail(request, env, 'bad_request', 'Threads 影片只能改到上傳後 23 小時內。');
     const r = await editJob(env, b.jobId, at ? { pubAt: b.at, at: Math.max(Math.floor(Date.now() / 1000), b.at - PREP_SEC) } : { cancel: true });
     if (!r.ok) return fail(request, env, 'bad_request', r.error);
     if (!at) for (const im of (job.payload && job.payload.images) || []) await dropPublic(env, im.name);
+    if (!at && video) await releaseVideo(env, video.ref, b.jobId);
     await audit(env, me.who, at ? 'threads_reschedule' : 'delete', (job.payload && job.payload.account) || '', b.jobId, at ? 'at=' + b.at : 'threads');
     return ok(request, env, { ok: true });
   }

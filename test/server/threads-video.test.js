@@ -106,3 +106,35 @@ test('排程：處理完先等到時間；取消後不發布', async (t) => {
   assert.equal((await call('/fb/threads/video/cancel', { jobId: id })).ok, true);
   assert.equal((await call('/fb/threads/video/status?ids=' + id)).data[id].status, 'canceled');
 });
+
+test('影片排程出現在「已排程」；可改時間（上傳後 23 小時內）與刪除', async (t) => {
+  const { env, call } = await setup(t);
+  await call(`/fb/threads/video/chunk?u=${REF}&start=0&size=8`, undefined, new Uint8Array(8).fill(1));
+  const at = nowSec() + 3600;
+  const id = (await call('/fb/threads/video/start', { ...START, at })).data.jobId;
+  const list = async () => (await call('/fb/threads/scheduled?account=111')).data.items;
+  assert.deepEqual((await list()).map((x) => [x.id, x.at, x.kind, x.message]), [[id, at, 'video', '影片內文']]);
+  assert.equal((await call('/fb/threads/reschedule', { jobId: id, at: at + 1800 })).ok, true);
+  assert.equal((await list())[0].at, at + 1800);
+  const far = await call('/fb/threads/reschedule', { jobId: id, at: nowSec() + 30 * 3600 });
+  assert.equal(far.ok, false);
+  assert.match(far.error, /23 小時/);
+  assert.equal((await call('/fb/threads/cancel', { jobId: id })).ok, true);
+  assert.deepEqual(await list(), []);
+  assert.ok(![...env.FILES.store.keys()].some((k) => k.startsWith('tmp/hold/')), '刪除後放掉暫存影片');
+});
+
+test('送出紀錄：列出這個工具送的 Threads 影片（排程、已取消），帶同一支影片的代號', async (t) => {
+  const { env, call } = await setup(t);
+  await call(`/fb/threads/video/chunk?u=${REF}&start=0&size=8`, undefined, new Uint8Array(8).fill(1));
+  const at = nowSec() + 3600;
+  const id = (await call('/fb/threads/video/start', { ...START, at })).data.jobId;
+  const get = async () => (await call('/fb/threads/video/jobs')).data;
+  let [j] = await get();
+  assert.deepEqual([j.uploadId, j.page, j.kind, j.state, j.at, j.name, j.size, j.title], [REF, 'th:111', 'threads', 'scheduled', at, 'a.mp4', 8, '影片內文']);
+  assert.match(j.pageName, /Threads$/);
+  assert.ok(j.created > 0);
+  await call('/fb/threads/cancel', { jobId: id });
+  [j] = await get();
+  assert.equal(j.state, 'canceled');
+});
