@@ -1,0 +1,15 @@
+{
+  "id": "handbook",
+  "name": "工作手冊",
+  "group": "發文與素材",
+  "desc": "搜尋、收藏與閱讀工作流程、警語與模板",
+  "icon": "icon.svg",
+  "thumb": "thumb.svg",
+  "entry": "index.html",
+  "tier": "company",
+  "requires": [],
+  "assets": {},
+  "ext": null,
+  "api": null,
+  "sdk": 1
+}

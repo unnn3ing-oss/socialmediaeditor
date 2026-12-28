@@ -9,6 +9,7 @@ enhanceTime(document.getElementById('rdFrom')); enhanceTime(document.getElementB
 import { fbPostUrl } from '../shell/notices.js';
 import { createHomeGrid } from './layout.js';
 import { createSearch } from './search.js';
+import { createHandbookAdmin } from './handbook.js';
 
 // 不讓別的網站把後台嵌進框架（GitHub Pages 不能設 x-frame-options）
 if (window.top !== window.self) {
@@ -231,7 +232,7 @@ if (window.top !== window.self) {
   }
 
   // ---- 錯誤紀錄（/admin/logs）：留言失敗帶粉專、貼文摘要、類型、發布時間；狀態＝與首頁留言失敗通知同一套 ----
-  var LG_TOOL = { fbpost: '排程發布', fbvideo: '影片發布', auth: '登入', sweep: '背景巡檢', duty: '值班流量', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', fbreports: '數據報表', livereq: '直播需求單', ytdl: 'YT 批量下載', postlog: '發文紀錄' };
+  var LG_TOOL = { fbpost: '排程發布', fbvideo: '影片發布', auth: '登入', sweep: '背景巡檢', duty: '值班流量', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', fbreports: '數據報表', livereq: '直播需求單', ytdl: 'YT 批量下載', postlog: '發文紀錄', handbook: '工作手冊' };
   var LG_CODE = {
     read_denied: '讀不到貼文狀態', fb_throttle: '臉書限流', fb_code_1: '臉書暫時未知錯誤（臉書碼 1）', fb_kind_empty: '讀不到貼文類型', fb_list_lean: '貼文列表改用精簡欄位', reel_offset_412: 'Reels 上傳進度不一致（412）',
     threads_failed: 'Threads 發文失敗', threads_reply_failed: 'Threads 回覆失敗', threads_reply_retried: 'Threads 回覆曾重試', threads_refresh_failed: 'Threads 權杖續期失敗', igl_refresh_failed: 'Instagram 權杖續期失敗',
@@ -1735,6 +1736,7 @@ if (window.top !== window.self) {
 
   function signOut() {
     token = ''; me = null; frontToken = '';
+    handbook.clear();
     clearFbPageList();
     $('app').hidden = true; $('logout').hidden = true; $('whoTag').hidden = true; $('login').hidden = false;
     resetLoaded(); pgItems = []; psItems = []; bgList = []; bgPend = null;
@@ -2387,7 +2389,8 @@ if (window.top !== window.self) {
     }).catch(function (e) { say($('dcMsg'), '儲存失敗' + (e && e.message ? '：' + e.message : ''), 'err'); }).then(function () { fxEnd($('dcSave'), $('dcMsg'), '已儲存'); });
   };
 
-  var TABS = ['home', 'post', 'guard', 'people', 'conn', 'assets', 'rec', 'adv'];
+  var TABS = ['home', 'post', 'guard', 'people', 'conn', 'hb', 'assets', 'rec', 'adv'];
+  var handbook = createHandbookAdmin($('hbRoot'));
   // 舊網址（分類改版前）轉到新分類
   var OLD_TABS = { fb: 'post', staff: 'people', rd: 'conn', logs: 'rec' };
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
@@ -2507,6 +2510,7 @@ if (window.top !== window.self) {
     if ((id === 'people' || id === 'adv') && !staffLoaded && token && (can('staff') || can('groups'))) { staffLoaded = true; sfLoad(); }
     if (id === 'people' && me && me.role === 'sys' && !msLoaded && token) { msLoaded = true; msLoad(); }
     if (id === 'conn' && !rdLoaded && token && can('rundown')) rdLoad();
+    if (id === 'hb' && token && can('handbook')) handbook.show();
     if (id === 'assets' && !assetsLoaded && token && can('assets')) { assetsLoaded = true; load(); }
     if (id === 'home' && dashStale()) dashLoaded = false;   // 放太久或上次讀取失敗：切回首頁就重抓
     if (id === 'home' && !dashLoaded && token && me && me.dash && me.dash.length) dashLoad(false);
@@ -2521,7 +2525,7 @@ if (window.top !== window.self) {
 
   // ---- 未儲存提示：卡片裡的欄位改過、還沒收到「已儲存」就離開（重新整理、關分頁），瀏覽器會先問；卡片標題旁標「未儲存」----
   //   查詢列、紀錄篩選、密碼欄、列內新增表單不算；後端回成功（訊息變綠）才清掉
-  var DIRTY_SKIP = { auCard: 1, lgCard: 1, gdLogCard: 1, listCard: 1, upCard: 1, fsCard: 1, usCard: 1, rdCard: 1, olCard: 1 };
+  var DIRTY_SKIP = { hbCard: 1, auCard: 1, lgCard: 1, gdLogCard: 1, listCard: 1, upCard: 1, fsCard: 1, usCard: 1, rdCard: 1, olCard: 1 };
   var dirtyCards = {};
   function dirtySet(card, on) {
     if (!card || !card.id) return;

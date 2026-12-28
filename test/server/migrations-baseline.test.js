@@ -9,7 +9,8 @@ const { DatabaseSync } = require('node:sqlite');
 
 const root = path.join(__dirname, '../../server');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
-const baselineSql = read('migrations/0001_baseline.sql');
+// 全部遷移依檔名順序接起來（0001 是基準，之後的結構變更另開新檔，不改舊檔）
+const baselineSql = fs.readdirSync(path.join(root, 'migrations')).filter((f) => f.endsWith('.sql')).sort().map((f) => read('migrations/' + f)).join('\n');
 
 function listJs(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {

@@ -13,8 +13,8 @@ import { CARDS, GRANTABLE, DASH_ITEMS, readOldLevels } from './levels.js';
 import { ensureSettings } from './once.js';
 
 // 權限 key：排程發布 view／post／edit／delete；影片發布 vview／vpost（vpost 含改時間、刪除）；數據報表 report；
-//   共用 bypass（關閉時仍可使用）；管理頁卡片 card:<key>（只有非敏感卡片能勾，敏感卡片只有系統管理者）
-export const BASE_PERMS = ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report', 'bypass', 'notify', 'postlog', 'postlog_set'];
+//   工作手冊 hb_read／hb_edit／hb_publish（後兩者自動帶管理頁的手冊分頁）；共用 bypass（關閉時仍可使用）；管理頁卡片 card:<key>（只有非敏感卡片能勾，敏感卡片只有系統管理者）
+export const BASE_PERMS = ['view', 'post', 'edit', 'delete', 'ticker', 'vview', 'vpost', 'report', 'bypass', 'notify', 'postlog', 'postlog_set', 'hb_read', 'hb_edit', 'hb_publish'];
 export const CARD_PREFIX = 'card:';
 // 卡片權限依管理頁分類順序排列（和 PERM_SECTIONS 一致）
 const CARD_ORDER = ['pages', 'presets', 'video', 'linepush', 'bg', 'trend', 'thacct', 'guard', 'staff', 'fbstate', 'rundown', 'usage', 'assets', 'audit', 'logs'];
@@ -26,7 +26,7 @@ export const PERMS = [...BASE_PERMS, ...CARD_PERMS, ...DASH_PERMS];
 const CARD_NAME = Object.fromEntries(CARDS.map((c) => [c.key, c.name]));
 export const PERM_LABELS = {
   view: '檢視已排程／已發佈', ticker: '排程發布頁首「社群即時」跑馬燈（值班新聞時）', post: '新增發文（含排入 Rundown）', edit: '改排程時間', delete: '刪除貼文',
-  vview: '檢視影片發布', vpost: '上傳發布影片（含改時間、刪除）', report: '檢視數據報表', bypass: '關閉時仍可使用排程發布／影片發布', notify: '接收所有人的留言失敗通知（發文者本來就收得到自己的）', postlog: '使用發文紀錄查詢', postlog_set: '修改發文紀錄的發文者別名與粉專名稱',
+  vview: '檢視影片發布', vpost: '上傳發布影片（含改時間、刪除）', report: '檢視數據報表', bypass: '關閉時仍可使用排程發布／影片發布', notify: '接收所有人的留言失敗通知（發文者本來就收得到自己的）', postlog: '使用發文紀錄查詢', postlog_set: '修改發文紀錄的發文者別名與粉專名稱', hb_read: '閱讀工作手冊', hb_edit: '編輯工作手冊（管理頁）', hb_publish: '審核與發布工作手冊（管理頁）',
   ...Object.fromEntries(GRANTABLE.map((k) => [CARD_PREFIX + k, CARD_NAME[k]])),
   ...Object.fromEntries(DASH_ITEMS.map((d) => [DASH_PREFIX + d.key, d.name]))
 };
@@ -37,6 +37,7 @@ export const PERM_SECTIONS = [
   { name: '數據報表', keys: ['report'] },
   { name: '共用', keys: ['bypass', 'notify'] },
   { name: '發文紀錄', keys: ['postlog', 'postlog_set'] },
+  { name: '工作手冊', keys: ['hb_read', 'hb_edit', 'hb_publish'] },
   { name: '管理頁：工具設定', keys: ['card:pages', 'card:presets', 'card:video', 'card:linepush', 'card:bg', 'card:trend', 'card:thacct'] },
   { name: '管理頁：留言守門', keys: ['card:guard'] },
   { name: '管理頁：人員與通知', keys: ['card:staff'] },
@@ -51,7 +52,11 @@ export const DEFAULT_GROUPS = [
   { name: '檢視', perms: ['view', 'ticker', 'vview', 'report'] }
 ];
 // 權限（陣列）裡的管理頁卡片 key
-export const cardsOf = (perms) => (perms || []).filter((p) => p.startsWith(CARD_PREFIX)).map((p) => p.slice(CARD_PREFIX.length));
+export const cardsOf = (perms) => {
+  const cards = (perms || []).filter((p) => p.startsWith(CARD_PREFIX)).map((p) => p.slice(CARD_PREFIX.length));
+  if ((perms || []).some((p) => p === 'hb_edit' || p === 'hb_publish')) cards.push('handbook');   // 跟著功能權限走，不另外勾
+  return cards;
+};
 // 權限（陣列）裡的首頁儀表板項目 key
 export const dashOf = (perms) => (perms || []).filter((p) => p.startsWith(DASH_PREFIX)).map((p) => p.slice(DASH_PREFIX.length));
 export const STAFF_ID_RE = /^[A-Za-z0-9_-]{1,20}$/;

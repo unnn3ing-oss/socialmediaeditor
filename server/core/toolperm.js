@@ -22,9 +22,11 @@ export async function postlogOn(env) {
 export async function hiddenToolsFor(env, staff) {
   const s = staff || {};
   if (s.level === 'sys') return [];
-  const has = Array.isArray(s.perms) && s.perms.includes('postlog');
-  if (has && await postlogOn(env)) return [];
-  return ['postlog'];
+  const has = (p) => Array.isArray(s.perms) && s.perms.includes(p);
+  const hide = [];
+  if (!(has('postlog') && await postlogOn(env))) hide.push('postlog');
+  if (!has('hb_read')) hide.push('handbook');
+  return hide;
 }
 
 // 管理頁：GET／POST /admin/postlog/switch（已通過 gate，卡片 postlog）；POST {on:boolean}

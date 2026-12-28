@@ -28,6 +28,8 @@ import { ensureSettings } from './core/once.js';
 import { adminGa4, handleGa4Callback } from './core/ga4.js';
 import { handleLinepush, adminLinepush } from './core/linepushset.js';
 import { handleUsage } from './core/usage.js';
+import { handleHandbook } from './core/handbook.js';
+import { handleHandbookAdmin } from './core/handbook-admin.js';
 
 // 每日清理一天最多一次：fb_settings k='daily_run' 記 UTC 日期，先寫再跑
 async function dailyOnce(env, now) {
@@ -51,6 +53,8 @@ const modules = [
   (req, env, ctx, path) => handleAssets(req, env, path),
   (req, env, ctx, path) => handleLogs(req, env, path),
   (req, env, ctx, path) => handleUsage(req, env, path),
+  (req, env, ctx, path) => handleHandbookAdmin(req, env, path),
+  (req, env, ctx, path) => handleHandbook(req, env, path),
   (req, env, ctx, path) => handleFetch(req, env, path),
   (req, env, ctx, path) => handleFbHook(req, env, path, ctx),
   (req, env, ctx, path) => handleThreadsCallback(req, env, path),

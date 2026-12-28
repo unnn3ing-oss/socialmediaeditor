@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noai, noimageai">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="../../ui/nozoom.js"></script>
+<script src="../../ui/migrate-notice.js" defer></script>
+<title>工作手冊</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="../../ui/tokens.css">
+<link rel="stylesheet" href="../../ui/toast.css">
+<link rel="stylesheet" href="handbook.css">
+</head>
+<body>
+<button type="button" class="btn btn-secondary btn-sm" id="navBtn" aria-expanded="false" aria-controls="nav" hidden>目錄</button>
+<div id="app" hidden>
+  <nav id="nav" aria-label="手冊分類"></nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<section id="blocked" role="status" hidden>
+  <h1 id="blockedTitle"></h1>
+  <p id="blockedDesc"></p>
+  <button type="button" class="btn btn-primary" id="blockedBtn" hidden></button>
+</section>
+<p id="loading" role="status">讀取手冊中…</p>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -3,6 +3,7 @@
 按任務搜尋相關版本或主題。下方保留原有進度與待辦，交接路徑以專案根目錄為準。
 
 ## 目前進度
+- **2026-12-28：工作手冊 Phase 0～4（已併入 main，網站與後端待部署 `toolbox-site`；分支 `claude/determined-bell-fewz4h`；外掛不動不升版；新增資料表 `hb_versions`、`hb_prefs`、`hb_drafts`）**：閱讀、搜尋、收藏；管理頁編輯／送審／發布／回復（編輯與發布分權，系統管理者例外）；步驟播放器與直播檢查表。目前只有虛構示例。部署後要在權限組勾「工作手冊」權限。Phase 5（截圖上傳與框選）起未做。交接：[2026-12-28-handbook-phase0-1.md](2026-12-28-handbook-phase0-1.md)。
 - **2026-12-28：小 Claude 喝水測試固定日期（已併入 main；只改 `test/`，產品程式不動，不需部署）**：冬季喝水台詞讓斷言隨日期失敗，改固定在 2026-04-15。`test/e2e/buddy.e2e.js` 9 項通過（雲端 Chromium），未跑完整測試。
 - **2026-12-28：錯誤紀錄中文化與「詳細」視窗（已併入 main，網站與後端待部署 `toolbox-site`；分支 `claude/gracious-darwin-91of45`；外掛不動不升版；無資料表變更）**：代碼與工具名中文化；「詳細」分列中文說明與英文原文；兩個紀錄表的欄位改「社群帳號」，Threads／IG 由 detail 辨認（舊紀錄適用），舊限流紀錄沒存粉專。官方代碼（Meta IG 發布 error-codes、reels-publishing、pages-api/error-codes、rate-limiting，2026-12-28 查閱）於 `server/fb/errzh.js`。單元 1465、管理頁 e2e 66 項通過（模擬資料），真實紀錄待驗。
 - **2026-12-28：缺檔不長快取、Threads／IG 登入錯誤中文化（已併入 main，網站與後端待部署 `toolbox-site`；分支 `claude/gracious-darwin-91of45`；外掛不動不升版）**：①`_headers` 的 `/_v/*` 長快取原本連 404 一起套用，缺檔改回 `no-store`（本機 workerd 驗證；部署切換造成管理頁登入無反應僅為推測）。②Threads／Instagram 登入介面常見錯誤碼與影片代碼改中文，保留碼與原文；舊紀錄不改寫；真實平台待驗。單元 1461 項通過。

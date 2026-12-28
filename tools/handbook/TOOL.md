@@ -1,0 +1,12 @@
+# handbook（工作手冊）
+
+閱讀端：分類、搜尋、收藏、最近閱讀、速查／完整教學、已停用做法、複製模板。需要員工登入＋權限組勾「閱讀工作手冊」（`hb_read`）。
+
+- 後端：`server/core/handbook.js`（`GET /handbook/index|search|article/<id>`、`POST /handbook/prefs`）。
+- 後台：管理頁「工作手冊」分頁（`admin/handbook.js`），API `/handbook/admin/*`（`server/core/handbook-admin.js`）。`hb_edit` 編輯與送審、`hb_publish` 發布／退回／回復；編輯過的人不能核准自己的稿，系統管理者例外。
+- 播放器 `player.js`：`anim` 區塊的 `steps`，每步可換截圖（`image`），沒指定沿用上一步；框 `box` 是相對圖片的 0～1。圖片目前只支援 `demo:`（`demo/*.svg` 虛構示意圖），上傳屬 Phase 5。
+- 直播檢查表 `drill.js`：`drill` 區塊，只在記憶體演練，不送後端。
+- 這個資料夾只放畫面。手冊內容與圖片不可以放進 `tools/`（會公開發布）。
+- 畫面上的內容只在記憶體。登出、換帳號、撤權、401／403 時清掉（`app.js` 的 `wipe`）。
+- 還沒有發布版本時顯示 `server/core/handbook-seed.js` 的虛構示例。
+- 測試：`test/server/handbook.test.js`、`test/e2e/handbook.e2e.js`、`test/server/handbook-admin.test.js`、`test/e2e/handbook-admin.e2e.js`、`test/server/handbook-play.test.js`、`test/e2e/handbook-play.e2e.js`。
