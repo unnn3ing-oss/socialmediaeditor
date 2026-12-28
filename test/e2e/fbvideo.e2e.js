@@ -939,7 +939,7 @@ test('權限：vview 才能開影片發布、vpost 才有送出鈕；只有排�
   await post.page.close();
 });
 
-test('放待排 2359：只有直式能選；排到今天 23:59；RD 用送出當下時間、slot q2359、Shorts_ 寫 Shorts/；23:49 之後停用', async () => {
+test('排2359：只有直式能選；排到今天 23:59；RD 用送出當下時間、slot q2359、Shorts_ 寫 Shorts/；23:49 之後停用', async () => {
   const { page, errors, api } = await newPage('admin', { width: 1280, height: 900 });
   await page.waitForSelector('#app:not([hidden])');
   const t0 = new Date(); t0.setHours(10, 5, 0, 0);
@@ -967,12 +967,12 @@ test('放待排 2359：只有直式能選；排到今天 23:59；RD 用送出當
   // 直式（Shorts_）
   await page.setInputFiles('#fileIn', [file('Shorts_短.mp4', 'tall')]);
   await pickPage(page, '111');
-  assert.deepEqual(await page.$eval(opt, (o) => [o.hidden, o.disabled, o.textContent]), [false, false, '放待排 2359']);
+  assert.deepEqual(await page.$eval(opt, (o) => [o.hidden, o.disabled, o.textContent]), [false, false, '排2359']);
   await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('q2359');
-  assert.match(await page.textContent(pageMode('111')), /放待排 2359/);
+  assert.match(await page.textContent(pageMode('111')), /排2359/);
   assert.equal(await page.isVisible(settings('111') + ' .pg-dt'), false, '不用選時間');
   if (SHOT) await page.locator(ED).screenshot({ path: path.join(SHOT, 'fbvideo-q2359.png') });
-  // 兩支一起送（橫式＝立即、直式＝放待排 2359）
+  // 兩支一起送（橫式＝立即、直式＝排2359）
   await until(async () => page.$$eval('.vq-meta', (l) => l.length === 2 && l.every((x) => /已上傳/.test(x.textContent))), 10000);
   const at = Math.floor(new Date(t0).setHours(23, 59, 0, 0) / 1000);
   await page.click('#sendBtn');
@@ -989,7 +989,52 @@ test('放待排 2359：只有直式能選；排到今天 23:59；RD 用送出當
   await page.setInputFiles('#fileIn', [file('Reels_晚.mp4', 'tall')]);
   await pickPage(page, '111');
   await (await openPageSettings(page, '111')).locator('.pg-mode').focus();
-  assert.deepEqual(await page.$eval(opt, (o) => [o.disabled, o.textContent]), [true, '放待排 2359（已過 23:49）']);
+  assert.deepEqual(await page.$eval(opt, (o) => [o.disabled, o.textContent]), [true, '排2359（已過 23:49）']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('新聞預設發佈方式：Reels_／Shorts_ 直式＝排2359，其他＝草稿（不會變立即）', async () => {
+  const { page, errors } = await newPage('admin', { width: 1280, height: 900 });
+  await page.waitForSelector('#app:not([hidden])');
+  const mode = () => page.locator(settings('111') + ' .pg-mode').inputValue();
+  const t0 = new Date(); t0.setHours(10, 5, 0, 0);
+  await page.clock.setFixedTime(t0);
+  const add = async (name, shape) => {
+    await page.setInputFiles('#fileIn', [file(name, shape)]);
+    await pickPage(page, '111');
+  };
+  for (const [name, shape, want] of [
+    ['Reels_直.mp4', 'tall', 'q2359'], ['shorts_直.mp4', 'tall', 'q2359'],
+    ['頻道影片.mp4', 'wide', 'draft'], ['沒前綴直式.mp4', 'tall', 'draft'], ['Reels_橫.mp4', 'wide', 'draft']
+  ]) {
+    await add(name, shape);
+    assert.ok(await until(async () => (await mode()) === want), name + ' 應為 ' + want + '，實際 ' + (await mode()));
+    await page.locator('.vq-item').first().locator('button:has-text("移除")').click();
+  }
+  const late = new Date(t0); late.setHours(23, 50, 0, 0);
+  await page.clock.setFixedTime(late);
+  await add('Reels_晚.mp4', 'tall');
+  assert.equal(await mode(), 'draft', '23:49 之後排不了，改草稿');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('不符 IG 規格的影片：IG 仍可勾選並顯示原因，臉書照常送出', async () => {
+  const { page, errors, api } = await newPage('admin', { width: 1280, height: 900 }, { ig: IGA });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.evaluate(() => Object.defineProperty(HTMLMediaElement.prototype, 'duration', { get: () => 2, configurable: true }));
+  await page.setInputFiles('#fileIn', file('Reels_太短.mp4', 'tall'));
+  await pickPage(page, '111');
+  await until(async () => /2 秒/.test(await page.textContent(ED + ' .pg-ig-hint')));
+  const ig = page.locator(ED + ' input[data-page="ig:111"]');
+  assert.equal(await ig.isDisabled(), false);
+  await ig.check();
+  assert.equal(await ig.isChecked(), true);
+  assert.match(await page.textContent(ED + ' .pg-ig-hint'), /臉書不受影響.*3 秒到 15 分鐘/);
+  await page.waitForSelector('#stText:has-text("上傳完成")', { timeout: 20000 });
+  await page.click('#sendBtn');
+  assert.ok(await until(() => api.publish.length === 1, 10000), '臉書照常送出');
   assert.deepEqual(errors, []);
   await page.close();
 });
