@@ -1,0 +1,32 @@
+/* 步驟播放器（player.js）：座標一律 0～1 相對於圖片顯示區 */
+.hb-player { display: grid; gap: var(--space-tight); }
+.hb-scene { position: relative; width: 100%; max-width: max(420px, calc((100vh - 300px) * 16 / 9)); margin-inline: auto; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--radius-card); background: var(--surface); container-type: inline-size; user-select: none; }
+.hb-canvas { position: relative; transform-origin: 0 0; transition: transform .45s ease; }
+.hb-canvas > img { display: block; width: 100%; height: auto; }
+.hb-scene.follow { cursor: pointer; }
+.hb-broken { padding: var(--space-comfortable); text-align: center; color: var(--muted); }
+.hb-mark, .hb-hl, .hb-anno, .hb-cursor, .hb-ripple { position: absolute; pointer-events: none; }
+.hb-mark { display: flex; align-items: center; padding: 0 .6em; font-size: 2.2cqw; white-space: nowrap; color: var(--ok-text); background: var(--ok-bg); border: 1px solid var(--ok-text); border-radius: .5em; min-width: fit-content; }
+.hb-hl { border: 3px solid #f79009; border-radius: 8px; animation: hb-pulse 1s ease-in-out infinite; }
+.hb-anno { border: 2px dashed var(--accent); border-radius: 6px; }
+.hb-anno b { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 11px/20px var(--font); text-align: center; }
+.hb-cursor { width: 3cqw; height: 3.6cqw; z-index: 3; background: #111; clip-path: polygon(0 0, 100% 62%, 56% 64%, 80% 96%, 62% 100%, 38% 70%, 8% 90%); transition: left .6s ease, top .6s ease; }
+.hb-ripple { width: 6cqw; height: 6cqw; margin: -3cqw 0 0 -3cqw; border-radius: 50%; border: 3px solid var(--accent); animation: hb-ripple .6s ease-out forwards; }
+@keyframes hb-pulse { 50% { opacity: .5; } }
+@keyframes hb-ripple { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+.hb-dots button { min-width: 32px; min-height: 32px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--text); font: 500 var(--fs-sm) var(--font); cursor: pointer; }
+.hb-dots button[aria-current="step"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.hb-player select { width: auto; min-height: 32px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: var(--fs-sm) var(--font); }
+.hb-stat { margin: 0; padding-left: 1.4em; display: grid; gap: var(--space-default); }
+.hb-fig { position: relative; max-width: 480px; margin-top: var(--space-micro); border: 1px solid var(--line); }
+.hb-fig img { display: block; width: 100%; height: auto; }
+
+.hb-spot { position: absolute; pointer-events: none; border-radius: 8px; box-shadow: 0 0 0 200cqw rgba(16, 24, 40, .45); }
+.hb-player .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); margin: 0; }
+.hb-player .between { justify-content: space-between; }
+.hb-player .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--radius-menu); background: var(--fill); }
+.hb-player .seg button { min-height: 32px; padding: 0 var(--space-snug); border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: 500 var(--fs-sm) var(--font); cursor: pointer; }
+.hb-player .seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+.hb-player .check { display: inline-flex; align-items: center; gap: var(--space-micro); margin: 0; }
+@media (max-width: 860px) { .hb-dots button, .hb-player select, .hb-player .seg button { min-height: 44px; min-width: 44px; } }
+@media (prefers-reduced-motion: reduce) { .hb-canvas, .hb-cursor { transition: none; } .hb-hl { animation: none; } .hb-ripple { display: none; } }

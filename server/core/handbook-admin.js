@@ -5,7 +5,8 @@
 import { ok, fail, readBody } from './http.js';
 import { bearer } from './auth.js';
 import { ensureOnce } from './once.js';
-import { current, publishVersion, validContent } from './handbook.js';
+import { current, publishVersion, validContent, imagesOf } from './handbook.js';
+import { uploadImage, listImages, imageExists } from './handbook-images.js';
 import { SEED } from './handbook-seed.js';
 
 const DRAFTS_SQL = 'CREATE TABLE IF NOT EXISTS hb_drafts (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL)';
@@ -94,6 +95,7 @@ async function save(env, me, name, b) {
   const ids = new Set(article.blocks.map((x) => x.id));
   if (live && live.blocks.some((x) => !ids.has(x.id))) return 'bad_request';
   if (navTaken(next, article)) return 'hb_nav_taken';
+  for (const ref of new Set(imagesOf(article))) if (ref.startsWith('img:') && !(await imageExists(env, ref.slice(4)))) return 'bad_request';
   const who = { id: me.id, name };
   const d = {
     article: bare(article), rules, state: '草稿', by: who,
@@ -109,6 +111,7 @@ async function save(env, me, name, b) {
 }
 
 async function publish(env, me, name, d) {
+  if (d.article.blocks.some((b) => (b.steps || []).some((s) => s.stale))) return 'hb_stale';   // 換過圖的步驟要先複核
   for (let tries = 0; tries < 3; tries++) {
     const { v, data } = await published(env);
     if (isConflict(data, d)) return 'hb_conflict';
@@ -164,6 +167,11 @@ export async function handleHandbookAdmin(request, env, path) {
     if (what === 'list') return reply(await list(env, me));
     let m = /^article\/([^/]+)$/.exec(what);
     if (m) return reply((await detail(env, m[1], me)) || 'not_found');
+    if (what === 'images') {
+      const { data } = await published(env);
+      const rows = (await env.DB.prepare('SELECT data FROM hb_drafts').all()).results;
+      return reply({ items: await listImages(env, [...data.articles, ...rows.map((r) => JSON.parse(r.data).article)]) });
+    }
     if (what === 'versions') {
       const id = new URL(request.url).searchParams.get('id') || '';
       const items = (await rows(env, 100)).flatMap((r) => {
@@ -177,6 +185,7 @@ export async function handleHandbookAdmin(request, env, path) {
     return reply('not_found');
   }
   if (request.method !== 'POST') return reply('not_found');
+  if (what === 'image') return me.edit ? uploadImage(request, env, name) : reply('fb_no_perm');
   const buf = await readBody(request, MAX_BODY);
   if (!buf) return reply('too_large');
   let b = null;
