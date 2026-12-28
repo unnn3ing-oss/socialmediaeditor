@@ -151,7 +151,9 @@ export function createEditor(v, ctx) {
   const igMerge = q('.ig-merge'), igMain = q('.ig-main'), igInput = q('.ig-collab-input');
   const igShortcuts = q('.ig-collab-shortcuts'), igAuto = q('.ig-collab-auto');
   const th = threadsPicker(el, v, { thAccounts: () => ctx.thAccounts(), changed: () => summary() });
-  const pickedIg = () => ctx.pages().filter((p) => p.ig && rows.get(p.id)?.cb.checked);
+  // 已送出的社群（粉專 id、'ig:…'、'th:帳號'）：反灰鎖住，補送出時不再帶
+  const sent = new Set();
+  const pickedIg = () => ctx.pages().filter((p) => p.ig && !sent.has(p.id) && rows.get(p.id)?.cb.checked);
   igMerge.addEventListener('change', summary);
   igMain.addEventListener('change', summary);
   taiwanOnly.addEventListener('change', summary);
@@ -258,7 +260,7 @@ export function createEditor(v, ctx) {
       const r = { li, cb, open, panel, mode, dt, schedule, crossPanel, crossChoices, crossNote, cross: [], initialMode, ig: !!p.ig, fallback: isNews(p) ? 'draft' : 'now' };   // fallback：不能用原方式時改成什麼（新聞不可變立即）
       rows.set(p.id, r);
       cb.addEventListener('change', async () => {
-        if (!ctx.canChangePages(v)) { cb.checked = !cb.checked; return; }
+        if (sent.has(p.id) || !ctx.canChangePages(v)) { cb.checked = !cb.checked; return; }
         const picked = cb.checked;
         if (picked) {
           v.pagesPicked = true;
@@ -311,7 +313,7 @@ export function createEditor(v, ctx) {
     const why = igWhy(v);
     for (const r of rows.values()) {
       if (!r.ig) continue;
-      r.cb.disabled = !!r.canceling;
+      r.cb.disabled = !!r.canceling || sent.has(r.cb.dataset.page);
       r.li.title = why;
     }
     paintIgHint();
@@ -331,7 +333,7 @@ export function createEditor(v, ctx) {
     for (const [id, r] of rows) {
       if (id !== src && r.cb.checked) for (const page of r.cross) used.add(page);
     }
-    return [...rows.entries()].filter(([id, r]) => !r.ig && id !== src && !r.cb.checked && !used.has(id)).map(([id]) => id);
+    return [...rows.entries()].filter(([id, r]) => !r.ig && id !== src && !r.cb.checked && !used.has(id) && !sent.has(id)).map(([id]) => id);
   }
   function dropTarget(id) {
     for (const r of rows.values()) r.cross = r.cross.filter((page) => page !== id);
@@ -366,7 +368,7 @@ export function createEditor(v, ctx) {
   }
 
   function openPicker({ focus = false, page = '' } = {}) {
-    if (v.sent) return false;
+    if (v.sent && !focus) return false;
     const first = rows.get(page) || [...rows.values()].find((r) => !r.cb.disabled);
     if (page && first?.cb.checked) activePage = page;
     summary();
@@ -408,6 +410,7 @@ export function createEditor(v, ctx) {
     : r.mode.value === 'q2359' ? '排2359' : MODE_NAMES.get(r.mode.value) || '立即';
   function summary() {
     const selected = [...rows.entries()].filter(([, r]) => r.cb.checked);
+    if (sent.has(activePage)) activePage = '';
     const igHost = syncCollab(pickedIg());
     const isInvite = (id, r) => !!igHost && r.ig && id !== igHost;
     if (activePage && (!rows.get(activePage)?.cb.checked || isInvite(activePage, rows.get(activePage)))) activePage = '';
@@ -416,8 +419,11 @@ export function createEditor(v, ctx) {
       const editing = activePage === id;
       r.li.classList.toggle('on', r.cb.checked);
       r.li.classList.toggle('is-editing', editing);
+      r.li.classList.toggle('pg-sent', sent.has(id));
+      r.cb.disabled = !!r.canceling || sent.has(id);
+      r.mode.disabled = sent.has(id);
       r.open.hidden = !r.cb.checked;
-      r.open.disabled = invite;
+      r.open.disabled = invite || sent.has(id);
       r.panel.hidden = !editing;
       r.schedule.hidden = r.mode.value !== 'sched';
       const mode = invite ? '協作邀請' : modeText(r) + (r.cross.length ? `・多文 ${r.cross.length}` : '');
@@ -634,6 +640,9 @@ export function createEditor(v, ctx) {
     slugText: () => slugOf(slug.value, title.value),
     rdAd: () => rdKind.dataset.kind === 'ad',
     thSelected: () => th.selected(),
+    // 送出後又勾的、還沒送過的社群
+    extra: () => [...[...rows.entries()].filter(([id, r]) => r.cb.checked && !sent.has(id)).map(([id]) => id), ...th.selected().filter((id) => !sent.has('th:' + id)).map((id) => 'th:' + id)],
+    hasSent: (id) => sent.has(id),
     thForSend: () => th.forSend(),
     drawThreads: (onCancel) => th.drawState(onCancel),
     selected: () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id),
@@ -688,7 +697,7 @@ export function createEditor(v, ctx) {
       const collab = host ? igCollaborators(host, picked.filter((p) => p.id !== host.id), igInput.value) : {};
       if (collab.error) return collab;
       for (const [page, r] of rows) {
-        if (!r.cb.checked) continue;
+        if (!r.cb.checked || sent.has(page)) continue;
         if (r.ig) {
           if (host && page !== host.id) continue;
           if (r.mode.value !== 'sched') { out.push({ page, at: null, ...collab }); continue; }
@@ -719,8 +728,8 @@ export function createEditor(v, ctx) {
         if (at < now + MIN_S || at > now + MAX_S[route]) return { page, error: `${ctx.pageName(page)}：${rangeText(route)}` };
         out.push({ ...destinations, at });
       }
-      if (!out.length && !th.selected().length) return { error: '請勾選發布粉專' };
-      if (taiwanOnly.checked && out.every((x) => isIg(x.page))) return { error: '僅限台灣觀看適用於 Facebook，請勾選 Facebook 粉專。' };
+      if (!out.length && !th.selected().some((id) => !sent.has('th:' + id))) return { error: '請勾選發布粉專' };
+      if (!sent.size && taiwanOnly.checked && out.every((x) => isIg(x.page))) return { error: '僅限台灣觀看適用於 Facebook，請勾選 Facebook 粉專。' };
       return { pages: out, taiwanOnly: taiwanOnly.checked };
     },
     // 送出前收集；不合法回 { error }
@@ -737,9 +746,14 @@ export function createEditor(v, ctx) {
       }
       return { title: t, description, comments, warn: warnCm.value() };
     },
-    lock() {
+    // ids：這次實際送出的社群；內容欄位鎖住，沒送過的社群仍可勾選補送
+    lock(ids) {
+      for (const id of ids) sent.add(id);
       el.classList.add('locked');
-      q('.ed-body').disabled = true;
+      q('.ed-rest').disabled = true;
+      q('.apply-all').disabled = true;
+      th.lock((id) => sent.has('th:' + id));
+      summary();
     }
   };
 }

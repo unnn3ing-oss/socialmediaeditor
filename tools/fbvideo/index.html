@@ -206,8 +206,9 @@
       <ul class="up-list"></ul>
     </div>
     <ul class="th-state" aria-label="Threads 狀態" aria-live="polite" hidden></ul>
-    <fieldset class="ed-body">
-      <legend class="sr">影片內容</legend>
+    <div class="ed-body">
+    <fieldset class="ed-pg">
+      <legend class="sr">發佈粉專</legend>
       <div class="pg-head">
         <span class="lbl">發佈粉專</span>
         <span class="grow"></span>
@@ -231,6 +232,9 @@
           </div>
         </div>
       </div>
+    </fieldset>
+    <fieldset class="ed-rest">
+      <legend class="sr">影片內容</legend>
       <label class="fb-taiwan-option" hidden><input type="checkbox" class="fb-taiwan-only"> Facebook 僅限台灣觀看</label>
       <span class="lbl">類型</span>
       <div class="row">
@@ -275,6 +279,7 @@
       </div>
       <div class="rd-slug-l"><label class="lbl">RD SLUG<input type="text" class="slug" maxlength="20"></label><button type="button" class="rd-kind" data-kind="default">純影</button></div>
     </fieldset>
+    </div>
   </section>
 </template>
 

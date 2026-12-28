@@ -56,7 +56,7 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .vq-rm { min-height: 30px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); cursor: pointer; font: 13px var(--font); color: var(--text); }
 
 /* 右欄內容 */
-.ed-body { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ed-body, .ed-body > fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .lbl { display: block; font-weight: 500; margin: 14px 0 6px; }
 .lbl .sub { color: var(--muted); font-weight: 400; font-size: 13px; }
@@ -208,7 +208,11 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .cm-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .cm-head select { width: auto !important; min-height: 36px !important; }
 .cm-del { margin-left: auto; }
-.locked .ed-body { opacity: .75; }
+.locked .ed-rest { opacity: .75; }
+/* 已送出的社群反灰（不能再勾）；沒送過的照常可勾、可補送出 */
+.ed .pg.pg-sent, .ed .pg.pg-sent .pg-open { background: var(--line); border-color: var(--line-strong); color: var(--muted); }
+.ed .pg.pg-sent .pg-nm input:checked { background: var(--muted); border-color: var(--muted); color: var(--surface); }
+.ed .pg.pg-sent .pg-open::before { background: var(--line-strong); }
 
 /* 上傳進度 */
 .up { padding-bottom: 10px; border-bottom: 1px solid var(--line); }

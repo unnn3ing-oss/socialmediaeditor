@@ -164,11 +164,16 @@ export async function openSession(env, kind, page, size, token) {
   return out;
 }
 
+// 已送出的粉專（含它們的多文目標）
+const sentPages = (list) => new Set(list.filter((r) => r.sent).flatMap((r) => [r.page, ...xpostOf(r).map((x) => String(x.page))]));
+
 // 開工作階段：還沒開過（或已停止／失敗）的粉專才開；同一個 uploadId 的 kind、size 不能變
 export async function startUpload(env, form, who, { retry = false, origin = '' } = {}) {
   const list = await rows(env, form.uploadId);
   if (list.some((r) => r.kind !== form.kind || r.size !== form.size)) return { error: 'bad_request' };
-  if (retry ? (!list.length || form.pages.some((p) => !list.some((r) => r.page === p))) : list.some((r) => r.sent)) return { error: 'bad_request' };
+  // 已送出的影片可以再加「還沒送過」的粉專（補送出）；送過的（含多文送到的）不能重開
+  const taken = sentPages(list);
+  if (retry ? (!list.length || form.pages.some((p) => !list.some((r) => r.page === p))) : form.pages.some((p) => taken.has(p))) return { error: 'bad_request' };
   const tokens = await pageTokens(env);
   const now = Date.now();
   // 平行上傳：前端支援、功能有開才用；重新上傳一律走原本的分段上傳；同一支影片不混用
@@ -420,6 +425,9 @@ export async function publish(env, form, who) {
   if (!list.length) return { error: 'not_found' };
   const taiwanOnly = form.taiwanOnly === true;
   const by = new Map(form.pages.map((x) => [x.page, x]));
+  // 補送出：新的粉專與它的多文目標不能是已經送過的
+  const taken = sentPages(list);
+  if (form.pages.some((x) => !list.some((r) => r.page === x.page && r.sent) && (taken.has(x.page) || x.cross.some((c) => taken.has(c))))) return { error: 'bad_request', message: '這個粉專已經送出過，不能重複發布。' };
   if (list.some((r) => by.has(r.page) && r.sent && Boolean(r.taiwan_only) !== taiwanOnly)) return { error: 'bad_request', message: '影片已送出，無法在同一次上傳變更觀看地區。' };
   if (form.pages.some((x) => !timeOkFor(list[0].kind, x.at))) return { error: 'fb_bad_time', message: list[0].kind === 'reel' ? 'Reels 排程時間必須在 10 分鐘到 29 天之間。' : '影片排程時間必須在 10 分鐘到 6 個月之間。' };
   if (list[0].kind === 'reel' && form.pages.some((x) => x.cross.length)) return { error: 'bad_request' };   // Reels 不能用 API 多文

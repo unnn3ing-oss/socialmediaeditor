@@ -479,6 +479,39 @@ test('平行上傳：分段同時傳、全部到齊後通知完成，不走逐�
   }
 });
 
+test('補送出：送出後內容鎖住、已送出的反灰，沒送過的可勾選補送；只送新的、RD 只寫新的', async () => {
+  const { page, errors, api } = await newPage('admin');
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('橫式.mp4'));
+  await page.waitForSelector(ED);
+  await pickPage(page, '111');
+  await page.waitForSelector('#stText:has-text("上傳完成")');
+  if (!(await page.locator('#rdOn').isChecked())) await page.locator('#rdOn').check({ force: true });
+  await page.locator(ED + ' textarea.msg').fill('內文');
+  await page.locator('#sendBtn').click();
+  await page.waitForFunction(() => document.querySelector('.ed:not([hidden])').classList.contains('locked'));
+  assert.ok(await page.locator(ED + ' input.title').isDisabled(), '內容鎖住');
+  const first = page.locator(ED + ' .pg input[data-page="111"]');
+  const second = page.locator(ED + ' .pg input[data-page="222"]');
+  assert.ok(await first.isDisabled(), '已送出的不能再勾');
+  assert.ok(!(await second.isDisabled()), '沒送過的可以勾');
+  await second.check();
+  await page.waitForFunction(() => /補送出/.test(document.getElementById('sendBtn').textContent) && !document.getElementById('sendBtn').disabled);
+  assert.equal(api.start.length, 1, '勾選時還不傳');
+  await page.locator('#sendBtn').click();
+  await page.waitForFunction(() => document.querySelector('.ed:not([hidden]) .pg input[data-page="222"]').disabled);
+  await page.waitForTimeout(800);
+  assert.equal(api.publish.length, 2);
+  assert.deepEqual(api.publish[1].pages.map((x) => x.page), ['222']);
+  assert.equal(api.publish[1].title, api.publish[0].title);
+  assert.equal(api.publish[1].description, api.publish[0].description);
+  const written = api.rundown.flatMap((r) => r.entries || []);
+  assert.equal(written.length, new Set(written.map((e) => e.page)).size, 'RD 不重複：' + JSON.stringify(written));
+  assert.deepEqual(written.map((e) => e.page), ['news', 'ent'], 'RD 各寫一次：' + JSON.stringify(written));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('發佈設定：排程的日期、時間欄在同一行', async () => {
   for (const width of [1280, 390]) {
     const { page, errors } = await newPage('admin', { width, height: 800 });
