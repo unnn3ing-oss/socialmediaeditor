@@ -968,7 +968,7 @@ $('sendBtn').addEventListener('click', async () => {
         await sendCover(v, { igOnly: true });
         v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId; v.rdDone = true;
         v.expectPages = ig.map((x) => x.page);
-        if ($('rdOn').checked) toast(`「${name}」沒有發臉書，不寫 RD`, null, 8000);   // 本來就不寫，但不要讓人以為漏了
+        if ($('rdOn').checked && !th.some((x) => S.thAccounts.find((a) => a.id === x.account)?.rd)) toast(`「${name}」沒有發臉書，不寫 RD`, null, 8000);   // 本來就不寫，但不要讓人以為漏了
         v.ed.lock(ids);
         okN++;
         if (th.length) startThreads(v, th, body.description);
@@ -1096,10 +1096,12 @@ function prepareCompanyIg(v, pages) {
 function startThreads(v, items, caption) {
   v.thBusy = true;
   updateBusy();
+  const rdOn = $('rdOn').checked, sentAt = Date.now();
   const draw = () => { v.ed.drawThreads((j) => cancelThreads(tb, j, draw)); updateBusy(); };
   igChain = igChain.then(async () => {
     while (v.jobs.length && (isUploading(v) || v.pumping)) await sleep(1000);
     try { await sendThreads(tb, v, items, caption, draw); } finally { v.thBusy = false; draw(); renderQueue(); }
+    if (rdOn) await rdThreads(v, items, sentAt);
     const bad = v.th.filter((j) => j.state === 'failed');
     if (bad.length) problem(`Threads 沒有發出：${bad.map((j) => j.name + '（' + j.error + '）').join('；')}`);
     pollThreads(tb, v, draw).catch(() => {});
@@ -1224,6 +1226,30 @@ async function maybeRd(v) {
     const why = `「${title}」${skipped.join('、')}，這部分 RD 不會寫入`;
     rdProblem(why);
   }
+  await writeRd(entries, title);
+}
+// Threads 的 RD：帳號在管理頁設了「RD 區段」才寫；排程寫排程時間，立即寫按送出當下。maybeRd 只管臉書粉專
+async function rdThreads(v, items, sentAt) {
+  const sent = (v.th || []).filter((j) => ['scheduled', 'processing', 'published'].includes(j.state)
+    && items.some((x) => x.account === j.account));
+  const entries = [];
+  const attempted = v.rdEntries ||= new Set();
+  const title = v.ed.titleText() || v.name;
+  for (const j of sent) {
+    const code = S.thAccounts.find((a) => a.id === j.account)?.rd;
+    if (!code) continue;
+    const slug = v.ed.slugText();
+    if (!slug) { if (!v.jobs.length) rdProblem(`「${title}」沒有 SLUG，RD 未寫入`); return; }
+    const ms = j.at ? j.at * 1000 : sentAt;
+    const e = { page: code, date: dateStr(ms), time: timeStr(ms), ...rdFields({ kind: v.kind, slug, ad: v.ed.rdAd() }) };
+    const key = `${e.page}:${e.date}:${e.time}:`;
+    if (attempted.has(key)) continue;
+    attempted.add(key);
+    entries.push(e);
+  }
+  await writeRd(entries, title);
+}
+async function writeRd(entries, title) {
   if (!entries.length) return;
   // 失敗時複製的文字：第一個失敗粉專那筆的（排2359 可能是 Shorts/）
   const textOf = (bad) => (entries.find((e) => bad.some((x) => x.page === e.page)) || entries[0]).text;
@@ -1237,7 +1263,7 @@ async function maybeRd(v) {
     else toast(`RD 已寫入：${[...new Set(entries.map((e) => e.text))].join('、')}`);
   } catch (e) { rdFail(entries[0].text, errText(e), title); }
 }
-const RD_NAMES = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉' };
+const RD_NAMES = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉', threads: '新聞脆' };
 const rdPageName = (k) => RD_NAMES[k] || '';
 // RD 失敗：顯示原因＋一鍵複製，讓使用者手動貼
 function rdFail(text, why, title = '') {

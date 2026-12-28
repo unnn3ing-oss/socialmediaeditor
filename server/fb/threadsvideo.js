@@ -55,7 +55,7 @@ export function registerThreadsVideo(route) {
 
   route('GET', /^\/fb\/threads\/video\/accounts$/, async (request, env) => {
     const l = (await listAccounts(env)).filter((a) => a.show && !a.broken);
-    return ok(request, env, l.map((a) => ({ id: a.id, short: a.short, username: a.username })), { 'cache-control': 'no-store' });
+    return ok(request, env, l.map((a) => ({ id: a.id, short: a.short, username: a.username, rd: a.rd })), { 'cache-control': 'no-store' });
   }, 'vview');
 
   route('POST', /^\/fb\/threads\/video\/start$/, async (request, env, ctx, m, me) => {

@@ -480,6 +480,28 @@ test('平行上傳：分段同時傳、全部到齊後通知完成，不走逐�
   }
 });
 
+test('Threads 寫 RD：排程用排程時間、寫到帳號設定的 RD 區段；只勾 Threads 與同時勾臉書都會寫', async () => {
+  for (const withFb of [false, true]) {
+    const { page, errors, api } = await newPage('admin', undefined, { threads: [{ id: '111', short: '新聞', username: 'tbx', rd: 'threads' }] });
+    await page.waitForSelector('#app:not([hidden])');
+    await page.setInputFiles('#fileIn', file('Reels_脆.mp4', 'tall'));
+    await page.waitForSelector(ED);
+    if (withFb) await pickPage(page, '111');
+    await page.locator(ED + ' input[data-th="111"]').check();
+    if (!(await page.locator('#rdOn').isChecked())) await page.locator('#rdOn').check({ force: true });
+    await page.locator(ED + ' input.slug').fill('測試SLUG');
+    await page.locator(ED + ' textarea.msg').fill('內文');
+    await page.locator('#sendBtn').click();
+    await page.waitForFunction(() => document.querySelector('.th-state')?.textContent.includes('處理中') || document.querySelector('.th-state')?.textContent.includes('已發布'), null, { timeout: 30000 });
+    const th = () => api.rundown.flatMap((b) => b.entries).filter((e) => e.page === 'threads');
+    for (let i = 0; i < 100 && (th().length < 1 || (withFb && !api.rundown.some((b) => b.entries.some((e) => e.page === 'news')))); i++) await page.waitForTimeout(100);
+    assert.deepEqual(th().map((e) => [e.text, e.style]), [['Reels/測試SLUG', 'video']], withFb ? '同時勾臉書' : '只勾 Threads');
+    if (withFb) assert.ok(api.rundown.some((b) => b.entries.some((e) => e.page === 'news')), '臉書的 RD 照寫');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
 test('送出紀錄：Threads 影片有自己的卡片與列；已發布附開啟連結', async () => {
   const t = Date.now();
   const threadsJobs = [{ uploadId: 'f'.repeat(32), page: 'th:111', pageName: '新聞 Threads', kind: 'threads', state: 'published', at: null, name: 'a.mp4', size: 1000, title: '只發脆', created: t, error: '', permalink: 'https://www.threads.com/@tbx/post/abc' }];
