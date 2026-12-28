@@ -831,7 +831,7 @@ function dutyFixture(day, sheet) {
 }
 
 test('即時文章：社群管道膠囊只看單一粉專，文章卡展開該粉專貼文；記住上次的管道，LINE 子類走來源篩選', async () => {
-  const at = Date.now();
+  const at = Date.parse('2026-12-28T12:00:00+08:00');   // 固定時鐘：21:30 的 RD 排程要永遠是「還沒到」
   const post = { id: '111_1', title: '驗票結果出爐，重點整理', type: 'image', created: at - 25 * 60e3, views: 511, eng: 40, comments: 4, speed: 12.5, href: 'https://www.facebook.com/111/posts/1' };
   const art = (id, title, recent, o = {}) => ({ id, href: 'https://news.tvbs.com.tw/politics/' + id, title, category: '政治', views: 1000, recent, previous: 100, rawRecent: recent,
     shares: { social: 0.7, fb: 0.6, threads: 0.07, line: 0.1, line_news: 0.08 }, todo: [], planned: [], posts: {}, ...o });
@@ -840,7 +840,7 @@ test('即時文章：社群管道膠囊只看單一粉專，文章卡展開該�
     art('4046331', '東北季風增強', 300, { pages: [{ name: '少康', page: '222', share: 0.3 }] }),
     art('4046332', '只有新聞發的文章', 200, { pages: [{ name: '新聞', page: '111', share: 0.2 }] })
   ];
-  const { page, errors } = await newPage({ viewport: { width: 1280, height: 900 }, setup: (st) => {
+  const { page, errors } = await newPage({ viewport: { width: 1280, height: 900 }, init: (p) => p.clock.setFixedTime(at), setup: (st) => {
     st.site = siteFixture();
     st.live = { at, items, pages: PG3 };
   } });
