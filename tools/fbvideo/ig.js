@@ -50,19 +50,21 @@ export async function loadIgPages(tb, pages) {
 //   後端沒有完整暫存或網址上傳失敗，會自動改回瀏覽器分段（回 next）
 export async function runIg(tb, v, items, { caption, onChange, waitFb }) {
   v.igCaption = caption;
-  const draft = v.igDraft;
+  const before = v.ig || [];   // 補送出：先前送過的帳號狀態保留，預傳也已處理過
+  const draft = before.length ? null : v.igDraft;
   // 預傳時帶的封面（draft.coverBlob）和現在要用的一樣才沿用，否則重傳
   const reuse = draft && draft.caption === caption && (draft.coverBlob || null) === (v.cover?.blob || null);
-  v.ig = items.map((x) => {
+  const added = items.map((x) => {
     const source = reuse && !x.collaborators?.length && draft.jobs.find((j) => j.page === x.page && j.state === 'uploaded');
     return { ...igJob(v, x.page), at: x.at || null, collaborators: x.collaborators, sent: true, waiting: !!waitFb,
       releaseRef: source ? draft.ref : null };
   });
+  v.ig = [...before.filter((j) => !items.some((x) => x.page === j.page)), ...added];
   onChange();
-  if (waitFb) { await waitFb(); for (const j of v.ig) j.waiting = false; onChange(); }
-  const keep = new Set(v.ig.filter((j) => j.releaseRef).map((j) => j.page));
+  if (waitFb) { await waitFb(); for (const j of added) j.waiting = false; onChange(); }
+  const keep = new Set(added.filter((j) => j.releaseRef).map((j) => j.page));
   for (const j of draft?.jobs || []) if (!keep.has(j.page)) await discardIgDraft(tb, draft, j);
-  for (const j of v.ig) await publishOne(tb, v, j, onChange);
+  for (const j of added) await publishOne(tb, v, j, onChange);
 }
 // 重新上傳 IG：只重跑失敗的。後端還在上傳階段（或上傳到一半失敗）就從斷掉的位置接著傳，不重發臉書
 export async function retryIg(tb, v, onChange) {

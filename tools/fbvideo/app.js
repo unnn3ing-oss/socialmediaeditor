@@ -304,7 +304,7 @@ const edCtx = {
   thAccounts: () => S.thAccounts,
   pageName,
   toast,
-  changed: () => { renderQueue(); if (S.cur) S.cur.ed.renderUpload(); },
+  changed: () => { renderQueue(); if (S.cur) S.cur.ed.renderUpload(); if (S.cur?.sent) updateFoot(); },
   isCurrent: (v) => S.cur === v,
   indexOf: (v) => S.videos.indexOf(v),
   async pickCover(v) {
@@ -336,7 +336,7 @@ const edCtx = {
     return true;
   },
   canChangePages(v) {
-    return !v.sent && !sending && !v.removing;
+    return !sending && !v.removing;   // 送出後仍可勾「還沒送過」的社群（已送出的由編輯區鎖住）
   },
   async pagesChanged(v, page, on) {
     if (!on && !await dropPage(v, page)) v.ed.restorePage(page);
@@ -381,7 +381,7 @@ async function dropPage(v, page) {
     }
     return true;
   }
-  if (v.sent) return false;
+  if (v.sent && !v.jobs.some((j) => j.page === page && !j.sent)) return true;   // 補送出前取消勾選：沒開過工作階段就不用收
   const before = v.dropping || Promise.all([v.starting, v.pumpTask]);
   const drop = before.then(async () => {
     if (!v.jobs.some((j) => j.page === page && ['uploaded', 'uploading'].includes(j.state))) return true;
@@ -889,13 +889,17 @@ let hold = false;   // 打勾／抖動顯示中（1.5 秒）不要被重畫蓋�
 const failedV = (v) => v.upload === 'error' || v.jobs.some((j) => ['failed', 'unknown'].includes(j.state));
 let holdTimer = 0;
 function holdFoot() { hold = true; clearTimeout(holdTimer); holdTimer = setTimeout(() => { hold = false; updateFoot(); }, 1600); }
-const noReady = () => !S.videos.some((v) => v.checked && !v.sent);
+// 已送出、又勾了還沒送過的社群＝可補送出
+const extraOf = (v) => (v.sent && !v.removing ? v.ed.extra() : []);
+const noReady = () => !S.videos.some((v) => (v.checked && !v.sent) || extraOf(v).length);
+const socialName = (id) => (id.startsWith('th:') ? (S.thAccounts.find((a) => a.id === id.slice(3))?.short || '') + ' Threads' : pageName(id));
 function updateFoot() {
   if (sending) return;   // 送出中由送出流程自己更新按鈕
   const btn = $('sendBtn');
   const ready = S.videos.filter((v) => v.checked && !v.sent);
-  const n = ready.length;
-  const dropping = ready.some((v) => v.dropping);
+  const extras = S.videos.filter((v) => extraOf(v).length);
+  const n = ready.length + extras.length;
+  const dropping = [...ready, ...extras].some((v) => v.dropping);
   if (waitSet) {
     const live = [...waitSet].filter((v) => S.videos.includes(v) && v.upload !== 'stopped');
     const still = live.filter(isUploading);
@@ -906,21 +910,26 @@ function updateFoot() {
       else if (live.length) { fx.ok(btn, `全部上傳完成（${live.length} 支）`, '全部送出', null, { disabled: !n }); holdFoot(); }
     } else if (!n && !hold) fx.busy(btn, `已送出，等上傳完成 ${still.length} 支`, { dots: true });
   }
-  if (!hold && !(waitSet && !n)) fx.idle(btn, n > 1 ? `全部送出（${n} 支）` : '全部送出', { disabled: !n || dropping });
+  const label = extras.length && !ready.length
+    ? `補送出（${extras.length > 1 ? extras.length + ' 支' : extraOf(extras[0]).map(socialName).join('、')}）`
+    : n > 1 ? `全部送出（${n} 支）` : '全部送出';
+  if (!hold && !(waitSet && !n)) fx.idle(btn, label, { disabled: !n || dropping });
   const parts = [];
-  if (n) parts.push(`${n} 支待送出`);
+  if (ready.length) parts.push(`${ready.length} 支待送出`);
+  if (extras.length) parts.push(`${extras.length} 支可補送出`);
   if (dropping) parts.push('正在取消粉專');
   $('footMsg').textContent = parts.join('・');
   renderFoot();
 }
 // 送出失敗的原因常駐顯示（toast 幾秒就消失）；下次按送出才清掉
 $('sendBtn').addEventListener('click', async () => {
-  const list = S.videos.filter((v) => v.checked && !v.sent);
+  const list = S.videos.filter((v) => (v.checked && !v.sent) || extraOf(v).length);
   if (sending || !list.length || list.some((v) => v.dropping)) return;
   const forms = [];
   for (const v of list) {
     const label = `第 ${S.videos.indexOf(v) + 1} 支（${v.ed.titleText() || v.name}）`;
-    const c = v.ed.collect();
+    // 補送出沿用第一次送出的標題、內文、留言
+    const c = v.sent ? v.sentBody : v.ed.collect();
     if (c.error) { select(v); problem(label + '：' + c.error); return; }
     const p = v.ed.pagesForSend();
     if (p.error) { select(v); v.ed.openPicker({ focus: true, page: p.page }); problem(label + '：' + p.error); return; }
@@ -933,9 +942,11 @@ $('sendBtn').addEventListener('click', async () => {
       return;
     }
     if (companyIgBusy(v)) { select(v); problem(label + '：Instagram 還在上傳或確認處理結果，完成後就能送出。'); return; }
-    if (v.upload === 'stopped' || v.upload === 'error') { select(v); problem(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
+    if (v.upload === 'error' || (v.upload === 'stopped' && !v.sent)) { select(v); problem(label + '：上傳已停止或失敗，請按「重新上傳」'); return; }
     const fbPages = p.pages.filter((x) => !isIg(x.page));   // 只勾 Instagram 時 fbPages 空：不呼叫臉書，直接走 IG 流程
-    forms.push({ v, th: th.items, taiwanOnly: p.taiwanOnly, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });
+    // 實際送出的社群（IG 協作者、多文目標也算送過），送出後鎖住
+    const ids = [...v.ed.selected().filter((id) => !v.ed.hasSent(id)), ...fbPages.flatMap((x) => x.cross || []), ...th.items.map((x) => 'th:' + x.account)];
+    forms.push({ v, ids, again: v.sent, th: th.items, taiwanOnly: v.sent ? !!v.sentTaiwanOnly : p.taiwanOnly, ig: p.pages.filter((x) => isIg(x.page)), body: { uploadId: v.uploadId, title: c.title, description: c.description, comments: c.comments, ...(c.warn ? { warn: c.warn } : {}), pages: fbPages } });
   }
   sending = true;
   const btn = $('sendBtn');
@@ -944,16 +955,21 @@ $('sendBtn').addEventListener('click', async () => {
   let okN = 0, waitN = 0;
   try {
     await sync();   // 確保每支都開好工作階段
-    for (const [i, { v, body, ig, th, taiwanOnly }] of forms.entries()) {
+    for (const [i, { v, body, ig, th, taiwanOnly, ids, again }] of forms.entries()) {
       fx.busy(btn, forms.length > 1 ? `送出中（第 ${i + 1}／${forms.length} 支）` : '送出中');
       const name = v.ed.titleText() || v.name;
+      if (again) {
+        try { await resend(v, { pages: body.pages, ig, th, ids, taiwanOnly }); okN++; if (isUploading(v)) waitN++; }
+        catch (e) { fails.push(`「${name}」${errText(e)}`); }
+        continue;
+      }
       if (!body.pages.length) {   // 只發 Instagram：不送臉書、不寫 RD
         body.uploadId = v.uploadId;
         await sendCover(v, { igOnly: true });
         v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId; v.rdDone = true;
         v.expectPages = ig.map((x) => x.page);
         if ($('rdOn').checked) toast(`「${name}」沒有發臉書，不寫 RD`, null, 8000);   // 本來就不寫，但不要讓人以為漏了
-        v.ed.lock();
+        v.ed.lock(ids);
         okN++;
         if (th.length) startThreads(v, th, body.description);
         if (ig.length) startIg(v, ig, body.description);
@@ -967,7 +983,7 @@ $('sendBtn').addEventListener('click', async () => {
         v.sent = true; v.sentAt = Date.now(); v.sentBody = body; v.sentRef = body.uploadId;
         v.expectPages = [...body.pages.map((x) => x.page), ...ig.map((x) => x.page)];   // 搬檔／清除要等這些平台都上傳完成
         v.sentTaiwanOnly = taiwanOnly;
-        v.ed.lock();
+        v.ed.lock(ids);
         apply(v, r);
         okN++;
         if (th.length) startThreads(v, th, body.description);
@@ -991,6 +1007,40 @@ $('sendBtn').addEventListener('click', async () => {
   if (fails.length) { problem(`${fails.length} 支沒送出：${fails.join('；')}`); }
   if (okN || !fails.length) toast(parts.join('。') || '沒有送出任何影片', null, 6000);
 });
+
+// 補送出：已送出的影片再發到還沒送過的社群。標題、內文、留言沿用第一次；RD 只寫這次新增的粉專
+async function resend(v, { pages, ig, th, ids, taiwanOnly }) {
+  const base = v.sentBody, ref = v.sentRef;
+  let done = ids, failed = [];
+  if (pages.length) {
+    Object.assign(v, { upload: 'idle', err: '', stopReq: false, timing: null, directState: null, chunkScope: null });
+    await tb.api.call('/fb/video/start', { method: 'POST', body: { uploadId: ref, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages: pages.map((x) => x.page), direct: true }, timeout: 180000 });
+    await sendCover(v);
+    const r = await publishVideo({ ...base, uploadId: ref, pages }, taiwanOnly);
+    // 開工作階段就失敗的粉專沒有送出，維持可勾選
+    const ok = pages.filter((x) => r.jobs.some((j) => j.page === x.page && j.sent));
+    failed = r.jobs.filter((j) => !j.sent && j.state === 'failed' && pages.some((x) => x.page === j.page));
+    const missed = new Set(pages.filter((x) => !ok.includes(x)).flatMap((x) => [x.page, ...(x.cross || [])]));
+    done = ids.filter((id) => !missed.has(id));
+    // 先前已有結果的粉專 RD 已處理過（或當時沒開 RD），不再寫
+    v.rdSkip = new Set([...(v.rdSkip || []), ...v.jobs.filter((j) => j.sent && OK_STATES.includes(j.state)).map((j) => j.page)]);
+    const now = Date.now();
+    v.sentBody = { ...base, pages: [...base.pages.filter((x) => !ok.some((y) => y.page === x.page)), ...ok.map((x) => ({ ...x, sentAt: now }))] };
+    v.rdDone = false;
+    v.ed.lock(done);
+    apply(v, r);
+    const resume = () => { v.next = r.next; pump(); };
+    if (v.pumpTask) v.pumpTask.then(resume); else resume();
+  } else {
+    if (ig.length) await sendCover(v, { igOnly: true, ref });
+    v.ed.lock(done);
+  }
+  // 搬檔／清除要等新增的平台也上傳完成
+  v.expectPages = [...new Set([...(v.expectPages || []), ...pages.filter((x) => done.includes(x.page)).map((x) => x.page), ...ig.map((x) => x.page)])];
+  if (th.length) startThreads(v, th, base.description);
+  if (ig.length) startIg(v, ig, base.description);
+  if (failed.length) throw new Error(failed.map((j) => `${pageName(j.page)}：${j.error}`).join('；'));
+}
 
 // Instagram：臉書送出成功後在背景傳（一次一支影片）；進度、結果顯示在編輯區上傳狀態與送出紀錄
 let igChain = Promise.resolve();
@@ -1131,7 +1181,7 @@ function rdProblem(text, action = null) { problem('RD 有問題：' + text, acti
 const RD_NOT_SENT = ['failed', 'unknown', 'stopped', 'canceled'];
 async function maybeRd(v) {
   if (v.rdDone || !$('rdOn').checked) return;
-  const sent = v.jobs.filter((j) => j.sent);
+  const sent = v.jobs.filter((j) => j.sent && !v.rdSkip?.has(j.page));
   if (!sent.length || sent.some((j) => ['uploading', 'uploaded', 'finishing'].includes(j.state))) return;
   v.rdDone = true;
   const title = v.ed.titleText() || v.name;
@@ -1155,10 +1205,11 @@ async function maybeRd(v) {
     if (!p) { skipped.push(`${label}找不到粉專設定`); continue; }
     if (!p.rd) continue;   // 管理頁沒設 RD 區段＝這個粉專本來就不寫 RD（例：擠看看），不算問題
     const at = ((v.sentBody && v.sentBody.pages) || []).find((x) => x.page === j.page);
-    const ms = at && at.at ? at.at * 1000 : v.sentAt;
+    const sentAt = at?.sentAt || v.sentAt;   // 補送出的粉專用補送當下
+    const ms = at && at.at ? at.at * 1000 : sentAt;
     // 排2359：時間＝按送出當下（找最接近的時段），不是 23:59
     const e = at && at.q2359
-      ? { page: p.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), ...rdFields({ kind: v.kind, slug, ad, q2359: v.name }) }
+      ? { page: p.rd, date: dateStr(sentAt), time: timeStr(sentAt), ...rdFields({ kind: v.kind, slug, ad, q2359: v.name }) }
       : { page: p.rd, date: dateStr(ms), time: timeStr(ms), ...rdFields({ kind: v.kind, slug, ad, draft: j.state === 'draft' }) };
     addEntry(e);
     if (j.state === 'draft' || at?.at != null) continue; // 等待原片公開的多文不先寫成已處理的 RD
@@ -1166,7 +1217,7 @@ async function maybeRd(v) {
       const cp = S.pages.find((x) => x.id === c);
       if (!cp) { skipped.push(`多文的${pageName(c) || c}找不到粉專設定`); continue; }
       if (!cp.rd) continue;   // 同上：沒有 RD 區段的粉專不寫 RD
-      addEntry({ page: cp.rd, date: dateStr(v.sentAt), time: timeStr(v.sentAt), ...rdFields({ kind: 'video', slug, ad, cross: true }) });
+      addEntry({ page: cp.rd, date: dateStr(sentAt), time: timeStr(sentAt), ...rdFields({ kind: 'video', slug, ad, cross: true }) });
     }
   }
   if (skipped.length) {

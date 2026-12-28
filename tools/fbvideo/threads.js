@@ -43,9 +43,19 @@ export function threadsPicker(el, v, ctx) {
     row.hidden = hint.hidden = !rows.size;
   }
   const selected = () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id);
+  let isSent = () => false;
+  // 已送出的 Threads 帳號反灰鎖住
+  function lock(test) {
+    isSent = test;
+    for (const [id, r] of rows) {
+      if (!isSent(id)) continue;
+      for (const c of [r.cb, r.mode, r.dt.date, r.dt.time]) c.disabled = true;
+      r.cb.closest('li').classList.add('pg-sent');
+    }
+  }
   function forSend() {
     const items = [];
-    for (const account of selected()) {
+    for (const account of selected().filter((id) => !isSent(id))) {
       const r = rows.get(account);
       if (r.mode.value !== 'sched') { items.push({ account, name: r.name, at: null }); continue; }
       const at = Math.floor(Date.parse(r.dt.value) / 1000), now = Date.now() / 1000;
@@ -77,13 +87,14 @@ export function threadsPicker(el, v, ctx) {
       return li;
     }));
   }
-  return { render, selected, forSend, drawState };
+  return { render, selected, forSend, drawState, lock };
 }
 
 export async function sendThreads(tb, v, items, caption, draw) {
-  v.th = items.map((x) => ({ ...x, state: 'uploading', error: '', permalink: '' }));
+  const added = items.map((x) => ({ ...x, state: 'uploading', error: '', permalink: '' }));
+  v.th = [...(v.th || []).filter((j) => !items.some((x) => x.account === j.account)), ...added];   // 補送出：保留先前的狀態
   draw();
-  for (const j of v.th) {
+  for (const j of added) {
     try {
       const body = { ref: v.sentRef || v.uploadId, account: j.account, name: v.name, size: v.size, caption, at: j.at,
         ...(Number.isFinite(v.duration) ? { duration: v.duration } : {}) };
