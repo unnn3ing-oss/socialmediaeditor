@@ -232,10 +232,11 @@ function renderArticle(blockId) {
   const { article: a, rules, version } = view.res;
   const active = a.blocks.filter((b) => !b.off), old = a.blocks.filter((b) => b.off);
   const shown = active.filter((b) => view.mode === 'full' || b.quick);
+  const stopped = a.work === '已停用' || a.work === '已取代';   // 整篇停用：只能看，不能勾選、複製、開工具
   const section = (b, disabled) => el('section', { class: 'hb-block', id: b.id },
     el('h3', {}, b.title, disabled ? ' ' : null, disabled ? el('span', { class: 'chip bad' }, '已停用') : null),
     disabled ? el('p', { class: 'small muted' }, `原因：${b.off.reason}　停用日期：${b.off.date}　替代做法：${b.off.replace}`) : null,
-    blockBody(b, rules, disabled));
+    blockBody(b, rules, disabled || stopped));
   const jump = (id) => {
     const t = document.getElementById(id);
     if (!t) return;
@@ -267,6 +268,7 @@ function renderArticle(blockId) {
         view.back ? el('div', {}, btn('link', '← 返回搜尋結果', () => showHome(view.back), { id: 'back' })) : null,
         el('div', { class: 'row between' }, el('h1', {}, a.title), btn('btn btn-secondary btn-sm', '☆ 收藏', () => savePref({ fav: { id: a.id, on: !data.prefs.fav.includes(a.id) } }), { id: 'fav', 'aria-pressed': 'false' })),
         demoNote(),
+        stopped ? el('div', { class: 'note warn' }, `這篇${a.work}，內容只供查閱，不要照做。`) : null,
         el('div', { class: 'row small muted' }, el('span', { class: 'chip' }, a.cat), el('span', { class: 'chip ' + (a.work === '現行' ? 'ok' : 'warn') }, a.work), el('span', { class: 'chip ' + (a.done === '已驗證' ? 'ok' : 'warn') }, a.done),
           el('span', {}, '適用：' + a.audience), el('span', {}, '負責：' + a.owner), el('span', {}, '覆核：' + a.review), el('span', {}, '版本 v' + version)),
         el('div', { class: 'row' }, el('div', { class: 'seg', role: 'group', 'aria-label': '閱讀深度' },

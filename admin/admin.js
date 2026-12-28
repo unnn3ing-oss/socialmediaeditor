@@ -9,6 +9,7 @@ enhanceTime(document.getElementById('rdFrom')); enhanceTime(document.getElementB
 import { fbPostUrl } from '../shell/notices.js';
 import { createHomeGrid } from './layout.js';
 import { createSearch } from './search.js';
+import { createHandbookAdmin } from './handbook.js';
 
 // 不讓別的網站把後台嵌進框架（GitHub Pages 不能設 x-frame-options）
 if (window.top !== window.self) {
@@ -1735,6 +1736,7 @@ if (window.top !== window.self) {
 
   function signOut() {
     token = ''; me = null; frontToken = '';
+    handbook.clear();
     clearFbPageList();
     $('app').hidden = true; $('logout').hidden = true; $('whoTag').hidden = true; $('login').hidden = false;
     resetLoaded(); pgItems = []; psItems = []; bgList = []; bgPend = null;
@@ -2387,7 +2389,8 @@ if (window.top !== window.self) {
     }).catch(function (e) { say($('dcMsg'), '儲存失敗' + (e && e.message ? '：' + e.message : ''), 'err'); }).then(function () { fxEnd($('dcSave'), $('dcMsg'), '已儲存'); });
   };
 
-  var TABS = ['home', 'post', 'guard', 'people', 'conn', 'assets', 'rec', 'adv'];
+  var TABS = ['home', 'post', 'guard', 'people', 'conn', 'hb', 'assets', 'rec', 'adv'];
+  var handbook = createHandbookAdmin($('hbRoot'));
   // 舊網址（分類改版前）轉到新分類
   var OLD_TABS = { fb: 'post', staff: 'people', rd: 'conn', logs: 'rec' };
   // 各分類的功能（＝右側上方分頁）：[代號, 名稱, 卡片 id]；首頁、素材設定不拆
@@ -2507,6 +2510,7 @@ if (window.top !== window.self) {
     if ((id === 'people' || id === 'adv') && !staffLoaded && token && (can('staff') || can('groups'))) { staffLoaded = true; sfLoad(); }
     if (id === 'people' && me && me.role === 'sys' && !msLoaded && token) { msLoaded = true; msLoad(); }
     if (id === 'conn' && !rdLoaded && token && can('rundown')) rdLoad();
+    if (id === 'hb' && token && can('handbook')) handbook.show();
     if (id === 'assets' && !assetsLoaded && token && can('assets')) { assetsLoaded = true; load(); }
     if (id === 'home' && dashStale()) dashLoaded = false;   // 放太久或上次讀取失敗：切回首頁就重抓
     if (id === 'home' && !dashLoaded && token && me && me.dash && me.dash.length) dashLoad(false);
@@ -2521,7 +2525,7 @@ if (window.top !== window.self) {
 
   // ---- 未儲存提示：卡片裡的欄位改過、還沒收到「已儲存」就離開（重新整理、關分頁），瀏覽器會先問；卡片標題旁標「未儲存」----
   //   查詢列、紀錄篩選、密碼欄、列內新增表單不算；後端回成功（訊息變綠）才清掉
-  var DIRTY_SKIP = { auCard: 1, lgCard: 1, gdLogCard: 1, listCard: 1, upCard: 1, fsCard: 1, usCard: 1, rdCard: 1, olCard: 1 };
+  var DIRTY_SKIP = { hbCard: 1, auCard: 1, lgCard: 1, gdLogCard: 1, listCard: 1, upCard: 1, fsCard: 1, usCard: 1, rdCard: 1, olCard: 1 };
   var dirtyCards = {};
   function dirtySet(card, on) {
     if (!card || !card.id) return;

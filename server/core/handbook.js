@@ -108,6 +108,8 @@ export function searchContent(data, q, includeOld) {
   const hit = (s) => t.some((x) => String(s).toLowerCase().includes(x));
   const out = [];
   for (const a of visible(data)) {
+    const stopped = a.work === '已停用' || a.work === '已取代';   // 整篇停用比照停用區塊
+    if (stopped && !includeOld) continue;
     const head = hit(a.title) ? 100 : (a.aliases || []).some(hit) ? 80 : 0;
     const blocks = a.blocks.filter((b) => includeOld || !b.off);
     const found = [];
@@ -117,7 +119,7 @@ export function searchContent(data, q, includeOld) {
       if (s) found.push({ b, s: s + head - (b.off ? 50 : 0), body });
     }
     if (!found.length && head && blocks.length) found.push({ b: blocks[0], s: head, body: blockText(blocks[0], data.rules) });
-    for (const f of found) out.push({ id: a.id, title: a.title, cat: a.cat, blockId: f.b.id, blockTitle: f.b.title, snippet: snippetOf(f.body, t), off: !!f.b.off, score: f.s });
+    for (const f of found) out.push({ id: a.id, title: a.title, cat: a.cat, blockId: f.b.id, blockTitle: f.b.title, snippet: snippetOf(f.body, t), off: stopped || !!f.b.off, score: f.s });
   }
   return out.sort((x, y) => y.score - x.score).slice(0, 30).map(({ score, ...r }) => r);
 }

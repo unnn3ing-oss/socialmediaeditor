@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="../ui/fx.css">
 <link rel="stylesheet" href="../shell/company.css">
 <link rel="stylesheet" href="admin.css">
+<link rel="stylesheet" href="handbook.css">
 </head>
 <body>
 <header class="top">
@@ -46,6 +47,7 @@
     <button type="button" role="tab" id="tab-guard" data-tab="guard" aria-controls="panel-guard">留言守門</button>
     <button type="button" role="tab" id="tab-people" data-tab="people" aria-controls="panel-people">人員與通知</button>
     <button type="button" role="tab" id="tab-conn" data-tab="conn" aria-controls="panel-conn">系統狀態</button>
+    <button type="button" role="tab" id="tab-hb" data-tab="hb" aria-controls="panel-hb">工作手冊</button>
     <button type="button" role="tab" id="tab-assets" data-tab="assets" aria-controls="panel-assets">公司素材</button>
     <button type="button" role="tab" id="tab-rec" data-tab="rec" aria-controls="panel-rec">紀錄查詢</button>
     <button type="button" role="tab" id="tab-adv" data-tab="adv" aria-controls="panel-adv">進階設定</button>
@@ -274,6 +276,11 @@
 
       </section>
 </div>
+
+    <!-- 工作手冊（admin/handbook.js） -->
+    <div class="panel" id="panel-hb" role="tabpanel" aria-labelledby="tab-hb" hidden>
+      <section class="card" id="hbCard" data-card="handbook"><div id="hbRoot"></div></section>
+    </div>
 
     <!-- 人員與通知 -->
     <div class="panel" id="panel-people" role="tabpanel" aria-labelledby="tab-people" hidden>

@@ -1,0 +1,29 @@
+/* 管理頁「工作手冊」分頁（admin/handbook.js） */
+#hbCard .hb-note { padding: var(--space-tight) var(--space-snug); border: 1px solid var(--warn-line); border-radius: var(--radius-control); background: var(--warn-bg); color: var(--warn-text); margin-bottom: var(--space-tight); }
+#hbCard .hb-note.bad { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad-text); }
+#hbCard .hb-note p { color: inherit; }
+#hbCard .hb-sub { font-size: var(--fs-xs); color: var(--muted); margin: var(--space-micro) 0 0; }
+#hbCard .hb-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); }
+#hbCard .hb-row > .msg { margin: 0; }
+#hbCard .hb-bar { position: sticky; top: 64px; z-index: 4; padding: var(--space-tight) 0; background: var(--surface); border-bottom: 1px solid var(--line); margin-top: var(--space-tight); }
+#hbCard .hb-bar .primary { margin-left: auto; }
+#hbCard .hb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 var(--space-default); }
+#hbCard .hb-find { flex: 1; min-width: 0; width: auto; }
+#hbCard .hb-block { min-width: 0; margin: var(--space-default) 0 0; padding: var(--space-tight) var(--space-default) var(--space-default); border: 1px solid var(--line); border-radius: var(--radius-control); }
+#hbCard .hb-block legend { display: flex; gap: var(--space-tight); align-items: center; font-size: var(--fs-xs); color: var(--muted); padding: 0 var(--space-micro); }
+#hbCard .hb-head { align-items: flex-end; }
+#hbCard .hb-head > label:first-child { flex: 1; min-width: 180px; }
+#hbCard .hb-head > label { margin: 0; }
+#hbCard .hb-check { display: flex; gap: var(--space-micro); align-items: center; min-height: 36px; }
+#hbCard .tag.ok { border-color: transparent; background: var(--ok-bg); color: var(--ok-text); }
+#hbCard .tag.warn { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-text); }
+#hbCard .tag.bad { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad-text); }
+#hbCard td .tag { margin-right: var(--space-micro); }
+dialog.hb-dlg { width: min(640px, calc(100vw - 32px)); max-height: 85vh; max-height: 85dvh; overflow: auto; padding: var(--space-comfortable); border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface); color: var(--text); box-shadow: var(--shadow-menu); }
+dialog.hb-dlg::backdrop { background: rgba(16, 24, 40, .45); }
+.hb-dlg .hb-actions { justify-content: flex-end; }
+.hb-dlg .hb-diff { padding: var(--space-tight) 0; border-bottom: 1px solid var(--line); word-break: break-word; }
+.hb-dlg del, .hb-dlg ins { display: block; text-decoration: none; padding: 1px var(--space-micro); }
+.hb-dlg del { background: var(--bad-bg); color: var(--bad-text); }
+.hb-dlg ins { background: var(--ok-bg); color: var(--ok-text); }
+@media (max-width: 820px) { #hbCard .hb-bar { position: static; } #hbCard button, dialog.hb-dlg button { min-height: 44px; } }

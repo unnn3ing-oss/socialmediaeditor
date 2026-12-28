@@ -29,7 +29,8 @@ export const CARDS = [
   { key: 'audit', name: '操作紀錄' },
   { key: 'rundown', name: 'Rundown 連線' },
   { key: 'assets', name: '公司素材' },
-  { key: 'logs', name: '錯誤紀錄' }
+  { key: 'logs', name: '錯誤紀錄' },
+  { key: 'handbook', name: '工作手冊', derived: true }   // 有 hb_edit／hb_publish 就有，權限組不另外勾
 ];
 export const CARD_KEYS = CARDS.map((c) => c.key);
 // 管理頁首頁儀表板的項目（2026-11-23）：權限組可勾 dash:<key>；進階設定「後台首頁項目」決定全站要不要顯示
@@ -51,7 +52,7 @@ export const DASH_ITEMS = [
 export const DASH_KEYS = DASH_ITEMS.map((d) => d.key);
 export const SENSITIVE = CARDS.filter((c) => c.sensitive).map((c) => c.key);
 // 可以勾進權限組的卡片（非敏感、非 locked）；敏感卡片只有系統管理者
-export const GRANTABLE = CARDS.filter((c) => !c.locked && !c.sensitive).map((c) => c.key);
+export const GRANTABLE = CARDS.filter((c) => !c.locked && !c.sensitive && !c.derived).map((c) => c.key);
 export const LEVEL_NAMES = { sys: '系統管理者' };
 // 舊版層級預設（只供升級搬移：讀不到 admin_levels 時用）
 export const DEFAULT_LEVELS = {
