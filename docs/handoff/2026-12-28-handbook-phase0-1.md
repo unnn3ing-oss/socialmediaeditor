@@ -110,7 +110,7 @@
 
 沒做：直播演練與「上次步驟」（Phase 4）、動畫播放器、警語情境挑選頁與引用現有警語／UTM 資料、圖片與折疊／情境分支區塊、後台編輯與審核發布、匯出、發文頁欄位說明。外掛沒改、不升版。
 
-驗證：`npm test` 1477 過；`test/e2e/handbook.e2e.js` 8 過；`node build.js --check`、`node build-dist.js --check` 通過。沒有部署，沒用正式資料。
+驗證：`npm test` 1477 過；`test/e2e/handbook.e2e.js` 8 過；`node build.js --check`、`node build-dist.js --check` 通過。全站 `npm run e2e` 610 項過 609；唯一失敗是 `buddy.e2e.js`「新動作」（沒固定日期，冬季裝扮台詞不同），在改動前的 `8826577` 同樣失敗。沒有部署，沒用正式資料。
 
 回復：還原本次 commit 即可移除工具、API 與權限。已部署並執行過的話，另可 `DROP TABLE hb_versions; DROP TABLE hb_prefs;`（先匯出）；權限組裡若已勾 `hb_read`，還原後的 `cleanPerms` 會忽略它（未實測）。
 
