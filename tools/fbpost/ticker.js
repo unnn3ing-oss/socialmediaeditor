@@ -6,7 +6,6 @@
 import { $ } from './util.js';
 import { isShown, onShownChange } from '../../ui/paneactive.js';
 
-export const TICKER_PAGE = '新聞';     // 值班粉專的簡稱含這個才顯示
 export const ROW_MS = 5000;
 export const ITEMS_EVERY = 5 * 60 * 1000;
 const FAIL_WAIT = 30000;               // 略舊或失敗：至少等 30 秒
@@ -129,9 +128,9 @@ export function createTicker({ tb, onPick, canPick = () => true }) {
   return {
     // 有沒有 ticker 權限（/fb/me 讀完才知道）
     allow(v) { allowed = v !== false; apply(); },
-    // 目前值班粉專的簡稱們；含「新聞」才顯示。換了值班就重新抓清單
-    setDuty(shorts) {
-      const on = (shorts || []).some((s) => String(s || '').includes(TICKER_PAGE));
+    // 值班粉專含新聞粉專（管理後台「RD 區段」＝主粉）才顯示。換了值班就重新抓清單
+    setDuty(news) {
+      const on = !!news;
       if (on === newsDuty) { apply(); return; }
       newsDuty = on; itemsAt = 0; apply();
     },

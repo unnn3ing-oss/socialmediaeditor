@@ -1,10 +1,10 @@
 // 排入 RD：開關（記在瀏覽器，預設關）＋SLUG；臉書成功且粉專有 RD 區段才寫
 import { $ } from './util.js';
 import { dateStr, timeStr } from './time.js';
+import { rdLabel } from '../../sdk/rdnames.js';
 import { slugOf, articleId, rdText, rdBatches, RD_KINDS, nextKind, rdNeedsId } from './slug.js';
 
 const KEY = 'tbx.fbpost.rd';
-const LABEL = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉', threads: '新聞脆' };
 
 export function createRd({ tb }) {
   const sw = $('rdOn');
@@ -43,7 +43,7 @@ export function createRd({ tb }) {
     }
     if (!entries.length) return out([results.some((r) => r.ok && r.dup) && !results.some((r) => r.ok && !r.dup) ? 'RD：先前已送出，這次未重寫' : 'RD：成功的粉專都沒有設定 RD 區段，未寫入']);
     const lines = [], where = [];
-    const at = (e) => `${LABEL[e.page] || e.page} ${e.time || ''}`.trim();
+    const at = (e) => `${rdLabel(e.page)} ${e.time || ''}`.trim();
     for (const batch of rdBatches(entries)) {   // 去重；一次最多 10 筆，超過分批
       try {
         const d = await tb.api.call('/rundown', { method: 'POST', body: { entries: batch } });
@@ -62,7 +62,7 @@ export function createRd({ tb }) {
   }
   // Apps Script 回傳的一筆 → 顯示文字，例：RD 主粉 15:13 → AE255（插入）
   function line(x) {
-    const label = LABEL[x.page] || x.page;
+    const label = rdLabel(x.page);
     if (!x.ok) return `RD ${label}：失敗（${x.error || '未知原因'}）`;
     const cell = String(x.cell || '').replace(/^.*!/, '');
     return `RD ${label} ${x.time || ''} → ${cell}${x.status === 'insert' ? '（插入）' : ''}${x.addedRow ? '（新增一列）' : ''}`;

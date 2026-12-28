@@ -202,7 +202,7 @@ for (const [label, viewport, side] of [['desktop', { width: 1280, height: 900 },
     await row.locator('.ed-time').fill('15:30');
     if (SHOT) await page.screenshot({ path: path.join(SHOT, `threads-sched-${label}.png`) });
     await row.locator('.edit button.btn-primary').click();
-    await page.waitForFunction(() => /RD 新聞脆 已搬到 15:30/.test(document.getElementById('schedHint').textContent));
+    await page.waitForFunction(() => /RD 新聞 Threads 已搬到 15:30/.test(document.getElementById('schedHint').textContent));
     assert.equal(api.edit[0].p, '/fb/threads/reschedule'); assert.equal(api.edit[0].jobId, 'th-999-bbbbbbbbbbbb');
     assert.equal(new Date(api.edit[0].at * 1000).getHours(), 15);
     assert.equal(api.move[0].page, 'threads'); assert.equal(api.move[0].aid, '4059358');

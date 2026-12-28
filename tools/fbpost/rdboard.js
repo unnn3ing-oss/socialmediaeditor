@@ -1,3 +1,4 @@
+import { rdShort, onRdNames } from '../../sdk/rdnames.js';
 import { articleId, slugOf, rdText, rdNeedsId } from './slug.js';
 // 寬版左欄「RD 狀態」：讀 RD 某天某粉專區段，每 5 分鐘一列，空檔留空列（2026-12-04）
 // 資料：POST /rundown/day → { rows:[{t,text}], range:{from,to} }；規則在 rdgrid.js（純函式）
@@ -8,7 +9,10 @@ import { dateStr, check } from './time.js';
 import { buildGrid, pickQ2359 } from './rdgrid.js';
 import * as fx from '../../ui/fx.js';
 
-const PAGES = [['news', '主粉'], ['shaokang', '少康'], ['ent', '娛樂'], ['intl', '國際'], ['threads', '脆']];
+const PAGES = ['news', 'shaokang', 'ent', 'intl', 'threads'];
+// 分頁列很窄：後台沒指定粉專時用短名
+const SHORT = { news: '主粉', shaokang: '少康', ent: '娛樂', intl: '國際', threads: '脆' };
+const tabName = (id) => rdShort(id) || SHORT[id];
 const AUTO_MS = 5 * 60000;
 const KIND = [[/^\d{5,}\/(?:圖文|文字)\//, '', ''], [/^\d{5,}\/SEO\//i, 'SEO', 'blu'],
   [/^reels\//i, 'Reels', 'grn'], [/^shorts\//i, 'Shorts', 'grn'], [/純影/, '純影', 'grn'], [/^熱文\//, '熱文', 'yel'], [/^業配\//, '業配', 'yel']];
@@ -32,7 +36,8 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   const dateLbl = el('span', 'rdb-day');
   dateBar.append(prev, dateLbl, next);
   const seg = el('div', 'seg rdb-seg'); seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'RD 區段');
-  const segBtns = PAGES.map(([id, label]) => { const b = el('button', '', label); b.type = 'button'; b.dataset.page = id; b.setAttribute('role', 'tab'); seg.append(b); return b; });
+  const segBtns = PAGES.map((id) => { const b = el('button', '', tabName(id)); b.type = 'button'; b.dataset.page = id; b.setAttribute('role', 'tab'); seg.append(b); return b; });
+  onRdNames(() => segBtns.forEach((b) => { b.textContent = tabName(b.dataset.page); }));
   const meta = el('div', 'rdb-meta');
   const msg = el('p', 'rdb-msg'); msg.setAttribute('role', 'status'); msg.hidden = true;
   let msgTimer = 0;
@@ -322,13 +327,13 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   // 每分鐘重畫（現在時間線、過去的格子），不重讀
   setInterval(() => { if (st.data && !document.hidden) { paint(); paintQ(); } }, 60000);
 
-  st.page = PAGES.some(([id]) => id === defaultPage()) ? defaultPage() : 'news';
+  st.page = PAGES.includes(defaultPage()) ? defaultPage() : 'news';
   load();
 
   return {
     reload: (fresh = true) => load(fresh),
     // 值班改了：切到值班社群的 RD 區段，沒有對應的回主粉（新聞）
-    follow: () => setPage(PAGES.some(([id]) => id === defaultPage()) ? defaultPage() : 'news'),
+    follow: () => setPage(PAGES.includes(defaultPage()) ? defaultPage() : 'news'),
     // 對帳：某天某 RD 區段讀過的文章 ID；沒讀過回 null
     idsFor: (date, page) => st.ids.get(`${date}|${page}`) || null,
     current: () => ({ date: st.day, page: st.page }),

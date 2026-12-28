@@ -6,7 +6,7 @@ const load = async () => (M = M || (await import('../tools/fbpost/rdcheck.js')))
 
 test('只比對三個區段：新聞粉、少康、娛樂', async () => {
   const { SECTIONS } = await load();
-  assert.deepEqual(SECTIONS.map((x) => x[0]), ['news', 'shaokang', 'ent']);
+  assert.deepEqual(SECTIONS, ['news', 'shaokang', 'ent']);
 });
 
 test('同一篇文章出現的時間由早到晚、時間已過算已發、還沒到算預排', async () => {

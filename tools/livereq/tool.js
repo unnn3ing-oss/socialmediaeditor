@@ -2,7 +2,8 @@
 import { toastUndo } from '../../ui/toast.js';
 import { tb } from '../../sdk/toolbox.js';
 import * as fx from '../../ui/fx.js';
-import { PAGES, parse, check, build, weatherNote, dutyExpiry, fmtTime } from './parse.js';
+import { setRdPages, rdShort, onRdNames } from '../../sdk/rdnames.js';
+import { PAGES, pageKey, parse, check, build, weatherNote, dutyExpiry, fmtTime } from './parse.js';
 
 tb.init('livereq');
 tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分鐘只記一次）
@@ -70,6 +71,7 @@ async function saveStaffContact() {
 async function loadStaff() {
   const who = tb.company && tb.company.staff ? tb.company.staff() : null;
   if (!who) return false;
+  tb.api.call('/fb/pages').then(setRdPages).catch(() => { /* 沒有發文權限或讀不到：用預設名 */ });
   let me;
   try { me = await tb.api.call('/staff/me'); } catch { return false; }   // 讀不到就照舊用瀏覽器保存
   staff = me; staffSaved = me.contact || '';
@@ -138,6 +140,8 @@ function selectManual(node) {
 }
 
 // ---- 卡片 ----
+const renames = [];   // 後台名稱讀到後，更新已經畫出的勾選框
+onRdNames(() => { renames.forEach((f) => f()); cards.forEach((c) => c.refresh()); });
 function makeCard(a, idx) {
   const el = tpl.content.firstElementChild.cloneNode(true);
   const q = (s) => el.querySelector(s);
@@ -152,15 +156,23 @@ function makeCard(a, idx) {
   // 粉專：放在標題右側；需求單已經有的打勾並鎖住
   const pagesEl = pagesTpl.content.firstElementChild.cloneNode(true);
   const pq = (s) => pagesEl.querySelector(s);
-  const have = new Set(a.fbExisting.map((s) => s.replace(/\s+/g, '').replace(/(粉專|粉)$/, '')));
-  const boxes = PAGES.map((p) => {
+  const have = new Set(a.fbExisting.map(pageKey));
+  const boxes = PAGES.map(([code, fallback]) => {
     const lab = document.createElement('label');
     lab.className = 'lr-box';
     const cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.value = p;
-    if (have.has(p)) { cb.checked = true; cb.disabled = true; lab.title = '需求單已經有'; }
-    lab.append(cb, document.createTextNode(p));
+    cb.type = 'checkbox';
+    const text = document.createTextNode('');
+    const name = () => {
+      cb.value = text.data = rdShort(code) || fallback;
+      // 需求單寫舊名或後台名稱都算已經有
+      const has = have.has(pageKey(cb.value)) || have.has(fallback);
+      if (has) { cb.checked = true; cb.disabled = true; lab.title = '需求單已經有'; }
+    };
+    name();
+    lab.append(cb, text);
     pq('[data-boxes]').append(lab);
+    renames.push(name);
     return cb;
   });
   q('[data-pageslot]').append(pagesEl);

@@ -5,6 +5,7 @@ import { all } from '../core/db.js';
 import { ensureSettings, cached, forget } from '../core/once.js';
 import { postlogOn } from '../core/toolperm.js';
 import { postlogState, forward } from './postlog.js';
+import { pageSettings } from './pages.js';
 
 const CFG_KEY = 'postlog_cfg';
 const CFG_MS = 60000;
@@ -93,6 +94,10 @@ function cleanLinks(L, posters) {
   return links;
 }
 
+const pageNameOf = (map, key, newsShort) => {
+  const set = map[key];
+  return key === '主粉' && newsShort && (!set || set === DEF_PAGES.主粉) ? newsShort : set;
+};
 const defaultCfg = () => ({ posters: {}, pages: { ...DEF_PAGES }, links: {} });
 // 查詢用：讀不到設定時退回預設顯示（不快取、不影響設定頁）
 async function readCfgOrDefault(env) {
@@ -161,12 +166,14 @@ async function shapeRows(env, list, cfg) {
     if (id && !have.has(id)) { have.add(id); ids.push(id); }
   }
   const names = ids.length ? await staffNames(env, ids) : new Map();
+  // RD 的「主粉」顯示名稱跟著管理後台的新聞粉專簡稱（設定頁另外填了別的名稱就照設定）
+  const newsShort = await pageSettings(env).then((m) => [...m.values()].filter((x) => x.rd === 'news').sort((a, b) => a.ord - b.ord)[0]?.short || '').catch(() => '');
   const alias = new Map(Object.entries(cfg.posters).map(([k, v]) => [k.toLowerCase(), v]));
   return rows.map((r) => {
     const by = S(r.by), key = by.trim();
     const page = S(r.page), sn = S(r.sn);
     return {
-      sn, source: sourceOf(sn), id: S(r.id), page, pageName: cfg.pages[page.trim()] || page,
+      sn, source: sourceOf(sn), id: S(r.id), page, pageName: pageNameOf(cfg.pages, page.trim(), newsShort) || page,
       t: Number(r.t) || 0, title: S(r.title), msg: S(r.msg), link: S(r.link), post: S(r.post), rd: S(r.rd), by,
       byName: names.get(byAccount.get(key.toLowerCase())) || alias.get(key.toLowerCase()) || names.get(key.toUpperCase()) || by
     };

@@ -7,7 +7,8 @@
 .rdb-date { display: flex; align-items: center; gap: var(--space-tight); margin-top: var(--space-tight); }
 .rdb-day { flex: 1; text-align: center; font-weight: 600; font-size: 13px; }
 .rdb-seg { margin-top: var(--space-tight); display: flex; }
-.rdb-seg button { flex: 1; min-width: 0; padding-inline: 4px; white-space: nowrap; }
+.rdb-seg { flex-wrap: wrap; }
+.rdb-seg button { flex: 1 1 auto; padding-inline: 4px; white-space: nowrap; }
 .rdb-meta { margin-top: 6px; font-size: 12px; color: #667085; }
 .rdb-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .rdb-list::-webkit-scrollbar { display: none; }
