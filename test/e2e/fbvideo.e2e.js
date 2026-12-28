@@ -113,6 +113,13 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     if (p === '/fb/video/jobs' && opts.jobs) return json(opts.jobs);
     if (p === '/fb/video/jobs') return json([...ups.keys()].flatMap((id) => view(id).jobs.filter((j) => j.sent)));
     if (p === '/fb/ig/accounts') return opts.ig ? json(opts.ig) : json([]);
+    if (opts.threads && p === '/fb/threads/video/accounts') return json(opts.threads);
+    if (opts.threads && p === '/fb/threads/video/start') {
+      const b = JSON.parse(req.postData()); api.thStart = [...(api.thStart || []), b];
+      return json(api.thChunk ? { jobId: 'thv-111-' + 'a'.repeat(12) } : { need: true, chunk: 16 * 1024 * 1024 });
+    }
+    if (opts.threads && p === '/fb/threads/video/chunk') { api.thChunk = (api.thChunk || 0) + 1; return json({}); }
+    if (opts.threads && p === '/fb/threads/video/cancel') { api.thCancel = JSON.parse(req.postData()); return json({ canceled: true }); }
     if (p === '/fb/ig/start') {
       const b = JSON.parse(req.postData()); api.igStart.push(b);
       const old = igJobs.get(b.ref + ':' + b.page);
@@ -1035,6 +1042,27 @@ test('不符 IG 規格的影片：IG 仍可勾選並顯示原因，臉書照常�
   await page.waitForSelector('#stText:has-text("上傳完成")', { timeout: 20000 });
   await page.click('#sendBtn');
   assert.ok(await until(() => api.publish.length === 1, 10000), '臉書照常送出');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Threads：勾選後送出會傳暫存影片並排程，可取消；只勾 Threads 不發臉書', async () => {
+  const { page, errors, api } = await newPage('admin', { width: 1280, height: 900 }, { threads: [{ id: '111', short: '新聞', username: 'tbx' }] });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_脆.mp4', 'tall'));
+  const cb = page.locator(ED + ' input[data-th="111"]');
+  assert.equal(await cb.isChecked(), false, '預設不勾');
+  await cb.check();
+  await page.selectOption(ED + ' .th-mode', 'sched');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbvideo-threads.png') });
+  await page.click('#sendBtn');
+  assert.ok(await until(async () => /已排程/.test(await page.textContent(ED + ' .th-state'))), await page.textContent(ED + ' .th-state'));
+  assert.equal(api.thStart.length, 2, '要求上傳後再送一次');
+  assert.equal(api.thChunk, 1);
+  assert.ok(api.thStart[0].at > 0);
+  assert.equal(api.publish.length, 0);
+  await page.click(ED + ' .th-state button');
+  assert.ok(await until(async () => /已取消/.test(await page.textContent(ED + ' .th-state'))));
   assert.deepEqual(errors, []);
   await page.close();
 });

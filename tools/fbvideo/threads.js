@@ -1,0 +1,131 @@
+// 影片發布 → Threads：帳號列（膠囊＋立即／排程）、狀態列、送出與追蹤。後端見 server/fb/threadsvideo.js。
+import { createDateTime } from '../../ui/datetime.js';
+import { toLocalInput, fmt } from './util.js';
+
+const MIN_LEAD = 300, MAX_LEAD = 23 * 3600;
+
+export async function loadThAccounts(tb) {
+  try { const l = await tb.api.call('/fb/threads/video/accounts'); return Array.isArray(l) ? l : []; } catch { return []; }
+}
+
+// 編輯區的 Threads 列。回傳 { render, selected, forSend, drawState }
+export function threadsPicker(el, v, ctx) {
+  const row = el.querySelector('.pg-row-th'), list = el.querySelector('.pg-list-th');
+  const hint = el.querySelector('.pg-th-hint'), state = el.querySelector('.th-state');
+  const rows = new Map();
+  function render() {
+    for (const a of ctx.thAccounts()) {
+      if (rows.has(a.id)) continue;
+      const name = a.short + ' Threads';
+      const li = document.createElement('li'); li.className = 'pg pg-th';
+      const lab = document.createElement('label'); lab.className = 'pg-nm';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.th = a.id;
+      lab.append(cb, document.createTextNode(name));
+      const mode = document.createElement('select'); mode.className = 'pg-open th-mode'; mode.setAttribute('aria-label', name + '發佈方式'); mode.hidden = true;
+      mode.append(new Option('立即', 'now'), new Option('排程', 'sched'));
+      const dt = createDateTime({ label: name + '排程', className: 'pg-dt' });
+      const when = document.createElement('li'); when.className = 'th-when'; when.hidden = true; when.append(dt.el);
+      const sync = () => {
+        li.classList.toggle('on', cb.checked);
+        mode.hidden = !cb.checked;
+        when.hidden = !cb.checked || mode.value !== 'sched';
+        ctx.changed(v);
+      };
+      cb.addEventListener('change', sync);
+      mode.addEventListener('change', () => {
+        if (mode.value === 'sched' && !dt.value) dt.value = toLocalInput(Math.ceil((Date.now() + 30 * 60000) / 600000) * 600000);
+        sync();
+      });
+      li.append(lab, mode);
+      list.append(li, when);
+      rows.set(a.id, { name, cb, mode, dt });
+    }
+    row.hidden = hint.hidden = !rows.size;
+  }
+  const selected = () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id);
+  function forSend() {
+    const items = [];
+    for (const account of selected()) {
+      const r = rows.get(account);
+      if (r.mode.value !== 'sched') { items.push({ account, name: r.name, at: null }); continue; }
+      const at = Math.floor(Date.parse(r.dt.value) / 1000), now = Date.now() / 1000;
+      if (!(at >= now + MIN_LEAD && at <= now + MAX_LEAD)) return { error: `${r.name}：排程要在 5 分鐘後、23 小時內` };
+      items.push({ account, name: r.name, at });
+    }
+    return { items };
+  }
+  // 狀態列放在可停用的欄位之外：送出鎖住後仍能取消排程
+  function drawState(onCancel) {
+    const jobs = v.th || [];
+    state.hidden = !jobs.length;
+    state.replaceChildren(...jobs.map((j) => {
+      const li = document.createElement('li');
+      const text = j.state === 'uploading' ? '傳送中' + (j.pct ? ` ${j.pct}%` : '')
+        : j.state === 'processing' ? '處理中' : j.state === 'scheduled' ? '已排程 ' + fmt(j.at * 1000)
+          : j.state === 'published' ? '已發布' : j.state === 'canceled' ? '已取消' : '失敗：' + j.error;
+      li.textContent = `${j.name}：${text}`;
+      if (j.state === 'failed') li.className = 'send-err';
+      if (j.state === 'scheduled') {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-secondary btn-sm'; b.textContent = '取消 Threads 排程';
+        b.addEventListener('click', () => { b.disabled = true; onCancel(j); });
+        li.append(' ', b);
+      }
+      if (/^https:\/\/(www\.)?threads\.(com|net)\//.test(j.permalink || '')) {
+        const a = document.createElement('a'); a.href = j.permalink; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '開啟貼文';
+        li.append(' ', a);
+      }
+      return li;
+    }));
+  }
+  return { render, selected, forSend, drawState };
+}
+
+export async function sendThreads(tb, v, items, caption, draw) {
+  v.th = items.map((x) => ({ ...x, state: 'uploading', error: '', permalink: '' }));
+  draw();
+  for (const j of v.th) {
+    try {
+      const body = { ref: v.sentRef || v.uploadId, account: j.account, name: v.name, size: v.size, caption, at: j.at,
+        ...(Number.isFinite(v.duration) ? { duration: v.duration } : {}) };
+      const start = () => tb.api.call('/fb/threads/video/start', { method: 'POST', body });
+      let r = await start();
+      if (r.need) {
+        for (let from = 0; from < v.size; from += r.chunk) {
+          const part = v.file.slice(from, from + r.chunk);
+          const up = () => tb.api.call(`/fb/threads/video/chunk?u=${body.ref}&start=${from}`, { method: 'POST', body: part, binary: true, timeout: 300000 });
+          try { await up(); } catch { await up(); }
+          j.pct = Math.min(99, Math.round((from + part.size) / v.size * 100));
+          draw();
+        }
+        r = await start();
+      }
+      if (!r.jobId) throw new Error('影片暫存不完整，請重新送出。');
+      Object.assign(j, { jobId: r.jobId, state: j.at ? 'scheduled' : 'processing' });
+    } catch (e) { Object.assign(j, { state: 'failed', error: e?.message || '送出失敗' }); }
+    draw();
+  }
+}
+
+export async function pollThreads(tb, v, draw) {
+  const t0 = Date.now();
+  const live = () => (v.th || []).filter((j) => j.state === 'processing');
+  while (live().length && Date.now() - t0 < 20 * 60000) {
+    await new Promise((res) => setTimeout(res, 8000));
+    try {
+      const r = await tb.api.call('/fb/threads/video/status?ids=' + live().map((j) => j.jobId).join(','));
+      for (const j of live()) {
+        const s = r[j.jobId];
+        if (s?.status === 'done') Object.assign(j, { state: 'published', permalink: s.result?.permalink || '' });
+        else if (s?.status === 'failed') Object.assign(j, { state: 'failed', error: s.error || '發布失敗' });
+        else if (s?.status === 'canceled') j.state = 'canceled';
+      }
+      draw();
+    } catch { /* 下次再問 */ }
+  }
+}
+
+export async function cancelThreads(tb, j, draw) {
+  try { await tb.api.call('/fb/threads/video/cancel', { method: 'POST', body: { jobId: j.jobId } }); j.state = 'canceled'; }
+  catch (e) { Object.assign(j, { state: 'failed', error: '取消失敗：' + (e?.message || '') }); }
+  draw();
+}

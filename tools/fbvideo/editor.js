@@ -1,6 +1,7 @@
 // 每支影片一個內容區（從 <template> 複製；切換影片只隱藏，內容保留）
 // 由上而下：上傳狀態、類型、影片標題、影片內文、標籤（按鈕＋自訂）、授權、發布粉專（各自立即／排程）、留言、RD SLUG
 import * as fx from '../../ui/fx.js';
+import { threadsPicker } from './threads.js';
 import { createDateTime } from '../../ui/datetime.js';
 import { createWarnPicker } from '../../ui/warnings.js';
 import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, relayout, stripLead, stripEmptyLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
@@ -149,6 +150,7 @@ export function createEditor(v, ctx) {
   let activePage = '';
   const igMerge = q('.ig-merge'), igMain = q('.ig-main'), igInput = q('.ig-collab-input');
   const igShortcuts = q('.ig-collab-shortcuts'), igAuto = q('.ig-collab-auto');
+  const th = threadsPicker(el, v, { thAccounts: () => ctx.thAccounts(), changed: () => summary() });
   const pickedIg = () => ctx.pages().filter((p) => p.ig && rows.get(p.id)?.cb.checked);
   igMerge.addEventListener('change', summary);
   igMain.addEventListener('change', summary);
@@ -298,6 +300,7 @@ export function createEditor(v, ctx) {
       (p.ig ? igList : pgList).append(li);
     }
     igList.parentElement.hidden = !igList.children.length;   // Facebook 粉專、Instagram 帳號各一列
+    th.render();
     syncKind();
     syncIg();
     summary();
@@ -423,7 +426,7 @@ export function createEditor(v, ctx) {
       r.open.setAttribute('aria-expanded', String(editing));
       paintCross(id, r);
     }
-    pgTip.hidden = !rows.size || selected.length > 0;
+    pgTip.hidden = !rows.size || selected.length > 0 || th.selected().length > 0;
     const drafts = selected.filter(([, r]) => r.mode.value === 'draft').map(([id]) => name(id));
     const note = q('.cm-note');
     note.hidden = !drafts.length;
@@ -630,6 +633,9 @@ export function createEditor(v, ctx) {
     descriptionText,
     slugText: () => slugOf(slug.value, title.value),
     rdAd: () => rdKind.dataset.kind === 'ad',
+    thSelected: () => th.selected(),
+    thForSend: () => th.forSend(),
+    drawThreads: (onCancel) => th.drawState(onCancel),
     selected: () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id),
     cancelPending: () => [...rows.values()].some((r) => r.canceling),
     // 發布方式全套用：[{ page, mode, dt, cross }]
@@ -713,7 +719,7 @@ export function createEditor(v, ctx) {
         if (at < now + MIN_S || at > now + MAX_S[route]) return { page, error: `${ctx.pageName(page)}：${rangeText(route)}` };
         out.push({ ...destinations, at });
       }
-      if (!out.length) return { error: '請勾選發布粉專' };
+      if (!out.length && !th.selected().length) return { error: '請勾選發布粉專' };
       if (taiwanOnly.checked && out.every((x) => isIg(x.page))) return { error: '僅限台灣觀看適用於 Facebook，請勾選 Facebook 粉專。' };
       return { pages: out, taiwanOnly: taiwanOnly.checked };
     },

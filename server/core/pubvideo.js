@@ -107,17 +107,25 @@ export async function handlePubVideo(request, env, path) {
   return new Response(ch.readable, { status, headers });
 }
 
+// Threads 影片發布還要用時先保留（R2 標記；每日 cron 照樣清超過一天的）
+const HOLD = 'tmp/hold/';
+export async function holdVideo(env, ref, key) { await env.FILES.put(HOLD + (await videoToken(env, ref)) + '/' + key, new Uint8Array(1)); }
+export async function releaseVideo(env, ref, key) { if (env.FILES) await env.FILES.delete(HOLD + (await videoToken(env, ref)) + '/' + key); }
 export async function dropVideo(env, ref) {
   if (!env.FILES || !env.SESSION_SECRET) return;
   const tok = await videoToken(env, ref);
+  if ((await env.FILES.list({ prefix: HOLD + tok + '/', limit: 1 })).objects.length) return;
   const list = await parts(env, tok);
   if (list.length) await env.FILES.delete(list.map((p) => p.key));
 }
 export async function cleanupVideo(env, now) {
   if (!env.FILES) return;
+  for (const prefix of [PREFIX, HOLD]) await cleanupPrefix(env, now, prefix);
+}
+async function cleanupPrefix(env, now, prefix) {
   let cursor;
   do {
-    const l = await env.FILES.list({ prefix: PREFIX, cursor, limit: 500 });
+    const l = await env.FILES.list({ prefix, cursor, limit: 500 });
     const old = l.objects.filter((o) => now - new Date(o.uploaded).getTime() > IGV_KEEP).map((o) => o.key);
     if (old.length) await env.FILES.delete(old);
     cursor = l.truncated ? l.cursor : undefined;

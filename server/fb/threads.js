@@ -17,6 +17,7 @@ import { parseExtras, parseWarn, timeOk, MAX_IMAGE, MAX_IMAGES, MAX_IMAGES_TOTAL
 import { audit } from '../core/staff.js';
 import { saveThreadsUrl } from '../core/auditsocial.js';
 import { zhMeta, zhContainer } from './errzh.js';
+import { releaseVideo } from '../core/pubvideo.js';
 import { logEvent } from '../core/logs.js';
 import { postlogLinkJob } from './postlog.js';
 import { ADMIN_URL } from '../core/admin.js';
@@ -320,6 +321,11 @@ async function step(job, token, canceled) {
   const P = job.payload, S = job.state, imgs = P.images || [];
   if (!S.postId) {
     if (!S.container) {
+      if (P.video) {   // 影片發布（threadsvideo.js）
+        S.container = (await th('POST', '/v1.0/me/threads', { media_type: 'VIDEO', video_url: P.video.url, ...(P.text ? { text: P.text } : {}) }, token)).id;
+        S.readyAt = Date.now() + sleepSec.media * 1000;
+        return { wait: sleepSec.media };
+      }
       if (imgs.length >= 2) {
         S.children = S.children || [];
         while (S.children.length < imgs.length) {
@@ -425,6 +431,7 @@ registerJob('threads', {
     }
   },
   async ended(env, job) {
+    if (job.payload?.video) await releaseVideo(env, job.payload.video.ref, job.id).catch(() => {});
     for (const im of (job.payload && job.payload.images) || []) await dropPublic(env, im.name);
     // 發文紀錄：送出時已寫的那一列補上貼文連結（沒有紀錄就略過）
     if (job.status === 'done' && job.result && job.result.permalink) await postlogLinkJob(env, job.id, job.result.permalink).catch(() => {});

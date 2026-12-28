@@ -79,7 +79,7 @@
       },
       "icon": "tools/fbpost/icon.svg",
       "thumb": "tools/fbpost/thumb.svg",
-      "entry": "tools/fbpost/index.html?v=adeee18289"
+      "entry": "tools/fbpost/index.html?v=0d44bfc433"
     },
     {
       "id": "fbvideo",
@@ -94,7 +94,7 @@
       },
       "icon": "tools/fbvideo/icon.svg",
       "thumb": "tools/fbvideo/thumb.svg",
-      "entry": "tools/fbvideo/index.html?v=8672d7c772"
+      "entry": "tools/fbvideo/index.html?v=81ca5f4236"
     },
     {
       "id": "fbreports",

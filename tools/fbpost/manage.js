@@ -577,13 +577,13 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
 
   // ===== 自動讀取：粉專載入完＋有檢視權限才開始；預設粉專＝值班粉專第一個，沒有就第一個粉專 =====
   let pagesReady = false, viewOk = false, started = false, waitDuty = false;
-  const defaultPage = () => {
-    const ids = [...$('schedPage').options].map((o) => o.value).filter((id) => !isTh(id));
-    return getDuty().find((id) => ids.includes(id)) || ids[0] || '';
+  // 值班的臉書粉專 → 值班的 Threads（只有已排程有）→ 新聞 → 第一個
+  const defaultPage = (select) => {
+    const ids = [...$(select).options].map((o) => o.value), fb = ids.filter((id) => !isTh(id)), duty = getDuty();
+    return duty.find((id) => fb.includes(id)) || duty.find((id) => ids.includes(id)) || fb.find((id) => rdPageOf(id) === 'news') || fb[0] || '';
   };
   function applyDefault() {
-    const d = defaultPage(); if (!d) return;
-    $('schedPage').value = d; $('pubPage').value = d;
+    for (const select of ['schedPage', 'pubPage']) { const d = defaultPage(select); if (d) $(select).value = d; }
   }
   // 只讀目前畫面上的列表；其他分頁切過去才讀（app.js showTab 發 fbpost:tab）
   const LISTS = [['schedList', sched], ['pubList', pub]];
@@ -607,15 +607,15 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     },
     // 有檢視權限才自動讀；wait＝使用者還要先選值班粉專（選完 dutyChanged 才開始）
     allowView(v, wait) { viewOk = !!v; waitDuty = !!wait; maybeStart(); },
-    // 值班粉專選好／改了：還沒手動換過列表粉專，就切到值班粉專並讀取
+    // 值班粉專選好／改了：列表切到值班社群並讀取（之前手動換過也切）
     dutyChanged() {
       if (!viewOk) return;
       waitDuty = false;
       if (!started) { maybeStart(); return; }
-      if (touched) return;
-      const before = $('schedPage').value;
+      touched = false;
+      const before = $('schedPage').value + '|' + $('pubPage').value;
       applyDefault();
-      if ($('schedPage').value !== before) loadShown();
+      if ($('schedPage').value + '|' + $('pubPage').value !== before) loadShown();
     },
     setRdBoard(b) { rdBoard = b; },
     // list＝[{ id, short, rd }]（管理頁連結過的 Threads 帳號）
