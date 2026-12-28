@@ -660,6 +660,85 @@ test('IG 超過一段：file_url 回失敗且容器已是 ERROR → 立刻失敗
   assert.match(r.body.data.jobs[0].error, /Request processing failed.*Instagram 回報：ERROR.*2207003.*改用 video_url 也失敗：/s);
 });
 
+// ===== 2026-12-28：取片回報失敗、Instagram 一直沒收到檔案 → 短暫確認後改走標準 video_url =====
+const NOBYTES = { status_code: 'IN_PROGRESS', status: 'In Progress: Media is still being processed.', video_status: { uploading_phase: { status: 'error', bytes_transferred: 0 }, processing_phase: { status: 'error' } } };
+const altHandlers = (state) => ({
+  'POST /9001/media': (c) => (c.body.video_url ? (state.reject ? gErr(352, 400, 'The video format is not supported') : { id: '5552' }) : { id: '5551', uri: RU }),
+  ['POST ' + RU]: () => DBG(false, 'Request processing failed'),
+  'GET /5551': () => state.first,
+  'GET /5552': () => state.second,
+  'POST /9001/media_publish': (c) => { state.published.push(c.body.creation_id); return { id: 'M1' }; },
+  'GET /M1': () => ({ permalink: 'https://www.instagram.com/reel/abc/' })
+});
+// 模擬短暫確認期已過
+async function passGrace(env) {
+  const inst = env.FB_TIMER.instances.get('job:' + JID);
+  const job = await inst.state.storage.get('job');
+  assert.ok(job.payload.altAt > nowSec() && job.payload.altAt <= nowSec() + 60, '短暫確認期最多 60 秒');
+  job.payload.altAt = nowSec() - 1;
+  await inst.state.storage.put('job', job);
+}
+
+for (const path of ['start', 'chunk']) test('IG 取片失敗且收到 0 位元組（' + path + ' 路徑）：確認期後改用 video_url，只發布新容器', async (t) => {
+  const { IG_CHUNK } = await import('../../server/fb/ig.js');
+  const size = IG_CHUNK + 4;
+  const state = { first: NOBYTES, second: { status_code: 'IN_PROGRESS' }, published: [] };
+  let ctx;
+  if (path === 'start') ctx = await stagedSetup(t, altHandlers(state));
+  else {
+    ctx = await setup(t, { ...IGACCT, ...altHandlers(state) });
+    await call(ctx.env, ctx.headers, '/fb/ig/start', { ...START, size });
+    await call(ctx.env, ctx.headers, `/fb/ig/chunk?u=${UID}&p=111&start=0`, undefined, bytes(IG_CHUNK));
+  }
+  const { env, headers, f } = ctx;
+  if (path === 'start') await call(env, headers, '/fb/ig/start', { ...START, size });
+  else await call(env, headers, `/fb/ig/chunk?u=${UID}&p=111&start=${IG_CHUNK}`, undefined, bytes(4));
+  const media = () => f.calls.filter((c) => c.path === '/9001/media');
+  await tick(env, JID);
+  assert.equal(media().length, 1, '確認期內不改道');
+  await passGrace(env);
+  let j = await tick(env, JID);
+  assert.equal(media().length, 2);
+  assert.match(media()[1].body.video_url, /^https:\/\/api\.test\/pubv\/[0-9a-f]{32}\.mp4$/);
+  assert.equal(media()[1].body.caption, START.caption);
+  assert.equal(j.payload.container, '5552');
+  let s = await call(env, headers, '/fb/ig/status?ids=' + UID);
+  assert.equal(s.body.data.jobs[0].via, 'video_url');
+  assert.match(s.body.data.jobs[0].urlError, /標準網址上傳/);
+  state.first = { status_code: 'FINISHED' };   // 舊容器事後才好：也不能發
+  state.second = { status_code: 'FINISHED' };
+  j = await tick(env, JID);
+  assert.equal(j.status, 'done');
+  assert.deepEqual(state.published, ['5552']);
+  s = await call(env, headers, '/fb/ig/status?ids=' + UID);
+  assert.equal(s.body.data.jobs[0].state, 'published');
+});
+
+test('IG 改用 video_url 也被拒：只試一次，繼續等原容器，逾時訊息帶出原因', async (t) => {
+  const state = { first: NOBYTES, published: [], reject: true };
+  const { env, headers, f, size } = await stagedSetup(t, altHandlers(state));
+  await call(env, headers, '/fb/ig/start', { ...START, size });
+  await passGrace(env);
+  await tick(env, JID);
+  let j = await tick(env, JID);
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 2);
+  assert.equal(j.payload.container, '5551');
+  j.payload.verifyUntil = nowSec() - 1;
+  await env.FB_TIMER.instances.get('job:' + JID).state.storage.put('job', j);
+  j = await tick(env, JID);
+  assert.equal(j.status, 'failed');
+  assert.match(j.error, /改用 video_url 也失敗/);
+});
+
+test('IG 取片回報失敗但 Instagram 已收到部分資料：不改道', async (t) => {
+  const state = { first: { status_code: 'IN_PROGRESS', video_status: { uploading_phase: { status: 'in_progress', bytes_transferred: 1024 } } }, published: [] };
+  const { env, headers, f, size } = await stagedSetup(t, altHandlers(state));
+  await call(env, headers, '/fb/ig/start', { ...START, size });
+  await passGrace(env);
+  await tick(env, JID);
+  assert.equal(f.calls.filter((c) => c.path === '/9001/media').length, 1);
+});
+
 test('IG 一段以內的影片照舊：單次 POST 帶 offset 0 與 file_size，不經 R2', async (t) => {
   const { env, headers, f } = await setup(t, { ...IGACCT, 'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + RU]: () => ({ success: true }) });
   await call(env, headers, '/fb/ig/start', { ...START, size: 8 });
