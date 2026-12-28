@@ -13,6 +13,28 @@ export function threadsPicker(el, v, ctx) {
   const row = el.querySelector('.pg-row-th'), list = el.querySelector('.pg-list-th');
   const hint = el.querySelector('.pg-th-hint'), state = el.querySelector('.th-state');
   const rows = new Map();
+  // 版面與臉書、IG 膠囊一致：左半勾選、右半顯示方式，點開是浮在下面的「發佈設定」
+  let active = '';
+  function paint() {
+    for (const [id, r] of rows) {
+      const on = r.cb.checked, editing = on && active === id && !r.cb.disabled;
+      r.li.classList.toggle('on', on);
+      r.li.classList.toggle('is-editing', editing);
+      r.open.hidden = !on;
+      r.panel.hidden = !editing;
+      r.schedule.hidden = r.mode.value !== 'sched';
+      const text = r.mode.value === 'sched' && r.dt.value ? '排程 ' + fmt(Date.parse(r.dt.value)) : r.mode.value === 'sched' ? '排程' : '立即';
+      r.open.textContent = text + (editing ? ' ▴' : ' ▾');
+      r.open.setAttribute('aria-label', `${r.name}發佈設定（${text}）`);
+      r.open.setAttribute('aria-expanded', String(editing));
+    }
+  }
+  const close = () => { if (active) { active = ''; paint(); } };
+  // 點選單外面就收起
+  document.addEventListener('pointerdown', (e) => {
+    if (!active || !el.isConnected) return;
+    if (!rows.get(active)?.li.contains(e.target)) close();
+  });
   function render() {
     for (const a of ctx.thAccounts()) {
       if (rows.has(a.id)) continue;
@@ -21,26 +43,38 @@ export function threadsPicker(el, v, ctx) {
       const lab = document.createElement('label'); lab.className = 'pg-nm';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.th = a.id;
       lab.append(cb, document.createTextNode(name));
-      const mode = document.createElement('select'); mode.className = 'pg-open th-mode'; mode.setAttribute('aria-label', name + '發佈方式'); mode.hidden = true;
+      const open = document.createElement('button'); open.type = 'button'; open.className = 'pg-open'; open.hidden = true;
+      const panel = document.createElement('section'); panel.className = 'pg-settings'; panel.hidden = true;
+      panel.id = `th-settings-${v.id}-${a.id}`;
+      const heading = document.createElement('h3'); heading.id = panel.id + '-title'; heading.textContent = name + '的發佈設定';
+      panel.setAttribute('aria-labelledby', heading.id);
+      open.setAttribute('aria-controls', panel.id);
+      const controls = document.createElement('div'); controls.className = 'pg-controls';
+      const when = document.createElement('label'); when.className = 'pg-choice'; when.textContent = '發佈方式';
+      const mode = document.createElement('select'); mode.className = 'pg-mode th-mode'; mode.setAttribute('aria-label', name + '發佈方式');
       mode.append(new Option('立即', 'now'), new Option('排程', 'sched'));
+      when.append(mode);
+      const schedule = document.createElement('div'); schedule.className = 'pg-choice'; schedule.textContent = '排程時間'; schedule.hidden = true;
+      schedule.setAttribute('role', 'group'); schedule.setAttribute('aria-label', name + '排程時間');
       const dt = createDateTime({ label: name + '排程', className: 'pg-dt' });
-      const when = document.createElement('li'); when.className = 'th-when'; when.hidden = true; when.append(dt.el);
-      const sync = () => {
-        li.classList.toggle('on', cb.checked);
-        mode.hidden = !cb.checked;
-        when.hidden = !cb.checked || mode.value !== 'sched';
-        ctx.changed(v);
-      };
-      cb.addEventListener('change', sync);
+      schedule.append(dt.el);
+      controls.append(when, schedule);
+      panel.append(heading, controls);
+      const sync = () => { paint(); ctx.changed(v); };
+      cb.addEventListener('change', () => { if (!cb.checked && active === a.id) active = ''; sync(); });
+      open.addEventListener('click', () => { active = active === a.id ? '' : a.id; paint(); });
+      li.addEventListener('keydown', (e) => { if (e.key === 'Escape' && active === a.id) { close(); open.focus(); } });
       mode.addEventListener('change', () => {
         if (mode.value === 'sched' && !dt.value) dt.value = toLocalInput(Math.ceil((Date.now() + 30 * 60000) / 600000) * 600000);
         sync();
       });
-      li.append(lab, mode);
-      list.append(li, when);
-      rows.set(a.id, { name, cb, mode, dt });
+      dt.addEventListener('input', sync);
+      li.append(lab, open, panel);
+      list.append(li);
+      rows.set(a.id, { name, li, cb, open, panel, mode, schedule, dt });
     }
     row.hidden = hint.hidden = !rows.size;
+    paint();
   }
   const selected = () => [...rows.entries()].filter(([, r]) => r.cb.checked).map(([id]) => id);
   let isSent = () => false;
@@ -49,9 +83,11 @@ export function threadsPicker(el, v, ctx) {
     isSent = test;
     for (const [id, r] of rows) {
       if (!isSent(id)) continue;
-      for (const c of [r.cb, r.mode, r.dt.date, r.dt.time]) c.disabled = true;
-      r.cb.closest('li').classList.add('pg-sent');
+      for (const c of [r.cb, r.open, r.mode, r.dt.date, r.dt.time]) c.disabled = true;
+      r.li.classList.add('pg-sent');
     }
+    close();
+    paint();
   }
   function forSend() {
     const items = [];

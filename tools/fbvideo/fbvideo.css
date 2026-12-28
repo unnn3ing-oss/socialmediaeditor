@@ -464,9 +464,4 @@ html:not(.in-post) .fv-head #tabs {
 }
 
 /* Threads 列：發佈方式直接用膠囊右半的原生選單 */
-.pg.pg-th { display: inline-flex; align-items: center; }
-.pg.pg-th select.th-mode { inline-size: auto; min-block-size: 0; margin: 0; padding: 0 var(--space-tight); border: 0; border-inline-start: 1px solid rgba(255, 255, 255, .4); border-radius: 0; background-color: transparent; color: inherit; font: inherit; }
-.pg.pg-th select.th-mode[hidden] { display: none; }
-.pg.pg-th select.th-mode option { color: var(--text); background: var(--surface); }
-.th-when[hidden] { display: none; }
 .th-state { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); }

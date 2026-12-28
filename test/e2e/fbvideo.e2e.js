@@ -1144,7 +1144,17 @@ test('Threads：勾選後送出會傳暫存影片並排程，可取消；只勾 
   const cb = page.locator(ED + ' input[data-th="111"]');
   assert.equal(await cb.isChecked(), false, '預設不勾');
   await cb.check();
-  await page.selectOption(ED + ' .th-mode', 'sched');
+  // 和臉書、IG 同一種膠囊：右半顯示方式，點開是發佈設定
+  const open = page.locator(ED + ' .pg-th .pg-open');
+  assert.equal(await open.textContent(), '立即 ▾');
+  await open.click();
+  const panel = page.locator(ED + ' .pg-th .pg-settings');
+  assert.match(await panel.locator('h3').textContent(), /新聞 Threads的發佈設定/);
+  await panel.locator('.th-mode').selectOption('sched');
+  assert.match(await open.textContent(), /^排程 .+ ▴$/);
+  await page.locator(ED + ' textarea.msg').click();
+  assert.equal(await panel.isVisible(), false, '點外面收起');
+  await open.click();
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbvideo-threads.png') });
   await page.click('#sendBtn');
   assert.ok(await until(async () => /已排程/.test(await page.textContent(ED + ' .th-state'))), await page.textContent(ED + ' .th-state'));
