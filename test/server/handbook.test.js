@@ -170,7 +170,7 @@ test('個人偏好：收藏、最近閱讀、已讀版本各帳號分開，不�
   assert.deepEqual(pa.recent, ['sot', 'live']);
   assert.ok('sot' in pa.read);
   const pb = (await call(env, '/handbook/index', { token: b.token })).data.prefs;
-  assert.deepEqual(pb, { fav: [], recent: [], read: {} });
+  assert.deepEqual(pb, { fav: [], recent: [], read: {}, step: {} });
   await post(a, { fav: { id: 'sot', on: false } });
   assert.deepEqual((await call(env, '/handbook/index', { token: a.token })).data.prefs.fav, []);
   assert.equal((await post(a, { fav: { id: 'nope', on: true } })).status, 404, '不存在或看不到的文章不能收藏');

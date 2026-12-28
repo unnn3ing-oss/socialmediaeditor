@@ -3,6 +3,8 @@
 import { tb } from '../../sdk/toolbox.js';
 import { toast } from '../../ui/toast.js';
 import { onShownChange, isShown } from '../../ui/paneactive.js';
+import { createPlayer } from './player.js';
+import { createDrill } from './drill.js';
 
 tb.init('handbook');
 
@@ -30,6 +32,9 @@ let view = null;    // { name: 'home' } 或 { name: 'article', res, mode, back }
 let owner = '';     // 目前內容是用哪個員工編號讀的
 let q = '', incOld = false, searchTimer = 0, prefsQueue = Promise.resolve();
 const checked = new Set();
+const drills = new Map();          // 直播檢查表的演練內容（只在記憶體）
+let players = [], stepTimer = 0;
+const stopPlayers = () => { players.forEach((p) => p.destroy()); players = []; };
 
 const BLOCKED = {
   unauthorized: ['需要登入', '用員工編號登入後就能閱讀工作手冊。'],
@@ -40,7 +45,8 @@ const BLOCKED = {
 function wipe(code) {
   epoch++; seq++;
   clearTimeout(searchTimer);
-  data = null; view = null; owner = ''; q = ''; incOld = false; checked.clear();
+  data = null; view = null; owner = ''; q = ''; incOld = false; checked.clear(); drills.clear();
+  stopPlayers(); clearTimeout(stepTimer);
   main.replaceChildren(); nav.replaceChildren();
   $('app').hidden = true; $('navBtn').hidden = true; $('loading').hidden = true;
   const [title, desc] = BLOCKED[code] || ['讀不到工作手冊', '請稍後再試。'];
@@ -121,6 +127,7 @@ const demoNote = () => (data.demo ? el('div', { class: 'note warn' }, '示例內
 /* ---------- 首頁與搜尋 ---------- */
 function showHome(restore) {
   seq++;
+  stopPlayers();
   view = { name: 'home' };
   const results = el('div', { class: 'panel', 'aria-live': 'polite', hidden: true });
   const rest = el('div', { class: 'stack section' },
@@ -188,6 +195,20 @@ async function copy(text, node) {
   }
 }
 function blockBody(b, rules, disabled) {
+  if (b.type === 'drill') {
+    if (!drills.has(b.id)) drills.set(b.id, {});
+    return createDrill(b, drills.get(b.id), disabled);
+  }
+  if (b.type === 'anim' && b.steps) {
+    if (disabled) return el('ol', {}, b.steps.map((s) => el('li', {}, s.note || s.title)));   // 停用：只留文字，不能播放
+    const id = view.res.article.id, key = `${id}/${b.id}`;
+    const player = createPlayer(b.steps, {
+      saved: data.prefs.step[key] || 0,
+      onStep: (n) => { clearTimeout(stepTimer); stepTimer = setTimeout(() => savePref({ step: { id, block: b.id, n } }), 800); },
+    });
+    players.push(player);
+    return player.node;
+  }
   if (b.type === 'steps') return el('ol', { class: 'steps' }, (b.items || []).map((t, i) => {
     const key = `${b.id}:${i}`;
     return el('li', {}, el('label', { class: 'check' },
@@ -230,6 +251,7 @@ async function openArticle(id, blockId, from) {
 
 function renderArticle(blockId) {
   const { article: a, rules, version } = view.res;
+  stopPlayers();
   const active = a.blocks.filter((b) => !b.off), old = a.blocks.filter((b) => b.off);
   const shown = active.filter((b) => view.mode === 'full' || b.quick);
   const stopped = a.work === '已停用' || a.work === '已取代';   // 整篇停用：只能看，不能勾選、複製、開工具
@@ -291,7 +313,8 @@ try {
   });
 } catch { /* 單獨開啟時沒有外殼 */ }
 onShownChange(async () => {
-  if (!isShown() || !data) return;
+  if (!isShown()) { players.forEach((p) => p.pause()); return; }
+  if (!data) return;
   try { const r = await api('/handbook/index'); if (r && data) { data = r; renderNav(); } } catch { /* 暫時連不上就照舊 */ }
 });
 

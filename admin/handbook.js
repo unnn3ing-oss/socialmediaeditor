@@ -4,7 +4,7 @@
 import { createApi, readCompany, COMPANY_KEY } from '../sdk/api.js';
 import { askConfirm } from '../ui/confirm.js';
 
-const TYPES = { text: '段落', steps: '步驟', checklist: '清單', anim: '動畫步驟', warning: '警告', tip: '提醒', table: '表格', template: '複製模板', link: '工具連結', rule: '規則引用' };
+const TYPES = { text: '段落', steps: '步驟', checklist: '清單', anim: '教學步驟', drill: '直播檢查表', warning: '警告', tip: '提醒', table: '表格', template: '複製模板', link: '工具連結', rule: '規則引用' };
 const TOOLS = { livereq: '直播需求單', fbpost: '排程發布' };
 const E = '/handbook/admin';
 
@@ -26,6 +26,9 @@ const rid = (p) => p + Date.now().toString(36) + Math.random().toString(36).slic
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const pad = (v) => String(v).padStart(2, '0');
 const when = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// 區塊的純文字（差異比較、看舊版用）
+const plain = (b) => [b.when, b.tool && TOOLS[b.tool], b.text, ...(b.items || []), ...(b.steps || []).map((s) => `${s.title}：${s.note}`),
+  ...(b.fields || []), ...(b.hand || []).map((h) => `${h.label}（${h.who}）`), b.next].filter(Boolean).join('、');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
 export function createHandbookAdmin(root) {
@@ -215,6 +218,12 @@ export function createHandbookAdmin(root) {
   function blockFields(b) {
     const k = (n) => `${b.id}:${n}`;
     const lines = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (b.type === 'anim' && b.steps) return [el('p', { class: 'hb-sub' }, '這組步驟含截圖與標註，編輯功能在下一階段提供；目前可改標題、排序、停用。'), el('ol', {}, b.steps.map((s) => el('li', {}, `${s.title}：${s.note}`)))];
+    if (b.type === 'drill') return [
+      field('要檢查的欄位（每行一項）', b.fields.join('\n'), (v) => { b.fields = lines(v); }, { rows: '6', name: 'fields', key: k('fields') }),
+      field('交接項目（每行一項：項目 | 負責人）', b.hand.map((h) => `${h.label} | ${h.who}`).join('\n'), (v) => { b.hand = lines(v).map((r) => { const [label, who = ''] = r.split('|').map((c) => c.trim()); return { label, who }; }); }, { rows: '4', name: 'hand', key: k('hand') }),
+      field('隔日預發提醒', b.next, (v) => { b.next = v; }, { rows: '2', name: 'next', key: k('next') }),
+    ];
     if (['steps', 'checklist', 'anim'].includes(b.type)) return field('每行一項', (b.items || []).join('\n'), (v) => { b.items = lines(v); }, { rows: '4', name: 'items', key: k('items') });
     if (b.type === 'table') return field('每行一列，欄位用 | 分開，第一列是欄名', (b.rows || []).map((r) => r.join(' | ')).join('\n'), (v) => { b.rows = lines(v).map((r) => r.split('|').map((c) => c.trim())); }, { rows: '4', name: 'rows', key: k('rows') });
     if (b.type === 'template') return [field('適用情境', b.when, (v) => { b.when = v; }, { name: 'when', key: k('when') }), field('要複製的文字', b.text, (v) => { b.text = v; }, { rows: '4', name: 'text', key: k('text') })];
@@ -265,7 +274,7 @@ export function createHandbookAdmin(root) {
       m.set('meta', `標題：${a.title}｜${a.cat}／${a.nav || '不放選單'}｜${a.work}｜${a.done}｜適用 ${a.audience}｜負責 ${a.owner}｜覆核 ${a.review}｜別名 ${(a.aliases || []).join('、')}`);
       m.set('order', '區塊順序：' + a.blocks.map((b) => b.title).join(' → '));
       for (const b of a.blocks) {
-        const body = b.type === 'rule' ? `${rules[b.rule]?.name}：${rules[b.rule]?.text}` : b.type === 'table' ? (b.rows || []).map((r) => r.join(' | ')).join(' / ') : [b.when, b.tool && TOOLS[b.tool], b.text, ...(b.items || [])].filter(Boolean).join('、');
+        const body = b.type === 'rule' ? `${rules[b.rule]?.name}：${rules[b.rule]?.text}` : b.type === 'table' ? (b.rows || []).map((r) => r.join(' | ')).join(' / ') : plain(b);
         m.set(b.id, `${b.title}${b.off ? '［已停用：' + b.off.reason + '］' : ''}｜${body}`);
       }
       return m;
@@ -325,6 +334,7 @@ export function createHandbookAdmin(root) {
       ...a.blocks.map(blockBox),
       list.me.edit ? el('div', { class: 'row' }, adder, btn('＋ 新增區塊', () => mutate('add', () => {
         const type = adder.value, b = { id: rid('b'), type, title: TYPES[type], quick: true, off: null };
+        if (type === 'drill') { b.fields = ['新聞事件', '直播平台', '訊號來源', '值班小編', '社群標題', '社群內文或小編文']; b.hand = [{ label: '交接給導播', who: '值班小編' }]; b.next = ''; }
         if (type === 'link') { b.tool = 'livereq'; b.text = TOOLS.livereq; }
         if (type === 'rule') { b.rule = Object.keys({ ...(d?.rules || {}), ...edit.rules })[0]; if (!b.rule) { b.rule = rid('r'); edit.rules[b.rule] = { name: '新規則', text: '（請填規則內容）' }; } }
         a.blocks.push(b);
@@ -389,7 +399,7 @@ export function createHandbookAdmin(root) {
         const { article, rules } = await call(`/version/${v}/${encodeURIComponent(id)}`);
         form(`v${v}：${article.title}`, [], '', el('div', { class: 'hb-scroll' }, article.blocks.map((b) => el('div', { class: 'hb-diff' },
           el('b', {}, b.title + (b.off ? '（已停用）' : '')),
-          el('p', {}, b.type === 'rule' ? rules[b.rule]?.text || '' : b.type === 'table' ? (b.rows || []).map((r) => r.join(' | ')).join('／') : [b.text, ...(b.items || [])].filter(Boolean).join('／'))))));
+          el('p', {}, b.type === 'rule' ? rules[b.rule]?.text || '' : b.type === 'table' ? (b.rows || []).map((r) => r.join(' | ')).join('／') : plain(b))))));
       } catch (e) { failed(e); }
     }
     async function restore(v, id) {

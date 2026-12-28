@@ -2,6 +2,8 @@
 //   正式內容由後台建立（Phase 3），不寫進原始碼。
 const b = (id, type, title, extra) => ({ id, type, title, off: null, ...extra });
 const off = (reason, date, replace) => ({ reason, date, replace });
+// 示意圖是 1280×720：像素換成 0～1 的相對座標
+const at = (x, y, w, h) => ({ x: x / 1280, y: y / 720, w: w / 1280, h: h / 720 });
 const art = (id, cat, nav, title, extra, blocks) => ({
   id, cat, nav, title, aliases: [], owner: '示例編輯', review: '2026-12-20', audience: '早班、晚班',
   pub: '已發布', work: '現行', done: '已驗證', ver: 0, ...extra, blocks,
@@ -25,7 +27,13 @@ export const SEED = {
     art('sot', '工作流程', '主粉純影', '主粉純影發布', { aliases: ['SOT', '純影'] }, [
       b('sot-when', 'text', '什麼時候用', { text: '（示例）只有影片、沒有對應文章時，用純影方式發布。先確認素材來源可公開使用。', quick: true }),
       b('sot-steps', 'steps', '發布步驟', { items: ['確認影片素材與來源', '選擇示範粉專', '填入標題與內文', '勾選「已確認預覽」', '按「模擬確認」'], quick: true }),
-      b('sot-anim', 'anim', '操作示意', { items: ['在「發布粉專」選「示範粉專甲」。', '在編輯區填入示範標題與內文，確認預覽一致。', '勾選「已確認預覽」。', '按「模擬確認」。'], quick: true }),
+      b('sot-anim', 'anim', '動畫教學', { quick: true, steps: [
+        { id: 's1', title: '選擇粉專', note: '在「發布粉專」選「示範粉專甲」。', image: 'demo:post-a', kind: 'select', value: '示範粉專甲', box: at(80, 150, 520, 64) },
+        { id: 's2', title: '填標題與內文', note: '在編輯區填入示範標題與內文。', kind: 'type', value: '【影】示範標題', box: at(80, 280, 760, 240) },
+        { id: 's3', title: '確認預覽', note: '確認預覽一致後勾選「已確認預覽」。', kind: 'check', box: at(80, 560, 40, 40) },
+        { id: 's4', title: '進下一步', note: '按「下一步」開啟送出前確認。', kind: 'none', box: at(900, 620, 260, 64) },
+        { id: 's5', title: '模擬確認', note: '核對粉專後按「模擬確認」。這裡不會真的發布。', image: 'demo:post-b', kind: 'confirm', box: at(500, 430, 280, 70) },
+      ] }),
       b('sot-rule', 'rule', '標題規則', { rule: 'r1', quick: true }),
       b('sot-warn', 'warning', '送出前檢查', { text: '（示例）素材含他人畫面時，確認授權與來源標示後才能發布。', quick: true }),
       b('sot-case', 'text', '常見狀況', { text: '（示例）預覽圖沒出現：重新整理預覽一次，仍失敗就回報值班主管。' }),
@@ -34,7 +42,10 @@ export const SEED = {
       b('sot-old2', 'text', '舊做法：影片另傳群組備份', { text: '（示例）發布後把影片再傳到群組留底。', off: off('未確認', '未確認', '未確認') }),
     ]),
     art('live', '工作流程', '直播', '直播作業', { aliases: ['直播需求單', '18氣象'], done: '待確認', audience: '值班小編' }, [
-      b('live-six', 'checklist', '直播六項檢查', { items: ['新聞事件', '直播平台', '訊號來源', '值班小編', '社群標題', '社群內文或小編文'], quick: true }),
+      b('live-six', 'drill', '直播檢查表', { quick: true,
+        fields: ['新聞事件', '直播平台', '訊號來源', '值班小編', '社群標題', '社群內文或小編文'],
+        hand: [{ label: '製作封面', who: '小編或影音小幫手' }, { label: '交接給 YT、FB 導播', who: '值班小編' }, { label: '放入直播設定', who: 'YT、FB 導播' }],
+        next: '（示例）隔天的直播若要先預發，下班前寫進交接。' }),
       b('live-cover', 'text', '直播封面交接', { text: '（示例）小編把封面交給 YT、FB 導播，由導播放入直播設定。製作、交接、設定與小編自行更換是不同動作。', quick: true }),
       b('live-next', 'warning', '隔日預發', { text: '（示例）隔天的直播若要先預發，下班前寫進交接。', quick: true }),
       b('live-wx', 'steps', '18 氣象：用直播需求單', { items: ['貼上需求單，確認成品與缺漏狀態', '按「複製封面提醒」轉給影音小幫手', '提示主播或標題沒抓到時，人工核對'], quick: true }),

@@ -13,7 +13,9 @@ const VERSIONS_SQL = "CREATE TABLE IF NOT EXISTS hb_versions (v INTEGER PRIMARY 
 const PREFS_SQL = 'CREATE TABLE IF NOT EXISTS hb_prefs (uid TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)';
 const ensure = async (env) => { await ensureOnce(env.DB, VERSIONS_SQL); await ensureOnce(env.DB, PREFS_SQL); };
 
-export const BLOCK_TYPES = ['text', 'steps', 'checklist', 'warning', 'tip', 'table', 'template', 'link', 'rule', 'anim'];
+export const BLOCK_TYPES = ['text', 'steps', 'checklist', 'warning', 'tip', 'table', 'template', 'link', 'rule', 'anim', 'drill'];
+const STEP_KINDS = ['none', 'select', 'type', 'check', 'confirm'];
+const IMAGE_RE = /^demo:[a-z0-9-]{1,40}$/;   // 上傳的截圖（Phase 5）再擴充
 const PUB = ['草稿', '待審', '已發布'];
 const WORK = ['現行', '暫行', '已停用', '已取代'];
 const DONE = ['待確認', '待補充', '已驗證'];
@@ -25,6 +27,20 @@ const ALIASES = [['rd', 'rundown'], ['脆', 'threads'], ['純影', 'sot']];
 const str = (v) => typeof v === 'string' && v.trim() !== '';
 const strList = (v) => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
 
+const unit = (v) => typeof v === 'number' && v >= 0 && v <= 1;
+const boxOk = (x) => !x || (unit(x.x) && unit(x.y) && unit(x.w) && unit(x.h) && x.x + x.w <= 1.0001 && x.y + x.h <= 1.0001);
+// 步驟只是資料：動作限定清單、圖片限定代號；沒指定圖片的步驟沿用上一步，所以第一步一定要有
+function stepsOk(steps) {
+  if (!Array.isArray(steps) || !steps.length || steps.length > 50) return false;
+  const ids = new Set();
+  return steps.every((s, i) => s && str(s.id) && !ids.has(s.id) && !!ids.add(s.id) && str(s.title) && typeof s.note === 'string'
+    && (s.image ? IMAGE_RE.test(s.image) : i > 0) && STEP_KINDS.includes(s.kind) && boxOk(s.box)
+    && (s.ms === undefined || (Number.isFinite(s.ms) && s.ms >= 300 && s.ms <= 8000))
+    && (s.value === undefined || (typeof s.value === 'string' && s.value.length <= 200)));
+}
+const drillOk = (b) => Array.isArray(b.fields) && b.fields.length > 0 && b.fields.every(str)
+  && Array.isArray(b.hand) && b.hand.every((h) => h && str(h.label) && typeof h.who === 'string') && (b.next === undefined || typeof b.next === 'string');
+
 export function validContent(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.articles) || !Array.isArray(d.cats) || !Array.isArray(d.quick)) return false;
   if (!d.rules || typeof d.rules !== 'object') return false;
@@ -33,6 +49,7 @@ export function validContent(d) {
   const unique = (id) => (typeof id === 'string' && ID_RE.test(id) && !seen.has(id) ? !!seen.add(id) : false);
   const blockOk = (b) => b && unique(b.id) && BLOCK_TYPES.includes(b.type) && str(b.title)
     && (b.type !== 'rule' || !!d.rules[b.rule]) && strList(b.items)
+    && (b.steps === undefined || stepsOk(b.steps)) && (b.type !== 'drill' || drillOk(b))
     && (b.rows === undefined || (Array.isArray(b.rows) && b.rows.every(Array.isArray)))
     && (!b.off || (str(b.off.reason) && str(b.off.date) && str(b.off.replace)));
   const arts = new Set();
@@ -81,11 +98,12 @@ async function prefsOf(env, uid) {
   const r = await env.DB.prepare('SELECT data FROM hb_prefs WHERE uid = ?').bind(uid).first();
   let p = null;
   try { p = r ? JSON.parse(r.data) : null; } catch { p = null; }
-  return { fav: (p && p.fav) || [], recent: (p && p.recent) || [], read: (p && p.read) || {} };
+  return { fav: (p && p.fav) || [], recent: (p && p.recent) || [], read: (p && p.read) || {}, step: (p && p.step) || {} };
 }
 const onlyVisible = (p, ids) => ({
   fav: p.fav.filter((id) => ids.has(id)), recent: p.recent.filter((id) => ids.has(id)),
   read: Object.fromEntries(Object.entries(p.read).filter(([id]) => ids.has(id))),
+  step: Object.fromEntries(Object.entries(p.step).filter(([k]) => ids.has(k.split('/')[0])).slice(-50)),
 });
 
 const terms = (q) => {
@@ -93,7 +111,8 @@ const terms = (q) => {
   if (!k) return [];
   return ALIASES.find((g) => g.includes(k)) || [k];
 };
-const blockText = (b, rules) => [b.text, b.when, ...(b.items || []), ...(b.rows || []).flat(), b.rule ? rules[b.rule].text : ''].filter(Boolean).join(' ');
+const blockText = (b, rules) => [b.text, b.when, ...(b.items || []), ...(b.rows || []).flat(), b.rule ? rules[b.rule].text : '',
+  ...(b.steps || []).flatMap((s) => [s.title, s.note]), ...(b.fields || []), ...(b.hand || []).map((h) => h.label), b.next].filter(Boolean).join(' ');
 function snippetOf(body, t) {
   const low = body.toLowerCase();
   const at = Math.max(0, Math.min(...t.map((x) => low.indexOf(x)).filter((i) => i >= 0), body.length));
@@ -130,11 +149,17 @@ async function savePrefs(request, env, uid, data) {
   try { b = buf ? JSON.parse(new TextDecoder().decode(buf)) : null; } catch { b = null; }
   const fav = b && b.fav && typeof b.fav.id === 'string' && typeof b.fav.on === 'boolean' ? b.fav : null;
   const read = b && typeof b.read === 'string' ? b.read : null;
-  if (!fav && read === null) return fail(request, env, 'bad_request');
-  const a = visible(data).find((x) => x.id === (fav ? fav.id : read));
+  const at = b && b.step && typeof b.step.id === 'string' ? b.step : null;   // 上次看到第幾步
+  if (!fav && read === null && !at) return fail(request, env, 'bad_request');
+  const a = visible(data).find((x) => x.id === (at ? at.id : fav ? fav.id : read));
   if (!a) return fail(request, env, 'not_found');
+  if (at) {
+    const block = a.blocks.find((x) => x.id === at.block && x.steps);
+    if (!block || !Number.isInteger(at.n) || at.n < 0 || at.n >= block.steps.length) return fail(request, env, 'bad_request');
+  }
   const p = await prefsOf(env, uid);
-  if (fav) p.fav = [...(fav.on ? [a.id] : []), ...p.fav.filter((x) => x !== a.id)].slice(0, MAX_FAV);
+  if (at) { const k = `${a.id}/${at.block}`; delete p.step[k]; p.step[k] = at.n; }
+  else if (fav) p.fav = [...(fav.on ? [a.id] : []), ...p.fav.filter((x) => x !== a.id)].slice(0, MAX_FAV);
   else {
     p.recent = [a.id, ...p.recent.filter((x) => x !== a.id)].slice(0, MAX_RECENT);
     p.read[a.id] = a.ver || 0;
