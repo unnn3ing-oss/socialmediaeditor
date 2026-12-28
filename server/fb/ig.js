@@ -300,6 +300,7 @@ export async function startIg(env, form, who, origin = '', admin = false) {
   if (old?.cover_name && old.cover_name !== row.cover_name) await dropCover(env, old);
   // 影片只傳一次：臉書上傳時已把整支存在 R2 → 叫 Instagram 用 file_url 自己來抓；失敗或沒有完整暫存才改回瀏覽器分段（noUrl＝前端「重新上傳 IG」指定不用網址）
   const staged = row.size > IG_CHUNK;   // 超過一段：只能走網址（見 chunkIg），不再有「改回瀏覽器分段」
+  if (row.state === 'uploading' && !form.draft && staged && origin) await saveAlt(env, row, { caption: form.caption, cover: row.cover === 'done' ? cv.url : '' });
   if (row.state === 'uploading' && !form.draft && (!form.noUrl || staged) && origin) {
     // file_url 被拒時改走標準 video_url（不走 rupload）：同一份暫存、不用重傳；容器改建、之後一樣由工作輪詢處理進度
     const viaVideoUrl = async ({ tok, why, detail }) => {
@@ -383,6 +384,14 @@ function igFailureDetail(st) {
   const text = [st.status, st.detail].filter(Boolean).join('：');
   return [text, phaseText(st)].filter(Boolean).join('；').slice(0, 220);
 }
+// 備用流程要重建容器，但分段上傳的最後一段拿不到內文：start 時先存 KV（1 天＝影片暫存期限）
+const altKey = (r) => 'ig:alt:' + r.ref + ':' + r.page;
+async function saveAlt(env, r, alt) {
+  if (env.CACHE) { try { await env.CACHE.put(altKey(r), JSON.stringify(alt), { expirationTtl: 86400 }); } catch { /* 存不到就只是沒有備用流程 */ } }
+}
+async function readAlt(env, r) {
+  try { return env.CACHE ? await env.CACHE.get(altKey(r), 'json') : null; } catch { return null; }
+}
 // onReject（只在超過一段、file_url 被拒時呼叫）：回 reply＝改走別條路並接手；回 null＝照原本標失敗
 async function uploadByUrl(env, r, token, origin, { staged = false, final = false, done = finishUploaded, onReject = null } = {}) {
   let got;
@@ -411,7 +420,8 @@ async function uploadByUrl(env, r, token, origin, { staged = false, final = fals
       }
       if (!r.draft && !['ERROR', 'EXPIRED'].includes(st.status)) {
         await upd(env, r, { via: 'verify', error: '', url_error: ('Instagram 取片回報失敗（' + why + '），先確認處理狀態，最久等 ' + Math.round(VERIFY_SEC / 60) + ' 分鐘；處理完成才發布').slice(0, 300) });
-        return done(env, r, r.at ?? null, { verifyUntil: nowSec() + VERIFY_SEC, urlRejected: why.slice(0, 120) });
+        const alt = await readAlt(env, r);
+        return done(env, r, r.at ?? null, { verifyUntil: nowSec() + VERIFY_SEC, urlRejected: why.slice(0, 120), ...(alt ? { altAt: nowSec() + ALT_GRACE, alt: { ...alt, videoUrl: videoUrl(origin, got.tok) } } : {}) });
       }
       let altNote = '';
       if (onReject) { const alt = await onReject({ tok: got.tok, why, detail }); if (alt && alt.reply) return alt.reply; altNote = (alt && alt.note) || ''; }
@@ -544,6 +554,35 @@ export async function chunkIg(env, ref, page, start, bytes, me, origin = '', met
 
 // ===== 工作（jobs.js）：輪詢 status_code → 到點 media_publish → 讀 permalink =====
 const VERIFY_SEC = 900;   // 取片回報失敗後，最久等這麼久看 Instagram 有沒有處理完成
+const ALT_GRACE = 60;     // 取片回報失敗且一直收到 0 位元組，等這麼久就改走標準 video_url
+// 改建 video_url 容器讓同一個工作接手。只有本系統會 media_publish，舊容器不再發布，所以不會重複貼文。
+async function switchToVideoUrl(env, p, token, ctx) {
+  const r = (await rows(env, p.ref, p.page))[0];
+  if (!r || r.container !== p.container || await ctx?.canceled()) return { wait: 1 };
+  const { videoUrl: url, caption, cover } = p.alt;
+  const collaborators = JSON.parse(r.collab || '[]');
+  let d;
+  try {
+    d = await graph(env, 'POST', '/' + p.igId + '/media', { media_type: 'REELS', video_url: url, caption, share_to_feed: 'true', ...(cover ? { cover_url: cover } : {}), ...(collaborators.length ? { collaborators } : {}) }, token);
+  } catch (e) {
+    if (!(e instanceof GraphError)) throw e;
+    if (isRateLimit(e)) return { wait: 900, error: errText(e) };
+    if (retryable(e)) return { wait: 30, error: errText(e) };
+    delete p.alt;   // 明確被拒：只試一次，繼續等原容器
+    p.altNote = errText(e).slice(0, 80);
+    console.warn('ig video_url rejected', { code: e.code, subcode: e.subcode ?? null, message: errText(e) });
+    return { wait: 15 };
+  }
+  const id = String(d?.id || '');
+  if (!/^\d{1,30}$/.test(id)) { delete p.alt; p.altNote = 'Instagram 沒有回傳容器編號'; return { wait: 15 }; }
+  if (await ctx?.canceled()) return { wait: 1 };
+  delete p.alt;
+  p.container = id;
+  p.switched = true;
+  p.verifyUntil = nowSec() + VERIFY_SEC;
+  await upd(env, r, { container: id, upload_url: '', via: 'video_url', url_error: ('file_url 取片失敗（' + p.urlRejected + '），已改用標準網址上傳').slice(0, 300) });
+  return { wait: 15 };
+}
 const MSG = { EXPIRED: 'Instagram 影片超過 24 小時沒有發布，已過期。', ERROR: 'Instagram 處理影片失敗（影片格式、長度或大小不符 Reels 規格）。' };
 registerJob('ig', {
   async run(env, job, ctx) {
@@ -558,17 +597,20 @@ registerJob('ig', {
     };
     const expired = !!p.verifyUntil && nowSec() > p.verifyUntil;
     let snapshot;
-    try { snapshot = await readContainer(env, p.container, t.token, expired); }
+    try { snapshot = await readContainer(env, p.container, t.token, expired || !!p.alt); }
     catch (e) { return guard(e); }
     const { status: sc, detail } = snapshot;
-    if (sc === 'ERROR') return { fail: MSG.ERROR + (detail ? '（' + detail.slice(0, 120) + '）' : '') };
+    if (p.alt && !['FINISHED', 'PUBLISHED', 'EXPIRED'].includes(sc) && snapshot.phase === 'error' && !(snapshot.bytes > 0)
+        && (sc === 'ERROR' || nowSec() >= p.altAt)) return switchToVideoUrl(env, p, t.token, ctx);
+    const altText = p.altNote ? '【改用 video_url 也失敗：' + p.altNote + '】' : p.switched ? '【已改用 video_url】' : '';
+    if (sc === 'ERROR') return { fail: MSG.ERROR + altText + (detail ? '（' + detail.slice(0, 120) + '）' : '') };
     if (sc === 'EXPIRED') return { fail: MSG.EXPIRED };
     if (sc === 'PUBLISHED') return { done: true, result: { mediaId: st.mediaId || '', permalink: st.permalink || '' } };   // 結果不明後查到已發布：不重發
     const now = nowSec();
     if (sc !== 'FINISHED') {                                           // IN_PROGRESS 或其他：等處理完
       if (expired) {
         const ph = phaseText(snapshot);
-        return { fail: ('Instagram 取片回報失敗（' + (p.urlRejected || '') + '），等了 ' + Math.round(VERIFY_SEC / 60) + ' 分鐘影片仍沒處理完成（' + [sc, ph, detail].filter(Boolean).join('；') + '）。影片還暫存著，可按「重新上傳 IG」重試。').slice(0, 520) };
+        return { fail: ('Instagram 取片回報失敗（' + (p.urlRejected || '') + '）' + altText + '，等了 ' + Math.round(VERIFY_SEC / 60) + ' 分鐘影片仍沒處理完成（' + [sc, ph, detail].filter(Boolean).join('；') + '）。影片還暫存著，可按「重新上傳 IG」重試。').slice(0, 520) };
       }
       return { wait: p.verifyUntil ? 15 : 30 };
     }
