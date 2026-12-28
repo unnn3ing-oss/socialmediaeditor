@@ -5,6 +5,7 @@ import { toast } from '../../ui/toast.js';
 import { onShownChange, isShown } from '../../ui/paneactive.js';
 import { createPlayer } from './player.js';
 import { createDrill } from './drill.js';
+import { TOOL_LINKS } from './links.js';
 
 tb.init('handbook');
 
@@ -22,7 +23,6 @@ const el = (tag, attrs = {}, ...kids) => {
 };
 const btn = (cls, text, onClick, attrs = {}) => el('button', { type: 'button', class: cls, ...attrs, on: { click: onClick } }, text);
 const main = $('main'), nav = $('nav');
-const TOOL_LINKS = ['livereq', 'fbpost'];   // 手冊只能開站內這幾個工具
 const narrowToc = matchMedia('(max-width: 1180px)');
 
 let epoch = 0;      // 每次清除＋1：清除前送出的請求回來一律丟掉
@@ -30,6 +30,7 @@ let seq = 0;        // 換頁／換搜尋條件＋1
 let data = null;    // GET /handbook/index
 let view = null;    // { name: 'home' } 或 { name: 'article', res, mode, back }
 let owner = '';     // 目前內容是用哪個員工編號讀的
+let wanted = new URLSearchParams(location.search).get('q') || '';   // 別的工具帶來的搜尋詞（發文頁欄位說明）
 let q = '', incOld = false, searchTimer = 0, prefsQueue = Promise.resolve();
 const checked = new Set();
 const drills = new Map();          // 直播檢查表的演練內容（只在記憶體）
@@ -95,6 +96,7 @@ async function load() {
     data = r;
     owner = (tb.company.staff() || {}).id || '';
     $('loading').hidden = true; $('app').hidden = false; $('navBtn').hidden = false;
+    q = wanted.slice(0, 60); wanted = '';   // 只用一次：登出後重新讀取不再帶入
     showHome();
   } catch { wipe('error'); }
 }
@@ -245,7 +247,7 @@ function blockBody(b, rules, disabled) {
   }
   if (b.type === 'link') {
     const shell = window.parent !== window && window.parent.tbxShell;
-    const can = !disabled && TOOL_LINKS.includes(b.tool) && shell && shell.focusTool;
+    const can = !disabled && Object.hasOwn(TOOL_LINKS, b.tool) && shell && shell.focusTool && !(shell.company().hide || []).includes(b.tool);
     return el('div', {}, can ? btn('btn btn-secondary btn-sm', `開啟「${b.text}」`, () => shell.focusTool(b.tool)) : el('p', { class: 'note' }, b.text || ''));
   }
   return el('p', {}, b.text || '');

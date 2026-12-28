@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
 <link rel="stylesheet" href="../../ui/buddy.css">
-<link rel="stylesheet" href="fbpost.css?v=wide8">
+<link rel="stylesheet" href="fbpost.css?v=wide9">
 <link rel="stylesheet" href="rdboard.css?v=6">
 <link rel="stylesheet" href="../../ui/compose/fx.css">
 <script>
@@ -143,6 +143,7 @@
   <section class="post" role="dialog" aria-modal="true" aria-labelledby="postTitle" id="tab-new">
     <header class="post-head">
       <h2 id="postTitle">新增發文</h2>
+      <button type="button" class="soft-btn" id="helpBtn" aria-haspopup="dialog" hidden>欄位說明</button>
       <div id="postModes">
       <button type="button" class="mode-pill" id="postPill" aria-label="展開排程發文">排程發文<b aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg></b></button>
       <div class="seg" id="modeSeg" role="group" aria-label="圖片">
@@ -322,6 +323,21 @@
     <button type="button" class="btn btn-secondary" id="rsvCancel">關閉</button>
     <button type="button" class="btn btn-primary" id="rsvOk">開始預留</button>
   </div>
+</dialog>
+
+<!-- 欄位說明：編輯中查閱工作手冊（field-help.js） -->
+<dialog class="dlg help-dlg" id="helpDlg" aria-labelledby="helpTitle">
+  <header class="help-head">
+    <h2 id="helpTitle">欄位說明</h2>
+    <div class="seg" id="helpSeg" role="group" aria-label="欄位">
+      <button type="button" data-help="link">文章網址</button>
+      <button type="button" data-help="title">標題</button>
+      <button type="button" data-help="msg">貼文內容</button>
+      <button type="button" data-help="lead">留言</button>
+    </div>
+    <button type="button" class="xbtn" id="helpClose" aria-label="關閉欄位說明">×</button>
+  </header>
+  <div id="helpBody"></div>
 </dialog>
 
 <script type="module" src="app.js"></script>
