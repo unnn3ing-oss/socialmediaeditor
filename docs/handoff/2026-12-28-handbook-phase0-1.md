@@ -1,7 +1,7 @@
 # 工作手冊（開發規格 V2.0）Phase 0 盤點與 Phase 1 原型
 
 - 目標：只做 Phase 0、1。八個可操作畫面、三條連續路徑，使用者確認畫面與流程後才進正式開發。
-- 狀態：**Phase 0～5 已併入 main、未部署；下一步 Phase 6**。分支 `claude/determined-bell-fewz4h`，基準 `aeb6745`，開工時工作區乾淨。
+- 狀態：**Phase 0～6 已併入 main、未部署；下一步 Phase 7**。分支 `claude/determined-bell-fewz4h`，基準 `aeb6745`，開工時工作區乾淨。
 - 預覽：`docs/design/previews/2026-12-28-handbook-prototype.html`（單一檔案，直接開；資料全部虛構；狀態只在記憶體，重新整理即還原）。
 - 邊界：沒有改任何正式程式、後端、工具清單、建置產物或外掛，沒有部署。規格原文未放進 repo。
 
@@ -166,5 +166,26 @@
 
 回復：還原 commit；已上傳過的話另刪 R2 `handbook/` 與 `DROP TABLE hb_images;`。
 
+## Phase 6：匯出與備份（2026-12-28）
+| 項目 | 內容 |
+|---|---|
+| 位置 | 管理頁「工作手冊」→「文件匯出」（`admin/handbook-export.js`） |
+| DOCX | 自己產生 OOXML（`handbook-doc.js`＋`handbook-zip.js`），**沒有引入第三方函式庫**；圖片用瀏覽器畫上框、編號、箭頭 |
+| PDF | 瀏覽器列印另存；頁碼用 `@page` margin box（Chrome 支援：https://developer.chrome.com/blog/print-margins） |
+| 範圍與選項 | 全部／分類／多篇／單篇；圖片、版本資訊、目錄、頁碼、含停用、一般與含歷史對照；版本在進分頁時鎖定 |
+| JSON 備份 | ZIP：`backup.json`（全部版本、草稿、素材清單含 SHA-256）＋`images/`；不含帳號、密鑰、個人紀錄 |
+| 還原 | 只能還原到沒有任何版本與草稿的手冊；圖片逐張驗雜湊，內容一次交易寫入 |
+
+**自行決定、可改**：匯出需 `hb_publish`；備份與還原限系統管理者（沒有新增權限項目）。
+
+限制：
+- PDF 目錄沒有頁碼（瀏覽器不支援）；DOCX 目錄頁碼要在 Word 按「更新功能變數」。
+- 還原的 `backup.json` 上限 20 MB；版本很多時會超過，屆時要改分批。
+- 未驗：Microsoft Word 實開（只用 LibreOffice）、Safari 列印、真實 D1／R2 的還原、正式部署。
+
+驗證：`test/server/handbook-export.test.js`、`test/handbook-doc.test.js`、`test/e2e/handbook-export.e2e.js`（實開 DOCX、實產 PDF、空環境還原演練）。
+
+回復：還原本次 commit（沒有新增資料表）。
+
 ## 下一步
-Phase 6（匯出）：DOCX／PDF／JSON 備份。開工前要查官方文件並決定是否引入函式庫（repo 目前沒有第三方相依）。
+Phase 7（整合）：既有工具深連結、編輯中查閱、回歸測試，不新增 Chrome 功能。

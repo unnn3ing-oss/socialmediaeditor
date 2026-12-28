@@ -10,4 +10,5 @@
 - 這個資料夾只放畫面。手冊內容與圖片不可以放進 `tools/`（會公開發布）。
 - 畫面上的內容只在記憶體。登出、換帳號、撤權、401／403 時清掉（`app.js` 的 `wipe`）。
 - 還沒有發布版本時顯示 `server/core/handbook-seed.js` 的虛構示例。
-- 測試：`test/server/handbook.test.js`、`test/e2e/handbook.e2e.js`、`test/server/handbook-admin.test.js`、`test/e2e/handbook-admin.e2e.js`、`test/server/handbook-play.test.js`、`test/e2e/handbook-play.e2e.js`、`test/server/handbook-images.test.js`、`test/e2e/handbook-make.e2e.js`。
+- 測試：`test/server/handbook.test.js`、`test/e2e/handbook.e2e.js`、`test/server/handbook-admin.test.js`、`test/e2e/handbook-admin.e2e.js`、`test/server/handbook-play.test.js`、`test/e2e/handbook-play.e2e.js`、`test/server/handbook-images.test.js`、`test/e2e/handbook-make.e2e.js`、`test/server/handbook-export.test.js`、`test/handbook-doc.test.js`、`test/e2e/handbook-export.e2e.js`。
+- 匯出與備份：管理頁 `admin/handbook-export.js`、`handbook-doc.js`、`handbook-zip.js`，後端 `server/core/handbook-export.js`。新增區塊類型時，`handbook-doc.js` 的 `content()` 要一起補。

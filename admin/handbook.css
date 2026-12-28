@@ -49,3 +49,30 @@ dialog.hb-dlg:has(.hb-player) { width: min(860px, calc(100vw - 32px)); }
 dialog.hb-dlg .hb-scene { max-width: max(320px, calc((85vh - 300px) * 16 / 9)); }
 @media (max-width: 1100px) { #hbCard .hb-editor { grid-template-columns: 160px minmax(0, 1fr); } #hbCard .hb-stepform { grid-column: 1 / -1; } }
 @media (max-width: 640px) { #hbCard .hb-editor { grid-template-columns: minmax(0, 1fr); } }
+
+/* 文件匯出（handbook-export.js） */
+#hbCard .hb-export { display: grid; gap: var(--space-snug); margin-bottom: var(--space-default); }
+#hbCard .hb-seg[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+#hbCard .hb-preview { max-height: 60vh; overflow: auto; background: var(--fill); padding: var(--space-default); border-radius: var(--radius-control); }
+#hbCard .hb-preview:empty { display: none; }
+#hbCard .hb-preview.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-default); align-items: start; }
+.hb-paper { max-width: 720px; margin: 0 auto; padding: 24px; background: #fff; color: #000; line-height: 1.6; overflow-wrap: anywhere; }
+.hb-paper h2, .hb-paper h3, .hb-paper h4 { margin: 1em 0 .4em; color: #000; }
+.hb-paper .hb-meta { color: #555; font-size: .85em; }
+.hb-paper table { width: 100%; border-collapse: collapse; }
+.hb-paper th, .hb-paper td { border: 1px solid #888; padding: 2px 8px; text-align: left; }
+.hb-paper figure { margin: .5em 0 1em; }
+.hb-paper img { max-width: 100%; max-height: 110mm; height: auto; border: 1px solid #ccc; }
+.hb-paper figcaption { color: #555; font-size: .85em; }
+.hb-paper ul.hb-checks { list-style: "☐ "; }
+@media (max-width: 900px) { #hbCard .hb-preview.two { grid-template-columns: minmax(0, 1fr); } }
+#hbPrint { display: none; }
+@media print {
+  body.hb-printing { background: #fff; margin: 0; padding: 0; min-height: 0; display: block; }
+  body.hb-printing > :not(#hbPrint) { display: none !important; }
+  body.hb-printing #hbPrint { display: block; }
+  #hbPrint .hb-paper { max-width: none; padding: 0; font-size: 11pt; }
+  #hbPrint thead { display: table-header-group; }
+  #hbPrint tr, #hbPrint figure, #hbPrint li { break-inside: avoid; }
+  #hbPrint h2, #hbPrint h3, #hbPrint h4 { break-after: avoid; }
+}
