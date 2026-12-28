@@ -45,7 +45,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
     for (const x of jobs) if (u.pages[x.page].needsTime) x.error = u.pages[x.page].error;
     const up = Object.values(u.pages).filter((j) => j.state === 'uploading');
     const s = up.length ? Math.min(...up.map((j) => j.next)) : null;
-    return { next: s === null ? null : { start: s, end: Math.min(s + CH, u.size) }, jobs };
+    return { next: s === null ? null : u.direct ? { direct: u.direct } : { start: s, end: Math.min(s + CH, u.size) }, jobs };
   };
   const finish = (u) => { for (const [pg, j] of Object.entries(u.pages)) if (j.sent && j.state === 'uploaded') j.state = (u.drafts || []).includes(pg) ? 'draft' : u.at ? 'scheduled' : 'processing'; };
   await page.route(API_BASE + '/**', async (r) => {
@@ -65,6 +65,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       if (!ups.has(b.uploadId)) ups.set(b.uploadId, { size: b.size, kind: b.kind, name: b.name, pages: {} });
       const u = ups.get(b.uploadId);
       for (const pg of b.pages) if (!u.pages[pg] || ['stopped', 'canceled'].includes(u.pages[pg].state)) u.pages[pg] = { state: 'uploading', next: 0 };
+      if (opts.direct) u.direct = Math.ceil(b.size / 6);
       return json(view(b.uploadId));
     }
     if (p === '/fb/video/retime') {
@@ -77,6 +78,21 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       const u = ups.get(b.uploadId);
       for (const pg of b.pages) if (['failed', 'stopped'].includes(u.pages[pg]?.state)) Object.assign(u.pages[pg], { state: 'uploading', next: 0 });
       return json(view(b.uploadId));
+    }
+    if (p.startsWith('/fb/video/direct/')) {
+      const id = url.searchParams.get('u'), u = ups.get(id), what = p.split('/').pop();
+      if (what === 'part') {
+        (api.part ||= []).push([Number(url.searchParams.get('start')), req.postDataBuffer().length]);
+        api.busy = (api.busy || 0) + 1; api.peak = Math.max(api.peak || 0, api.busy);
+        await new Promise((res) => setTimeout(res, 80));
+        api.busy--;
+        if (opts.partFail) return json({ ok: false, code: 'fb_error', error: '連線中斷' }, 502);
+        return json({ ok: true });
+      }
+      (api[what] ||= []).push(id);
+      if (what === 'abort') u.direct = 0;
+      else { for (const j of Object.values(u.pages)) if (j.state === 'uploading') { j.state = 'uploaded'; j.next = u.size; } finish(u); }
+      return json(view(id));
     }
     if (p === '/fb/video/chunk') {
       const id = url.searchParams.get('u'), s = Number(url.searchParams.get('start'));
@@ -433,6 +449,48 @@ test('上傳計時：上傳狀態下顯示耗時、平均速度與兩段時間�
     const text = await tm.textContent();
     assert.match(text, new RegExp(`^${noMs ? '' : '一般緩衝．'}上傳耗時 \\d+ 秒．平均 [\\d.]+ [MK]B/秒.*（${api.chunk.length} 段）$`), text);
     assert.equal(/傳到伺服器 \d+ 秒｜轉給臉書 \d+ 秒/.test(text), !noMs, text);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test('平行上傳：分段同時傳、全部到齊後通知完成，不走逐段上傳；分段失敗自動改回原本方式', async () => {
+  for (const partFail of [false, true]) {
+    const { page, errors, api } = await newPage('admin', undefined, { direct: true, partFail });
+    await page.waitForSelector('#app:not([hidden])');
+    const f = file('直傳.mp4');
+    await page.setInputFiles('#fileIn', f);
+    await page.waitForSelector(ED);
+    await pickPage(page, '111');
+    await page.waitForSelector('#stText:has-text("上傳完成")', { timeout: 30000 });
+    assert.equal(api.start[0].direct, true);
+    assert.ok(api.peak >= 2 && api.peak <= 4, '同時傳的段數：' + api.peak);
+    if (partFail) {
+      assert.equal(api.abort.length, 1);
+      assert.ok(api.chunk.length > 0, '改回逐段上傳');
+    } else {
+      assert.equal(api.done.length, 1);
+      assert.equal(api.chunk.length, 0);
+      assert.equal(api.part.reduce((n, x) => n + x[1], 0), api.start[0].size);
+      assert.match(await page.locator(ED + ' .up-time').textContent(), /^平行上傳．/);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test('發佈設定：排程的日期、時間欄在同一行', async () => {
+  for (const width of [1280, 390]) {
+    const { page, errors } = await newPage('admin', { width, height: 800 });
+    await page.waitForSelector('#app:not([hidden])');
+    await page.setInputFiles('#fileIn', file('橫式.mp4'));
+    await page.waitForSelector(ED);
+    await pickPage(page, '111');
+    await page.locator(ED + ' .pg-open').first().click();
+    const panel = page.locator(ED + ' .pg-settings:visible');
+    await panel.locator('select.pg-mode').selectOption('sched');
+    const a = await panel.locator('.pg-dt input.dt-date').boundingBox(), b = await panel.locator('.pg-dt input.dt-time').boundingBox();
+    assert.ok(Math.abs(a.y - b.y) < 2 && b.x > a.x, `寬 ${width}：日期 y=${a.y}、時間 y=${b.y}`);
     assert.deepEqual(errors, []);
     await page.close();
   }

@@ -727,6 +727,19 @@
           <p class="msg" id="labR2Msg" role="status"></p>
         </div>
         <div class="lab-item">
+          <h3>影片平行上傳（臉書自己抓檔）</h3>
+          <p class="hint">影片分 16MB 多段同時傳到 R2，傳完且送出後由臉書抓檔；臉書拒絕時自動改回分段上傳。單支 960MB 以內，只影響 Facebook。建議先選「指定員工」並用草稿測試，儲存後約 1 分鐘生效。</p>
+          <label class="check"><input type="checkbox" id="labDOn"> 啟用</label>
+          <fieldset class="lab-who" id="labDWhoBox">
+            <legend>對象</legend>
+            <label class="check"><input type="radio" name="labDWho" value="all" checked> 全部人</label>
+            <label class="check"><input type="radio" name="labDWho" value="some"> 指定員工</label>
+          </fieldset>
+          <div id="labDPeople" class="lab-people" hidden></div>
+          <div class="row"><button class="primary" id="labDSave" type="button" disabled>儲存</button></div>
+          <p class="msg" id="labDMsg" role="status"></p>
+        </div>
+        <div class="lab-item">
           <h3>第一則留言移除連結預覽</h3>
           <p class="hint">排程發布多一個「移除預覽」勾選，<b>只對該次送出有效</b>；屬推測做法，臉書回成功也不代表預覽消失，請到粉專確認。對象為<b>發文的人</b>，約 1 分鐘生效。</p>
           <label class="check"><input type="checkbox" id="labPOn"> 啟用</label>

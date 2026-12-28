@@ -12,8 +12,10 @@ function fakeR2() {
   return {
     store,
     async put(key, value, opts = {}) {
+      if (value instanceof ReadableStream) value = await new Response(value).arrayBuffer();
       const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
       store.set(key, { key, bytes, uploaded: new Date(), httpMetadata: opts.httpMetadata || {}, customMetadata: opts.customMetadata || {} });
+      return { key, size: bytes.length };
     },
     async get(key, opts = {}) {
       const e = store.get(key);

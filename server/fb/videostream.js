@@ -138,7 +138,7 @@ export async function receiveChunkStream(env, request, uploadId, start, len, job
   const list = jobs ?? await rows(env, uploadId);
   if (!list.length) { await request.body.cancel().catch(() => {}); return { error: 'not_found' }; }
   const end = start + len;
-  const targets = list.filter((r) => r.state === 'uploading' && r.next_start === start);
+  const targets = list.filter((r) => r.state === 'uploading' && !r.direct && r.next_start === start);
   // 橫式粉專要的長度（臉書 end_offset）和這段不同 → 交回現行做法
   if (targets.some((r) => r.kind === 'video' && (r.next_end > start ? r.next_end : end) !== end)) return null;
   if (!targets.length) { await request.body.cancel().catch(() => {}); return result(env, uploadId); }

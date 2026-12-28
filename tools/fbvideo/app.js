@@ -400,6 +400,7 @@ async function dropPage(v, page) {
     if (v.dropping === drop) {
       v.dropping = null;
       v.ed.renderUpload();
+      pump();
     }
   }
 }
@@ -647,6 +648,10 @@ async function removeVideo(v) {
 function apply(v, r) {
   if (!r || !Array.isArray(r.jobs)) return r;
   v.jobs = r.jobs;
+  if (r.next?.direct) v.directId = v.uploadId;
+  drawDirect(v);
+  // 平行上傳：傳完後臉書拒絕抓檔，後端改回分段上傳（送出或查狀態的回應才帶回下一段）→ 接著傳
+  if (r.next && v.directId === v.uploadId && !v.pumping && !v.stopReq) { v.next = r.next; pump(); }
   v.ed.renderUpload();
   renderQueue();
   updateBusy();
@@ -707,7 +712,7 @@ function ensureStarted(v) {
       const pages = needed();
       if (v.stopReq || !pages.length) return;
       const uploadId = v.uploadId;
-      const r = await tb.api.call('/fb/video/start', { method: 'POST', body: { uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages }, timeout: 180000 });
+      const r = await tb.api.call('/fb/video/start', { method: 'POST', body: { uploadId, name: v.name, size: v.size, kind: routeOf(v.kind, v.duration), pages, direct: true }, timeout: 180000 });
       if (v.stopReq) {
         const stopped = await tb.api.call('/fb/video/stop', { method: 'POST', body: { uploadId } });
         apply(v, stopped);
@@ -757,22 +762,63 @@ async function sendChunk(v, id, start, end) {
     }
   }
 }
+// 平行上傳（實驗，後端開了才會回 next.direct）：影片分段同時傳到伺服器暫存，全部到齊後臉書自己抓
+const DIRECT_PARALLEL = 4;
+// 進度：伺服器在全部到齊前只回 0，用本機已傳的量顯示
+function drawDirect(v) {
+  const st = v.directState;
+  if (!st || st.id !== v.uploadId) return;
+  for (const j of v.jobs) if (j.state === 'uploading' && v.next?.direct) j.uploaded = st.bytes;
+}
+async function sendDirect(v, id, part) {
+  if (v.directState?.id !== id) v.directState = { id, done: new Set(), bytes: 0 };
+  const st = v.directState, todo = [];
+  for (let s = 0; s < v.size; s += part) if (!st.done.has(s)) todo.push(s);
+  const halted = () => v.stopReq || v.dropping || id !== v.uploadId;
+  let failed = null;
+  const worker = async () => {
+    while (todo.length && !failed && !halted()) {
+      const start = todo.shift(), end = Math.min(start + part, v.size);
+      for (let i = 0; ; i++) {
+        const t0 = performance.now();
+        try {
+          await tb.api.call(`/fb/video/direct/part?u=${id}&start=${start}`, { method: 'POST', body: v.file.slice(start, end), binary: true, timeout: chunkTimeout(end - start, false) });
+          st.done.add(start); st.bytes += end - start;
+          if (v.timing?.id === id) addChunk(v.timing, { bytes: end - start, total: performance.now() - t0, ms: { direct: true }, retries: i });
+          drawDirect(v); v.ed.renderUpload(); renderQueue();
+          break;
+        } catch (e) {
+          if (i >= CHUNK_RETRY || halted() || (e && ['unauthorized', 'forbidden', 'bad_request', 'not_found'].includes(e.code))) { failed = e; break; }
+          await sleep(2000 * (i + 1));
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: DIRECT_PARALLEL }, worker));
+  if (halted()) return null;
+  if (failed) {
+    if (['unauthorized', 'forbidden'].includes(failed.code)) throw failed;
+    return tb.api.call('/fb/video/direct/abort?u=' + id, { method: 'POST', body: {}, timeout: 180000 });   // 改回分段上傳
+  }
+  return tb.api.call('/fb/video/direct/done?u=' + id, { method: 'POST', body: {}, timeout: 600000 });
+}
 async function pumpOne(v) {
   v.pumping = true; v.upload = 'uploading';
   try {
     while (v.next && !v.stopReq && !v.dropping) {
-      const { start, end } = v.next;
+      const { start = 0, end, direct } = v.next;
       const id = v.uploadId;
       if (!v.timing || v.timing.id !== id) v.timing = { ...newTiming(), id };
       try {
-        const r = await sendChunk(v, id, start, end);
+        const r = direct ? await sendDirect(v, id, direct) : await sendChunk(v, id, start, end);
         if (id !== v.uploadId) break;   // 途中重新上傳了
         if (v.stopReq) { v.next = null; break; }   // 傳的時候按了停止：不再接下一段
+        if (!r) break;   // 平行上傳途中取消勾選某粉專：已傳的段保留，稍後接著傳
         v.next = r.next;
         apply(v, r);
       } catch (e) {
         if (id !== v.uploadId) break;   // 舊上傳的錯誤（已重新上傳），不要蓋掉新的狀態
-        v.upload = 'error'; v.errorAt = Date.now(); v.err = `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}`; v.next = null; v.ed.renderUpload(); renderQueue();
+        v.upload = 'error'; v.errorAt = Date.now(); v.err = `${direct ? '' : Math.floor(start / 1048576) + 'MB 處'}上傳失敗：${errText(e)}`; v.next = null; v.ed.renderUpload(); renderQueue();
       }
     }
   } finally {

@@ -5,7 +5,8 @@
 // 規則（今天欄＝x）
 // ▍草稿、放待排 2359（2026-12-26.2）：以「標題區」為單位，標題不必切齊 A 欄的時間分段
 //   標題：橫式「純影已上傳」（整段沒有才用「草稿內」）；Reels 草稿「2359」；放待排 2359＝藍色粗體「2359」
-//   標題區＝標題列往下 12 格（標題不算）；區內任何時段在現在前後 3 小時內就算，取最接近的一區（不跑去更遠的區）
+//   標題區＝標題列往下 12 格（標題不算）；範圍＝現在往前 2 小時到 23:30（2026-12-28）
+//   過去 2 小時內（含現在所在）有區就取最靠近現在的；沒有才往後找最靠近的一區（不跑去更遠的區）
 //   同一標題列由左欄往右欄、由上往下找第一個佔位或空格；遇到另一個標題就停
 //   全滿 → 最右邊那欄的右側開新欄（同標題、鋪佔位）；右邊有東西就只把這一區往右推。不插列、不往上寫
 // ▍多文：從「現在」所在的時段區塊開始找「多文／多文內」下面最後一則的下一格「純影/」（沒有就照下面的欄滿規則）
@@ -13,7 +14,7 @@
 // 回傳多了：header:{row,col,text}、insertCells:{from,to,col}、insertRows:{after,n}、gapAfter（0 起算＝插在該列後面）
 // 標記＝不含「/」的格子（避免「4042359/文字/…」被當成 2359）；比對前去掉空白。
 
-var RDSL_SPAN = 8, RDSL_DRAFT_NEAR = 180, RDSL_AREA = 12;
+var RDSL_SPAN = 8, RDSL_PAST = 120, RDSL_LAST = 23 * 60 + 30, RDSL_AREA = 12;
 function rdslNorm(v) { return String(v == null ? '' : v).replace(/\s+/g, ''); }
 function rdslMarker(v) {
   var s = rdslNorm(v);
@@ -80,7 +81,7 @@ function rdslOverflow(V, blk, c, m, width) {
 }
 
 // ---- 標題區（草稿、放待排 2359）----
-// 區段裡「某一列有這種標題」就是一區：{ hr, cols, end（不含）, min, max }；回現在前後 3 小時內的，由近到遠
+// 區段裡「某一列有這種標題」就是一區：{ hr, cols, end（不含）, min, max }；回範圍內的：過去區（由近到遠）在前、未來區（由近到遠）在後
 function rdslAreas(V, x, sec, blocks, from, to, isHead, want) {
   var width = V[0] ? V[0].length : 0, areas = [], r, c;
   for (r = sec.start; r < sec.end; r++) {
@@ -98,10 +99,11 @@ function rdslAreas(V, x, sec, blocks, from, to, isHead, want) {
     if (!mins.length) blocks.forEach(function (b) { if (a.hr >= b.start && a.hr < b.end) mins.push(b.min); });
     a.min = mins.length ? Math.min.apply(null, mins) : -9999;
     a.max = mins.length ? Math.max.apply(null, mins) : -9999;
-    a.dist = want < a.min ? a.min - want : want > a.max ? want - a.max : 0;
+    a.past = a.min <= want;
+    a.dist = a.past ? Math.max(0, want - a.max) : a.min - want;
   });
-  return areas.filter(function (a) { return a.dist <= RDSL_DRAFT_NEAR; })
-    .sort(function (a, b) { return a.dist - b.dist || b.min - a.min; });
+  return areas.filter(function (a) { return a.min >= 0 && (a.past ? a.dist <= RDSL_PAST : a.min <= RDSL_LAST); })
+    .sort(function (a, b) { return (b.past - a.past) || a.dist - b.dist || b.min - a.min; });
 }
 // 在一區裡找要寫的格子：左欄到右欄、由上往下；全滿就在最右欄的右側開新欄
 function rdslInArea(V, sec, area, accept, ph) {
@@ -138,12 +140,12 @@ function rdSlotPlan(V, x, page, hhmm, slot, kind) {
     var find = function (mark) { return rdslAreas(V, x, sec, blocks, 1, RDSL_SPAN, function (r, c) { return rdslMarker(V[r][c]) === mark; }, want); };
     if (kind === 'reel') {
       var reel = find('reel')[0];
-      return reel ? rdslInArea(V, sec, reel, ['reels/'], 'reels/') : { error: '前後 3 小時內找不到「2359」欄' };
+      return reel ? rdslInArea(V, sec, reel, ['reels/'], 'reels/') : { error: '過去 2 小時到 23:30 內找不到「2359」欄' };
     }
     var video = find('video')[0];
     if (video) return rdslInArea(V, sec, video, ['純影/'], '純影/');
     var draft = find('draft')[0];
-    return draft ? rdslInArea(V, sec, draft, ['純影/', '網新/'], '純影/') : { error: '前後 3 小時內找不到「純影已上傳」欄' };
+    return draft ? rdslInArea(V, sec, draft, ['純影/', '網新/'], '純影/') : { error: '過去 2 小時到 23:30 內找不到「純影已上傳」欄' };
   }
   var order = rdslOrder(blocks, want), width = V[0] ? V[0].length : 0, i, c, blk, first = null;
   for (i = 0; i < order.length; i++) {
@@ -160,7 +162,7 @@ function rdSlotPlan(V, x, page, hhmm, slot, kind) {
 }
 
 // ---- 放待排 2359（slot 'q2359'，影片發布直式「放待排 2359」；臉書排到當天 23:59，值班再從後台重排）----
-// 今天欄右邊第 3～10 欄；標記＝文字色 #3c78d8＋粗體＋含「2359」（不含 /）；讀法同草稿的標題區（前後 3 小時內）
+// 今天欄右邊第 3～10 欄；標記＝文字色 #3c78d8＋粗體＋含「2359」（不含 /）；讀法同草稿的標題區（過去 2 小時到 23:30）
 var RDQ_FROM = 3, RDQ_TO = 10, RDQ_COLOR = '#3c78d8';
 function rdqMarker(v, color, weight) {
   var s = rdslNorm(v);
@@ -172,7 +174,7 @@ function rdQ2359Plan(V, F, W, x, page, hhmm) {
   if (!sec) return { error: '找不到「' + (RD_SECTIONS[page] || [page])[0] + '」區段' };
   var want = +hhmm.slice(0, 2) * 60 + +hhmm.slice(3, 5);
   var area = rdslAreas(V, x, sec, rdBlocks(V, sec), RDQ_FROM, RDQ_TO, function (r, c) { return rdqMarker(V[r][c], F[r] && F[r][c], W[r] && W[r][c]); }, want)[0];
-  return area ? rdslInArea(V, sec, area, ['reels/'], 'reels/') : { error: '前後 3 小時內找不到藍色粗體「2359」欄' };
+  return area ? rdslInArea(V, sec, area, ['reels/'], 'reels/') : { error: '過去 2 小時到 23:30 內找不到藍色粗體「2359」欄' };
 }
 
 // ---- 讀「2359／網新 清單」（唯讀；排程發布左欄 RD 狀態下方）----

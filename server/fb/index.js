@@ -23,6 +23,7 @@ import { dropLists } from './listcache.js';
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
 import { parseStart, startUpload, retime, receiveChunk, parsePublish, publish, refreshStatus, stopUpload, listJobs, validUploadId, MAX_CHUNK, rows, reelStaged, reelChunk, saveCover, saveIgCover, MAX_COVER } from './video.js';
+import { putPart, partsDone, abortDirect, DIRECT_KEY } from './direct.js';
 import { getVideoSettings, normalizeYouTubeSource, normalizeYouTubeSources, validVideoSettings, saveVideoSettings } from './videoset.js';
 import { webhookState } from './webhook.js';
 import { readUsage } from './usage.js';
@@ -212,6 +213,14 @@ route('POST', /^\/fb\/video\/chunk$/, async (request, env, ctx, m, me) => {
   console.log('fb video chunk out', JSON.stringify({ ...diag, path: stream ? 'r2-stream' : 'buffer', ...metrics, read: t1 - t0, fwd: Date.now() - t1 }));
   return vout(request, env, r.error ? r : { ...r, ms: stream ? metrics : { ...metrics, read: t1 - t0, fwd: Date.now() - t1 } });
 }, 'vpost');
+// 平行上傳實驗（direct.js）：分段寫進 R2、全部到齊、改回原本分段上傳
+route('POST', /^\/fb\/video\/direct\/(part|done|abort)$/, async (request, env, ctx, m, me) => {
+  const q = new URL(request.url).searchParams;
+  const u = q.get('u') || '', start = Number(q.get('start') || 0);
+  if (!validUploadId(u) || !Number.isInteger(start) || start < 0) return fail(request, env, 'bad_request');
+  if (m[1] === 'part') return vout(request, env, await putPart(env, u, start, request));
+  return vout(request, env, m[1] === 'done' ? await partsDone(env, u, me.who) : await abortDirect(env, u));
+}, 'vpost');
 route('POST', /^\/fb\/video\/cover$/, async (request, env) => {
   const u = new URL(request.url).searchParams.get('u') || '';
   if (!validUploadId(u)) return fail(request, env, 'bad_request');
@@ -340,6 +349,12 @@ adminRoute('POST', /^\/admin\/fb\/r2-stream-opts$/, async (request, env) => {
   const opts = validVideoOpts(await readJsonBody(request, 40000), R2_KEY);
   if (!opts || (opts.stream && opts.who === 'some' && !opts.staff.length)) return fail(request, env, 'bad_request');
   return ok(request, env, { ...(await saveVideoOpts(env, opts, R2_KEY)), people: await labPeople(env) });
+});
+adminRoute('GET', /^\/admin\/fb\/direct-opts$/, async (request, env) => ok(request, env, { ...(await videoOpts(env, DIRECT_KEY)), people: await labPeople(env) }));
+adminRoute('POST', /^\/admin\/fb\/direct-opts$/, async (request, env) => {
+  const opts = validVideoOpts(await readJsonBody(request, 40000), DIRECT_KEY);
+  if (!opts || (opts.stream && opts.who === 'some' && !opts.staff.length)) return fail(request, env, 'bad_request');
+  return ok(request, env, { ...(await saveVideoOpts(env, opts, DIRECT_KEY)), people: await labPeople(env) });
 });
 // 實驗功能：第一則留言移除連結預覽（看發文的人；method a｜b）；回傳附同一份員工名單
 adminRoute('GET', /^\/admin\/fb\/preview-opts$/, async (request, env) => ok(request, env, { ...(await npOpts(env)), people: await labPeople(env) }));
