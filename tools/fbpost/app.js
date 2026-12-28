@@ -15,6 +15,7 @@ import { initVideoModes } from './video-modes.js';
 import { initMobileNew } from './mnew.js';
 import { initListBar } from './listbar.js';
 import { createDialog } from './dialog.js';
+import { initFieldHelp } from './field-help.js';
 import { createWide } from './wide.js';
 import { createDuty } from './duty.js';
 import { createReserve } from './reserve.js';
@@ -49,6 +50,7 @@ initConnPill({ pill: $('connPill'), tip: $('connTip'), label: $('connLbl'), stat
 initListBar();     // 手機列表工具列（≤820px 才顯示，代理原本的篩選鈕）
 initVideoModes();
 initMobileNew();   // 手機新增發文 ①：網址卡片、左右滑版型、圖片設定圖示鈕
+initFieldHelp();   // 新增發文「欄位說明」：編輯中查閱工作手冊
 // 停用頁只顯示其中一張卡片
 const netDown = (e) => !e || !e.code || /^http_5/.test(e.code) || e.code === 'bad_response' || e.code === 'misconfigured';
 const offOnly = (id) => { for (const b of document.querySelectorAll('#offMain .off-box')) b.hidden = b.id !== id; };

@@ -6,9 +6,9 @@ import { askConfirm } from '../ui/confirm.js';
 import { createSteps, createShots } from './handbook-steps.js';
 import { createExport } from './handbook-export.js';
 import { createPlayer } from '../tools/handbook/player.js';
+import { TOOL_LINKS as TOOLS } from '../tools/handbook/links.js';
 
 const TYPES = { text: '段落', steps: '步驟', checklist: '清單', anim: '教學步驟', drill: '直播檢查表', warning: '警告', tip: '提醒', table: '表格', template: '複製模板', link: '工具連結', rule: '規則引用' };
-const TOOLS = { livereq: '直播需求單', fbpost: '排程發布' };
 const E = '/handbook/admin';
 
 const el = (tag, attrs = {}, ...kids) => {

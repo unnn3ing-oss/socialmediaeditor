@@ -71,7 +71,7 @@ pre { margin: 0 0 var(--space-tight); white-space: pre-wrap; word-break: break-w
 
 #blocked { margin: var(--space-large-section) auto; max-width: 420px; padding: var(--space-comfortable); text-align: center; display: grid; gap: var(--space-snug); justify-items: center; }
 #loading { padding: var(--space-comfortable); color: var(--muted); }
-#navBtn { display: none; }
+#navBtn { display: none; flex: none; }
 
 @media (max-width: 1180px) {
   .article { grid-template-columns: minmax(0, 1fr); }

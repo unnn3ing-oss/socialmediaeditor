@@ -172,3 +172,22 @@ test('13 吋、窄版沒有橫向捲動；目錄可收合', async () => {
   }
   assert.deepEqual(errors, []);
 });
+
+test('工具深連結：開啟既有工具；這個人看不到的工具只顯示文字', async () => {
+  const be = await backend();
+  const link = (id, tool, text) => ({ id, type: 'link', title: text, tool, text, off: null, quick: true });
+  const article = { id: 'links', cat: '工作流程', nav: 'LINE 推播', title: '示例工具入口', pub: '已發布', work: '現行', done: '已驗證', aliases: [], ver: 0,
+    blocks: [link('l1', 'linepush', 'LINE 推播'), link('l2', 'fbvideo', '影片發布'), link('l3', 'ytdl', 'YT 批量下載'), link('l4', 'postlog', '發文紀錄')] };
+  const made = await hb.publishVersion(be.env, { base: 0, by: 'test', data: { cats: [{ name: '工作流程', items: ['LINE 推播'] }], quick: [], rules: {}, articles: [article] } });
+  assert.equal(made.ok, true);
+  const { page, frame } = await open(be);
+  await frame.locator('#nav button[data-art="links"]').first().click();
+  for (const name of ['LINE 推播', '影片發布', 'YT 批量下載']) await frame.getByRole('button', { name: `開啟「${name}」` }).click();
+  assert.deepEqual(await page.evaluate(() => window.__opened), ['linepush', 'fbvideo', 'ytdl']);
+  assert.equal(await frame.getByRole('button', { name: '開啟「發文紀錄」' }).count(), 0);   // 不在清單內
+  await page.evaluate(() => window.__setCompany({ unlocked: true, staff: { id: 'R1' }, hide: ['fbvideo'] }));
+  await frame.locator('#nav button[data-art="links"]').first().click();
+  await frame.getByRole('button', { name: '開啟「LINE 推播」' }).waitFor();
+  assert.equal(await frame.getByRole('button', { name: '開啟「影片發布」' }).count(), 0);
+  await page.close();
+});
