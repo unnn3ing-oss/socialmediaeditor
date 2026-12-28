@@ -63,6 +63,7 @@ test('減少動態效果：不走動', async () => {
 test('新動作：打字出現筆電、跑去喝水出現水杯、打瞌睡不出道具、點擊會中斷並收起道具', async () => {
   const page = await open({ viewport: { width: 1280, height: 820 } });
   await page.waitForSelector('#buddy-lane .buddy');
+  await page.clock.setFixedTime(new Date('2026-04-15T12:00:00+08:00'));   // 春季、非節慶：喝水沒有當期台詞，不隨今天日期變
   await page.evaluate(async () => {
     const { createBuddy } = await import('/ui/buddy.js');
     const old = document.getElementById('buddy-lane');
