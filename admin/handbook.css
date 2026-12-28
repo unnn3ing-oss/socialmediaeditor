@@ -27,3 +27,25 @@ dialog.hb-dlg::backdrop { background: rgba(16, 24, 40, .45); }
 .hb-dlg del { background: var(--bad-bg); color: var(--bad-text); }
 .hb-dlg ins { background: var(--ok-bg); color: var(--ok-text); }
 @media (max-width: 820px) { #hbCard .hb-bar { position: static; } #hbCard button, dialog.hb-dlg button { min-height: 44px; } }
+
+/* 教學步驟編輯器（handbook-steps.js） */
+#hbCard .hb-editor { display: grid; grid-template-columns: 200px minmax(0, 1fr) 260px; gap: var(--space-default); align-items: start; }
+#hbCard .hb-steplist { display: grid; gap: var(--space-micro); }
+#hbCard .hb-steprow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-micro); padding: var(--space-micro); border: 1px solid var(--line); border-radius: var(--radius-control); }
+#hbCard .hb-steprow.on { border-color: var(--accent); background: var(--accent-soft); }
+#hbCard .hb-steprow button:not(.hb-pick) { min-height: 28px; min-width: 28px; padding: 0; }
+#hbCard .hb-steprow .hb-pick { flex: 1 1 0; min-width: 0; justify-content: flex-start; text-align: left; border: 0; background: transparent; white-space: normal; line-height: 1.4; }
+#hbCard .hb-draw { position: relative; border: 1px solid var(--line-strong); touch-action: none; user-select: none; cursor: crosshair; min-height: 120px; }
+#hbCard .hb-draw img { display: block; width: 100%; height: auto; pointer-events: none; }
+#hbCard .hb-drawbox { position: absolute; border: 3px solid #f79009; border-radius: 6px; pointer-events: none; }
+#hbCard .hb-upload { display: grid; gap: var(--space-micro); }
+#hbCard .hb-file { padding: 0; max-width: 100%; }
+#hbCard .hb-stepform { min-width: 0; }
+#hbCard .hb-pct { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-micro); }
+#hbCard .hb-pct input { padding: 0 var(--space-micro); }
+#hbCard .hb-stepform .danger { margin-top: var(--space-default); }
+#hbCard .hb-thumb { width: 96px; height: auto; border: 1px solid var(--line); border-radius: 4px; }
+dialog.hb-dlg:has(.hb-player) { width: min(860px, calc(100vw - 32px)); }
+dialog.hb-dlg .hb-scene { max-width: max(320px, calc((85vh - 300px) * 16 / 9)); }
+@media (max-width: 1100px) { #hbCard .hb-editor { grid-template-columns: 160px minmax(0, 1fr); } #hbCard .hb-stepform { grid-column: 1 / -1; } }
+@media (max-width: 640px) { #hbCard .hb-editor { grid-template-columns: minmax(0, 1fr); } }

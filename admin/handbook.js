@@ -3,6 +3,8 @@
 //   伺服器文字一律 textContent；內容只放記憶體，登出時 clear()。
 import { createApi, readCompany, COMPANY_KEY } from '../sdk/api.js';
 import { askConfirm } from '../ui/confirm.js';
+import { createSteps, createShots } from './handbook-steps.js';
+import { createPlayer } from '../tools/handbook/player.js';
 
 const TYPES = { text: '段落', steps: '步驟', checklist: '清單', anim: '教學步驟', drill: '直播檢查表', warning: '警告', tip: '提醒', table: '表格', template: '複製模板', link: '工具連結', rule: '規則引用' };
 const TOOLS = { livereq: '直播需求單', fbpost: '排程發布' };
@@ -27,12 +29,13 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const pad = (v) => String(v).padStart(2, '0');
 const when = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 // 區塊的純文字（差異比較、看舊版用）
-const plain = (b) => [b.when, b.tool && TOOLS[b.tool], b.text, ...(b.items || []), ...(b.steps || []).map((s) => `${s.title}：${s.note}`),
+const plain = (b) => [b.when, b.tool && TOOLS[b.tool], b.text, ...(b.items || []), ...(b.steps || []).map((s) => `${s.title}：${s.note}${s.image ? `〔圖 ${s.image.slice(-6)}〕` : ''}${s.box ? `〔框 ${['x', 'y', 'w', 'h'].map((k) => Math.round(s.box[k] * 100)).join(',')}〕` : ''}`),
   ...(b.fields || []), ...(b.hand || []).map((h) => `${h.label}（${h.who}）`), b.next].filter(Boolean).join('、');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
 export function createHandbookAdmin(root) {
   const api = createApi({ log: false });
+  const shots = createShots(api);
   let epoch = 0, list = null, view = 'content', edit = null, timer = 0, chain = Promise.resolve(), pending = false;
 
   const call = async (path, body) => {
@@ -44,6 +47,7 @@ export function createHandbookAdmin(root) {
   function clear() {
     epoch++; clearTimeout(timer);
     list = null; edit = null; view = 'content'; pending = false;
+    shots.clear();
     document.querySelectorAll('dialog.hb-dlg').forEach((d) => d.remove());
     root.replaceChildren();
   }
@@ -87,7 +91,7 @@ export function createHandbookAdmin(root) {
     root.replaceChildren(
       el('h2', {}, '工作手冊'),
       el('div', { class: 'sub-tabs', role: 'tablist', 'aria-label': '手冊後台' },
-        [['content', '內容管理'], ['versions', '版本紀錄']].map(([k, t]) => btn(t, () => go(k), { role: 'tab', 'data-view': k, 'aria-selected': String(view === k) }))),
+        [['content', '內容管理'], ['assets', '教學素材'], ['versions', '版本紀錄']].map(([k, t]) => btn(t, () => go(k), { role: 'tab', 'data-view': k, 'aria-selected': String(view === k) }))),
       el('p', { class: 'msg', id: 'hbMsg', role: 'status' }), ...body.filter(Boolean));
   }
   async function go(next) {
@@ -95,7 +99,7 @@ export function createHandbookAdmin(root) {
       await flush();
       view = next; edit = null;
       list = await call('/list');
-      if (view === 'content') renderList(); else renderVersions();
+      if (view === 'content') renderList(); else if (view === 'assets') await renderAssets(); else renderVersions();
     } catch (e) { failed(e); }
   }
   const status = (a) => [
@@ -153,7 +157,7 @@ export function createHandbookAdmin(root) {
     const r = root.querySelector('#hbRetry');
     if (r) r.hidden = !bad;
   };
-  const incomplete = (a) => !a.title.trim() || a.blocks.some((b) => !b.title.trim());
+  const incomplete = (a) => !a.title.trim() || a.blocks.some((b) => !b.title.trim() || (b.steps || []).some((s) => !s.title.trim()));
   function changed() {
     pending = true;
     clearTimeout(timer);
@@ -218,7 +222,11 @@ export function createHandbookAdmin(root) {
   function blockFields(b) {
     const k = (n) => `${b.id}:${n}`;
     const lines = (v) => v.split('\n').map((x) => x.trim()).filter(Boolean);
-    if (b.type === 'anim' && b.steps) return [el('p', { class: 'hb-sub' }, '這組步驟含截圖與標註，編輯功能在下一階段提供；目前可改標題、排序、停用。'), el('ol', {}, b.steps.map((s) => el('li', {}, `${s.title}：${s.note}`)))];
+    if (b.type === 'anim') return [
+      b.steps ? el('ol', {}, b.steps.map((s) => el('li', {}, s.title, s.stale ? tag('待複核', 'bad') : null))) : el('p', { class: 'hb-sub' }, '還沒有步驟。'),
+      // 放在停用的 fieldset 裡也要能看：審核者用它檢查內容
+      btn(list.me.edit ? '編輯教學步驟' : '查看教學步驟', () => { edit.stepsOf = b.id; edit.step = 0; renderEditor(); }),
+    ];
     if (b.type === 'drill') return [
       field('要檢查的欄位（每行一項）', b.fields.join('\n'), (v) => { b.fields = lines(v); }, { rows: '6', name: 'fields', key: k('fields') }),
       field('交接項目（每行一項：項目 | 負責人）', b.hand.map((h) => `${h.label} | ${h.who}`).join('\n'), (v) => { b.hand = lines(v).map((r) => { const [label, who = ''] = r.split('|').map((c) => c.trim()); return { label, who }; }); }, { rows: '4', name: 'hand', key: k('hand') }),
@@ -253,14 +261,14 @@ export function createHandbookAdmin(root) {
   function blockBox(b, i) {
     const can = list.me.edit, blocks = edit.a.blocks;
     const move = (to) => mutate('move', () => { [blocks[i], blocks[to]] = [blocks[to], blocks[i]]; }, true);
-    return el('fieldset', { class: 'hb-block', disabled: !can },
+    return el('fieldset', { class: 'hb-block', disabled: !can && b.type !== 'anim' },
       el('legend', {}, TYPES[b.type], b.off ? tag('已停用', 'bad') : null),
       el('div', { class: 'hb-row hb-head' },
         field('區塊標題', b.title, (v) => { b.title = v; }, { name: 'btitle', key: b.id + ':title' }),
         el('label', { class: 'hb-check' }, el('input', { type: 'checkbox', ...(b.quick ? { checked: true } : {}), on: { change: (e) => mutate('quick', () => { b.quick = e.target.checked; }, true) } }), '速查顯示'),
-        btn('↑', () => move(i - 1), { 'aria-label': `上移「${b.title}」`, disabled: i === 0 }),
-        btn('↓', () => move(i + 1), { 'aria-label': `下移「${b.title}」`, disabled: i === blocks.length - 1 }),
-        b.off ? btn('重新啟用', () => mutate('on', () => { b.off = null; }, true))
+        btn('↑', () => move(i - 1), { 'aria-label': `上移「${b.title}」`, disabled: !can || i === 0 }),
+        btn('↓', () => move(i + 1), { 'aria-label': `下移「${b.title}」`, disabled: !can || i === blocks.length - 1 }),
+        !can ? null : b.off ? btn('重新啟用', () => mutate('on', () => { b.off = null; }, true))
           : published(b.id) ? btn('停用', () => disable(b))
             : [btn('停用', () => disable(b)), btn('刪除區塊', () => mutate('del', () => { blocks.splice(i, 1); }, true), { class: 'danger', disabled: blocks.length === 1 })]),
       b.off ? el('p', { class: 'hb-sub' }, `原因：${b.off.reason}　日期：${b.off.date}　替代做法：${b.off.replace}`) : null,
@@ -310,6 +318,9 @@ export function createHandbookAdmin(root) {
   }
 
   function renderEditor() {
+    const stepBlock = edit.stepsOf && edit.a.blocks.find((b) => b.id === edit.stepsOf);
+    if (stepBlock) { renderStepView(stepBlock); return; }
+    edit.stepsOf = '';
     const a = edit.a, d = edit.d, cat = list.cats.find((c) => c.name === a.cat) || list.cats[0];
     const scroll = document.scrollingElement.scrollTop;
     const adder = el('select', { 'aria-label': '區塊類型' }, Object.entries(TYPES).map(([v, t]) => el('option', { value: v }, t)));
@@ -341,6 +352,39 @@ export function createHandbookAdmin(root) {
       }, true))) : null);
     paintActions();
     document.scrollingElement.scrollTop = scroll;
+  }
+
+  function renderStepView(block) {
+    const scroll = document.scrollingElement.scrollTop;
+    shell(
+      el('div', { class: 'hb-row' }, btn('← 回到文章', () => { edit.stepsOf = ''; renderEditor(); }), el('b', {}, `${edit.a.title || '（未命名）'}／${block.title}`), el('span', { id: 'hbState', class: 'tag' }), el('span', { id: 'hbSaveState', class: 'msg', role: 'status' }), btn('重試儲存', () => flush().catch(failed), { id: 'hbRetry', hidden: true })),
+      el('div', { id: 'hbActions', class: 'hb-row hb-bar' }),
+      el('p', { id: 'hbWhy', class: 'hb-sub' }),
+      createSteps({
+        block, edit, canEdit: list.me.edit, shots, mutate, note,
+        rerender: renderEditor,
+        preview: async () => {
+          const player = createPlayer(block.steps, { load: shots.load });
+          await form('試播', [], '', player.node);
+          player.destroy();
+        },
+      }));
+    paintActions();
+    document.scrollingElement.scrollTop = scroll;
+  }
+
+  /* ---------- 教學素材 ---------- */
+  async function renderAssets() {
+    const { items } = await call('/images');
+    shell(
+      el('p', { class: 'hb-sub' }, '上傳的截圖。換圖會新增一筆，舊圖保留給舊版本使用。'),
+      items.length ? el('div', { class: 'scroll' }, el('table', {},
+        el('thead', {}, el('tr', {}, ['圖片', '檔名', '尺寸', '上傳者', '時間', '使用處'].map((t) => el('th', {}, t)))),
+        el('tbody', {}, items.map((x) => {
+          const img = el('img', { class: 'hb-thumb', alt: x.name });
+          shots.load('img:' + x.id).then((u) => { img.src = u; }, () => { img.alt = '載入失敗'; });
+          return el('tr', {}, el('td', {}, img), el('td', {}, x.name || '—'), el('td', { class: 'num' }, x.w ? `${x.w}×${x.h}` : '—'), el('td', {}, x.by), el('td', { class: 'num' }, when(x.at)), el('td', {}, x.used.join('、') || '目前沒有使用'));
+        })))) : el('p', {}, '還沒有上傳過截圖。'));
   }
 
   /* ---------- 流程動作 ---------- */

@@ -35,6 +35,21 @@ const checked = new Set();
 const drills = new Map();          // 直播檢查表的演練內容（只在記憶體）
 let players = [], stepTimer = 0;
 const stopPlayers = () => { players.forEach((p) => p.destroy()); players = []; };
+const shots = new Map();           // 圖片代號 → Promise<blob 網址>（只在記憶體）
+const dropShots = () => { shots.forEach((p) => p.then((u) => URL.revokeObjectURL(u), () => {})); shots.clear(); };
+function loadShot(ref) {
+  if (!ref.startsWith('img:')) return `demo/${ref.slice('demo:'.length)}.svg`;
+  if (!shots.has(ref)) {
+    const mine = epoch;
+    const p = tb.api.call('/handbook/image/' + ref.slice(4), { raw: true }).then((r) => r.blob()).then((blob) => {
+      if (mine !== epoch) throw new Error('cleared');
+      return URL.createObjectURL(blob);
+    });
+    shots.set(ref, p);
+    p.catch(() => shots.delete(ref));
+  }
+  return shots.get(ref);
+}
 
 const BLOCKED = {
   unauthorized: ['需要登入', '用員工編號登入後就能閱讀工作手冊。'],
@@ -46,7 +61,7 @@ function wipe(code) {
   epoch++; seq++;
   clearTimeout(searchTimer);
   data = null; view = null; owner = ''; q = ''; incOld = false; checked.clear(); drills.clear();
-  stopPlayers(); clearTimeout(stepTimer);
+  stopPlayers(); clearTimeout(stepTimer); dropShots();
   main.replaceChildren(); nav.replaceChildren();
   $('app').hidden = true; $('navBtn').hidden = true; $('loading').hidden = true;
   const [title, desc] = BLOCKED[code] || ['讀不到工作手冊', '請稍後再試。'];
@@ -203,6 +218,7 @@ function blockBody(b, rules, disabled) {
     if (disabled) return el('ol', {}, b.steps.map((s) => el('li', {}, s.note || s.title)));   // 停用：只留文字，不能播放
     const id = view.res.article.id, key = `${id}/${b.id}`;
     const player = createPlayer(b.steps, {
+      load: loadShot,
       saved: data.prefs.step[key] || 0,
       onStep: (n) => { clearTimeout(stepTimer); stepTimer = setTimeout(() => savePref({ step: { id, block: b.id, n } }), 800); },
     });
