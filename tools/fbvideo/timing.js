@@ -8,6 +8,7 @@ export function addChunk(t, { bytes, total, ms, retries = 0, now = Date.now() })
   t.bytes += bytes; t.n++; t.retry += retries; t.t1 = now;
   // R2 串流的寫入與上傳重疊，即使尾段有分項也只能顯示整支總耗時。
   if (ms?.r2Stream) t.r2Stream = true;
+  if (ms?.direct) t.direct = true;
   if (Number.isFinite(ms?.r2)) t.r2 = true;
   const fwd = Number(ms?.fwd);
   if (Number.isFinite(fwd) && fwd >= 0) {
@@ -31,6 +32,7 @@ export function speed(bytes, ms) {
 
 // 依成功回應辨識整支影片曾用的模式。R2 尾段走緩衝，不覆蓋前段的串流標示。
 export function uploadMode(t) {
+  if (t?.direct) return '平行上傳';
   if (t?.r2Stream) return 'R2 串流';
   if (t?.stream) return 'FB 串流';
   if (t?.r2) return 'R2 緩衝';

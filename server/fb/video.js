@@ -14,6 +14,7 @@ import { summaryOf, parseWarn } from './post.js';
 import { audit } from '../core/staff.js';
 import { logEvent } from '../core/logs.js';
 import { fullVideo, videoUrl, keepChunk } from '../core/pubvideo.js';
+import { DIRECT_PART, directAllowed, fallback, publishVideoByUrl, loadReelByUrl, releaseDirect, checkFetched } from './direct.js';
 
 class StartError extends Error {}
 
@@ -55,6 +56,11 @@ async function ensure(env) {
   }
   for (const col of ['taiwan_only', 'reel_rewinds', 'reel_rewind_at', 'reel_rewinds_at', 'failed_at']) {
     try { await env.DB.prepare(`ALTER TABLE fb_video_jobs ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`).run(); }
+    catch (e) { if (!/duplicate column name/i.test(String(e?.message))) throw e; }
+  }
+  // 平行上傳實驗（direct.js）：direct＝後端網址（空字串＝原本的分段上傳）、fetched＝臉書抓完了
+  for (const col of ["direct TEXT NOT NULL DEFAULT ''", 'fetched INTEGER NOT NULL DEFAULT 0']) {
+    try { await env.DB.prepare('ALTER TABLE fb_video_jobs ADD COLUMN ' + col).run(); }
     catch (e) { if (!/duplicate column name/i.test(String(e?.message))) throw e; }
   }
   ready.add(env.DB);
@@ -121,6 +127,10 @@ export const view = (r) => ({
 export function nextRange(list, size) {
   const up = list.filter((r) => r.state === 'uploading');
   if (!up.length) return null;
+  if (up.every((r) => r.direct)) return { direct: DIRECT_PART };   // 平行上傳：瀏覽器自己分段
+  return chunkRange(up.filter((r) => !r.direct), size);
+}
+function chunkRange(up, size) {
   const start = Math.min(...up.map((r) => r.next_start));
   let end = start;
   for (const r of up) {
@@ -137,7 +147,21 @@ export function parseStart(b) {
   const name = typeof b.name === 'string' ? b.name.slice(0, 200) : '';
   if (!Number.isInteger(b.size) || b.size < 1 || b.size > MAX_SIZE) return null;
   if (!Array.isArray(b.pages) || b.pages.length < 1 || b.pages.length > 20 || !b.pages.every(validPage) || new Set(b.pages).size !== b.pages.length) return null;
-  return { uploadId: b.uploadId, name, size: b.size, kind: b.kind, pages: b.pages };
+  return { uploadId: b.uploadId, name, size: b.size, kind: b.kind, pages: b.pages, ...(b.direct === true ? { direct: true } : {}) };
+}
+
+// 向臉書開一個粉專的上傳工作階段；回要寫進紀錄的欄位
+export async function openSession(env, kind, page, size, token) {
+  if (kind === 'video') {
+    const d = await graphVideo(env, 'POST', '/' + page + '/videos', { upload_phase: 'start', file_size: size }, token);
+    const out = { session_id: String(d.upload_session_id || ''), video_id: String(d.video_id || ''), next_start: Number(d.start_offset) || 0, next_end: Number(d.end_offset) || 0 };
+    if (!out.session_id) throw new StartError('臉書沒有回傳上傳工作階段');
+    return out;
+  }
+  const d = await graph(env, 'POST', '/' + page + '/video_reels', { upload_phase: 'start' }, token);
+  const out = { video_id: String(d.video_id || ''), upload_url: String(d.upload_url || ''), next_start: 0, next_end: 0 };
+  if (!out.video_id || !/^https:\/\/rupload\.facebook\.com\//.test(out.upload_url)) throw new StartError('臉書沒有回傳上傳網址');
+  return out;
 }
 
 // 開工作階段：還沒開過（或已停止／失敗）的粉專才開；同一個 uploadId 的 kind、size 不能變
@@ -147,26 +171,24 @@ export async function startUpload(env, form, who, { retry = false, origin = '' }
   if (retry ? (!list.length || form.pages.some((p) => !list.some((r) => r.page === p))) : list.some((r) => r.sent)) return { error: 'bad_request' };
   const tokens = await pageTokens(env);
   const now = Date.now();
+  // 平行上傳：前端支援、功能有開才用；重新上傳一律走原本的分段上傳；同一支影片不混用
+  const direct = !retry && !!form.direct && list.every((r) => r.direct) && await directAllowed(env, String(who && who.uid || ''), form.size, origin);
   const created = list.length ? Math.min(...list.map((r) => r.created)) : now;   // 同一支影片共用建立時間（列表排序）
   for (const page of form.pages) {
     const old = list.find((r) => r.page === page);
     if (old && !(retry ? ['stopped', 'failed'] : ['stopped', 'failed', 'canceled']).includes(old.state)) continue;
     const t = tokens.get(page);
     const row = { upload_id: form.uploadId, page, kind: form.kind, name: form.name, size: form.size, state: 'uploading', session_id: '', video_id: '', upload_url: '', next_start: 0, next_end: 0, sent: 0, title: '', description: '', at: null, comments: '[]', error: '', who: String(who && who.uid || ''), draft: 0, xpost: '[]', created, updated: now };
-    Object.assign(row, { reel_rewinds: 0, reel_rewind_at: 0, reel_rewinds_at: 0, failed_at: 0 });
+    Object.assign(row, { reel_rewinds: 0, reel_rewind_at: 0, reel_rewinds_at: 0, failed_at: 0, direct: '', fetched: 0 });
     if (retry) Object.assign(row, { sent: old.sent, title: old.title, description: old.description, at: old.at, comments: old.comments,
       who: old.who, draft: old.draft, xpost: old.xpost, taiwan_only: old.taiwan_only, cover: '', cover_tries: 0, cover_error: '', cover_at: 0 });
     try {
       if (!t) throw new StartError('找不到這個粉專（token 沒有管理權限）');
-      if (form.kind === 'video') {
-        const d = await graphVideo(env, 'POST', '/' + page + '/videos', { upload_phase: 'start', file_size: form.size }, t.token);
-        Object.assign(row, { session_id: String(d.upload_session_id || ''), video_id: String(d.video_id || ''), next_start: Number(d.start_offset) || 0, next_end: Number(d.end_offset) || 0 });
-        if (!row.session_id) throw new StartError('臉書沒有回傳上傳工作階段');
-      } else {
-        const d = await graph(env, 'POST', '/' + page + '/video_reels', { upload_phase: 'start' }, t.token);
-        Object.assign(row, { video_id: String(d.video_id || ''), upload_url: String(d.upload_url || '') });
-        if (!row.video_id || !/^https:\/\/rupload\.facebook\.com\//.test(row.upload_url)) throw new StartError('臉書沒有回傳上傳網址');
-      }
+      if (direct) {
+        Object.assign(row, { direct: origin });
+        // 後來才加勾的粉專：整支已在 R2 就不用等
+        if (await fullVideo(env, 'direct:' + form.uploadId, form.size, form.size).catch(() => null)) Object.assign(row, { state: 'uploaded', next_start: form.size, next_end: form.size });
+      } else Object.assign(row, await openSession(env, form.kind, page, form.size, t.token));
       // Reels 重試：整支影片還暫存在 R2（1 天內）→ 叫臉書直接來抓，瀏覽器不用重傳
       if (retry && reelStaged(env, row, origin) && await fullVideo(env, row.upload_id, row.size).catch(() => null)) {
         await withRetry(() => ruploadByUrl(env, row, t.token, origin));
@@ -342,7 +364,7 @@ export async function receiveChunk(env, uploadId, start, bytes, { origin = '', k
       await updateIf(env, r, { state: 'failed', error: `${Math.floor(start / 1048576)}MB 處上傳失敗：${errText(e)}` }, 'uploading', start);
     }
   };
-  await Promise.all(list.filter((r) => r.state === 'uploading' && r.next_start === start).map(one));
+  await Promise.all(list.filter((r) => r.state === 'uploading' && !r.direct && r.next_start === start).map(one));
   if (bytes.body && stageTask && !(await stageTask)) return { error: 'busy' };
   if (keep && !stageTask && !list.some((r) => r.state === 'failed')) await stage();   // 有勾 Instagram：其他情況照舊每段順便存一份
   await finishReady(env, uploadId);
@@ -444,11 +466,24 @@ export async function finishReady(env, uploadId, who) {
     if (at !== null && !timeOkFor(r.kind, at)) { await update(env, r, { state: 'failed', error: BAD_TIME }); continue; }
     try {
       const audience = r.taiwan_only ? { targeting: { geo_locations: { countries: ['TW'] } } } : {};
-      if (r.kind === 'video') {
+      const timing = draft ? { published: 'false', unpublished_content_type: 'DRAFT' }
+        : at !== null ? { published: 'false', scheduled_publish_time: at, unpublished_content_type: 'SCHEDULED' } : {};
+      if (r.direct && r.kind === 'reel') {
+        try { await loadReelByUrl(env, r, t.token); }
+        catch (e) {
+          if (!(e instanceof GraphError || e instanceof StartError) || e.uncertain) throw e;
+          await fallback(env, r, t.token, errText(e)); continue;
+        }
+      }
+      if (r.direct && r.kind === 'video') {
+        try { await publishVideoByUrl(env, r, t.token, { title: r.title, description: r.description, ...audience, ...timing }); }
+        catch (e) {
+          if (!(e instanceof GraphError) || e.uncertain) throw e;
+          await fallback(env, r, t.token, errText(e)); continue;
+        }
+      } else if (r.kind === 'video') {
         await graphVideo(env, 'POST', '/' + r.page + '/videos', {
-          upload_phase: 'finish', upload_session_id: r.session_id, title: r.title, description: r.description, ...audience,
-          ...(draft ? { published: 'false', unpublished_content_type: 'DRAFT' }
-            : at !== null ? { published: 'false', scheduled_publish_time: at, unpublished_content_type: 'SCHEDULED' } : {})
+          upload_phase: 'finish', upload_session_id: r.session_id, title: r.title, description: r.description, ...audience, ...timing
         }, t.token);
       } else {
         await graph(env, 'POST', '/' + r.page + '/video_reels', {
@@ -542,9 +577,10 @@ async function refreshCross(env, r) {
 }
 
 export async function refreshStatus(env, uploadId) {
-  const list = await rows(env, uploadId);
+  let list = await rows(env, uploadId);
   if (!list.length) return { error: 'not_found' };
   const now = nowSec();
+  if (list.some((r) => r.direct && !r.fetched)) { await checkFetched(env, uploadId); list = await rows(env, uploadId); }
   // 多文：還有等待中的目標就問計時器（Durable Object，不呼叫臉書）
   for (const r of list) await refreshCross(env, r);
   const busy = list.filter((r) => r.video_id && (r.state === 'processing' || (r.state === 'scheduled' && r.at && r.at <= now
@@ -643,6 +679,7 @@ export async function stopUpload(env, uploadId, page = null) {
     }
     if (!page) await update(env, r, { state: 'stopped' });
   }
+  if (list.some((r) => r.direct)) await releaseDirect(env, uploadId);
   return result(env, uploadId);
 }
 

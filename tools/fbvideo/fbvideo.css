@@ -163,6 +163,9 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
   font-size: var(--fs-sm);
 }
 .pg-dt { display: inline-flex; flex-wrap: wrap; gap: var(--space-micro); }
+/* 日期、時間欄固定寬度（含內距），排得下就同一行；否則下面的 inline-size: auto 會撐成瀏覽器預設寬而換行 */
+.ed .pg-dt input.dt-date { inline-size: 9.5em; }
+.ed .pg-dt input.dt-time { inline-size: 6.5em; }
 .ed .pg-mode, .ed .pg-dt input {
   max-inline-size: 100%;
   inline-size: auto;

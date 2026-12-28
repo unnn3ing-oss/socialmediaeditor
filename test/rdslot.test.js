@@ -188,11 +188,26 @@ test('標題區：標題在上一個時段也讀得到，填最左邊有空位�
   assert.deepEqual(at(live([12, 3, 12, 4]), '19:05'), { row: 7, col: 4 });
 });
 
-test('標題區：時間用整區涵蓋的時段算，前後 3 小時內；超過就不寫', () => {
-  assert.deepEqual(at(live(), '16:00'), { row: 8, col: 6 });
-  assert.deepEqual(at(live(), '22:45'), { row: 8, col: 6 });
-  assert.match(at(live(), '22:46').error, /前後 3 小時內/);
-  assert.match(at(live(), '15:59').error, /前後 3 小時內/);
+test('標題區：範圍＝現在往前 2 小時到 23:30；超出就不寫', () => {
+  assert.deepEqual(at(live(), '21:45'), { row: 8, col: 6 });            // 過去剛好 2 小時
+  assert.match(at(live(), '21:46').error, /過去 2 小時到 23:30/);       // 超過 2 小時、後面沒有
+  assert.deepEqual(at(live(), '08:00'), { row: 8, col: 6 });            // 過去沒有 → 往後到 23:30 內
+});
+
+// 兩個預放區：標題列 3（1900～1945）與列 17（下面指定的時段）
+function two(lateTime) {
+  const V = live([12, 3, 12, 4]);
+  const r = (a, c = {}) => { const l = Array(10).fill(''); l[0] = a; for (const k in c) l[+k] = c[k]; return l; };
+  V.push(r('', { 3: '純影已上傳' }), r(lateTime, { 3: '純影/' }));
+  return V;
+}
+test('標題區：過去 2 小時內有就用最近的過去區，即使後面的區更近', () => {
+  assert.deepEqual(at(two('2200'), '21:30'), { row: 7, col: 4 });   // 過去區差 105 分，後面區只差 30 分
+});
+test('標題區：過去 2 小時內沒有才往後找最近的一區；23:30 以後的不算', () => {
+  assert.deepEqual(at(two('2300'), '21:46'), { row: 18, col: 3 });
+  assert.deepEqual(at(two('2330'), '21:46'), { row: 18, col: 3 });
+  assert.match(at(two('2340'), '21:46').error, /過去 2 小時到 23:30/);
 });
 
 test('標題區：每欄 12 格都滿 → 右邊開新欄（只搬這一區、鋪 12 格佔位、不插列）', () => {

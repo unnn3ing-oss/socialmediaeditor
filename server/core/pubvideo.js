@@ -19,8 +19,8 @@ export async function videoToken(env, ref) {
 export const videoUrl = (origin, tok) => String(origin).replace(/\/+$/, '') + '/pubv/' + tok + '.mp4';
 
 // 存一段（失敗由呼叫端吞掉：缺段時 fullVideo 會判斷不完整，IG 改回瀏覽器分段）
-export async function keepChunk(env, ref, start, bytes, metrics) {
-  if (!env.FILES || !env.SESSION_SECRET || !bytes || !bytes.length || start + bytes.length > IGV_MAX) return false;
+export async function keepChunk(env, ref, start, bytes, metrics, max = IGV_MAX) {
+  if (!env.FILES || !env.SESSION_SECRET || !bytes || !bytes.length || start + bytes.length > max) return false;
   const tok = await videoToken(env, ref);
   const t0 = Date.now();
   const stored = await env.FILES.put(PREFIX + tok + '/' + String(start).padStart(12, '0'), bytes.body ?? bytes);
@@ -58,8 +58,8 @@ function plan(list, from, to) {
   return cur >= to ? out : null;
 }
 // 整支影片都在 R2 嗎？是就回 { tok }（size＝影片大小）
-export async function fullVideo(env, ref, size) {
-  if (!env.FILES || !env.SESSION_SECRET || !(size > 0) || size > IGV_MAX) return null;
+export async function fullVideo(env, ref, size, max = IGV_MAX) {
+  if (!env.FILES || !env.SESSION_SECRET || !(size > 0) || size > max) return null;
   const tok = await videoToken(env, ref);
   const list = await parts(env, tok);
   const total = list.reduce((m, p) => Math.max(m, p.start + p.size), 0);
