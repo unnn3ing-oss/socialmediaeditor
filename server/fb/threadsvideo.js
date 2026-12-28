@@ -30,6 +30,26 @@ function problem(b) {
   return '';
 }
 
+const LOG_DAYS = 7;
+async function listThreadsVideoJobs(env) {
+  const { results } = await env.DB.prepare("SELECT post, at FROM fb_audit WHERE action IN ('threads_schedule', 'threads_publish') AND detail LIKE '%kind=video%' AND at > ? ORDER BY at DESC LIMIT 100")
+    .bind(Date.now() - LOG_DAYS * 86400000).all().catch(() => ({ results: [] }));   // 還沒有任何操作紀錄（表不存在）
+  const sent = new Map((results || []).filter((r) => ID_RE.test(r.post)).map((r) => [r.post, r.at]));
+  const accounts = new Map((await listAccounts(env)).map((a) => [a.id, a]));
+  const now = Math.floor(Date.now() / 1000);
+  const list = await Promise.all([...sent].map(async ([id, at]) => {
+    const j = await jobDetail(env, id).catch(() => null);
+    const P = j && j.payload;
+    if (!P || !P.video) return null;
+    const state = j.status === 'done' ? 'published' : j.status === 'failed' ? 'failed' : j.status === 'canceled' ? 'canceled' : P.pubAt > now ? 'scheduled' : 'processing';
+    const short = accounts.get(P.account)?.short || P.username || P.account;
+    return { uploadId: P.video.ref, page: 'th:' + P.account, pageName: short + ' Threads', kind: 'threads', state, at: P.pubAt ?? null,
+      name: P.video.name || '', size: P.video.size || 0, title: P.title || '', created: P.video.created || at,
+      error: j.status === 'failed' ? String(j.error || '').slice(0, 200) : '', permalink: j.result?.permalink || '' };
+  }));
+  return list.filter(Boolean);
+}
+
 export function registerThreadsVideo(route) {
   const json = async (request) => { const buf = await readBody(request, 16384); if (!buf) return null; try { return JSON.parse(new TextDecoder().decode(buf)); } catch { return null; } };
 
@@ -54,7 +74,7 @@ export function registerThreadsVideo(route) {
     const at = b.at ?? null, text = b.caption.trim();
     await armJob(env, jobId, { kind: 'threads', at: Math.floor(Date.now() / 1000), payload: {
       ...(at ? { pubAt: at } : {}), account, username: acc.username, text, images: [], replies: [], by: me.who && me.who.uid, kind: 'video',
-      title: (text.split('\n').map((l) => l.trim()).find(Boolean) || '').slice(0, 40), video: { url: videoUrl(selfBase(request), got.tok), ref: b.ref }
+      title: (text.split('\n').map((l) => l.trim()).find(Boolean) || '').slice(0, 40), video: { url: videoUrl(selfBase(request), got.tok), ref: b.ref, maxAt: Math.floor(Date.now() / 1000) + MAX_LEAD, name: String(b.name || '').slice(0, 200), size: b.size, created: Date.now() }
     } });
     await audit(env, me.who, at ? 'threads_schedule' : 'threads_publish', account, jobId, at ? 'at=' + at + ' kind=video' : 'kind=video');
     return ok(request, env, { jobId });
@@ -69,6 +89,9 @@ export function registerThreadsVideo(route) {
     if (!(await keepChunk(env, ref, start, buf))) return fail(request, env, 'bad_request', '影片暫存失敗（超過 300MB 或儲存空間不可用）。');
     return ok(request, env, { next: start + buf.length });
   }, 'vpost');
+
+  // 送出紀錄（影片發布）：最近 7 天這個工具送的 Threads 影片；uploadId 和臉書、IG 同一支影片共用
+  route('GET', /^\/fb\/threads\/video\/jobs$/, async (request, env) => ok(request, env, await listThreadsVideoJobs(env), { 'cache-control': 'no-store' }), 'vview');
 
   route('GET', /^\/fb\/threads\/video\/status$/, async (request, env) => {
     const ids = String(new URL(request.url).searchParams.get('ids') || '').split(',').filter((x) => ID_RE.test(x)).slice(0, 20);

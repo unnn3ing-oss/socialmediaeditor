@@ -135,6 +135,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       return json(api.thChunk ? { jobId: 'thv-111-' + 'a'.repeat(12) } : { need: true, chunk: 16 * 1024 * 1024 });
     }
     if (opts.threads && p === '/fb/threads/video/chunk') { api.thChunk = (api.thChunk || 0) + 1; return json({}); }
+    if (opts.threads && p === '/fb/threads/video/jobs') return json(opts.threadsJobs || []);
     if (opts.threads && p === '/fb/threads/video/cancel') { api.thCancel = JSON.parse(req.postData()); return json({ canceled: true }); }
     if (p === '/fb/ig/start') {
       const b = JSON.parse(req.postData()); api.igStart.push(b);
@@ -477,6 +478,21 @@ test('平行上傳：分段同時傳、全部到齊後通知完成，不走逐�
     assert.deepEqual(errors, []);
     await page.close();
   }
+});
+
+test('送出紀錄：Threads 影片有自己的卡片與列；已發布附開啟連結', async () => {
+  const t = Date.now();
+  const threadsJobs = [{ uploadId: 'f'.repeat(32), page: 'th:111', pageName: '新聞 Threads', kind: 'threads', state: 'published', at: null, name: 'a.mp4', size: 1000, title: '只發脆', created: t, error: '', permalink: 'https://www.threads.com/@tbx/post/abc' }];
+  const { page, errors } = await newPage('admin', undefined, { threads: [{ id: '111', short: '新聞' }], threadsJobs });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.click('#videoTabLog');
+  const card = page.locator('#logList .log-card').first();
+  await card.waitFor();
+  assert.match(await card.textContent(), /只發脆.*Threads 影片/);
+  await card.locator('.log-head').click();
+  assert.match(await card.locator('tbody').textContent(), /新聞 Threads已發布.*開啟 Threads 貼文/);
+  assert.deepEqual(errors, []);
+  await page.close();
 });
 
 test('補送出：送出後內容鎖住、已送出的反灰，沒送過的可勾選補送；只送新的、RD 只寫新的', async () => {

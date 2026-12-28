@@ -1274,7 +1274,7 @@ function logCard(list) {
   const txt = document.createElement('span'); txt.className = 'log-txt';
   const h = document.createElement('span'); h.className = 'log-title'; h.textContent = j0.title || j0.name;
   const m = document.createElement('span'); m.className = 'log-meta';
-  const format = { reel: 'Reels', ig: 'Instagram Reels' }[j0.kind] || '橫式影片';
+  const format = { reel: 'Reels', ig: 'Instagram Reels', threads: 'Threads 影片' }[j0.kind] || '橫式影片';
   m.textContent = [format, '送出 ' + fmt(j0.created), sizeText(j0.size)].join('．');
   txt.append(h, m);
   // 膠囊：各粉專＋多文目標的狀態數量
@@ -1299,7 +1299,7 @@ function logCard(list) {
     const d = document.createElement('td'); if (link) d.append(link);
     tr.append(a, b, c, d); tbody.append(tr);
   };
-  for (const j of list.filter((x) => x.kind !== 'ig')) {
+  for (const j of list.filter((x) => x.kind !== 'ig' && x.kind !== 'threads')) {
     row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : '') + (j.state === 'failed' ? failureTime(j.failedAt) : ''), pubTime(j),
       LINK_STATES.includes(j.state) ? openLink(j.videoId, j.state === 'published' ? '' : '草稿、排程或處理中的影片只有粉專管理員看得到') : null);
     for (const c of j.cross || []) {
@@ -1312,6 +1312,10 @@ function logCard(list) {
     row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : '') + (j.state === 'failed' ? failureTime(j.failedAt) : '') + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用）' : ''), pubTime(j),
       j.state === 'published' && j.permalink ? igLink(j.permalink) : null);
   }
+  for (const j of list.filter((x) => x.kind === 'threads')) {
+    row(j.pageName, j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : ''), pubTime(j),
+      j.state === 'published' && /^https:\/\/(www\.)?threads\.(com|net)\//.test(j.permalink || '') ? threadsLink(j.permalink) : null);
+  }
   tb.append(thead, tbody); body.append(tb);
   const set = (on) => { head.setAttribute('aria-expanded', String(on)); body.hidden = !on; li.classList.toggle('open', on); };
   set(logOpen.has(j0.uploadId));
@@ -1322,6 +1326,10 @@ function logCard(list) {
 // 有貼文的狀態才給「開啟貼文」連結（另開分頁）；ID 格式不對不顯示
 function igLink(href) {
   const a = document.createElement('a'); a.className = 'log-open'; a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '開啟 IG 貼文 ↗';
+  return a;
+}
+function threadsLink(href) {
+  const a = igLink(href); a.textContent = '開啟 Threads 貼文 ↗';
   return a;
 }
 const LINK_STATES = ['published', 'scheduled', 'processing', 'draft'];
@@ -1351,6 +1359,7 @@ async function loadLog() {
     };
     for (const job of jobs) add(job);
     try { for (const job of await tb.api.call('/fb/ig/jobs')) add(job); } catch { /* 沒有 IG 或舊後端 */ }
+    try { for (const job of await tb.api.call('/fb/threads/video/jobs')) add(job); } catch { /* 沒有 Threads 或舊後端 */ }
     const ul = $('logList'); ul.textContent = '';
     for (const list of [...groups.values()].sort((a, b) => b[0].created - a[0].created)) ul.append(logCard(list));
     $('logHint').textContent = groups.size ? `最近 7 天 ${groups.size} 筆送出紀錄` : '最近 7 天沒有送出的影片';
