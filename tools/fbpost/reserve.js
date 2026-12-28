@@ -1,8 +1,8 @@
 // 預留 RD：把值班粉專今天欄的時段先填「/文字/」佔位（POST /rundown/reserve；規則在 docs/rundown-gs/rdreserve.js）
 import { $, errText, say } from './util.js';
 import { dateStr } from './time.js';
+import { rdLabel } from '../../sdk/rdnames.js';
 
-const LABEL = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉' };
 const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 // 起＝下一個整點／半點（超過訖就退到下一個 5 分格），訖＝早班 16:25、晚班 23:55
@@ -15,7 +15,7 @@ export function reserveDefaults(ms, shiftKey) {
 }
 
 function lineOf(x) {
-  const label = LABEL[x.page] || x.page;
+  const label = rdLabel(x.page);
   if (!x.ok) return `${label}：失敗（${x.error || '未知原因'}）`;
   const extra = [x.moved && `${x.moved} 則稿子往下移`, x.exists && `${x.exists} 格原本就有`, x.full && `${x.full} 格沒有空位`, x.blocked && `${x.blocked} 格因右欄已有稿子沒填`].filter(Boolean);
   return `${label}：填了 ${x.filled} 格${extra.length ? `（${extra.join('、')}）` : ''}`;
@@ -28,7 +28,7 @@ export function createReserve({ tb, sections, shiftKey }) {
   $('rsvBtn').addEventListener('click', () => {
     if (dlg.open) return;
     const list = sections(), { from, to } = reserveDefaults(Date.now(), shiftKey());
-    $('rsvPages').textContent = list.length ? list.map((p) => LABEL[p] || p).join('、') : '值班粉專沒有設定 RD 區段（先選值班粉專）';
+    $('rsvPages').textContent = list.length ? list.map(rdLabel).join('、') : '值班粉專沒有設定 RD 區段（先選值班粉專）';
     $('rsvFrom').value = from; $('rsvTo').value = to;
     $('rsvOk').disabled = busy || !list.length;
     say('rsvMsg', '', false);

@@ -1,7 +1,8 @@
 // 直播需求單：拆場、抓欄位、補 FB 粉專／畫面來源／值班小編／內文、檢查缺漏、18氣象封面提醒。
 // 純函式，不碰 DOM。規則見 docs/superpowers/specs/2026-11-17-livereq-design.md。
 
-export const PAGES = ['新聞', '少康', '娛樂', '國際'];
+// 可勾選的 FB 粉專：[RD 區段代碼, 預設名]。畫面與需求單用的名稱以管理後台簡稱為準（tool.js），讀不到才用預設名
+export const PAGES = [['news', '新聞'], ['shaokang', '少康'], ['ent', '娛樂'], ['intl', '國際']];
 // 固定時段節目：沒寫直播時間只提醒、不擋
 export const PROGRAMS = ['九點熱話題', '十點不一樣', '最前線新聞', '21直播', '20直播', '2100看世界', '18氣象站'];
 const progKey = (s) => String(s).replace(/[\s:：]/g, '').replace(/(\d{1,2})00/g, '$1');

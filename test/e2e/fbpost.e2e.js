@@ -503,7 +503,7 @@ test('排入 RD：開關記住、SLUG 留空取標題（斜線後前 4 字）、
   await withPhoto(page);
   await sendAndWait(page);   // 有附圖 → 用圖文 UTM，不提醒文字 UTM
   const q1 = await queueText(page);
-  assert.match(q1, /RD 主粉 \d\d:\d\d → AE255（插入）/);
+  assert.match(q1, /RD 新聞 \d\d:\d\d → AE255（插入）/);
   assert.equal(await page.locator('#bgqList .bgq-rd').count(), 0, 'RD 寫入成功不顯示提醒');
   assert.equal(api.rundown.length, 1);
   const [e] = api.rundown[0].entries;
@@ -825,8 +825,8 @@ test('RD 寫入失敗：仍算送出成功，清單提醒並可一鍵複製 RD �
   assert.match(await page.textContent('#bgqBtn'), /已送出 1 則/, 'RD 失敗仍算送出成功');
   await toggleBgq(page);
   await page.waitForSelector('#bgqList .bgq-rd');
-  assert.match(await page.textContent('#bgqList .bgq-rd'), /RD 沒寫進去，請手動貼上：4320000\/圖文\/我是測試（主粉 \d\d:\d\d）/);
-  assert.match(await page.textContent('#bgqList'), /RD 主粉：失敗（找不到時段）/);
+  assert.match(await page.textContent('#bgqList .bgq-rd'), /RD 沒寫進去，請手動貼上：4320000\/圖文\/我是測試（新聞 \d\d:\d\d）/);
+  assert.match(await page.textContent('#bgqList'), /RD 新聞：失敗（找不到時段）/);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'fbpost-done-rdfail.png') });
   await page.click('#bgqList .bgq-rd button');
   await page.waitForFunction(() => document.querySelector('#bgqList .bgq-rd button').textContent === '已複製');
@@ -977,13 +977,13 @@ test('改時間：有文章 ID 且粉專有 RD 區段 → RD 跟著搬；RD 沒�
     await page.close();
     return { api, t };
   };
-  // 主粉（111，rd: news）
+  // 新聞（111，rd: news）
   const sched = [{ id: '111_7', message: '有 ID', at: soon, picture: null, comment: 'pending', aid: '4050001' }];
-  const a = await run({ sched }, 'RD 主粉 已搬到 09:30 → C20');
+  const a = await run({ sched }, 'RD 新聞 已搬到 09:30 → C20');
   const f = new Date(soon * 1000);
   assert.deepEqual(a.api.rdMoves, [{ page: 'news', aid: '4050001', from: { date: ymd(f), time: hm(f) }, to: { date: ymd(a.t), time: '09:30' } }]);
   assert.equal(a.api.reschedules.length, 1, '先改臉書');
-  await run({ sched, rdMove: { ok: false, page: 'news', notFound: true, error: 'RD 這天沒有這篇' } }, 'RD 主粉 這天沒有這篇，未搬移');
+  await run({ sched, rdMove: { ok: false, page: 'news', notFound: true, error: 'RD 這天沒有這篇' } }, 'RD 新聞 這天沒有這篇，未搬移');
   await run({ sched, rdMove: { ok: false, page: 'news', error: '寫入新時間失敗，已還原：區塊滿了' } }, 'RD 搬移失敗（寫入新時間失敗，已還原：區塊滿了），請手動調整', true);
   // 沒文章 ID → 不搬
   const b = await run({ sched: [{ ...sched[0], aid: undefined }] }, '已改時間');
@@ -2598,8 +2598,8 @@ test('今日 RD：貼上網址只讀新聞粉／少康／娛樂三個區段，�
   await a.page.fill('#link', 'https://news.tvbs.com.tw/politics/4046330');
   await a.page.waitForSelector('#rdCheck.is-posted');
   const t = await a.page.textContent('#rdCheck');
-  assert.match(t, /新聞粉\s*✓ 00:01\s*23:58 預排/);
-  assert.match(t, /少康\s*—/);
+  assert.match(t, /新聞\s*✓ 00:01\s*23:58 預排/);
+  assert.match(t, /少康粉\s*—/);
   assert.match(t, /娛樂\s*✓ 00:02/);
   assert.equal(await overflow(a.page), 0, '不橫向溢出');
   assert.deepEqual([...new Set(a.api.rdDays.map((x) => x.page))].sort(), ['ent', 'news', 'shaokang']);
@@ -2648,14 +2648,14 @@ test('預留 RD：值班粉專的 RD 區段、起訖可改、顯示結果', asyn
   try {
     await page.goto(srv.url + 'tools/fbpost/index.html');
     await page.click('#rsvBtn');
-    assert.equal(await page.textContent('#rsvPages'), '主粉、娛樂粉', '沒有 RD 區段的國際不列');
+    assert.equal(await page.textContent('#rsvPages'), '新聞、娛樂', '沒有 RD 區段的國際不列');
     await page.fill('#rsvFrom', '19:00');
     await page.fill('#rsvTo', '23:55');
     await page.click('#rsvOk');
     await page.waitForFunction(() => /填了 58 格/.test(document.getElementById('rsvMsg').textContent));
     assert.equal(api.reserves.length, 1);
     assert.deepEqual([api.reserves[0].pages, api.reserves[0].from, api.reserves[0].to], [['news', 'ent'], '19:00', '23:55']);
-    assert.match(await page.textContent('#rsvMsg'), /主粉：填了 58 格（2 格原本就有）/);
+    assert.match(await page.textContent('#rsvMsg'), /新聞：填了 58 格（2 格原本就有）/);
     await page.click('#rsvCancel');
     // 「預留 RD」不能被置中的「社群即時」蓋住（各種寬版寬度）
     for (const width of [1100, 1280, 1600]) {

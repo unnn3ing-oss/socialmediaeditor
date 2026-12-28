@@ -1,5 +1,6 @@
 // 每支影片一個內容區（從 <template> 複製；切換影片只隱藏，內容保留）
 // 由上而下：上傳狀態、類型、影片標題、影片內文、標籤（按鈕＋自訂）、授權、發布粉專（各自立即／排程）、留言、RD SLUG
+import { isNewsPage } from '../../sdk/rdnames.js';
 import * as fx from '../../ui/fx.js';
 import { threadsPicker } from './threads.js';
 import { createDateTime } from '../../ui/datetime.js';
@@ -189,7 +190,7 @@ export function createEditor(v, ctx) {
   }
 
   // 新聞：Reels_／Shorts_ 直式預設排2359（過了 23:49 改草稿）；公司頻道影片與其他影片預設草稿
-  const isNews = (p) => !p.ig && (p.rd === 'news' || /^(?:TVBS\s*)?新聞$/i.test(p.short));
+  const isNews = (p) => !p.ig && isNewsPage(p, ctx.pages());
   const defaultMode = (p) => !isNews(p) ? 'now'
     : !v.fromChannel && /^(reels|shorts)_/i.test(v.name) && isTall() && q2359At(Date.now(), MIN_S) !== null ? 'q2359' : 'draft';
   // 點選單外面就收起（選單內、同一顆按鈕、日期欄的彈出層都不算外面）

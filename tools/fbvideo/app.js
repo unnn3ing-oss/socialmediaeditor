@@ -4,6 +4,7 @@
 //   按「全部送出」把文案交給後端：已傳完的馬上發布，還沒傳完的等最後一段傳完由後端發布。
 //   上傳中：取消勾粉專、移除／取消勾影片、切換類型都擋下；關分頁先確認（tb.busy）；可手動「停止上傳」。
 // 工具內切換一律用 hidden，不重建畫面。
+import { rdLabel, setRdPages, setRdThreads } from '../../sdk/rdnames.js';
 import { tb } from '../../sdk/toolbox.js';
 import { initConnPill } from '../../ui/connpill.js';
 import { initUpPill } from './up-pill.js';
@@ -131,6 +132,7 @@ const ready = (async () => {
   booted(true);
   $('app').hidden = false;
   S.pages = [...pages].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  setRdPages(S.pages);
   $('pagesState').textContent = `已連線 ${S.pages.length} 個粉專`;
   S.videos.forEach((v) => v.ed.renderPages());
   // Instagram：有連結 IG 的粉專多一列「〇〇 IG」（讀不到＝沒有選項，不影響臉書）
@@ -140,7 +142,7 @@ const ready = (async () => {
     if (problems.length) $('pagesState').title = 'Instagram 無法使用：' + problems.join('；');
   });
   loadThAccounts(tb).then((list) => {
-    S.thAccounts = list;
+    S.thAccounts = list; setRdThreads(list);
     if (list.length) S.videos.forEach((v) => v.ed.renderPages());
   });
   tb.api.call('/fb/access').then((a) => { if (a && a.mode === 'company') for (const el of document.querySelectorAll('.test-pill')) el.hidden = true; }).catch(() => {});
@@ -1259,12 +1261,10 @@ async function writeRd(entries, title) {
     const bad = results.filter((x) => !x.ok);
     if (results.length < entries.length) {   // 伺服器沒有逐筆回報：不能當成功
       rdFail(entries[0].text, `伺服器只回報 ${results.length}／${entries.length} 筆，請到 RD 確認`, title);
-    } else if (bad.length) rdFail(textOf(bad), bad.map((x) => (rdPageName(x.page) ? rdPageName(x.page) + '：' : '') + (x.error || '失敗')).join('；'), title);
+    } else if (bad.length) rdFail(textOf(bad), bad.map((x) => (x.page ? rdLabel(x.page) + '：' : '') + (x.error || '失敗')).join('；'), title);
     else toast(`RD 已寫入：${[...new Set(entries.map((e) => e.text))].join('、')}`);
   } catch (e) { rdFail(entries[0].text, errText(e), title); }
 }
-const RD_NAMES = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉', threads: '新聞脆' };
-const rdPageName = (k) => RD_NAMES[k] || '';
 // RD 失敗：顯示原因＋一鍵複製，讓使用者手動貼
 function rdFail(text, why, title = '') {
   rdProblem(`${title ? `「${title}」` : ''}RD 沒有寫入（${why}），請手動貼「${text}」`, {

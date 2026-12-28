@@ -1,4 +1,5 @@
 // 已排程／已發佈：進入自動讀目前粉專（每批 50 則、自動最多 2 批）、換粉專自動讀（同次開頁讀過的用記憶體，按刷新才重查）、分頁、列表／卡片；改時間、刪除
+import { rdLabel } from '../../sdk/rdnames.js';
 import { $, errText, commentState, say, confirmBox } from './util.js';
 import { typing, toMs, dateStr, timeStr, step, check, MAX_LEAD_MS } from './time.js';
 import { postKey } from './history.js';
@@ -295,13 +296,12 @@ document.addEventListener('fbpost:rd-day', () => { for (const li of document.que
 
 // 改時間成功後把 RD 的稿子搬到新時間（後端 /rundown/move → Apps Script 補丁 docs/rundown-gs-move.md）
 // 沒文章 ID、粉專沒設 RD 區段、時間沒變 → 不動；回一句接在「已改時間」後面的話（空字串＝不提）＋是否要標紅
-const RD_LABEL = { news: '主粉', ent: '娛樂粉', shaokang: '少康粉', intl: '國際＋粉', threads: '新聞脆' };
 export async function moveRd(api, { aid, code, fromAt, toAt }) {
   if (!aid || !code || !fromAt || !toAt || fromAt === toAt) return { text: '' };
   const ms = (s) => s * 1000;
   const body = { page: code, aid: String(aid), from: { date: dateStr(ms(fromAt)), time: timeStr(ms(fromAt)) }, to: { date: dateStr(ms(toAt)), time: timeStr(ms(toAt)) } };
   if (body.from.date === body.to.date && body.from.time === body.to.time) return { text: '' };
-  const label = RD_LABEL[code] || code;
+  const label = rdLabel(code);
   try {
     const r = (await api.call('/rundown/move', { method: 'POST', body })).result || {};
     if (r.ok) {

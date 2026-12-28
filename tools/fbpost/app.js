@@ -4,6 +4,7 @@
 //   targets.js 粉專膠囊＋timepop.js 排程時間、rd.js 排入 RD、send.js 送出；time.js、slug.js、rules.js 是純規則，util.js 共用小工具
 // 工具內切換一律用 hidden，不重建畫面。
 import { tb } from '../../sdk/toolbox.js';
+import { setRdPages, setRdThreads, isNewsPage } from '../../sdk/rdnames.js';
 import { rovingTabs } from '../../ui/tabs.js';
 import { $, errText, confirmBox, say } from './util.js';
 import * as fx from '../../ui/fx.js';
@@ -134,6 +135,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   $('noPreview').addEventListener('change', () => { $('npNote').hidden = !$('noPreview').checked; });
   // 列表頁只載 manage／dialog；做圖、粉專膠囊、送出、素材、活動留言等到第一次按「＋ 新增發文」才載入（只載一次，之後內容保留）
   let thList = [], thRaw = [], thP = null;   // Threads 帳號（值班視窗可選；管理頁連結過才有）
+  setRdPages(pages);
   let currentPages = pages, targets = null, loading = null, composer = null, sender = null, steps = null;
   const history = createHistory();
   const duty = createDuty({ pages: () => currentPages, threads: () => thList, canAsk: () => canPost, onChange: () => { if (targets) targets.applyDefaults(); manage.dutyChanged(); if (rdBoard?.follow) rdBoard.follow(); syncTicker(); } });
@@ -142,9 +144,9 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   ticker = createTicker({ tb, onPick: (it) => pickArticle(it), canPick: () => canPost });
   if (tickAllow !== null) ticker.allow(tickAllow);
   createReserve({ tb, shiftKey: () => duty.shift(), sections: () => [...new Set(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).rd).filter(Boolean))] });
-  const syncTicker = () => ticker.setDuty(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).short));
+  const syncTicker = () => ticker.setDuty(duty.ids().some((id) => isNewsPage(currentPages.find((p) => p.id === id), currentPages)));
   const thLoad = () => thP || (thP = tb.api.call('/fb/threads/accounts')
-    .then((l) => { thRaw = (Array.isArray(l) ? l : []).filter((x) => !x.broken); thList = thRaw.map((x) => ({ id: 'th:' + x.id, short: `${x.short} Threads` })); duty.paint(); manage.setThreads(thRaw); return thRaw; })
+    .then((l) => { thRaw = (Array.isArray(l) ? l : []).filter((x) => !x.broken); setRdThreads(thRaw); thList = thRaw.map((x) => ({ id: 'th:' + x.id, short: `${x.short} Threads` })); duty.paint(); manage.setThreads(thRaw); return thRaw; })
     .catch(() => []));
   const ensureCompose = () => loading || (loading = (async () => {
     const [{ loadComposeAssets }, { createComposer }, { createTargets }, { createSender }, { createTimePop }, { createRd }, { createComments }] =
@@ -302,7 +304,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   }
   const manage = createManage({ tb, history, onResend: resend, onDirect: direct, getDuty: () => duty.allIds() });
   setAdminHook = (v) => manage.setAdmin(v); manage.setAdmin(fbAdmin);
-  const showPages = (list) => { currentPages = list; $('pagesState').textContent = `已連線 ${list.length} 個粉專`; if (targets) targets.setPages(list); manage.setPages(list); duty.paint(); syncTicker(); };
+  const showPages = (list) => { currentPages = list; setRdPages(list); $('pagesState').textContent = `已連線 ${list.length} 個粉專`; if (targets) targets.setPages(list); manage.setPages(list); duty.paint(); syncTicker(); };
   showPages(pages);
 
   // 同步發文（數據報表「趨勢」）：sessionStorage 交接 {url, pages, at}，10 分鐘內有效、讀完就刪

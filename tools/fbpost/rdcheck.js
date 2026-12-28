@@ -4,10 +4,11 @@
 //   RD 沒設定／沒權限／全部讀不到：整條隱藏，不跳錯誤。
 import { $, hscroll } from './util.js';
 import { dateStr } from './time.js';
+import { rdLabel } from '../../sdk/rdnames.js';
 import { articleId as urlId } from './slug.js';
 import { articleId as cellId, isFilled } from './rdgrid.js';
 
-export const SECTIONS = [['news', '新聞粉'], ['shaokang', '少康'], ['ent', '娛樂']];
+export const SECTIONS = ['news', 'shaokang', 'ent'];
 const DEBOUNCE_MS = 500, CACHE_MS = 60000;
 const toMin = (t) => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '')); return m ? +m[1] * 60 + +m[2] : NaN; };
 
@@ -58,13 +59,13 @@ export function createRdCheck({ tb, canRead = () => true }) {
     }
     say('is-loading', '比對中…');
     const now = new Date(), date = dateStr(now.getTime()), nowMin = now.getHours() * 60 + now.getMinutes();
-    const res = await Promise.allSettled(SECTIONS.map(([page]) => read(date, page, fresh)));
+    const res = await Promise.allSettled(SECTIONS.map((page) => read(date, page, fresh)));
     if (n !== seq) return;   // 網址又改了
     if (res.every((x) => x.status === 'rejected')) return hide();   // RD 沒設定／沒權限／讀不到
     shell('');
     let any = false;
-    SECTIONS.forEach(([, label], i) => {
-      const g = el('span', 'rdc-g'); g.append(el('em', '', label));
+    SECTIONS.forEach((page, i) => {
+      const g = el('span', 'rdc-g'); g.append(el('em', '', rdLabel(page)));
       if (res[i].status === 'rejected') g.append(el('i', 'bad', '讀不到'));
       else {
         const hits = matchRows(res[i].value, id, nowMin);

@@ -386,3 +386,23 @@ test('員工編號登入但讀不到帳號資料：照舊用瀏覽器保存', as
   await frame.waitForFunction(() => /本班保留到/.test(document.getElementById('dutyHint').textContent));
   await page.close();
 });
+
+test('粉專名稱跟著管理後台簡稱（依 RD 區段）；需求單寫舊名稱仍算已經有', async () => {
+  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const api = (route) => {
+    const u = route.request().url();
+    const data = /\/staff\/me$/.test(u) ? { name: '王小明', contact: '' } : /\/fb\/pages$/.test(u) ? [{ id: '1', short: '頭條', order: 1, rd: 'news' }, { id: '4', short: '國際＋', order: 2, rd: 'intl' }] : null;
+    if (!data) return false;
+    route.fulfill({ status: 200, headers, json: { ok: true, data } });
+    return true;
+  };
+  const { frame, page, errors } = await open({ company: true, staff: 'A001', api });
+  await paste(frame, fs.readFileSync(path.join(FIX, 'batch.txt'), 'utf8'));
+  await frame.waitForSelector('.lr-pages input[value="頭條"]', { state: 'attached' });
+  const p5 = frame.locator('.lr-card').nth(4).locator('.lr-pages');
+  assert.deepEqual(await p5.locator('input').evaluateAll((els) => els.map((e) => e.value)), ['頭條', '少康', '娛樂', '國際＋']);
+  assert.equal(await p5.locator('input[value="頭條"]').isDisabled(), true, '需求單寫「新聞粉」');
+  assert.equal(await p5.locator('input[value="國際＋"]').isDisabled(), true, '需求單寫「國際粉」');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
