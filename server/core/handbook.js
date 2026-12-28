@@ -15,7 +15,11 @@ const ensure = async (env) => { await ensureOnce(env.DB, VERSIONS_SQL); await en
 
 export const BLOCK_TYPES = ['text', 'steps', 'checklist', 'warning', 'tip', 'table', 'template', 'link', 'rule', 'anim', 'drill'];
 const STEP_KINDS = ['none', 'select', 'type', 'check', 'confirm'];
-const IMAGE_RE = /^demo:[a-z0-9-]{1,40}$/;   // 上傳的截圖（Phase 5）再擴充
+const IMAGE_RE = /^(demo:[a-z0-9-]{1,40}|img:[a-z0-9]{8,40})$/;   // 內建示意圖或上傳的截圖
+const FX = ['cursor', 'click', 'highlight', 'spotlight', 'zoom'];
+const fxOk = (f) => f === undefined || (!!f && typeof f === 'object' && !Array.isArray(f) && Object.entries(f).every(([k, v]) => FX.includes(k) && typeof v === 'boolean'));
+// 一篇文章引用到的圖片代號
+export const imagesOf = (a) => (a.blocks || []).flatMap((b) => (b.steps || []).map((s) => s.image).filter(Boolean));
 const PUB = ['草稿', '待審', '已發布'];
 const WORK = ['現行', '暫行', '已停用', '已取代'];
 const DONE = ['待確認', '待補充', '已驗證'];
@@ -36,7 +40,8 @@ function stepsOk(steps) {
   return steps.every((s, i) => s && str(s.id) && !ids.has(s.id) && !!ids.add(s.id) && str(s.title) && typeof s.note === 'string'
     && (s.image ? IMAGE_RE.test(s.image) : i > 0) && STEP_KINDS.includes(s.kind) && boxOk(s.box)
     && (s.ms === undefined || (Number.isFinite(s.ms) && s.ms >= 300 && s.ms <= 8000))
-    && (s.value === undefined || (typeof s.value === 'string' && s.value.length <= 200)));
+    && (s.value === undefined || (typeof s.value === 'string' && s.value.length <= 200))
+    && (s.still === undefined || (typeof s.still === 'string' && s.still.length <= 500)) && fxOk(s.fx) && (s.stale === undefined || typeof s.stale === 'boolean'));
 }
 const drillOk = (b) => Array.isArray(b.fields) && b.fields.length > 0 && b.fields.every(str)
   && Array.isArray(b.hand) && b.hand.every((h) => h && str(h.label) && typeof h.who === 'string') && (b.next === undefined || typeof b.next === 'string');
@@ -112,7 +117,7 @@ const terms = (q) => {
   return ALIASES.find((g) => g.includes(k)) || [k];
 };
 const blockText = (b, rules) => [b.text, b.when, ...(b.items || []), ...(b.rows || []).flat(), b.rule ? rules[b.rule].text : '',
-  ...(b.steps || []).flatMap((s) => [s.title, s.note]), ...(b.fields || []), ...(b.hand || []).map((h) => h.label), b.next].filter(Boolean).join(' ');
+  ...(b.steps || []).flatMap((s) => [s.title, s.note, s.still]), ...(b.fields || []), ...(b.hand || []).map((h) => h.label), b.next].filter(Boolean).join(' ');
 function snippetOf(body, t) {
   const low = body.toLowerCase();
   const at = Math.max(0, Math.min(...t.map((x) => low.indexOf(x)).filter((i) => i >= 0), body.length));

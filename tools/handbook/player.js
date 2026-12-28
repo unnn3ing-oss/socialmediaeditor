@@ -10,11 +10,13 @@ const el = (tag, attrs = {}, ...kids) => {
   n.append(...kids.flat().filter((x) => x != null && x !== false));
   return n;
 };
-const imageSrc = (ref) => `demo/${ref.slice('demo:'.length)}.svg`;
+// 內建示意圖直接用檔案；上傳的截圖由呼叫端提供 load（帶憑證取回，回 Promise）
+const demoSrc = (ref) => `demo/${ref.slice('demo:'.length)}.svg`;
+export const DEFAULT_FX = { cursor: true, click: true, highlight: true, spotlight: false, zoom: true };
 const place = (node, box) => { Object.assign(node.style, { left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }); return node; };
 const markText = (s) => (s.kind === 'select' || s.kind === 'type' ? s.value || '' : s.kind === 'check' ? '✓' : s.kind === 'confirm' ? '✓ 模擬完成，未送出' : '');
 
-export function createPlayer(steps, { saved = 0, onStep = () => {} } = {}) {
+export function createPlayer(steps, { saved = 0, onStep = () => {}, load = demoSrc } = {}) {
   const images = [];
   steps.forEach((s, i) => images.push(s.image || images[i - 1]));
   let at = 0, playing = false, speed = 1, mode = reduce.matches ? 'static' : 'anim', anno = false, zoom = true, gen = 0;
@@ -27,9 +29,18 @@ export function createPlayer(steps, { saved = 0, onStep = () => {} } = {}) {
   const canvas = el('div', { class: 'hb-canvas' }, img, layer);
   const broken = el('p', { class: 'hb-broken', role: 'status', hidden: true }, '示意圖載入失敗，請看下方的文字說明。');
   const scene = el('div', { class: 'hb-scene', role: 'img' }, canvas, broken);
-  img.addEventListener('error', () => { broken.hidden = false; canvas.hidden = true; });
+  img.addEventListener('error', () => { if (img.getAttribute('src')) { broken.hidden = false; canvas.hidden = true; } });
   img.addEventListener('load', () => { broken.hidden = true; canvas.hidden = false; });
-  const setImage = (ref) => { const src = imageSrc(ref); if (img.getAttribute('src') !== src) img.setAttribute('src', src); };
+  const fail = () => { broken.hidden = false; canvas.hidden = true; };
+  // 把代號放進某個 <img>；晚回來的舊圖不蓋掉新的
+  function fill(node, ref, onError) {
+    node.dataset.ref = ref;
+    const set = (src) => { if (node.dataset.ref === ref && node.getAttribute('src') !== src) node.setAttribute('src', src); };
+    const got = load(ref);
+    if (typeof got === 'string') { set(got); return; }
+    got.then(set, () => { if (node.dataset.ref === ref) onError(); });
+  }
+  const setImage = (ref) => { if (img.dataset.ref !== ref) { img.removeAttribute('src'); broken.hidden = true; canvas.hidden = false; } fill(img, ref, fail); };
 
   const count = el('b', {}), note = el('span', {});
   const caption = el('div', { class: 'hb-cap', 'aria-live': 'polite' }, count, ' ', note);
@@ -71,8 +82,13 @@ export function createPlayer(steps, { saved = 0, onStep = () => {} } = {}) {
   }
   function still() {
     stat.replaceChildren(...steps.map((s, i) => {
-      const fig = i === 0 || images[i] !== images[i - 1] || s.box ? el('div', { class: 'hb-fig' }, el('img', { src: imageSrc(images[i]), alt: '' }), s.box ? place(el('div', { class: 'hb-anno' }, el('b', {}, String(i + 1))), s.box) : null) : null;
-      return el('li', {}, el('b', {}, s.title), el('p', {}, s.note), fig);
+      let fig = null;
+      if (i === 0 || images[i] !== images[i - 1] || s.box) {
+        const shot = el('img', { alt: '' });
+        fig = el('div', { class: 'hb-fig' }, shot, s.box ? place(el('div', { class: 'hb-anno' }, el('b', {}, String(i + 1))), s.box) : null);
+        fill(shot, images[i], () => { fig.hidden = true; });
+      }
+      return el('li', {}, el('b', {}, s.title), el('p', {}, s.still || s.note), fig);
     }));
   }
   function show(i, animate) {
@@ -84,7 +100,8 @@ export function createPlayer(steps, { saved = 0, onStep = () => {} } = {}) {
     chrome();
     if (mode === 'static') { still(); return; }
     if (mode === 'follow') { paint(at, false); add('hb-hl', box || { x: 0, y: 0, w: 1, h: 1 }); return; }
-    if (!animate) { paint(at, true); if (box) add('hb-hl', box); return; }
+    const fx = { ...DEFAULT_FX, ...s.fx };
+    if (!animate) { paint(at, true); if (box && fx.spotlight) add('hb-spot', box); if (box && fx.highlight) add('hb-hl', box); return; }
     paint(at, false);
     const finish = () => later(() => {
       if (!playing) return;
@@ -92,16 +109,19 @@ export function createPlayer(steps, { saved = 0, onStep = () => {} } = {}) {
     }, s.ms || 900);
     if (!box) { paint(at, true); finish(); return; }
     const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-    if (zoom) {
+    if (zoom && fx.zoom) {
       const k = 1.35, t = (c) => Math.min(0, Math.max(1 - k, 0.5 - c * k)) * 100;
       canvas.style.transform = `translate(${t(cx)}%, ${t(cy)}%) scale(${k})`;
     }
-    add('hb-hl', box);
-    const cursor = add('hb-cursor');
-    Object.assign(cursor.style, { left: '90%', top: '92%' });
-    later(() => Object.assign(cursor.style, { left: `${cx * 100}%`, top: `${cy * 100}%` }), 40);
+    if (fx.spotlight) add('hb-spot', box);
+    if (fx.highlight) add('hb-hl', box);
+    if (fx.cursor) {
+      const cursor = add('hb-cursor');
+      Object.assign(cursor.style, { left: '90%', top: '92%' });
+      later(() => Object.assign(cursor.style, { left: `${cx * 100}%`, top: `${cy * 100}%` }), 40);
+    }
     later(() => {
-      Object.assign(add('hb-ripple').style, { left: `${cx * 100}%`, top: `${cy * 100}%` });
+      if (fx.click) Object.assign(add('hb-ripple').style, { left: `${cx * 100}%`, top: `${cy * 100}%` });
       const text = markText(s);
       if (s.kind === 'type' && text && !reduce.matches) {
         const mark = add('hb-mark', box, '');
