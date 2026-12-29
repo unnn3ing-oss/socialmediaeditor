@@ -827,6 +827,8 @@ function dutyFixture(day, sheet) {
     slots: ['08:00', '10:00', '12:00', '14:00', '15:00', '16:00', '18:00', '20:00', '22:00', '23:00', '23:59'],
     rows: [slot('08:00', { fbViews: 41200, active: 9830, fbActive: 3120 }), slot('10:00', { fbViews: 86400, active: 14210, fbActive: 5260, sheet: '打不開試算表' }),
       slot('12:00', { fbViews: null, active: null, fbActive: null, error: 'FB 招攬：GA4 回應錯誤' })],
+    threads: { slots: ['08:00', '10:00', '12:00', '14:00', '15:00', '16:00', '16:30', '18:00', '20:00', '22:00', '23:00', '23:30', '23:59'], next: '16:30',
+      rows: [{ slot: '08:00', at: Date.parse(d + 'T08:00:00+08:00'), views: 812, error: '', sheet: 'ok' }, { slot: '10:00', at: Date.parse(d + 'T10:00:00+08:00'), views: 1745, error: '', sheet: 'ok' }] },
     sheet: sheet ? { url: 'https://docs.google.com/spreadsheets/d/' + sheet + '/edit' } : null };
 }
 
@@ -940,7 +942,7 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
   assert.match(await page.locator('#dtRows tr').nth(1).innerText(), /試算表未寫入/, '設了試算表才標沒寫進去的');
   assert.equal(st.dutySheet, 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit');
   const text = await page.evaluate(async () => { const { dutyText, D } = await import('./duty.js'); return dutyText(D.data); });
-  assert.match(text, /值班流量\n08:00｜FB 瀏覽 41,200｜近 30 分活躍 9,830｜FB 招攬 3,120（32%）\n10:00｜FB 瀏覽 86,400（\+45,200）/);
+  assert.match(text, /臉書流量\n08:00｜FB 瀏覽 41,200｜近 30 分活躍 9,830｜FB 招攬 3,120（32%）\n10:00｜FB 瀏覽 86,400（\+45,200）/);
   assert.deepEqual(await page.locator('#tp-duty thead .dt-k').allInnerTexts(), ['累計瀏覽', 'GA4整體', '臉書'], '三個欄位上方的口語標籤');
   assert.equal(await page.locator('#tp-duty thead .dt-k').first().evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).fontWeight].join()), 'rgb(0, 0, 0),700', '純黑粗體');
   assert.equal(await page.locator('#dtRows [data-dt-copy]').count(), 2, '只有記到的時段可複製');
@@ -950,6 +952,18 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
     'GA4整體27K / 臉書K / 累計瀏覽16.4萬', '臉書沒值就留空');
   await page.locator('#dtRows [data-dt-copy="10:00"]').click();
   await page.waitForFunction(() => document.querySelector('#dtRows [data-dt-copy="10:00"]').textContent !== '複製數據');
+  // Threads 子分頁：只有累計瀏覽與比上一筆，切回臉書照舊
+  await page.click('#dt-tab-threads');
+  assert.match(await page.locator('#dtTitle').innerText(), /^Threads流量｜/);
+  assert.equal(await page.locator('#dtRows tr').count(), 13);
+  assert.match(await page.locator('#dtRows tr').nth(1).innerText(), /10:00.*1,745.*\+933/s);
+  assert.equal(await page.locator('#dtRows [data-dt-copy]').count(), 0);
+  assert.equal(await page.locator('#dtHead th').count(), 3);
+  assert.match(await page.evaluate(async () => { const { threadsText, D } = await import('./duty.js'); return threadsText(D.data); }), /Threads流量\n08:00｜Threads 累計瀏覽 812\n10:00｜Threads 累計瀏覽 1,745（\+933）/);
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.locator('#dt-tab-fb').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#dtHead th').count(), 7);
+  assert.match(await page.locator('#dtNote').innerText(), /m\.facebook\.com/);
   const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
   if (clip != null) assert.equal(clip, rowCopy);
   await page.click('#dtPrev');
