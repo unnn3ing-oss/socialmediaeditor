@@ -22,7 +22,7 @@ import { handlePubVideo, cleanupVideo } from './core/pubvideo.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 import { adminIgLogin, iglCron, handleIgLoginCallback } from './fb/iglogin.js';
 import { sweep, SWEEP_CRON } from './fb/sweep.js';
-import { dutyTick } from './fb/duty.js';
+import { dutyTick, threadsTick, threadsEarlyDue } from './fb/duty.js';
 import { warmGa4, pollGa4 } from './fb/trends.js';
 import { ensureSettings } from './core/once.js';
 import { adminGa4, handleGa4Callback } from './core/ga4.js';
@@ -148,6 +148,7 @@ export default {
         pollGa4(env, now).then((polled) => (polled || !warmDue(event) ? null : warmGa4(env, now))).catch(() => {}),
         sweepDue(event) ? sweep(env, now).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
         sweepDue(event) ? dutyTick(env, now).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
+        sweepDue(event) || threadsEarlyDue(now) ? threadsTick(env, now).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
         dailyDue(event) ? runDaily(env, ctx).catch(() => {}) : null
       ]));
       return;
@@ -158,6 +159,7 @@ export default {
       ctx.waitUntil(Promise.all([
         sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
         dutyTick(env, Date.now()).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
+        threadsTick(env, Date.now()).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
         // 每 20 分鐘暖一次 GA4 快取（這個 cron 每 4 分鐘一次，取分鐘數能被 20 整除的那次）
         warmDue(event) ? warmGa4(env, Date.now()).catch(() => {}) : null
       ]));

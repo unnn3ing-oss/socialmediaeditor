@@ -6,6 +6,8 @@
 //   ③ FB 招攬活躍使用者：GA4 即時報表，最初招攬使用者的來源（firstUserSource）完全符合 FB_SOURCES
 //   前六排行（2026-12-08 加）：值班班段（早 08:00–15:59、晚 16:00–23:59）內每次 cron 取即時報表 FB 招攬使用者
 //     近 30 分鐘瀏覽的網頁標題排名，記每篇在班段內的最高名次（只記前六）；班段結束後寫入試算表「前六排行」工作表，附原文網址
+//   Threads 流量（2026-12-29 加）：另存 duty_threads，只記工作階段來源/媒介包含 threads 的累計瀏覽；時段多 16:30、23:30（前一分鐘就可查），
+//     寫入同一份試算表的「Threads流量」工作表（沒有就自動建立）
 //   GET /fb/duty?day=YYYY-MM-DD（report 權限）；POST /fb/duty/sheet { url }（系統管理者；空字串＝不寫試算表）
 import { ok, fail } from '../core/http.js';
 import { ensureOnce, ensureSettings } from '../core/once.js';
@@ -13,6 +15,8 @@ import { ga4Run, accessToken } from '../core/ga4.js';
 
 export const SLOTS = ['08:00', '10:00', '12:00', '14:00', '15:00', '16:00', '18:00', '20:00', '22:00', '23:00', '23:59'];
 export const FB_SOURCES = ['m.facebook.com', 'lm.facebook.com', 'l.facebook.com', 'facebook', 'facebook.com', 'FB', 'zh-tw.facebook.com', 'Facebook_PicSee'];
+export const THREADS_SLOTS = [...SLOTS, '16:30', '23:30'].sort();
+const THREADS_EARLY = ['16:30', '23:30'];
 const MIN = 60_000;
 const TPE = 8 * 3600_000;
 const WINDOW = 30 * MIN;
@@ -22,6 +26,9 @@ const TABLE = 'CREATE TABLE IF NOT EXISTS duty_traffic (day TEXT NOT NULL, slot 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const SHIFTS = [{ key: 'am', label: '早 0800-1559', from: '08:00', hours: 8 }, { key: 'pm', label: '晚 1600-2359', from: '16:00', hours: 8 }];
 export const RANK_WORDS = ['第一', '第二', '第三', '第四', '第五', '第六'];
+const THREADS_SHEET = 'Threads流量';
+const THREADS_HEADER = ['日期', '時段', '記錄時間', 'Threads 工作階段瀏覽（今天累計）', '比上一筆'];
+const THREADS_TABLE = 'CREATE TABLE IF NOT EXISTS duty_threads (day TEXT NOT NULL, slot TEXT NOT NULL, at INTEGER NOT NULL, views INTEGER, error TEXT NOT NULL DEFAULT \'\', sheet TEXT NOT NULL DEFAULT \'\', PRIMARY KEY (day, slot))';
 const RANK_SHEET = '前六排行';
 const RANK_HEADER = ['日期', '班段', '最高排名', '網頁標題與畫面名稱', '原文章網址'];
 const RANK_TABLE = 'CREATE TABLE IF NOT EXISTS duty_rank (day TEXT NOT NULL, shift TEXT NOT NULL, title TEXT NOT NULL, best INTEGER NOT NULL, first_at INTEGER NOT NULL, PRIMARY KEY (day, shift, title))';
@@ -33,31 +40,36 @@ const dayOf = (t) => new Date(t + TPE).toISOString().slice(0, 10);
 const hhmm = (t) => new Date(t + TPE).toISOString().slice(11, 16);
 const slotAt = (day, slot) => Date.parse(day + 'T' + slot + ':00+08:00');
 export const sheetIdOf = (url) => /\/spreadsheets\/d\/([A-Za-z0-9_-]{20,100})/.exec(String(url || ''))?.[1] || (/^[A-Za-z0-9_-]{20,100}$/.test(String(url || '')) ? String(url) : '');
-const ensure = (env) => Promise.all([ensureOnce(env.DB, TABLE), ensureOnce(env.DB, RANK_TABLE), ensureOnce(env.DB, SHIFT_TABLE)]);
+const ensure = (env) => Promise.all([ensureOnce(env.DB, TABLE), ensureOnce(env.DB, RANK_TABLE), ensureOnce(env.DB, SHIFT_TABLE), ensureOnce(env.DB, THREADS_TABLE)]);
 
 async function readCfg(env) {
   try { const r = await env.DB.prepare("SELECT v FROM fb_settings WHERE k = 'duty'").first(); return r ? JSON.parse(r.v) : {}; } catch { return {}; }
 }
 
-// 現在該記的時段：時段時間到了、還在 30 分鐘內（今天的，加上昨天 23:59 跨午夜）
-export function dueSlots(now) {
+// 現在該記的時段：時段時間到了、還在 30 分鐘內（今天的，加上昨天 23:59 跨午夜）；lead(slot)＝可提早幾毫秒
+function due(now, slots, lead) {
   const out = [];
   for (const day of [dayOf(now - 86400_000), dayOf(now)]) {
-    for (const slot of SLOTS) {
+    for (const slot of slots) {
       const at = slotAt(day, slot);
-      if (now >= at && now < at + WINDOW) out.push({ day, slot });
+      if (now >= at - lead(slot) && now < at + WINDOW) out.push({ day, slot });
     }
   }
   return out;
 }
+export const dueSlots = (now) => due(now, SLOTS, () => 0);
+export const threadsDueSlots = (now) => due(now, THREADS_SLOTS, (slot) => (THREADS_EARLY.includes(slot) ? MIN : 0));
+// 背景巡檢每 4 分鐘一次、碰不到 16:29／23:29，這兩分鐘要另外叫 threadsTick
+export const threadsEarlyDue = (now) => THREADS_EARLY.some((slot) => hhmm(now + MIN) === slot);
 
 const metric = (d) => {
   const v = d?.rows?.[0]?.metricValues?.[0]?.value;
   return v == null ? 0 : Number(v) || 0;   // 篩選後沒有任何列＝0
 };
+const sourceViews = (day, value) => ({ dateRanges: [{ startDate: day, endDate: day }], metrics: [{ name: 'screenPageViews' }],
+  dimensionFilter: { filter: { fieldName: 'sessionSourceMedium', stringFilter: { matchType: 'CONTAINS', value, caseSensitive: false } } } });
 export const bodies = (day) => ({
-  fb: { dateRanges: [{ startDate: day, endDate: day }], metrics: [{ name: 'screenPageViews' }],
-    dimensionFilter: { filter: { fieldName: 'sessionSourceMedium', stringFilter: { matchType: 'CONTAINS', value: 'facebook', caseSensitive: false } } } },
+  fb: sourceViews(day, 'facebook'),
   active: { metrics: [{ name: 'activeUsers' }] },
   fbActive: { metrics: [{ name: 'activeUsers' }],
     dimensionFilter: { filter: { fieldName: 'firstUserSource', inListFilter: { values: FB_SOURCES, caseSensitive: true } } } }
@@ -124,6 +136,54 @@ async function flushSheet(env, cfg, now) {
   let mark = 'ok';
   try { await appendSheet(env, id, values, now); } catch (e) { mark = String(e.message || e).slice(0, 200); }
   for (const row of results) await env.DB.prepare('UPDATE duty_traffic SET sheet = ? WHERE day = ? AND slot = ?').bind(mark, row.day, row.slot).run();
+}
+
+// ---- Threads 流量 ----
+// 工作表不存在時 values:append 會失敗，先建起來
+async function ensureTab(env, id, title, now) {
+  const d = await sheetsFetch(env, SHEETS + id + '?fields=sheets.properties.title', { method: 'GET' }, now);
+  if ((d.sheets || []).some((x) => x.properties?.title === title)) return;
+  await sheetsFetch(env, SHEETS + id + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] }) }, now);
+}
+
+async function flushThreads(env, cfg, now) {
+  const id = sheetIdOf(cfg.sheet);
+  if (!id) return;
+  const { results = [] } = await env.DB.prepare("SELECT * FROM duty_threads WHERE day >= ? AND sheet != 'ok' AND views IS NOT NULL ORDER BY day, slot LIMIT 14")
+    .bind(dayOf(now - 86400_000)).all();
+  if (!results.length) return;
+  const values = [];
+  for (const row of results) {
+    const prev = await env.DB.prepare('SELECT views FROM duty_threads WHERE day = ? AND slot < ? AND views IS NOT NULL ORDER BY slot DESC LIMIT 1').bind(row.day, row.slot).first();
+    values.push([row.day, row.slot, hhmm(row.at), row.views, prev ? row.views - prev.views : '']);
+  }
+  let mark = 'ok';
+  try {
+    await ensureTab(env, id, THREADS_SHEET, now);
+    await appendSheet(env, id, values, now, THREADS_SHEET, THREADS_HEADER);
+  } catch (e) { mark = String(e.message || e).slice(0, 200); }
+  for (const row of results) await env.DB.prepare('UPDATE duty_threads SET sheet = ? WHERE day = ? AND slot = ?').bind(mark, row.day, row.slot).run();
+}
+
+export async function threadsTick(env, now = Date.now()) {
+  await ensure(env);
+  const cfg = await readCfg(env);
+  for (const { day, slot } of threadsDueSlots(now)) {
+    // 搶這個時段：沒記過，或上次查詢失敗才重試
+    const r = await env.DB.prepare("INSERT INTO duty_threads (day, slot, at) VALUES (?, ?, ?) ON CONFLICT(day, slot) DO UPDATE SET at = excluded.at, error = '' WHERE duty_threads.views IS NULL AND duty_threads.at < ?")
+      .bind(day, slot, now, now - 3 * MIN).run();
+    if (!r?.meta?.changes) continue;
+    let views = null, error = '';
+    try { views = metric(await ga4Run(env, 'report', sourceViews(day, 'threads'), now)); } catch (e) {
+      if (e?.code === 'ga4_off') {   // 還沒連結 GA4：不留空白紀錄
+        await env.DB.prepare('DELETE FROM duty_threads WHERE day = ? AND slot = ?').bind(day, slot).run();
+        continue;
+      }
+      error = String(e.message || e).slice(0, 300);
+    }
+    await env.DB.prepare('UPDATE duty_threads SET views = ?, error = ? WHERE day = ? AND slot = ?').bind(views, error, day, slot).run();
+  }
+  await flushThreads(env, cfg, now);
 }
 
 // ---- 前六排行 ----
@@ -230,9 +290,11 @@ export async function dutyDay(env, day, now = Date.now()) {
   const { results = [] } = await env.DB.prepare('SELECT * FROM duty_traffic WHERE day = ? ORDER BY slot').bind(day).all();
   const cfg = await readCfg(env);
   const id = sheetIdOf(cfg.sheet);
-  const next = SLOTS.map((s) => ({ s, at: slotAt(day, s) })).find((x) => x.at > now);
+  const { results: threads = [] } = await env.DB.prepare('SELECT * FROM duty_threads WHERE day = ? ORDER BY slot').bind(day).all();
+  const nextOf = (slots) => slots.find((s) => slotAt(day, s) > now) || null;
   return {
-    day, today: dayOf(now), at: now, slots: SLOTS, sources: FB_SOURCES, next: next ? next.s : null, fbFirstUser: fbFirstUserOn(env),
+    threads: { slots: THREADS_SLOTS, next: nextOf(THREADS_SLOTS), rows: threads.map((r) => ({ slot: r.slot, at: r.at, views: r.views, error: r.error || '', sheet: r.sheet || '' })) },
+    day, today: dayOf(now), at: now, slots: SLOTS, sources: FB_SOURCES, next: nextOf(SLOTS), fbFirstUser: fbFirstUserOn(env),
     rows: results.map((r) => ({ slot: r.slot, at: r.at, fbViews: r.fb_views, active: r.active, fbActive: r.fb_active, error: r.error || '', sheet: r.sheet || '' })),
     sheet: id ? { url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit' } : null
   };
