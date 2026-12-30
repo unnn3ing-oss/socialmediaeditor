@@ -180,26 +180,31 @@ h1{font-size:var(--fs-xl);margin:0}
 .tabs button{border:0;background:transparent;height:32px;padding:0 var(--space-default);border-radius:6px;font:500 var(--fs-base) var(--font);color:var(--text)}
 .tabs button.on{background:#fff;color:var(--accent)}
 .grow{flex:1}
-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,440px) minmax(0,1fr);gap:var(--space-snug);padding:0 var(--space-default)}
+main{flex:1;min-height:0;display:flex;padding:0 var(--space-default)}
+main>.box{flex:1}
 .box{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .bar{display:flex;flex-wrap:wrap;gap:var(--space-tight);align-items:center;padding:var(--space-tight) var(--space-snug);border-bottom:1px solid var(--line)}
 .bar label{display:flex;align-items:center;gap:var(--space-micro);color:var(--muted);font-size:var(--fs-sm)}
 input,select,textarea{font:400 var(--fs-base) var(--font);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--radius-control);background:#fff;padding:var(--space-micro) var(--space-tight);min-height:32px}
 input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:var(--accent);flex:none;margin:0}
-#list{overflow:auto;list-style:none;margin:0;padding:0;flex:1}
-#list li{display:flex;gap:var(--space-tight);padding:var(--space-tight) var(--space-snug);border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start}
-#list li input[type=checkbox]{margin-top:2px}
-#list li.cur{background:var(--accent-soft)}
-#list li.done{color:var(--muted)}
-.t{flex:1;min-width:0;line-height:1.45}
+#list{overflow:auto;list-style:none;margin:0;padding:var(--space-snug);flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));grid-auto-rows:max-content;gap:var(--space-snug);align-content:start}
+#list li{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius-card);overflow:hidden;background:var(--surface);cursor:pointer;position:relative}
+#list li.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+#list li.done{opacity:.55}
+#list li canvas{flex:none;width:100%;aspect-ratio:1;display:block;background:var(--fill)}
+#list li .pick{position:absolute;top:var(--space-tight);left:var(--space-tight);display:flex;align-items:center;gap:var(--space-micro);background:var(--surface);border-radius:var(--radius-control);padding:var(--space-micro) var(--space-tight);box-shadow:var(--shadow-menu);font-weight:700;color:var(--accent)}
+.t{display:flex;flex-direction:column;gap:var(--space-micro);padding:var(--space-tight) var(--space-snug) var(--space-snug);line-height:1.45}
+.head{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:500}
 .meta{display:flex;gap:var(--space-micro);flex-wrap:wrap;font-size:var(--fs-xs);color:var(--muted);margin-top:2px;align-items:center}
 .chip{border:1px solid var(--line);border-radius:6px;padding:0 6px;background:var(--fill)}
 .chip.ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok-text)}
 .chip.warn{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn-text)}
 .chip.bad{background:var(--bad-bg);border-color:var(--bad-line);color:var(--bad-text)}
+#drawer{position:fixed;inset:0 0 0 auto;width:min(760px,94vw);background:var(--surface);box-shadow:var(--shadow-menu);z-index:10;display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.dhead{display:flex;justify-content:space-between;align-items:center;padding:var(--space-tight) var(--space-snug);border-bottom:1px solid var(--line)}
 .edit{display:grid;grid-template-columns:auto minmax(280px,1fr);gap:var(--space-default);padding:var(--space-snug);min-height:0;flex:1}
 .pv{display:flex;flex-direction:column;gap:var(--space-tight);min-height:0}
-canvas#cv{width:min(36vw,calc(100vh - 260px));aspect-ratio:1;border-radius:var(--radius-control);cursor:grab;touch-action:none;background:var(--fill)}
+canvas#cv{width:min(36vw,380px,calc(100vh - 140px));aspect-ratio:1;border-radius:var(--radius-control);cursor:grab;touch-action:none;background:var(--fill)}
 .zoom{display:flex;gap:var(--space-tight);align-items:center;font-size:var(--fs-xs);color:var(--muted)}
 .zoom input{flex:1;padding:0;border:0}
 .fields{overflow:auto;display:flex;flex-direction:column;gap:var(--space-tight);padding-right:var(--space-micro);min-width:0}
@@ -214,7 +219,7 @@ footer{display:flex;align-items:center;gap:var(--space-snug);padding:var(--space
 .row{display:flex;gap:var(--space-tight);align-items:center;flex-wrap:wrap}
 .mini{height:28px;min-width:28px;border:1px solid var(--line-strong);background:#fff;border-radius:6px;cursor:pointer;font:500 var(--fs-xs) var(--font)}
 dialog .plan{max-height:240px;overflow:auto;margin:0;padding-left:20px}
-@media (max-width:900px){body{height:auto;overflow:auto}main,.edit{grid-template-columns:1fr}canvas#cv{width:100%}#list{max-height:320px}}
+@media (max-width:900px){body{height:auto;overflow:auto}.edit{grid-template-columns:1fr;overflow:auto}canvas#cv{width:100%}}
 </style></head><body>
 <div class="sim">原型：不連臉書、不寫 RD。標題取自 2026-12-30 公開新聞 sitemap；照片、圖說、藍框緞帶、RD 占用時段與送出結果都是模擬。</div>
 <header><h1>排程發布</h1>
@@ -234,9 +239,10 @@ dialog .plan{max-height:240px;overflow:auto;margin:0;padding-left:20px}
     </div>
     <ul id="list"></ul>
   </section>
-  <section class="box" aria-label="預覽與修改">
-    <div class="empty" id="empty">從左側勾選新聞，或點一則查看預覽</div>
-    <div class="edit" id="edit" hidden>
+</main>
+  <aside id="drawer" aria-label="預覽與修改" hidden>
+    <div class="dhead"><b>預覽與修改</b><button type="button" class="mini" id="close">關閉</button></div>
+    <div class="edit" id="edit">
       <div class="pv">
         <canvas id="cv" width="1080" height="1080" aria-label="套版預覽，可拖曳調整照片位置"></canvas>
         <div class="zoom">照片縮放<input type="range" id="zoom" min="1" max="3" step="0.01" value="1">可拖曳移動</div>
@@ -250,8 +256,7 @@ dialog .plan{max-height:240px;overflow:auto;margin:0;padding-left:20px}
         <div class="cmt" id="cmt"></div>
       </div>
     </div>
-  </section>
-</main>
+  </aside>
 <footer><span id="sum" aria-live="polite"></span><span id="why"></span><span class="grow"></span>
   <button class="btn btn-secondary btn-sm" id="clear">清除勾選</button>
   <button class="btn btn-primary" id="send">排程</button></footer>
@@ -845,33 +850,46 @@ function times(){
   return out;
 }
 const startOk=()=>new Date($('start').value).getTime()>=minStart()-5*M;
+function compose(c,it){
+  renderer.renderComposite(c,{type:'image',image:photoOf(it),view:it.view},it.title,canvaToPx(DEFAULT_CANVA_SIZE_IMAGE),'news',null,undefined,{titleAnchor:'bottom'});
+  c.fillStyle='#155eef';c.fillRect(0,1000,1080,80);c.fillStyle='#fff';c.font='600 34px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('公司藍框緞帶（示意）',540,1040);
+}
+function thumbOf(it){
+  const key=JSON.stringify([it.title,it.view]);
+  if(!it.thumb){it.thumb=document.createElement('canvas');it.thumb.width=it.thumb.height=1080;}
+  if(it.key!==key){it.key=key;compose(it.thumb.getContext('2d'),it);}
+  return it.thumb;
+}
 function drawList(){
-  const tm=times();$('list').textContent='';
+  const tm=times(),top=$('list').scrollTop;$('list').textContent='';
   for(const it of items){
     if($('hidev').checked&&it.head.startsWith('影音／')&&!picked.includes(it))continue;
-    const li=document.createElement('li');li.className=(it===cur?'cur ':'')+(it.flag==='sent'?'done':'');
-    const cb=document.createElement('input');cb.type='checkbox';cb.checked=picked.includes(it);cb.disabled=it.flag==='sent'||sending;cb.setAttribute('aria-label','勾選 '+it.head);
-    cb.onclick=(e)=>{e.stopPropagation();if(cb.checked){picked.push(it);cur=it;}else picked=picked.filter((x)=>x!==it);draw();};
-    const t=document.createElement('div');t.className='t';t.textContent=it.head;
+    const n=picked.indexOf(it);
+    const li=document.createElement('li');li.className=(n>=0?'on ':'')+(it.flag==='sent'?'done':'');li.tabIndex=0;li.setAttribute('aria-label','預覽與修改：'+it.head);
+    const pick=document.createElement('label');pick.className='pick';pick.onclick=(e)=>e.stopPropagation();
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=n>=0;cb.disabled=it.flag==='sent'||sending;cb.setAttribute('aria-label','勾選 '+it.head);
+    cb.onchange=()=>{if(cb.checked)picked.push(it);else picked=picked.filter((x)=>x!==it);draw();};
+    pick.append(cb);if(n>=0)pick.append(`第 ${n+1} 則`);
+    const t=document.createElement('div');t.className='t';
+    const head=document.createElement('div');head.className='head';head.textContent=it.head;
     const meta=document.createElement('div');meta.className='meta';
     const chip=(text,cls='')=>{const s=document.createElement('span');s.className='chip '+cls;s.textContent=text;meta.append(s);};
     meta.append(it.time+' 發布');
     if(it.flag==='sent')chip('本功能已排過','ok');
     if(it.flag==='rd')chip('RD 查到，可能重複','warn');
-    if(picked.includes(it)){const v=tm.get(it.id);chip(`${picked.indexOf(it)+1}. 排 ${hm(new Date(v.t))}`);if(v.skipped)chip('已避開占用時段','warn');if(v.moved)chip('移到發布時段內','warn');if(!it.status)for(const[c,x]of problems(it))chip(x,c);}
+    if(n>=0){const v=tm.get(it.id);chip(`排 ${hm(new Date(v.t))}`);if(v.skipped)chip('已避開占用時段','warn');if(v.moved)chip('移到發布時段內','warn');if(!it.status)for(const[c,x]of problems(it))chip(x,c);}
     if(it.status){chip(it.status,it.status.startsWith('失敗')?'bad':it.status==='已排程'?'ok':'');
       if(it.status.startsWith('失敗')){const b=document.createElement('button');b.className='mini';b.textContent='重試';b.onclick=(e)=>{e.stopPropagation();run([it],tm);};meta.append(b);}}
-    t.append(meta);li.append(cb,t);li.onclick=()=>{cur=it;draw();};$('list').append(li);
+    t.append(head,meta);li.append(thumbOf(it),pick,t);
+    const open=()=>{cur=it;draw();$('close').focus();};
+    li.onclick=open;li.onkeydown=(e)=>{if(e.target===li&&(e.key==='Enter'||e.key===' ')){e.preventDefault();open();}};
+    $('list').append(li);
   }
+  $('list').scrollTop=top;
 }
-function paint(){
-  if(!cur)return;
-  const c=$('cv').getContext('2d');
-  renderer.renderComposite(c,{type:'image',image:photoOf(cur),view:cur.view},cur.title,canvaToPx(DEFAULT_CANVA_SIZE_IMAGE),'news',null,undefined,{titleAnchor:'bottom'});
-  c.fillStyle='#155eef';c.fillRect(0,1000,1080,80);c.fillStyle='#fff';c.font='600 34px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('公司藍框緞帶（示意）',540,1040);
-}
+function paint(){if(cur)compose($('cv').getContext('2d'),cur);}
 function drawEdit(){
-  $('empty').hidden=!!cur;$('edit').hidden=!cur;if(!cur)return;
+  $('drawer').hidden=!cur;if(!cur)return;
   const n=picked.indexOf(cur),v=times().get(cur.id);
   $('when').textContent=n<0?'尚未勾選':`第 ${n+1} 則・${hm(new Date(v.t))}`;
   $('order').textContent='';
@@ -897,7 +915,7 @@ const draw=()=>{drawList();drawEdit();drawFoot();};
 function autoPick(){
   if(sending)return;
   picked=items.filter((x)=>!x.flag&&!x.status&&!/^影音／/.test(x.head)).slice(0,Number($('count').value));
-  cur=picked[0]||null;draw();
+  cur=null;draw();
 }
 async function run(list,tm){
   sending=true;const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
@@ -915,10 +933,13 @@ $('title').oninput=(e)=>{cur.title=e.target.value;cur.msg=null;cur.ack=false;dra
 $('msg').oninput=(e)=>{cur.msg=e.target.value;};
 $('ack').onchange=(e)=>{cur.ack=e.target.checked;draw();};
 $('zoom').oninput=(e)=>{cur.view.zoom=Number(e.target.value);clampView(photoOf(cur),cur.view);paint();};
+$('zoom').onchange=()=>drawList();
 let drag=null;
 $('cv').onpointerdown=(e)=>{drag={x:e.clientX,y:e.clientY};$('cv').setPointerCapture(e.pointerId);};
 $('cv').onpointermove=(e)=>{if(!drag)return;const k=1080/$('cv').clientWidth;cur.view.x+=(e.clientX-drag.x)*k;cur.view.y+=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};clampView(photoOf(cur),cur.view);paint();};
-$('cv').onpointerup=()=>{drag=null;};
+$('cv').onpointerup=()=>{drag=null;drawList();};
+$('close').onclick=()=>{cur=null;draw();};
+document.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&cur&&!$('dlg').open){cur=null;draw();}});
 for(const id of['start','gap','avoid','hidev'])$(id).onchange=draw;
 $('pick').onclick=autoPick;$('count').onchange=autoPick;
 $('clear').onclick=()=>{if(sending)return;picked=[];draw();};
@@ -933,7 +954,7 @@ $('send').onclick=()=>{
 $('no').onclick=()=>$('dlg').close();
 $('yes').onclick=()=>{$('dlg').close();run(picked.filter((x)=>x.status!=='已排程'),times());};
 $('start').value=local(new Date(defStart));
-document.fonts.ready.then(paint);
+document.fonts.ready.then(()=>{for(const x of items)x.key='';draw();});
 autoPick();
 
 </script>
