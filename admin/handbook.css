@@ -76,3 +76,116 @@ dialog.hb-dlg .hb-scene { max-width: max(320px, calc((85vh - 300px) * 16 / 9)); 
   #hbPrint tr, #hbPrint figure, #hbPrint li { break-inside: avoid; }
   #hbPrint h2, #hbPrint h3, #hbPrint h4 { break-after: avoid; }
 }
+
+/* 新版文件編輯器（handbook-editor.js）；內容樣式在 tools/handbook/doc.css */
+/* 卡片預設會裁切內容，sticky 工具列與浮動選單需要放開 */
+#hbCard { overflow: visible; }
+#hbCard .hbe-top { position: sticky; top: var(--hbe-top, 0px); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); min-height: 56px; background: var(--surface); border-bottom: 1px solid var(--line); }
+#hbCard .hbe-top .hbe-crumbs { flex: 1 1 200px; color: var(--muted); }
+#hbCard .hbe-top .hb-row { margin: 0; }
+#hbCard .hbe-page { max-width: 900px; margin: 0 auto; }
+#hbCard #hbMsg:empty, #hbCard #hbWhy:empty { display: none; }
+#hbCard .hbe-more { position: relative; }
+#hbCard .hbe-more summary { display: inline-flex; align-items: center; min-height: 36px; padding: 0 var(--space-snug); border: 1px solid var(--line); border-radius: var(--radius-control); cursor: pointer; }
+#hbCard .hbe-more > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 7; display: grid; gap: 4px; min-width: 132px; padding: var(--space-micro); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); box-shadow: 0 8px 24px rgba(16, 24, 40, .14); }
+#hbCard .hbe-preview .hbd-todo { font-size: inherit; font-weight: inherit; }
+#hbCard .hbe-title { width: 100%; max-width: none; border: 0; padding: var(--space-default) 0 var(--space-micro) 48px; font-size: 36px; font-weight: 800; line-height: 1.3; }
+#hbCard .hbe-head { padding-left: 48px; }
+#hbCard .hbe-plat { display: flex; flex-wrap: wrap; gap: var(--space-micro); margin-bottom: var(--space-snug); }
+#hbCard .hbe-plat button { min-height: 32px; border: 1px dashed var(--line); background: transparent; color: var(--muted); }
+#hbCard .hbe-plat button[aria-pressed="true"] { border-style: solid; border-color: var(--accent); color: inherit; }
+#hbCard .hbe { position: relative; }
+#hbCard .hbe-bar { position: sticky; top: calc(var(--hbe-top, 0px) + 57px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 44px; margin: 0 0 var(--space-default) 48px; background: var(--surface); border-bottom: 1px solid var(--line); }
+#hbCard .hbe-bar button { min-height: 32px; min-width: 32px; border: 0; background: transparent; padding: 0 var(--space-tight); }
+#hbCard .hbe-bar button:hover { background: var(--fill); }
+#hbCard .hbe-bar select { width: auto; min-height: 32px; }
+#hbCard .hbe-row { display: flex; align-items: flex-start; }
+#hbCard .hbe-gutter { width: 48px; flex: none; display: flex; justify-content: flex-end; gap: 2px; padding: 3px 4px 0 0; visibility: hidden; }
+#hbCard .hbe-row:hover .hbe-gutter, #hbCard .hbe-row:focus-within .hbe-gutter { visibility: visible; }
+#hbCard .hbe-gutter button { width: 20px; min-width: 20px; min-height: 26px; padding: 0; border: 0; background: transparent; color: var(--muted); }
+#hbCard .hbe-handle { cursor: grab; touch-action: none; }
+#hbCard .hbe-body { flex: 1; min-width: 0; }
+#hbCard .hbe-body > .hbe-text { min-height: 30px; margin-bottom: 8px; white-space: pre-wrap; outline-offset: 2px; flex: 1; min-width: 0; }
+#hbCard .hbd-callout .hbe-text { margin: 0; }
+#hbCard .hbd-todo { margin-bottom: 0; }
+#hbCard .hbe-li { display: flex; gap: 8px; }
+#hbCard .hbe-marker { width: 22px; flex: none; text-align: right; }
+#hbCard .hbe-blocks .hbe-heading2, #hbCard .hbe-blocks .hbe-heading3 { font-weight: 700; margin-top: 16px; }
+#hbCard .hbe-text.hbe-empty:focus::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; float: left; width: 0; white-space: nowrap; }
+#hbCard .hbe-text .hbd-pill { cursor: pointer; user-select: all; }
+#hbCard .hbe-text .hbe-picked { outline: 2px solid var(--accent); }
+#hbCard .hbe-dragging { opacity: .4; }
+#hbCard .hbe-line { position: absolute; left: 48px; right: 0; height: 3px; margin-top: -1px; background: var(--accent); pointer-events: none; }
+#hbCard .hbe-menu { position: absolute; z-index: 6; display: grid; min-width: 160px; max-height: min(360px, 60vh); overflow: auto; padding: var(--space-micro); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control); box-shadow: 0 8px 24px rgba(16, 24, 40, .14); }
+#hbCard .hbe-menu button { justify-content: flex-start; border: 0; background: transparent; min-height: 32px; }
+#hbCard .hbe-menu button:hover, #hbCard .hbe-menu button:focus-visible { background: var(--accent-soft); }
+#hbCard .hbe-menu-head { padding: var(--space-micro) var(--space-tight); color: var(--muted); font-size: var(--fs-xs); }
+#hbCard .hbe > .hbd-retired { margin-left: 48px; }
+#hbCard .hbe-preview { padding: var(--space-default) 48px; }
+#hbCard .hbe-preview h1 { font-size: 36px; }
+@media (max-width: 768px) {
+  #hbCard .hbe-title, #hbCard .hbe-head { padding-left: 40px; }
+  #hbCard .hbe-gutter { width: 40px; }
+  #hbCard .hbe-bar, #hbCard .hbe > .hbd-retired { margin-left: 0; }
+  #hbCard .hbe-preview { padding-inline: 0; }
+  #hbCard .hbe-title { font-size: 28px; }
+  #hbCard .hbe-top .hbe-crumbs { display: none; }
+  #hbCard .hbe-top { position: static; }
+  #hbCard .hbe-bar { top: var(--hbe-top, 0px); }
+}
+@media (pointer: coarse) { #hbCard .hbe-row:focus-within .hbe-gutter button { min-height: 32px; } }
+
+/* 新版編輯器的圖片區塊 */
+#hbCard .hbe-image { margin-bottom: var(--space-default); }
+#hbCard .hbe-figure { margin: 0; min-width: 160px; }
+#hbCard .hbe-shot { position: relative; min-height: 40px; }
+#hbCard .hbe-resize { position: absolute; right: -6px; bottom: -6px; width: 20px; height: 20px; border-radius: 6px; background: var(--accent); border: 2px solid var(--surface); cursor: nwse-resize; touch-action: none; }
+#hbCard .hbe-caption { width: 100%; max-width: none; margin-top: var(--space-micro); font-size: var(--fs-base); }
+#hbCard .hbe-imgtools { display: flex; flex-wrap: wrap; gap: var(--space-micro); margin-top: var(--space-micro); }
+#hbCard .hbe-imgtools button { min-height: 32px; font-size: var(--fs-sm); }
+#hbCard .hbe-uploading { margin: 0 0 var(--space-micro); color: var(--muted); }
+#hbCard .hbe-upload-error { margin: 0 0 var(--space-micro); color: var(--danger-strong); }
+
+/* 收合區與複製文字 */
+#hbCard .hbe-folded .hbe-body { margin-left: var(--space-comfortable); padding-left: var(--space-snug); border-left: 3px solid var(--line); }
+#hbCard .hbe-toggle { display: flex; align-items: flex-start; gap: var(--space-micro); }
+#hbCard .hbe-toggle .hbe-text { font-weight: 700; }
+#hbCard .hbe-fold { min-width: 32px; min-height: 30px; padding: 0; border: 0; background: transparent; }
+#hbCard .hbe-copy { padding: var(--space-micro) var(--space-snug); margin-bottom: var(--space-micro); background: #f5f7fa; border: 1px solid var(--line); border-radius: var(--radius-control); }
+#hbCard .hbe-copy .hbe-text { margin-bottom: 0; min-width: 0; }
+#hbCard .hbe-folded .hbe-copy { padding-left: var(--space-snug); }
+#hbCard .hbe-tag { display: block; color: var(--muted); font-size: var(--fs-xs); }
+
+/* 左側分類樹 */
+#hbCard .hbe-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: var(--space-default); align-items: start; }
+#hbCard .hbe-layout.no-tree { grid-template-columns: minmax(0, 1fr); }
+#hbCard .hbe-layout.no-tree .hbt { display: none; }
+#hbCard .hbe-page { width: 100%; min-width: 0; }
+@media (min-width: 769px) { #hbCard .hbe-layout:not(.no-tree) .hbe-tree-btn { display: none; } }
+#hbCard .hbt { position: sticky; top: var(--hbe-top, 0px); display: flex; flex-direction: column; gap: var(--space-micro); max-height: calc(100vh - var(--hbe-top, 0px) - var(--space-default)); padding: var(--space-snug) var(--space-micro); background: #f5f7fa; border-radius: var(--radius-control); }
+#hbCard .hbt-top { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--space-micro); }
+#hbCard .hbt button { justify-content: flex-start; width: 100%; min-height: 32px; border: 0; background: transparent; text-align: left; }
+#hbCard .hbt-top button { width: 32px; justify-content: center; }
+#hbCard .hbt input { width: 100%; max-width: none; min-height: 36px; padding: 0 var(--space-snug); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); font: inherit; }
+#hbCard .hbt-body { position: relative; overflow: auto; min-height: 0; }
+#hbCard .hbt .hbt-cat-name { font-weight: 700; }
+#hbCard .hbt-cat-name::before { content: '▸'; width: 16px; flex: none; }
+#hbCard .hbt-cat-name[aria-expanded="true"]::before { content: '▾'; }
+#hbCard .hbt .hbt-item, #hbCard .hbt .hbt-hit { padding-left: var(--space-comfortable); font-weight: 400; touch-action: none; }
+#hbCard .hbt .hbt-empty { justify-content: space-between; color: var(--muted); }
+#hbCard .hbt-empty span { font-size: var(--fs-xs); }
+#hbCard .hbt button:hover { background: var(--fill); }
+#hbCard .hbt .hbt-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; }
+#hbCard .hbt .hbt-hit { display: grid; gap: 0; padding-block: var(--space-micro); }
+#hbCard .hbt-hit span, #hbCard .hbt-sub { color: var(--muted); font-size: var(--fs-xs); }
+#hbCard .hbt-sub { padding: var(--space-micro) var(--space-comfortable); margin: 0; }
+#hbCard .hbt-line { position: absolute; left: var(--space-micro); right: var(--space-micro); height: 3px; margin-top: -1px; background: var(--accent); pointer-events: none; }
+#hbCard .hbt-shade { display: none; }
+#hbCard .hbe-btnblock { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); margin-bottom: var(--space-snug); }
+#hbCard .hbe-url { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 768px) {
+  #hbCard .hbe-layout, #hbCard .hbe-layout.no-tree { grid-template-columns: minmax(0, 1fr); }
+  #hbCard .hbe-layout .hbt { display: none; }
+  #hbCard .hbe-layout.drawer .hbt { display: flex; position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); max-height: none; border-radius: 0; }
+  #hbCard .hbe-layout.drawer .hbt-shade { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(16, 24, 40, .4); }
+}

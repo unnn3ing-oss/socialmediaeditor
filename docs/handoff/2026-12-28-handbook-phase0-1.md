@@ -189,3 +189,15 @@
 
 ## 下一步
 Phase 7（整合）：既有工具深連結、編輯中查閱、回歸測試，不新增 Chrome 功能。
+
+## 2026-12-30 新版文件編輯器（第一版，只在分支 `claude/determined-bell-fewz4h`，未併 `main`）
+- 使用者提供 Handbook-Editor 規格，決定**自行開發、不引入第三方函式庫**。
+- 新格式 `format: 2`：區塊 `paragraph/heading/bullet/ordered/todo/callout/divider`，行內 `text`（b/i/u/s、href）與 `pill`。舊區塊格式與舊編輯器不動；清單頁多「＋ 新增文件（新版編輯器）」。
+- 檔案：`admin/handbook-editor.js`（編輯）、`tools/handbook/doc.js`＋`doc.css`（模型與排版，後台預覽、前台、匯出共用）、`server/core/handbook.js`／`handbook-admin.js`（驗證、發布、搜尋）、`admin/handbook-doc.js`（匯出）。
+- 與舊格式不同：已發布的段落可刪（版本紀錄保留）；草稿可無標題，發布必填。
+- 資料遷移：無。回復：還原 commit 即可；已建立的 `format: 2` 文章在舊程式下無法開啟，回復前先備份。
+- 圖片（同日加做）：區塊 `image`（`image`、`width` 20–100、`caption`、`alt`），沿用既有 `hb_images`／R2 與讀取權限；`image` 空字串＝上傳未完成，可存草稿、不能發布。
+- 收合區與複製文字（同日加做）：`toggle` 是標題，後面標 `fold: true` 的區塊收在裡面（清單仍是扁平的，只有一層）；`copy` 只收純文字。另修掉「圖片前一行按 Delete 會出錯」。
+- 按鈕與分類樹（同日加做）：`button`（`label`、`href`）；`admin/handbook-tree.js`。排序走 `POST /handbook/admin/order`（要發布權限，直接發一版、不新增資料表；至少發布過一篇才能用）；後台搜尋 `GET /handbook/admin/search`（含草稿）。
+- 已知限制：每段各自編輯，不能跨段反白；尚未做本機救援草稿、大綱、「更多」裡的版本紀錄與匯出。
+- 使用者 2026-12-30 回覆第一版手感可以。之後待做：本機救援草稿、大綱。22 篇匯入草稿 2026-12-30 已轉新格式並交給使用者（內部資料，不進 repo），尚未匯入正式後台。

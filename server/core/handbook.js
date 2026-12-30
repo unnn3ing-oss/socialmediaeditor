@@ -19,7 +19,7 @@ const IMAGE_RE = /^(demo:[a-z0-9-]{1,40}|img:[a-z0-9]{8,40})$/;   // 內建示�
 const FX = ['cursor', 'click', 'highlight', 'spotlight', 'zoom'];
 const fxOk = (f) => f === undefined || (!!f && typeof f === 'object' && !Array.isArray(f) && Object.entries(f).every(([k, v]) => FX.includes(k) && typeof v === 'boolean'));
 // 一篇文章引用到的圖片代號
-export const imagesOf = (a) => (a.blocks || []).flatMap((b) => (b.steps || []).map((s) => s.image).filter(Boolean));
+export const imagesOf = (a) => (a.blocks || []).flatMap((b) => [...(b.steps || []).map((s) => s.image), b.image].filter(Boolean));
 const PUB = ['草稿', '待審', '已發布'];
 const WORK = ['現行', '暫行', '已停用', '已取代'];
 const DONE = ['待確認', '待補充', '已驗證'];
@@ -46,6 +46,29 @@ function stepsOk(steps) {
 const drillOk = (b) => Array.isArray(b.fields) && b.fields.length > 0 && b.fields.every(str)
   && Array.isArray(b.hand) && b.hand.every((h) => h && str(h.label) && typeof h.who === 'string') && (b.next === undefined || typeof b.next === 'string');
 
+// 新版文件格式（format 2）：區塊沒有各自的標題，內容是行內文字與膠囊
+const DOC_TYPES = ['paragraph', 'heading', 'bullet', 'ordered', 'todo', 'callout', 'divider', 'image', 'toggle', 'copy', 'button'];
+const shortText = (v) => v === undefined || (typeof v === 'string' && v.length <= 500);
+// image 空字串＝還沒上傳完（可存草稿，不能發布）
+const imageBlockOk = (b) => (b.image === '' || (typeof b.image === 'string' && IMAGE_RE.test(b.image))) && shortText(b.caption) && shortText(b.alt)
+  && (b.width === undefined || (Number.isInteger(b.width) && b.width >= 20 && b.width <= 100));
+const safeHref = (v) => v === undefined || (typeof v === 'string' && v.length <= 2000 && /^(https?:\/\/|mailto:)[^\s"<>]+$/i.test(v));
+const runOk = (r) => !!r && safeHref(r.href) && (r.type === 'text'
+  ? typeof r.text === 'string' && (r.marks === undefined || (Array.isArray(r.marks) && r.marks.every((m) => ['b', 'i', 'u', 's'].includes(m))))
+  : r.type === 'pill' && str(r.label) && r.label.length <= 40 && ['gray', 'blue', 'red', 'green', 'yellow'].includes(r.tone)
+    && [undefined, '', 'youtube', 'facebook', 'instagram', 'threads', 'line', 'tiktok', 'person'].includes(r.icon));
+const plainOnly = (r) => r.type === 'text' && !r.marks && !r.href;   // 「複製文字」只收純文字
+const docBlockOk = (b) => DOC_TYPES.includes(b.type)
+  && (b.fold === undefined || (b.fold === true && b.type !== 'toggle'))
+  && (b.type !== 'copy' || (Array.isArray(b.content) && b.content.every((r) => r && plainOnly(r))))
+  && (b.type === 'button' ? str(b.label) && b.label.length <= 40 && typeof b.href === 'string' && safeHref(b.href)
+    : b.type === 'image' ? imageBlockOk(b) : b.type === 'divider' || (Array.isArray(b.content) && b.content.every(runOk)))
+  && (b.type !== 'heading' || b.level === 2 || b.level === 3)
+  && (b.type !== 'callout' || ['info', 'warning', 'danger'].includes(b.tone))
+  && (b.indent === undefined || [0, 1, 2, 3].includes(b.indent))
+  && (!b.off || (str(b.off.reason) && str(b.off.date) && str(b.off.replace)));
+export const plainRuns = (runs) => (runs || []).map((r) => (r.type === 'pill' ? r.label : r.text)).join('');
+
 export function validContent(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.articles) || !Array.isArray(d.cats) || !Array.isArray(d.quick)) return false;
   if (!d.rules || typeof d.rules !== 'object') return false;
@@ -60,7 +83,8 @@ export function validContent(d) {
   const arts = new Set();
   return d.articles.every((a) => a && typeof a.id === 'string' && ID_RE.test(a.id) && !arts.has(a.id) && arts.add(a.id)
     && str(a.title) && str(a.cat) && PUB.includes(a.pub) && WORK.includes(a.work) && DONE.includes(a.done)
-    && strList(a.aliases) && Array.isArray(a.blocks) && a.blocks.every(blockOk))
+    && strList(a.aliases) && strList(a.platforms) && Array.isArray(a.blocks) && [undefined, 2].includes(a.format)
+    && a.blocks.every(a.format === 2 ? (b) => b && unique(b.id) && docBlockOk(b) : blockOk))
     && Object.values(d.rules).every((r) => r && str(r.name) && str(r.text));
 }
 
@@ -97,7 +121,7 @@ export async function publishVersion(env, { base, data, by, reviewer = '', note 
 
 // 讀者只看得到已發布的文章
 const visible = (data) => data.articles.filter((a) => a.pub === '已發布');
-const meta = (a) => ({ id: a.id, cat: a.cat, nav: a.nav || '', title: a.title, review: a.review || '', audience: a.audience || '', work: a.work, done: a.done, ver: a.ver || 0 });
+const meta = (a) => ({ id: a.id, cat: a.cat, nav: a.nav || '', title: a.title, review: a.review || '', audience: a.audience || '', work: a.work, done: a.done, ver: a.ver || 0, ...(a.format === 2 ? { format: 2, platforms: a.platforms || [] } : {}) });
 
 async function prefsOf(env, uid) {
   const r = await env.DB.prepare('SELECT data FROM hb_prefs WHERE uid = ?').bind(uid).first();
@@ -135,11 +159,17 @@ export function searchContent(data, q, includeOld) {
     const stopped = a.work === '已停用' || a.work === '已取代';   // 整篇停用比照停用區塊
     if (stopped && !includeOld) continue;
     const head = hit(a.title) ? 100 : (a.aliases || []).some(hit) ? 80 : 0;
-    const blocks = a.blocks.filter((b) => includeOld || !b.off);
+    // 新版文件的區塊沒有標題：用最近的小標當段落名
+    let heading = a.title;
+    const all = a.format !== 2 ? a.blocks : a.blocks.map((b) => {
+      if (b.type === 'heading') heading = plainRuns(b.content) || heading;
+      return { ...b, title: heading, text: b.type === 'image' ? [b.caption, b.alt].filter(Boolean).join(' ') : b.type === 'button' ? b.label : plainRuns(b.content), isHeading: b.type === 'heading' };
+    });
+    const blocks = all.filter((b) => (includeOld || !b.off) && b.type !== 'divider');
     const found = [];
     for (const b of blocks) {
       const body = blockText(b, data.rules);
-      const s = hit(b.title) ? 60 : hit(body) ? 40 : 0;
+      const s = hit(b.title) && (a.format !== 2 || b.isHeading) ? 60 : hit(body) ? 40 : 0;
       if (s) found.push({ b, s: s + head - (b.off ? 50 : 0), body });
     }
     if (!found.length && head && blocks.length) found.push({ b: blocks[0], s: head, body: blockText(blocks[0], data.rules) });

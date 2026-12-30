@@ -5,6 +5,9 @@ import { createApi, readCompany, COMPANY_KEY } from '../sdk/api.js';
 import { askConfirm } from '../ui/confirm.js';
 import { createSteps, createShots } from './handbook-steps.js';
 import { createExport } from './handbook-export.js';
+import { createDocEditor } from './handbook-editor.js';
+import { createTree } from './handbook-tree.js';
+import { renderDoc, platformPills, plainRuns, PLATFORMS } from '../tools/handbook/doc.js';
 import { createPlayer } from '../tools/handbook/player.js';
 
 const TYPES = { text: '段落', steps: '步驟', checklist: '清單', anim: '教學步驟', drill: '直播檢查表', warning: '警告', tip: '提醒', table: '表格', template: '複製模板', link: '工具連結', rule: '規則引用' };
@@ -30,13 +33,15 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const pad = (v) => String(v).padStart(2, '0');
 const when = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 // 區塊的純文字（差異比較、看舊版用）
-const plain = (b) => [b.when, b.tool && TOOLS[b.tool], b.text, ...(b.items || []), ...(b.steps || []).map((s) => `${s.title}：${s.note}${s.image ? `〔圖 ${s.image.slice(-6)}〕` : ''}${s.box ? `〔框 ${['x', 'y', 'w', 'h'].map((k) => Math.round(s.box[k] * 100)).join(',')}〕` : ''}`),
+const plain = (b) => [b.content && plainRuns(b.content), b.type === 'image' && `圖 ${String(b.image).slice(-6)}（寬 ${b.width || 100}%）${b.caption || ''}／${b.alt || ''}`, b.when, b.tool && TOOLS[b.tool], b.text, ...(b.items || []), ...(b.steps || []).map((s) => `${s.title}：${s.note}${s.image ? `〔圖 ${s.image.slice(-6)}〕` : ''}${s.box ? `〔框 ${['x', 'y', 'w', 'h'].map((k) => Math.round(s.box[k] * 100)).join(',')}〕` : ''}`),
   ...(b.fields || []), ...(b.hand || []).map((h) => `${h.label}（${h.who}）`), b.next].filter(Boolean).join('、');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
 export function createHandbookAdmin(root) {
   const api = createApi({ log: false });
   const shots = createShots(api);
+  const treeState = { q: '', open: new Set(), hidden: false };   // 分類樹的搜尋與展開狀態，換文章也保留
+  const narrow = matchMedia('(max-width: 768px)');
   const exporter = createExport({ api, call: (path, body) => call(path, body), note: (t, bad) => note(t, bad) });
   let epoch = 0, list = null, view = 'content', edit = null, timer = 0, chain = Promise.resolve(), pending = false;
 
@@ -97,7 +102,10 @@ export function createHandbookAdmin(root) {
         [['content', '內容管理'], ['assets', '教學素材'], ['versions', '版本紀錄'], ...(list.me.publish ? [['export', '文件匯出']] : [])].map(([k, t]) => btn(t, () => go(k), { role: 'tab', 'data-view': k, 'aria-selected': String(view === k) }))),
       el('p', { class: 'msg', id: 'hbMsg', role: 'status' }), ...body.filter(Boolean));
   }
+  // 圖片還在上傳時離開，檔案就沒了
+  const leaveOk = async () => !edit?.doc?.uploads?.size || askConfirm({ title: '圖片還沒上傳完成', message: '離開後這張圖要重新選檔。', okText: '仍要離開' });
   async function go(next) {
+    if (!await leaveOk()) return;
     try {
       await flush();
       view = next; edit = null;
@@ -120,7 +128,8 @@ export function createHandbookAdmin(root) {
       list.version ? null : el('p', { class: 'hb-note' }, '還沒發布過任何文章，讀者看到的是虛構示例。發布第一篇後示例就會消失，只顯示正式內容。'),
       el('div', { class: 'row' },
         el('input', { type: 'text', class: 'hb-find', 'aria-label': '找文章', placeholder: '找文章', on: { input: (e) => { const q = e.target.value.trim().toLowerCase(); tbody.querySelectorAll('tr').forEach((r) => { r.hidden = !!q && !r.dataset.q.includes(q); }); } } }),
-        list.me.edit ? btn('＋ 新增文章', addArticle, { class: 'primary' }) : null),
+        list.me.edit ? btn('＋ 新增文章', addArticle, { class: 'primary' }) : null,
+        list.me.edit ? btn('＋ 新增文件（新版編輯器）', addDoc) : null),
       list.articles.length ? el('div', { class: 'scroll' }, el('table', {},
         el('thead', {}, el('tr', {}, ['文章', '狀態', '草稿最後編輯', '工作狀態', '完整性', '停用區塊', '操作'].map((t) => el('th', {}, t)))), tbody))
         : el('p', {}, '還沒有文章。'));
@@ -134,6 +143,9 @@ export function createHandbookAdmin(root) {
     renderEditor();
   }
   function addArticle() { startEdit(null, blank(), {}); root.querySelector('#hbTitle').focus(); }
+  // 新版文件（format 2）：試用期間與舊格式並存
+  const blankDoc = () => ({ ...blank(), format: 2, title: '', platforms: [], blocks: [{ id: rid('p'), type: 'paragraph', content: [] }] });
+  function addDoc() { startEdit(null, blankDoc(), {}); root.querySelector('#hbTitle').focus(); }
   async function open(id) {
     try {
       await flush();
@@ -160,7 +172,7 @@ export function createHandbookAdmin(root) {
     const r = root.querySelector('#hbRetry');
     if (r) r.hidden = !bad;
   };
-  const incomplete = (a) => !a.title.trim() || a.blocks.some((b) => !b.title.trim() || (b.steps || []).some((s) => !s.title.trim()));
+  const incomplete = (a) => a.format !== 2 && (!a.title.trim() || a.blocks.some((b) => !b.title.trim() || (b.steps || []).some((s) => !s.title.trim())));
   function changed() {
     pending = true;
     clearTimeout(timer);
@@ -180,12 +192,12 @@ export function createHandbookAdmin(root) {
         target.rev = r.rev;
         if (target.d) { target.d.state = '草稿'; target.d.reason = ''; target.d.mine = true; }
         else target.d = await call('/article/' + encodeURIComponent(target.a.id));
-        saveState(pending ? '尚未儲存…' : '已儲存草稿');
+        saveState(pending ? '尚未儲存…' : target.a.format === 2 ? `已儲存 ${pad(new Date().getHours())}:${pad(new Date().getMinutes())}` : '已儲存草稿');
         paintActions();
       } catch (e) {
         if (e.code === 'gone') return;
         pending = true;
-        saveState(`儲存失敗：${e.message || '連不上後端'} 你輸入的內容還在這個畫面。`, true);
+        saveState(`儲存失敗：${e instanceof TypeError ? '連不上後端。' : e.message || '連不上後端'} 你輸入的內容還在這個畫面。`, true);
         throw e;
       }
     });
@@ -304,15 +316,21 @@ export function createHandbookAdmin(root) {
     const d = edit.d, me = list.me, state = d?.state || '';
     const stored = !!state && !pending;
     const canPublish = me.publish && stored && !d.conflict && (me.sys || (state === '待審' && !d.mine));
-    bar.replaceChildren(...[
-      me.edit ? btn('↶ 復原', () => step('undo', 'redo'), { disabled: !edit.undo.length }) : null,
-      me.edit ? btn('↷ 重做', () => step('redo', 'undo'), { disabled: !edit.redo.length }) : null,
+    const items = [
+      me.edit && edit.a.format !== 2 ? btn('↶ 復原', () => step('undo', 'redo'), { disabled: !edit.undo.length }) : null,
+      me.edit && edit.a.format !== 2 ? btn('↷ 重做', () => step('redo', 'undo'), { disabled: !edit.redo.length }) : null,
       btn('差異比較', diff),
       me.edit && state === '草稿' && !d.conflict ? btn('送審', submit) : null,
       me.publish && state === '待審' ? btn('退回', reject) : null,
       me.edit && state ? btn('放棄草稿', discard, { class: 'danger' }) : null,
       me.publish ? btn('發布', publish, { class: 'primary', disabled: !canPublish }) : null,
-    ].filter(Boolean));
+    ].filter(Boolean);
+    if (edit.a.format === 2) {
+      // 新版頂列：不常用的收進「更多」
+      const rare = items.filter((b) => ['差異比較', '放棄草稿'].includes(b.textContent));
+      const more = el('details', { class: 'hbe-more', ...(bar.querySelector('.hbe-more')?.open ? { open: true } : {}) }, el('summary', {}, '更多'), el('div', {}, rare));
+      bar.replaceChildren(...items.filter((b) => !rare.includes(b) && b.textContent !== '發布'), more, ...items.filter((b) => b.textContent === '發布'));
+    } else bar.replaceChildren(...items);
     const why = root.querySelector('#hbWhy');
     why.textContent = !me.publish || canPublish || !state ? '' : d.conflict ? '先處理衝突才能發布。' : state !== '待審' ? '編輯者送審後才能發布。' : d.mine ? '你編輯過這份稿，要由另一位審核者發布。' : '';
     const chip = root.querySelector('#hbState');
@@ -321,6 +339,7 @@ export function createHandbookAdmin(root) {
   }
 
   function renderEditor() {
+    if (edit.a.format === 2) { renderDocPage(); return; }
     const stepBlock = edit.stepsOf && edit.a.blocks.find((b) => b.id === edit.stepsOf);
     if (stepBlock) { renderStepView(stepBlock); return; }
     edit.stepsOf = '';
@@ -354,6 +373,132 @@ export function createHandbookAdmin(root) {
         a.blocks.push(b);
       }, true))) : null);
     paintActions();
+    document.scrollingElement.scrollTop = scroll;
+  }
+
+  // 左側分類樹：目前這篇用畫面上的值（新文章、剛改的標題都看得到）
+  function docTree(layout) {
+    const a = edit.a;
+    const here = { id: a.id, title: a.title, cat: a.cat, nav: a.nav };
+    const articles = list.articles.some((x) => x.id === a.id) ? list.articles.map((x) => (x.id === a.id ? here : x)) : [...list.articles, here];
+    treeState.open.add(a.cat);
+    return createTree({
+      cats: list.cats, articles, currentId: a.id, state: treeState,
+      canSort: list.me.publish && list.version > 0, sortHint: list.me.publish ? '發布第一篇後才能拖曳排序。' : '',
+      onOpen: openFromTree,
+      onSearch: async (q) => (await call('/search?q=' + encodeURIComponent(q))).items,
+      onOrder: saveOrder,
+      onClose: () => toggleTree(layout),
+    });
+  }
+  function toggleTree(layout) {
+    if (narrow.matches) layout.classList.toggle('drawer');
+    else { treeState.hidden = !treeState.hidden; layout.classList.toggle('no-tree', treeState.hidden); }
+  }
+  async function openFromTree(id) {
+    if (!await leaveOk()) return;
+    try { await flush(); list = await call('/list'); await open(id); document.scrollingElement.scrollTop = 0; } catch (e) { failed(e); }
+  }
+  async function saveOrder(cats) {
+    if (!await askConfirm({ title: '調整選單順序？', message: '讀者的左側選單會立即照新順序顯示，版本紀錄會多一版。', okText: '調整' })) return;
+    try {
+      await flush();
+      await call('/order', { v: list.version, cats });
+      list = await call('/list');
+      renderDocPage();
+      note('選單順序已更新。');
+    } catch (e) {
+      if (e.code === 'hb_conflict') { list = await call('/list'); renderDocPage(); }
+      failed(e);
+    }
+  }
+
+  function renderDocPage() {
+    const a = edit.a, d = edit.d, can = list.me.edit;
+    const scroll = document.scrollingElement.scrollTop;
+    const cat = list.cats.find((c) => c.name === a.cat) || list.cats[0];
+    // 黏住的位置要讓開後台頁首；窄版的分頁列也黏在上面，一起讓開
+    const side = document.querySelector('nav.side');
+    const below = (side && getComputedStyle(side).flexDirection === 'row' ? side.offsetHeight : 0) + (document.querySelector('.top')?.offsetHeight || 0);
+    document.documentElement.style.setProperty('--hbe-top', `${below}px`);
+    const state = edit.doc || (edit.doc = { focus: null });
+    const crumbs = () => `工作手冊 / ${a.cat} / ${a.title || '（未命名）'}`;
+    state.publishedIds = new Set((d?.published?.blocks || []).map((b) => b.id));
+    // step() 會整頁重畫，游標要放回「新的」編輯器上
+    const history = (from, to) => {
+      if (!edit[from].length) return;
+      const f = state.focus;
+      step(from, to);
+      const next = edit.editor;
+      if (next) next.focus(edit.a.blocks.some((x) => x.id === f?.id && !x.off) ? f.id : next.first(), f?.from || 0);
+    };
+    let current = null;
+    const top = el('div', { class: 'hbe-top' },
+      btn('目錄', () => toggleTree(layout), { class: 'hbe-tree-btn' }),
+      btn('← 文章清單', () => go('content')),
+      el('span', { class: 'hbe-crumbs' }, crumbs()),
+      el('span', { id: 'hbState', class: 'tag' }), el('span', { id: 'hbSaveState', class: 'msg', role: 'status' }), btn('重試儲存', () => flush().catch(failed), { id: 'hbRetry', hidden: true }),
+      btn(edit.preview ? '返回編輯' : '預覽', () => {
+        edit.preview = !edit.preview;
+        if (edit.preview) edit.scroll = document.scrollingElement.scrollTop;
+        renderDocPage();
+        document.scrollingElement.scrollTop = edit.preview ? 0 : edit.scroll || 0;
+      }),
+      el('div', { id: 'hbActions', class: 'hb-row' }));
+    let body;
+    if (edit.preview) {
+      body = el('div', { class: 'hbe-preview' }, el('h1', {}, a.title || '（未命名）'), platformPills(a.platforms), renderDoc(a, { load: shots.load }));
+    } else {
+      const title = el('input', { type: 'text', id: 'hbTitle', class: 'hbe-title', 'aria-label': '文章標題', placeholder: '未命名', value: a.title, disabled: !can, on: {
+        input: (e) => {
+          mutate('title', () => { a.title = e.target.value; });
+          root.querySelector('.hbe-crumbs').textContent = crumbs();
+          const mine = root.querySelector('.hbt [aria-current="page"]');
+          if (mine) mine.textContent = a.title || '（未命名）';
+        },
+        keydown: (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); current.focus(current.first()); } },
+      } });
+      const session = edit;
+      current = createDocEditor({
+        article: a, canEdit: can, state, images: shots,
+        // 背景完成的改動（圖片上傳好了）：存檔但不記復原；已離開這篇就不動
+        touch: (fn) => { if (edit !== session) return; fn(); changed(); paintActions(); },
+        commit: (key, fn) => { mutate(key, fn); paintActions(); },
+        undo: () => history('undo', 'redo'), redo: () => history('redo', 'undo'),
+        save: () => flush().catch(failed),
+        dialog: form,
+      });
+      edit.editor = current;
+      const plat = el('div', { class: 'hbe-plat', role: 'group', 'aria-label': '平台' }, Object.keys(PLATFORMS).map((p) => {
+        const on = (a.platforms || []).includes(p);
+        const b = btn(platformPills([p]).firstChild, () => mutate('platform', () => { a.platforms = on ? a.platforms.filter((x) => x !== p) : [...(a.platforms || []), p]; }, true) || renderDocPage(), { 'aria-pressed': String(on), 'data-platform': p, disabled: !can });
+        return b;
+      }));
+      const settings = el('details', { class: 'hbe-settings', ...(edit.settings ? { open: true } : {}), on: { toggle: (e) => { edit.settings = e.target.open; } } }, el('summary', {}, '文章設定（分類、狀態、負責人…）'),
+        el('fieldset', { class: 'hb-grid', disabled: !can },
+          select('分類', a.cat, list.cats.map((c) => [c.name, c.name]), (v) => { a.cat = v; a.nav = ''; }, true),
+          select('選單位置', a.nav, [['', '不放進左側選單'], ...cat.items.map((x) => [x, x])], (v) => { a.nav = v; layout.querySelector('.hbt').replaceWith(docTree(layout)); }),
+          field('搜尋別名（用逗號分開）', a.aliases.join('、'), (v) => { a.aliases = v.split(/[,，、]/).map((x) => x.trim()).filter(Boolean); }, { name: 'aliases' }),
+          field('負責人', a.owner, (v) => { a.owner = v; }, { name: 'owner' }),
+          field('覆核日期', a.review, (v) => { a.review = v; }, { name: 'review' }),
+          field('適用班別／身分', a.audience, (v) => { a.audience = v; }, { name: 'audience' }),
+          select('工作狀態', a.work, ['現行', '暫行', '已停用', '已取代'].map((x) => [x, x]), (v) => { a.work = v; }),
+          select('完整性', a.done, ['待確認', '待補充', '已驗證'].map((x) => [x, x]), (v) => { a.done = v; })));
+      body = el('div', {}, title, el('div', { class: 'hbe-head' }, plat, settings), current.node);
+    }
+    const layout = el('div', { class: 'hbe-layout' + (treeState.hidden ? ' no-tree' : ''), on: { keydown: (e) => { if (e.key === 'Escape' && layout.classList.contains('drawer')) { e.preventDefault(); layout.classList.remove('drawer'); layout.querySelector('.hbe-tree-btn').focus(); } } } });
+    layout.append(docTree(layout), el('div', { class: 'hbt-shade', on: { click: () => layout.classList.remove('drawer') } }), el('div', { class: 'hbe-page' }, top,
+      d?.conflict ? el('div', { class: 'hb-note bad' }, el('p', {}, '這篇在你的草稿開始之後又發布過新版本。兩份都保留，不會自動覆蓋；請先看「差異比較」。'),
+        can ? el('div', { class: 'row' }, btn('看過差異，保留我的草稿', rebase), btn('放棄草稿，改用發布版', discard)) : null) : null,
+      d?.reason ? el('p', { class: 'hb-note bad' }, '退回原因：' + d.reason) : null,
+      d?.note && d.state === '待審' ? el('p', { class: 'hb-note' }, `送審說明（${d.authors.join('、')}）：${d.note}`) : null,
+      el('p', { id: 'hbWhy', class: 'hb-sub' }),
+      body));
+    shell(layout);
+    root.querySelector('h2').hidden = true;
+    root.querySelector('.sub-tabs').hidden = true;
+    paintActions();
+    if (pending) saveState('尚未儲存…', false);
     document.scrollingElement.scrollTop = scroll;
   }
 
@@ -416,6 +561,12 @@ export function createHandbookAdmin(root) {
     if (r) act('/reject', r, '已退回給編輯者。');
   }
   async function publish() {
+    const waiting = edit.a.format === 2 && edit.a.blocks.find((b) => b.type === 'image' && !b.image);
+    if (waiting) {
+      note('還有圖片沒上傳完成，請重試或移除後再發布。', true);
+      root.querySelector(`.hbe-row[data-id="${waiting.id}"]`)?.scrollIntoView({ block: 'center' });
+      return;
+    }
     if (await askConfirm({ title: '發布這篇？', message: `「${edit.a.title}」會立即讓有閱讀權限的人看到。${list.version ? '' : '這是第一次發布，虛構示例會一併從前台消失。'}`, okText: '發布' })) act('/publish', {}, '已發布。');
   }
   async function discard() {

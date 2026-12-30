@@ -5,7 +5,7 @@
 import { ok, fail, readBody } from './http.js';
 import { bearer } from './auth.js';
 import { ensureOnce } from './once.js';
-import { current, publishVersion, validContent, imagesOf } from './handbook.js';
+import { current, publishVersion, validContent, imagesOf, searchContent } from './handbook.js';
 import { uploadImage, listImages, imageExists } from './handbook-images.js';
 import { SEED } from './handbook-seed.js';
 import { handleHandbookExport } from './handbook-export.js';
@@ -91,10 +91,13 @@ async function save(env, me, name, b) {
     if (r && JSON.stringify(r) !== JSON.stringify(data.rules[id] || null)) rules[id] = { name: r.name, text: r.text };
   }
   const next = merged(data, bare(article), rules);
-  if (!validContent(next)) return 'bad_request';
+  // 新版文件可以先沒有標題存草稿，發布時才要求
+  const untitled = article.format === 2 && !String(article.title || '').trim();
+  if (!validContent(untitled ? merged(data, bare({ ...article, title: '未命名' }), rules) : next)) return 'bad_request';
   const live = data.articles.find((a) => a.id === b.id);
   const ids = new Set(article.blocks.map((x) => x.id));
-  if (live && live.blocks.some((x) => !ids.has(x.id))) return 'bad_request';
+  // 新版文件的段落可以刪（舊版本留在版本紀錄）；舊格式的區塊只能停用
+  if (live && live.format !== 2 && live.blocks.some((x) => !ids.has(x.id))) return 'bad_request';
   if (navTaken(next, article)) return 'hb_nav_taken';
   for (const ref of new Set(imagesOf(article))) if (ref.startsWith('img:') && !(await imageExists(env, ref.slice(4)))) return 'bad_request';
   const who = { id: me.id, name };
@@ -112,6 +115,8 @@ async function save(env, me, name, b) {
 }
 
 async function publish(env, me, name, d) {
+  if (!String(d.article.title || '').trim()) return 'hb_no_title';
+  if (d.article.blocks.some((b) => b.type === 'image' && !b.image)) return 'hb_image_pending';
   if (d.article.blocks.some((b) => (b.steps || []).some((s) => s.stale))) return 'hb_stale';   // 換過圖的步驟要先複核
   for (let tries = 0; tries < 3; tries++) {
     const { v, data } = await published(env);
@@ -151,6 +156,30 @@ async function restore(env, name, id, v) {
   return r.ok ? { version: r.v } : r.code === 'conflict' ? 'hb_conflict' : 'bad_request';
 }
 
+// 調整左側選單順序：只能重排分類與項目（不增刪改名），直接發一個新版本
+const same = (a, b) => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
+async function reorder(env, name, b) {
+  const cur = await published(env);
+  if (!cur.v) return 'hb_order_first';
+  if (b.v !== cur.v) return 'hb_conflict';
+  const next = b.cats;
+  if (!Array.isArray(next) || !next.every((c) => c && typeof c.name === 'string' && Array.isArray(c.items) && c.items.every((x) => typeof x === 'string'))
+    || !same(next.map((c) => c.name), cur.data.cats.map((c) => c.name))
+    || !next.every((c) => same(c.items, cur.data.cats.find((x) => x.name === c.name).items))) return 'bad_request';
+  const cats = next.map((c) => ({ ...cur.data.cats.find((x) => x.name === c.name), items: c.items }));
+  const r = await publishVersion(env, { base: cur.v, data: { ...cur.data, cats }, by: name, reviewer: name, note: '調整選單順序' });
+  return r.ok ? { version: r.v } : r.code === 'conflict' ? 'hb_conflict' : 'bad_request';
+}
+
+// 編輯者的搜尋：有草稿的看草稿，其餘看發布版
+async function search(env, q) {
+  const { data } = await published(env);
+  const drafts = (await env.DB.prepare('SELECT data FROM hb_drafts').all()).results.map((r) => JSON.parse(r.data).article);
+  const byId = new Map(data.articles.map((a) => [a.id, a]));
+  for (const a of drafts) byId.set(a.id, a);
+  return { items: searchContent({ ...data, articles: [...byId.values()].map((a) => ({ ...a, pub: '已發布' })) }, q, true) };
+}
+
 export async function handleHandbookAdmin(request, env, path) {
   if (!path.startsWith('/handbook/admin/')) return null;
   const t = await bearer(request, env, 'company');
@@ -169,6 +198,7 @@ export async function handleHandbookAdmin(request, env, path) {
 
   if (request.method === 'GET') {
     if (what === 'list') return reply(await list(env, me));
+    if (what === 'search') return reply(await search(env, String(new URL(request.url).searchParams.get('q') || '').slice(0, 60)));
     let m = /^article\/([^/]+)$/.exec(what);
     if (m) return reply((await detail(env, m[1], me)) || 'not_found');
     if (what === 'images') {
@@ -194,6 +224,7 @@ export async function handleHandbookAdmin(request, env, path) {
   if (!buf) return reply('too_large');
   let b = null;
   try { b = JSON.parse(new TextDecoder().decode(buf)); } catch { b = null; }
+  if (what === 'order') return reply(!me.publish ? 'fb_no_perm' : b && typeof b === 'object' ? await reorder(env, name, b) : 'bad_request');
   if (!b || typeof b.id !== 'string') return reply('bad_request');
   const need = { draft: 'edit', submit: 'edit', discard: 'edit', rebase: 'edit', reject: 'publish', publish: 'publish', restore: 'publish' }[what];
   if (!need) return reply('not_found');
