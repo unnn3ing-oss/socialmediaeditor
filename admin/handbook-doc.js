@@ -20,6 +20,7 @@ function richContent(blocks, o) {
     }
     if (b.type === 'toggle') { out.push({ t: 'h3', text: plainRuns(b.content) }); continue; }   // 匯出一律展開
     if (b.type === 'copy') { out.push(...plainRuns(b.content).split('\n').filter(Boolean).map((text) => ({ t: 'p', text }))); continue; }
+    if (b.type === 'button') { out.push({ t: 'p', text: `${b.label}（${b.href}）` }); continue; }
     const kind = { bullet: 'bullet', ordered: 'ordered', todo: 'check' }[b.type];
     if (kind) {
       const last = out[out.length - 1];

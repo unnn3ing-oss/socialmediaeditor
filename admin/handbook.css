@@ -155,3 +155,37 @@ dialog.hb-dlg .hb-scene { max-width: max(320px, calc((85vh - 300px) * 16 / 9)); 
 #hbCard .hbe-copy .hbe-text { margin-bottom: 0; min-width: 0; }
 #hbCard .hbe-folded .hbe-copy { padding-left: var(--space-snug); }
 #hbCard .hbe-tag { display: block; color: var(--muted); font-size: var(--fs-xs); }
+
+/* 左側分類樹 */
+#hbCard .hbe-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: var(--space-default); align-items: start; }
+#hbCard .hbe-layout.no-tree { grid-template-columns: minmax(0, 1fr); }
+#hbCard .hbe-layout.no-tree .hbt { display: none; }
+#hbCard .hbe-page { width: 100%; min-width: 0; }
+@media (min-width: 769px) { #hbCard .hbe-layout:not(.no-tree) .hbe-tree-btn { display: none; } }
+#hbCard .hbt { position: sticky; top: var(--hbe-top, 0px); display: flex; flex-direction: column; gap: var(--space-micro); max-height: calc(100vh - var(--hbe-top, 0px) - var(--space-default)); padding: var(--space-snug) var(--space-micro); background: #f5f7fa; border-radius: var(--radius-control); }
+#hbCard .hbt-top { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--space-micro); }
+#hbCard .hbt button { justify-content: flex-start; width: 100%; min-height: 32px; border: 0; background: transparent; text-align: left; }
+#hbCard .hbt-top button { width: 32px; justify-content: center; }
+#hbCard .hbt input { width: 100%; max-width: none; min-height: 36px; padding: 0 var(--space-snug); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); font: inherit; }
+#hbCard .hbt-body { position: relative; overflow: auto; min-height: 0; }
+#hbCard .hbt .hbt-cat-name { font-weight: 700; }
+#hbCard .hbt-cat-name::before { content: '▸'; width: 16px; flex: none; }
+#hbCard .hbt-cat-name[aria-expanded="true"]::before { content: '▾'; }
+#hbCard .hbt .hbt-item, #hbCard .hbt .hbt-hit { padding-left: var(--space-comfortable); font-weight: 400; touch-action: none; }
+#hbCard .hbt .hbt-empty { justify-content: space-between; color: var(--muted); }
+#hbCard .hbt-empty span { font-size: var(--fs-xs); }
+#hbCard .hbt button:hover { background: var(--fill); }
+#hbCard .hbt .hbt-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; }
+#hbCard .hbt .hbt-hit { display: grid; gap: 0; padding-block: var(--space-micro); }
+#hbCard .hbt-hit span, #hbCard .hbt-sub { color: var(--muted); font-size: var(--fs-xs); }
+#hbCard .hbt-sub { padding: var(--space-micro) var(--space-comfortable); margin: 0; }
+#hbCard .hbt-line { position: absolute; left: var(--space-micro); right: var(--space-micro); height: 3px; margin-top: -1px; background: var(--accent); pointer-events: none; }
+#hbCard .hbt-shade { display: none; }
+#hbCard .hbe-btnblock { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); margin-bottom: var(--space-snug); }
+#hbCard .hbe-url { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 768px) {
+  #hbCard .hbe-layout, #hbCard .hbe-layout.no-tree { grid-template-columns: minmax(0, 1fr); }
+  #hbCard .hbe-layout .hbt { display: none; }
+  #hbCard .hbe-layout.drawer .hbt { display: flex; position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); max-height: none; border-radius: 0; }
+  #hbCard .hbe-layout.drawer .hbt-shade { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(16, 24, 40, .4); }
+}

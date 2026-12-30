@@ -47,7 +47,7 @@ const drillOk = (b) => Array.isArray(b.fields) && b.fields.length > 0 && b.field
   && Array.isArray(b.hand) && b.hand.every((h) => h && str(h.label) && typeof h.who === 'string') && (b.next === undefined || typeof b.next === 'string');
 
 // 新版文件格式（format 2）：區塊沒有各自的標題，內容是行內文字與膠囊
-const DOC_TYPES = ['paragraph', 'heading', 'bullet', 'ordered', 'todo', 'callout', 'divider', 'image', 'toggle', 'copy'];
+const DOC_TYPES = ['paragraph', 'heading', 'bullet', 'ordered', 'todo', 'callout', 'divider', 'image', 'toggle', 'copy', 'button'];
 const shortText = (v) => v === undefined || (typeof v === 'string' && v.length <= 500);
 // image 空字串＝還沒上傳完（可存草稿，不能發布）
 const imageBlockOk = (b) => (b.image === '' || (typeof b.image === 'string' && IMAGE_RE.test(b.image))) && shortText(b.caption) && shortText(b.alt)
@@ -61,7 +61,8 @@ const plainOnly = (r) => r.type === 'text' && !r.marks && !r.href;   // 「複�
 const docBlockOk = (b) => DOC_TYPES.includes(b.type)
   && (b.fold === undefined || (b.fold === true && b.type !== 'toggle'))
   && (b.type !== 'copy' || (Array.isArray(b.content) && b.content.every((r) => r && plainOnly(r))))
-  && (b.type === 'image' ? imageBlockOk(b) : b.type === 'divider' || (Array.isArray(b.content) && b.content.every(runOk)))
+  && (b.type === 'button' ? str(b.label) && b.label.length <= 40 && typeof b.href === 'string' && safeHref(b.href)
+    : b.type === 'image' ? imageBlockOk(b) : b.type === 'divider' || (Array.isArray(b.content) && b.content.every(runOk)))
   && (b.type !== 'heading' || b.level === 2 || b.level === 3)
   && (b.type !== 'callout' || ['info', 'warning', 'danger'].includes(b.tone))
   && (b.indent === undefined || [0, 1, 2, 3].includes(b.indent))
@@ -162,7 +163,7 @@ export function searchContent(data, q, includeOld) {
     let heading = a.title;
     const all = a.format !== 2 ? a.blocks : a.blocks.map((b) => {
       if (b.type === 'heading') heading = plainRuns(b.content) || heading;
-      return { ...b, title: heading, text: b.type === 'image' ? [b.caption, b.alt].filter(Boolean).join(' ') : plainRuns(b.content), isHeading: b.type === 'heading' };
+      return { ...b, title: heading, text: b.type === 'image' ? [b.caption, b.alt].filter(Boolean).join(' ') : b.type === 'button' ? b.label : plainRuns(b.content), isHeading: b.type === 'heading' };
     });
     const blocks = all.filter((b) => (includeOld || !b.off) && b.type !== 'divider');
     const found = [];

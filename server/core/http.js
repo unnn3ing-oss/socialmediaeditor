@@ -35,6 +35,7 @@ export const MESSAGES = {
   hb_stale: '有步驟換過截圖還沒複核，請確認框選位置後再發布。',
   hb_no_title: '發布前請先填文章標題。',
   hb_image_pending: '還有圖片沒上傳完成，請重試或移除後再發布。',
+  hb_order_first: '第一次發布文章之後才能調整選單順序。',
   hb_not_empty: '手冊裡已經有內容，備份只能還原到空的手冊。',
   postlog_cfg_failed: '讀不到發文紀錄設定，請稍後再試。',
   report_scope: '粉專、權杖組別或權限已變更，請重新查詢。',
@@ -50,7 +51,7 @@ export const MESSAGES = {
   busy: '伺服器暫時忙碌，請稍後再試。'
 };
 export const STATUS = { bad_password: 200, unauthorized: 401, forbidden: 403, not_found: 404, too_large: 413, bad_request: 400, misconfigured: 500,
-  fb_off: 503, fb_token: 502, fb_forbidden: 403, bad_staff: 200, locked: 429, need_setup: 200, setup_expired: 200, fb_need_staff: 403, fb_no_perm: 403, fb_no_pages: 503, fb_error: 502, fb_bad_time: 400, rundown_off: 503, rundown_failed: 502, rundown_noread: 502, rundown_nomove: 502, postlog_off: 503, postlog_failed: 502, postlog_closed: 403, postlog_cfg_failed: 502, report_scope: 409, warning_conflict: 409, fb_retry: 503, reg_closed: 403, reg_taken: 200, reg_limit: 429, reg_full: 503, fb_self_pending: 403, busy: 503, ga4_off: 503, ga4_relink: 503, ga4_error: 502, hb_conflict: 409, hb_own_draft: 403, hb_not_submitted: 409, hb_nav_taken: 400, hb_stale: 409, hb_not_empty: 409, hb_no_title: 400, hb_image_pending: 409 };
+  fb_off: 503, fb_token: 502, fb_forbidden: 403, bad_staff: 200, locked: 429, need_setup: 200, setup_expired: 200, fb_need_staff: 403, fb_no_perm: 403, fb_no_pages: 503, fb_error: 502, fb_bad_time: 400, rundown_off: 503, rundown_failed: 502, rundown_noread: 502, rundown_nomove: 502, postlog_off: 503, postlog_failed: 502, postlog_closed: 403, postlog_cfg_failed: 502, report_scope: 409, warning_conflict: 409, fb_retry: 503, reg_closed: 403, reg_taken: 200, reg_limit: 429, reg_full: 503, fb_self_pending: 403, busy: 503, ga4_off: 503, ga4_relink: 503, ga4_error: 502, hb_conflict: 409, hb_own_draft: 403, hb_not_submitted: 409, hb_nav_taken: 400, hb_stale: 409, hb_not_empty: 409, hb_no_title: 400, hb_image_pending: 409, hb_order_first: 409 };
 
 // API 前綴（2026-12-11，Cloudflare 單一 Worker 版）：網站與 API 同網域時，API 掛在 /api/*，靜態網站走 ASSETS。
 //   index.js 收到 /api/xxx 時把前綴拿掉再交給各模組（模組看到的 path 仍是 /xxx），並用 setApiPrefix 記在這個請求上；
