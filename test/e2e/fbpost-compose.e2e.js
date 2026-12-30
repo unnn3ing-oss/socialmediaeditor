@@ -1119,11 +1119,15 @@ test('拼圖：有照片才可按；按下分成左右兩半、預設同一張�
 });
 
 // 一次只展開一組（桌面）：另一組要先按收合鈕
+// 換尺寸後「收成一顆鈕」要等頁面處理完才切換，先等它跟上再判斷按哪顆
+const settled = (frame) => frame.waitForFunction(() => document.getElementById('postModes').classList.contains('is-compact') === !matchMedia('(max-width: 820px)').matches);
 const pickVideo = async (frame, mode) => {
+  await settled(frame);
   if (await frame.isVisible('#videoPill')) await frame.click('#videoPill');
   await frame.click(`[data-video=${mode}]`);
 };
 const pickText = async (frame) => {
+  await settled(frame);
   if (await frame.isVisible('#postPill')) await frame.click('#postPill');
   await frame.click('#modeSeg [data-mode=text]');
 };
