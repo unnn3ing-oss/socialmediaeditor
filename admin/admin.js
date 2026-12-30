@@ -232,7 +232,7 @@ if (window.top !== window.self) {
   }
 
   // ---- 錯誤紀錄（/admin/logs）：留言失敗帶粉專、貼文摘要、類型、發布時間；狀態＝與首頁留言失敗通知同一套 ----
-  var LG_TOOL = { fbpost: '排程發布', fbvideo: '影片發布', auth: '登入', sweep: '背景巡檢', duty: '值班流量', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', fbreports: '數據報表', livereq: '直播需求單', ytdl: 'YT 批量下載', postlog: '發文紀錄', handbook: '工作手冊' };
+  var LG_TOOL = { fbpost: '排程發布', newsbatch: '新聞批次排程', fbvideo: '影片發布', auth: '登入', sweep: '背景巡檢', duty: '值班流量', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', fbreports: '數據報表', livereq: '直播需求單', ytdl: 'YT 批量下載', postlog: '發文紀錄', handbook: '工作手冊' };
   var LG_CODE = {
     read_denied: '讀不到貼文狀態', fb_throttle: '臉書限流', fb_code_1: '臉書暫時未知錯誤（臉書碼 1）', fb_kind_empty: '讀不到貼文類型', fb_list_lean: '貼文列表改用精簡欄位', reel_offset_412: 'Reels 上傳進度不一致（412）', direct_fallback: '平行上傳改回分段上傳',
     threads_failed: 'Threads 發文失敗', threads_reply_failed: 'Threads 回覆失敗', threads_reply_retried: 'Threads 回覆曾重試', threads_refresh_failed: 'Threads 權杖續期失敗', igl_refresh_failed: 'Instagram 權杖續期失敗',
@@ -2107,7 +2107,7 @@ if (window.top !== window.self) {
   var AU_KIND = { template: '套版', textimg: '字圖', text: '文字', photo: '照片' };
   function auKind(detail) { var m = /(?:^|\s)kind=(\w+)/.exec(detail || ''); return m && AU_KIND[m[1]] ? AU_KIND[m[1]] : ''; }
   // 使用紀錄（server/core/usage.js）：action＝use_<工具>_<動作>，detail 的 n＝張數／支數、mode＝LINE 推播版型
-  var USE_TOOL = { pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', ytdl: 'YT 批量下載', fbreports: '數據報表', livereq: '直播需求單' };
+  var USE_TOOL = { newsbatch: '新聞批次排程', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', ytdl: 'YT 批量下載', fbreports: '數據報表', livereq: '直播需求單' };
   var USE_ACT = { open: '進入', download: '下載', super8: '載入 Super8' };
   var USE_MODE = { news: '新聞', ent: '娛樂', grid4: '四格' };
   function auUse(r) {

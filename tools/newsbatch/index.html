@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noai, noimageai">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="../../ui/nozoom.js"></script>
+<script src="../../ui/migrate-notice.js" defer></script>
+<title>新聞批次排程</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;800;900&display=swap">
+<link rel="stylesheet" href="../../ui/tokens.css">
+<link rel="stylesheet" href="newsbatch.css">
+</head>
+<body>
+<section class="off" id="off" role="status" hidden>
+  <h1 id="offTitle"></h1><p id="offText"></p>
+  <button type="button" class="btn btn-primary" id="offBtn" hidden></button>
+</section>
+<div id="app" hidden>
+  <header class="head-row">
+    <h1>新聞批次排程</h1>
+    <span class="chip" id="target"></span>
+    <span class="grow"></span>
+    <button type="button" class="btn btn-secondary btn-sm" id="reload">重新抓取</button>
+  </header>
+  <div class="wrap">
+    <div class="bar">
+      <label class="inline">系統挑稿 <select id="count"><option value="3">3 則</option><option value="5" selected>5 則</option><option value="8">8 則</option></select></label>
+      <button type="button" class="mini" id="pick">重新挑稿</button>
+      <span class="chip">發布時段 08:00–16:00</span>
+      <label class="inline">起始 <input type="datetime-local" id="start" step="300"></label>
+      <label class="inline">間隔 <select id="gap"><option value="15">15 分</option><option value="30" selected>30 分</option><option value="45">45 分</option><option value="60">60 分</option></select></label>
+      <label class="inline"><input type="checkbox" id="avoid" checked>避開 RD 已占時段</label>
+      <label class="inline"><input type="checkbox" id="rd" checked>寫入 RD</label>
+      <label class="inline"><input type="checkbox" id="hideVideo" checked>隱藏「影音／」</label>
+      <span class="hint">同事手動排的稿不保證抓得到</span>
+      <span class="hint warn" id="rdNote"></span>
+    </div>
+    <div class="scroll">
+      <ul id="list"></ul>
+      <div class="more"><button type="button" class="btn btn-secondary btn-sm" id="more" hidden>載入更多</button></div>
+    </div>
+  </div>
+  <footer class="foot">
+    <span id="sum" aria-live="polite"></span><span id="why" role="status"></span><span class="grow"></span>
+    <button type="button" class="btn btn-secondary btn-sm" id="clear">清除勾選</button>
+    <button type="button" class="btn btn-primary" id="send" disabled>排程</button>
+  </footer>
+  <aside id="drawer" aria-label="預覽與修改" hidden>
+    <div class="d-head"><b>預覽與修改</b><button type="button" class="mini" id="close">關閉</button></div>
+    <div class="d-body">
+      <div class="pv">
+        <canvas id="cv" width="1080" height="1080" aria-label="套版預覽，可拖曳調整照片位置"></canvas>
+        <div class="zoom">照片縮放<input type="range" id="zoom" min="1" max="3" step="0.01" value="1" aria-label="照片縮放">可拖曳移動</div>
+      </div>
+      <div class="fields">
+        <div class="meta"><b id="when"></b><span id="order" class="meta"></span></div>
+        <label>小編文（第一行，可留空）<textarea id="lead" rows="2" placeholder="留空＝【看更多新聞內容】"></textarea></label>
+        <label>圖上標題<textarea id="title" rows="3"></textarea><span class="hint" id="titleHint"></span></label>
+        <label class="ack" id="ackRow" hidden><input type="checkbox" id="ack">超過 15 字會縮小字級，我看過預覽了</label>
+        <label>貼文內容（自動組成，可改）<textarea id="msg" rows="5"></textarea></label>
+        <div class="cmt" id="cmt"></div>
+        <a id="source" target="_blank" rel="noopener noreferrer">看原稿</a>
+      </div>
+    </div>
+  </aside>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -8,7 +8,7 @@ import { ensureSettings, cached, forget } from './once.js';
 const KEY = 'tool_vis';
 const CACHE_MS = 60 * 1000;
 const MAX = 50;
-export const DEFAULT_HIDE = ['fbpost', 'fbvideo', 'fbreports'];
+export const DEFAULT_HIDE = ['fbpost', 'newsbatch', 'fbvideo', 'fbreports'];
 const ID_RE = /^[a-z][a-z0-9-]{1,30}$/;
 
 // 只留合法、不重複的工具 id（最多 MAX 個）
