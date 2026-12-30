@@ -34,6 +34,7 @@ import { registerDuty } from './duty.js';
 import { trendAdminState, saveTrendCfg, cleanTrendCfg } from './sweep.js';
 import { registerThreads } from './threads.js';
 import { registerThreadsVideo } from './threadsvideo.js';
+import { registerNewsBatch, markNewsDeleted } from './newsbatch.js';
 import { registerIg, cachedIgNames, adminPageList } from './ig.js';
 
 // 把例外轉成回應：設定錯誤（fb_off／fb_token）、臉書錯誤（fb_error 附原因）
@@ -139,6 +140,7 @@ route('POST', /^\/fb\/posts\/(\d{1,30}(?:_\d{1,30})?)\/(reschedule|cancel|delete
     await removePost(env, m[1], token);
     await audit(env, me.who, 'delete', body.page, m[1]);
   }
+  if (m[2] !== 'reschedule') await markNewsDeleted(env, m[1]).catch(() => {});   // 新聞批次排程的紀錄
   await dropLists(env, body.page);
   return ok(request, env, { ok: true });
 }, 'view');
@@ -269,6 +271,7 @@ registerDuty(route);
 // Threads 發文（threads.js）、Instagram 影片（ig.js），2026-12-04
 registerThreads(route);
 registerThreadsVideo(route);
+registerNewsBatch(route);
 registerIg(route);
 
 route('POST', /^\/rundown$/, async (request, env) => rundownAdd(request, env, await readJsonBody(request, 16384)), ['post', 'vpost']);

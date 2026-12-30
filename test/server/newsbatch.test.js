@@ -1,0 +1,96 @@
+// 新聞批次排程後端：sitemap 解析、清單、認領去重、結果回寫、刪除回寫
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { mkEnv } = require('../helpers/fake-env.js');
+const { installFetch } = require('../helpers/fake-fb.js');
+
+const ORIGIN = 'https://unnn3ing-oss.github.io';
+const SITEMAP = 'https://news.tvbs.com.tw/sitemap/news-sitemap';
+const nowSec = () => Math.floor(Date.now() / 1000);
+const item = (path, at, title) => `<url><loc>https://news.tvbs.com.tw/${path}</loc><news:news><news:publication_date>${at}</news:publication_date><news:title>${title}</news:title></news:news></url>`;
+const XML = '<urlset>' + item('world/4000001', '2026-12-30T10:00:00+08:00', '舊的') + item('local/4000009', '2026-12-30T12:00:00+08:00', '社會')
+  + item('world/4000002', '2026-12-30T11:00:00+08:00', '新的 &amp; 好的') + '</urlset>';
+
+test('parseSitemap：只取指定分類、新到舊、解實體', async () => {
+  const { parseSitemap } = await import('../../server/fb/newsbatch.js');
+  const r = parseSitemap(XML, 'world');
+  assert.deepEqual(r.map((x) => x.aid), ['4000002', '4000001']);
+  assert.deepEqual(r[0], { aid: '4000002', url: 'https://news.tvbs.com.tw/world/4000002', title: '新的 & 好的', at: Date.parse('2026-12-30T11:00:00+08:00') });
+  assert.deepEqual(parseSitemap('<html>改版了</html>', 'world'), []);
+});
+
+async function setup(t, pages = [{ id: '444', name: 'P', short: '國際＋', rd: 'intl', order: 1, shown: true }]) {
+  const nb = await import('../../server/fb/newsbatch.js');
+  nb.resetNewsCache();
+  const worker = (await import('../../server/index.js')).default;
+  const { signToken } = await import('../../server/core/token.js');
+  const { setAccessState } = await import('../../server/fb/access.js');
+  const f = installFetch({ [SITEMAP]: () => new Response(XML, { headers: { 'content-type': 'application/xml' } }) });
+  t.after(f.restore);
+  const env = mkEnv({ SYS_STAFF_ID: 'SYS1' });
+  await setAccessState(env, { mode: 'company', reason: '' });
+  const req = async (who, method, path, body) => {
+    const headers = { origin: ORIGIN, 'content-type': 'application/json', ...(who ? { authorization: 'Bearer ' + (await signToken(env.SESSION_SECRET, 'company', nowSec() + 600, false, who, 1)) } : {}) };
+    const r = await worker.fetch(new Request('https://api.test' + path, { method, headers, body: body ? JSON.stringify(body) : undefined }), env, { waitUntil() {} });
+    return { status: r.status, body: await r.json() };
+  };
+  nb.setPagesForTest(async () => pages);
+  t.after(() => nb.setPagesForTest(null));
+  return { env, req, nb, f };
+}
+
+test('GET /fb/news：回粉專與清單；沒登入 401；國際粉專 0 或多個時給原因', async (t) => {
+  const { req } = await setup(t);
+  assert.equal((await req(null, 'GET', '/fb/news')).status, 401);
+  const r = await req('SYS1', 'GET', '/fb/news');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.data.page, { id: '444', short: '國際＋' });
+  assert.deepEqual(r.body.data.items.map((x) => [x.aid, x.record]), [['4000002', null], ['4000001', null]]);
+  for (const pages of [[], [{ id: '1', rd: 'intl' }, { id: '2', rd: 'intl' }]]) {
+    const b = await setup(t, pages);
+    const d = (await b.req('SYS1', 'GET', '/fb/news')).body.data;
+    assert.equal(d.page, null);
+    assert.ok(d.pageError);
+    assert.equal((await b.req('SYS1', 'POST', '/fb/news/claim', { aid: '4000001', page: '1' })).status, 400);
+  }
+});
+
+test('sitemap 抓到 0 則＝錯誤，不回空清單', async (t) => {
+  const { req, f } = await setup(t);
+  f.restore();
+  const g = installFetch({ [SITEMAP]: () => new Response('<html/>') });
+  t.after(g.restore);
+  const r = await req('SYS1', 'GET', '/fb/news?fresh=1');
+  assert.equal(r.body.ok, false);
+});
+
+test('認領：只成功一次；failed 同 sendId 可再認領、deleted 換新 sendId、scheduled／unknown 不可', async (t) => {
+  const { req } = await setup(t);
+  const claim = async (aid = '4000001') => (await req('SYS1', 'POST', '/fb/news/claim', { aid, page: '444' })).body.data;
+  const done = (status, extra = {}) => req('SYS1', 'POST', '/fb/news/result', { aid: '4000001', page: '444', status, ...extra });
+  const both = await Promise.all([claim(), claim()]);
+  assert.deepEqual(both.map((x) => x.claimed).sort(), [false, true]);
+  const first = both.find((x) => x.claimed).sendId;
+  assert.match(first, /^[A-Za-z0-9-]{8,64}$/);
+  await done('failed');
+  assert.deepEqual(await claim(), { claimed: true, sendId: first, status: 'claimed' });
+  await done('unknown');
+  assert.equal((await claim()).claimed, false);
+  await done('scheduled', { postId: '444_9', at: nowSec() + 3600 });
+  assert.equal((await claim()).claimed, false);
+  await done('deleted');
+  const again = await claim();
+  assert.equal(again.claimed, true);
+  assert.notEqual(again.sendId, first);
+  assert.equal((await req('SYS1', 'POST', '/fb/news/claim', { aid: '4000001', page: '999' })).status, 400);
+  assert.equal((await req('SYS1', 'POST', '/fb/news/claim', { aid: 'x', page: '444' })).status, 400);
+});
+
+test('排程發布取消貼文後，紀錄變 deleted 並顯示在清單', async (t) => {
+  const { env, req, nb } = await setup(t);
+  await req('SYS1', 'POST', '/fb/news/claim', { aid: '4000001', page: '444' });
+  await req('SYS1', 'POST', '/fb/news/result', { aid: '4000001', page: '444', status: 'scheduled', postId: '444_9', at: nowSec() + 3600 });
+  await nb.markNewsDeleted(env, '444_9');
+  const d = (await req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(d.items.find((x) => x.aid === '4000001').record.status, 'deleted');
+});
