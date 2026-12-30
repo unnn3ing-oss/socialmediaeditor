@@ -94,3 +94,13 @@ test('排程發布取消貼文後，紀錄變 deleted 並顯示在清單', async
   const d = (await req('SYS1', 'GET', '/fb/news')).body.data;
   assert.equal(d.items.find((x) => x.aid === '4000001').record.status, 'deleted');
 });
+
+test('認領中斷超過 10 分鐘：清單顯示 failed，可再認領且 sendId 不變', async (t) => {
+  const { env, req } = await setup(t);
+  const claim = async () => (await req('SYS1', 'POST', '/fb/news/claim', { aid: '4000001', page: '444' })).body.data;
+  const first = await claim();
+  env.DB.raw.prepare('UPDATE autopost_items SET updated = ?').run(Date.now() - 11 * 60000);
+  const d = (await req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(d.items.find((x) => x.aid === '4000001').record.status, 'failed');
+  assert.deepEqual(await claim(), { claimed: true, sendId: first.sendId, status: 'claimed' });
+});

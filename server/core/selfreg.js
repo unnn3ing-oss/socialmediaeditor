@@ -11,7 +11,7 @@ import { assetTools, toolNames } from '../assettools.gen.js';
 const KEY = 'self_reg';
 const CACHE_MS = 60 * 1000;
 // 臉書相關工具一律不開放給註冊帳號（不列出、不能勾）
-export const EXCLUDED = ['fbpost', 'fbvideo', 'fbreports'];
+export const EXCLUDED = ['fbpost', 'newsbatch', 'fbvideo', 'fbreports'];
 export const SELECTABLE = Object.keys(toolNames).filter((id) => !EXCLUDED.includes(id));
 export const REG_PER_HOUR = 5;   // 同一個 IP 每小時最多註冊次數
 

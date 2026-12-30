@@ -78,8 +78,8 @@ async function listNews(request, env) {
   if (target.page) {
     await ensure(env);
     const since = Date.now() - 30 * 86400000;
-    const rows = await env.DB.prepare('SELECT aid, status, at FROM autopost_items WHERE page = ? AND updated > ?').bind(target.page.id, since).all();
-    for (const r of rows.results || []) records.set(r.aid, { status: r.status, at: r.at });
+    const rows = await env.DB.prepare('SELECT aid, status, at, updated FROM autopost_items WHERE page = ? AND updated > ?').bind(target.page.id, since).all();
+    for (const r of rows.results || []) records.set(r.aid, { status: r.status === 'claimed' && r.updated < Date.now() - STALE_CLAIM_MS ? 'failed' : r.status, at: r.at });   // 中斷的認領當失敗（重送有 sendId 擋重複）
   }
   return ok(request, env, { ...target, items: items.map((x) => ({ ...x, record: records.get(x.aid) || null })) }, { 'cache-control': 'no-store' });
 }

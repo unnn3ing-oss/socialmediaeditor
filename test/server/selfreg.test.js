@@ -106,7 +106,7 @@ test('註冊帳號：公司素材只放行勾選工具用到的；臉書路由�
   assert.deepEqual(await manifest(), ['line-header', 'tbao-smile', 'tvbs-news-logo']);
   const cfg = await post(env, '/admin/selfreg', { on: true, tools: ['watermark', 'fbpost', 'nope'] }, adm);
   assert.deepEqual(cfg.body.data.tools, ['watermark'], '臉書工具與未知 id 剔除');
-  assert.ok(!cfg.body.data.options.some((o) => ['fbpost', 'fbvideo', 'fbreports'].includes(o.id)), '選項不列臉書工具');
+  assert.ok(!cfg.body.data.options.some((o) => ['fbpost', 'newsbatch', 'fbvideo', 'fbreports'].includes(o.id)), '選項不列臉書工具');
   assert.equal(await get('line-header'), 403);
   assert.equal(await get('tbao-smile'), 403, '只有 fbpost 等未勾工具用到的貼圖');
   assert.equal(await get('tvbs-news-logo'), 200);
