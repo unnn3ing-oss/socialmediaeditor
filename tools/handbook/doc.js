@@ -47,6 +47,24 @@ export function toggleMark(runs, from, to, mark) {
 export const setLink = (runs, from, to, href) => within(runs, from, to, (r) => (r.type === 'pill' ? r : textRun(r.text, r.marks, safeHref(href))));
 export const clearRuns = (runs, from, to) => within(runs, from, to, (r) => (r.type === 'pill' ? r : textRun(r.text)));
 
+/* ---------- 收合區：toggle 標題＋後面標了 fold 的區塊是一組 ---------- */
+export function units(list) {
+  const out = [];
+  for (const b of list) {
+    const last = out[out.length - 1];
+    if (b.fold && last?.[0].type === 'toggle') last.push(b); else out.push([b]);
+  }
+  return out;
+}
+// 前面沒有收合區可掛的 fold 拿掉
+export function normalizeFold(list) {
+  let inside = false;
+  for (const b of list) {
+    if (b.type === 'toggle') { delete b.fold; inside = true; }
+    else if (!b.fold || !inside) { delete b.fold; inside = false; }
+  }
+}
+
 /* ---------- 排版（瀏覽器） ---------- */
 const el = (tag, cls, ...kids) => {
   const n = document.createElement(tag);
@@ -85,6 +103,28 @@ export function zoom(src, alt) {
   document.body.append(d);
   d.showModal();
 }
+function copyNode(b, inert) {
+  const text = plainRuns(b.content);
+  const body = el('div', 'hbd-copy-text', text);
+  if (inert) return el('div', 'hbd-copy', body);
+  const button = el('button', 'hbd-copy-btn', '複製');
+  button.type = 'button';
+  button.setAttribute('aria-live', 'polite');
+  let timer = 0;
+  button.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text); button.textContent = '已複製'; } catch {
+      // 瀏覽器不給剪貼簿：先幫讀者選起來
+      const range = document.createRange();
+      range.selectNodeContents(body);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      button.textContent = '複製失敗，請按 ⌘C／Ctrl+C';
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { button.textContent = '複製'; }, 3000);
+  });
+  return el('div', 'hbd-copy', body, button);
+}
 // load(代號) → 圖片網址（可以是 Promise）
 function figureNode(b, { inert, load }) {
   const img = el('img', '');
@@ -107,6 +147,7 @@ function blockNode(b, opts) {
   if (b.type === 'heading') n = el(b.level === 3 ? 'h3' : 'h2', '', inline());
   else if (b.type === 'divider') n = el('hr', '');
   else if (b.type === 'image') n = figureNode(b, opts);
+  else if (b.type === 'copy') n = copyNode(b, inert);
   else if (b.type === 'callout') n = el('div', `hbd-callout hbd-${b.tone || 'info'}`, el('strong', 'hbd-callout-label', CALLOUTS[b.tone] || CALLOUTS.info), el('div', '', inline()));
   else if (b.type === 'todo') {
     const box = el('input', '');
@@ -121,8 +162,15 @@ function blockNode(b, opts) {
 export function renderBlocks(blocks, { inert = false, load } = {}) {
   const out = [];
   let list = null;
-  for (const b of blocks) {
-    if (b.type === 'bullet' || b.type === 'ordered') {
+  for (const unit of units(blocks)) {
+    const b = unit[0];
+    if (b.type === 'toggle') {
+      list = null;
+      const n = el('details', 'hbd-toggle', el('summary', '', inlineNodes(b.content, { link: !inert })),
+        el('div', 'hbd-toggle-body', renderBlocks(unit.slice(1).map((x) => ({ ...x, fold: false })), { inert, load })));
+      n.id = b.id;
+      out.push(n);
+    } else if (b.type === 'bullet' || b.type === 'ordered') {
       const tag = b.type === 'ordered' ? 'ol' : 'ul';
       if (!list || list.localName !== tag) { list = el(tag, 'hbd-list'); out.push(list); }
       const li = el('li', `hbd-in${b.indent || 0}`, inlineNodes(b.content, { link: !inert }));
@@ -132,11 +180,11 @@ export function renderBlocks(blocks, { inert = false, load } = {}) {
   }
   return out;
 }
-export function renderDoc(article, { load } = {}) {
+export function renderDoc(article, { load, inert = false } = {}) {
   const active = article.blocks.filter((b) => !b.off), old = article.blocks.filter((b) => b.off);
-  const retired = old.length ? el('details', 'hbd-retired', el('summary', '', `已停用項目（${old.length}）`),
-    old.map((b) => el('div', 'hbd-old', el('p', 'hbd-why', `已停用・原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}`), renderBlocks([b], { inert: true, load })))) : null;
+  const retired = old.length ? el('details', 'hbd-retired', el('summary', '', `已停用項目（${units(old).length}）`),
+    units(old).map((unit) => el('div', 'hbd-old', el('p', 'hbd-why', `已停用・原因：${unit[0].off.reason}・日期：${unit[0].off.date}・替代：${unit[0].off.replace}`), renderBlocks(unit, { inert: true, load })))) : null;
   if (retired) retired.id = 'history';
-  return el('div', 'hbd', renderBlocks(active, { load }), retired);
+  return el('div', 'hbd', renderBlocks(active, { load, inert }), retired);
 }
 export const platformPills = (list = []) => el('div', 'hbd-platforms', list.map((p) => pillNode({ label: { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', threads: 'Threads', line: 'LINE', tiktok: 'TikTok' }[p] || p, tone: PLATFORMS[p], icon: p })));

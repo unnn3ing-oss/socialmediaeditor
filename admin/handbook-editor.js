@@ -1,7 +1,7 @@
 // 工作手冊新版編輯器（format 2）：每個區塊各自是一個可編輯區，像文件一樣連續打字。自行開發，不用第三方函式庫。
 //   打字時只讀 DOM 回模型、不重畫正在打的那一段（中文選字才不會被打斷）；結構變動才重畫。
 //   存檔、復原紀錄、版本衝突沿用 handbook.js（commit＝改模型前記一步復原並排程儲存）。
-import { MARKS, TONES, ICONS, CALLOUTS, LISTS, safeHref, runsLength, plainRuns, joinRuns, sliceRuns, toggleMark, setLink, clearRuns, inlineNodes, pillNode, zoom } from '../tools/handbook/doc.js';
+import { MARKS, TONES, ICONS, CALLOUTS, LISTS, safeHref, runsLength, plainRuns, joinRuns, sliceRuns, toggleMark, setLink, clearRuns, inlineNodes, pillNode, zoom, units, normalizeFold } from '../tools/handbook/doc.js';
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -22,6 +22,7 @@ const today = () => { const d = new Date(); const p = (v) => String(v).padStart(
 const STYLES = [
   ['paragraph', '內文', { type: 'paragraph' }], ['h2', '大標', { type: 'heading', level: 2 }], ['h3', '小標', { type: 'heading', level: 3 }],
   ['bullet', '項目清單', { type: 'bullet' }], ['ordered', '編號清單', { type: 'ordered' }], ['todo', '核取清單', { type: 'todo' }],
+  ['toggle', '收合區', { type: 'toggle' }], ['copy', '複製文字', { type: 'copy' }],
   ['info', CALLOUTS.info, { type: 'callout', tone: 'info' }], ['warning', CALLOUTS.warning, { type: 'callout', tone: 'warning' }], ['danger', CALLOUTS.danger, { type: 'callout', tone: 'danger' }],
 ];
 const styleOf = (b) => (b.type === 'heading' ? 'h' + b.level : b.type === 'callout' ? b.tone : b.type);
@@ -31,7 +32,10 @@ const restyle = (b, key) => {
   if (!LISTS.includes(patch.type)) delete b.indent;
   Object.assign(b, patch);
   b.content = b.content || [];
+  if (patch.type === 'toggle') delete b.fold;
+  if (patch.type === 'copy') { const text = plainRuns(b.content); b.content = text ? [{ type: 'text', text }] : []; }
 };
+const textRuns = (text) => (text ? [{ type: 'text', text }] : []);
 const newImage = () => ({ id: rid(), type: 'image', image: '', width: 100, caption: '', alt: '' });
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_UPLOAD = 5 * 1024 * 1024;
@@ -153,6 +157,21 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
 
   const index = (id) => blocks.findIndex((b) => b.id === id);
   const active = () => blocks.filter((b) => !b.off);
+  const closed = state.closed || (state.closed = new Set());   // 編輯時收起來的收合區（只影響這個畫面）
+  const unitOf = (b) => units(active()).find((u) => u.includes(b));
+  // 畫面上看得到的區塊
+  const shown = () => units(active()).flatMap((u) => (u[0].type === 'toggle' && closed.has(u[0].id) ? [u[0]] : u));
+  // 在 b 後面插入時的位置；收起來的收合區要插在整組後面
+  const after = (b) => index((b.type === 'toggle' && closed.has(b.id) ? unitOf(b).at(-1) : b).id) + 1;
+  // 插在 blocks[at] 的位置時，要不要算在收合區裡
+  const inFold = (at) => {
+    if (blocks[at]?.fold && !blocks[at].off) return true;
+    const prev = blocks[at - 1];
+    if (!prev || prev.off) return false;
+    if (prev.type === 'toggle') return !closed.has(prev.id);
+    return !!prev.fold && !closed.has(unitOf(prev)[0].id);
+  };
+  const folded = (b, on) => { if (on) b.fold = true; else delete b.fold; return b; };
   const textEl = (id) => rows.querySelector(`[data-id="${id}"] .hbe-text`);
   if (canEdit && !active().length) blocks.push(blank());
   // 上傳狀態跨重畫保留：uploads＝上傳中／失敗的檔案；done＝新圖上傳完成的代號（復原到上傳前的快照時補回去）
@@ -161,7 +180,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
 
   // 結構性的改動：記一步、改、重畫、放游標
   function op(fn, focus, from = 0, to = from) {
-    commit('op' + (++seq) + Date.now(), fn);
+    commit('op' + (++seq) + Date.now(), () => { fn(); normalizeFold(active()); });
     render();
     if (focus) focusBlock(focus, from, to);
   }
@@ -175,19 +194,26 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     const now = Date.now();
     if (now - lastInput > 1000) burst++;
     lastInput = now;
-    commit(`type:${b.id}:${burst}`, () => { b.content = readRuns(node); });
+    commit(`type:${b.id}:${burst}`, () => { b.content = b.type === 'copy' ? textRuns(plainRuns(readRuns(node))) : readRuns(node); });
     node.classList.toggle('hbe-empty', !b.content.length);
   }
 
   /* ---------- 結構操作 ---------- */
   function split(b, at) {
-    if (!runsLength(b.content) && LISTS.includes(b.type)) return op(() => restyle(b, 'paragraph'), b.id);   // 空清單項再按 Enter：離開清單
+    if (!runsLength(b.content)) {
+      if (LISTS.includes(b.type) || b.type === 'toggle') return op(() => restyle(b, 'paragraph'), b.id);   // 空清單項再按 Enter：離開清單
+      const a = active();
+      if (b.fold && b.type === 'paragraph' && !a[a.indexOf(b) + 1]?.fold) return op(() => { delete b.fold; }, b.id);   // 收合區最後的空行再按 Enter：離開
+    }
     const next = blank(LISTS.includes(b.type) ? b.type : 'paragraph');
     if (b.indent) next.indent = b.indent;
+    folded(next, b.fold || b.type === 'toggle');
+    if (b.type === 'toggle') closed.delete(b.id);
     op(() => { next.content = sliceRuns(b.content, at); b.content = sliceRuns(b.content, 0, at); blocks.splice(index(b.id) + 1, 0, next); }, next.id);
   }
-  const prevOf = (b) => { const a = active(); return a[a.indexOf(b) - 1]; };
-  const nextOf = (b) => { const a = active(); return a[a.indexOf(b) + 1]; };
+  const prevOf = (b) => { const a = shown(); return a[a.indexOf(b) - 1]; };
+  const nextOf = (b) => { const a = shown(); return a[a.indexOf(b) + 1]; };
+  const solid = (b) => b.type === 'image' || b.type === 'copy';   // 不能把別的段落併進去
   function merge(a, b) {   // b 併進 a
     const at = runsLength(a.content);
     op(() => { a.content = joinRuns(a.content, b.content); blocks.splice(index(b.id), 1); }, a.id, at);
@@ -196,39 +222,76 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     if (b.type !== 'paragraph') return op(() => restyle(b, 'paragraph'), b.id);
     const prev = prevOf(b);
     if (!prev) return undefined;
-    if (prev.type === 'image') return b.content.length ? focusBlock(prev.id) : op(() => blocks.splice(index(b.id), 1), prev.id);   // 不直接把圖刪掉
+    if (solid(prev)) return b.content.length ? focusBlock(prev.id, prev.content ? runsLength(prev.content) : 0) : op(() => blocks.splice(index(b.id), 1), prev.id);
     if (prev.type === 'divider') return op(() => blocks.splice(index(prev.id), 1), b.id);
     return merge(prev, b);
   }
-  function move(id, delta) {
-    const a = active(), i = a.findIndex((b) => b.id === id), j = i + delta;
-    if (j < 0 || j >= a.length) return;
-    moveTo(id, delta > 0 ? j + 1 : j);
+  // 放到 before 前面（null＝最後）。收合區整組一起走；單一區塊放進組內就算收合內容
+  function moveTo(id, before) {
+    const b = blocks[index(id)], a = active();
+    const unit = b.type === 'toggle' ? unitOf(b) : [b];
+    if (unit.includes(before)) return;
+    if (b.type === 'toggle' && before?.fold) before = unitOf(before)[0];   // 收合區不放進另一個收合區
+    const rest = a.filter((x) => !unit.includes(x));
+    const pos = before ? rest.indexOf(before) : rest.length;
+    const join = b.type !== 'toggle' && !!rest[pos]?.fold;
+    if (pos === a.indexOf(b) && (!join || b.fold)) return;
+    op(() => {
+      unit.forEach((x) => blocks.splice(blocks.indexOf(x), 1));
+      if (join) b.fold = true;
+      blocks.splice(before ? blocks.indexOf(before) : blocks.length, 0, ...unit);
+    }, id, 0);
   }
-  // at＝放到第幾個現行區塊前面
-  function moveTo(id, at) {
-    const a = active(), from = a.findIndex((b) => b.id === id);
-    if (at === from || at === from + 1) return;
-    const block = a[from], before = a[at];
-    op(() => { blocks.splice(index(id), 1); blocks.splice(before ? index(before.id) : blocks.length, 0, block); }, id, 0);
+  function move(id, delta) {
+    const b = blocks[index(id)], a = active();
+    if (b.fold) {   // 收合區裡面的：一次移一格
+      const i = a.indexOf(b), j = i + delta;
+      if (j >= 0 && j < a.length) moveTo(id, a[delta > 0 ? i + 2 : j] || null);
+      return;
+    }
+    const groups = units(a), i = groups.findIndex((u) => u[0] === b), j = i + delta;
+    if (j >= 0 && j < groups.length) moveTo(id, groups[delta > 0 ? i + 2 : j]?.[0] || null);
+  }
+  // 收合區的移進移出
+  const canFold = (b) => { const a = active(), prev = a[a.indexOf(b) - 1]; return b.type !== 'toggle' && !b.fold && !!prev && (prev.type === 'toggle' || !!prev.fold); };
+  function foldIn(b, at = 0) {
+    closed.delete(unitOf(active()[active().indexOf(b) - 1])[0].id);
+    op(() => { b.fold = true; }, b.id, at);
+  }
+  function foldOut(b, at = 0) {   // 移到整組後面，其他內容留在裡面
+    const unit = unitOf(b);
+    op(() => {
+      blocks.splice(index(b.id), 1);
+      delete b.fold;
+      const last = unit.filter((x) => x !== b).at(-1);
+      blocks.splice(index(last.id) + 1, 0, b);
+    }, b.id, at);
   }
   function insertAfter(id, key) {
-    if (key === 'image') return pickFiles((files) => addImages(files, id ? index(id) + 1 : blocks.length), true);
-    const i = id ? index(id) : blocks.length - 1;
+    if (key === 'image') return pickFiles((files) => addImages(files, id && blocks[index(id)] ? after(blocks[index(id)]) : blocks.length), true);
+    let here = blocks[id ? index(id) : blocks.length - 1];
+    const nested = key === 'toggle' && here && (here.fold || here.type === 'toggle');
+    if (here && !here.off && !nested && here.type === 'paragraph' && !here.content.length) return op(() => restyle(here, key), here.id);   // 空白行直接換版型，不多留一行
+    const at = !here || here.off ? blocks.length : nested ? index(unitOf(here).at(-1).id) + 1 : after(here);
+    const inside = !nested && inFold(at);
+    if (here?.type === 'toggle' && !nested && inside) closed.delete(here.id);
     if (key === 'divider') {
-      const rule = { id: rid(), type: 'divider' }, next = blank();
-      return op(() => blocks.splice(i + 1, 0, rule, next), next.id);
+      const rule = folded({ id: rid(), type: 'divider' }, inside), next = folded(blank(), inside);
+      return op(() => blocks.splice(at, 0, rule, next), next.id);
     }
-    const here = blocks[i];
-    if (here && here.type === 'paragraph' && !here.off && !here.content.length) return op(() => restyle(here, key), here.id);   // 空白行直接換版型，不多留一行
-    const b = blank(key);
-    return op(() => blocks.splice(i + 1, 0, b), b.id);
+    const b = folded(blank(key), inside && key !== 'toggle');
+    return op(() => blocks.splice(at, 0, b), b.id);
   }
   const remove = (b) => { const near = prevOf(b) || nextOf(b); op(() => { blocks.splice(index(b.id), 1); if (!active().length) blocks.push(blank()); }, near?.id, near?.content ? runsLength(near.content) : 0); };
-  const duplicate = (b) => { const copy = { ...JSON.parse(JSON.stringify(b)), id: rid() }; op(() => blocks.splice(index(b.id) + 1, 0, copy), copy.id); };
+  const duplicate = (b) => {
+    const unit = b.type === 'toggle' ? unitOf(b) : [b];
+    const copies = unit.map((x) => ({ ...JSON.parse(JSON.stringify(x)), id: rid() }));
+    op(() => blocks.splice(index(unit.at(-1).id) + 1, 0, ...copies), copies[0].id);
+  };
   async function retire(b) {
-    const r = await dialog('停用這個區塊', [{ name: 'reason', label: '停用原因', required: true }, { name: 'replace', label: '替代做法', required: true, placeholder: '沒有就填「未確認」' }], '停用');
-    if (r) op(() => { b.off = { reason: r.reason, date: today(), replace: r.replace }; if (!active().length) blocks.push(blank()); });
+    const unit = b.type === 'toggle' ? unitOf(b) : [b];
+    const r = await dialog(unit.length > 1 ? '停用整個收合區' : '停用這個區塊', [{ name: 'reason', label: '停用原因', required: true }, { name: 'replace', label: '替代做法', required: true, placeholder: '沒有就填「未確認」' }], '停用');
+    if (r) op(() => { unit.forEach((x) => { x.off = { reason: r.reason, date: today(), replace: r.replace }; }); if (!active().length) blocks.push(blank()); });
   }
 
   /* ---------- 圖片 ---------- */
@@ -243,6 +306,8 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     const before = blocks[at - 1];
     const reuse = before && before.type === 'paragraph' && !before.off && !before.content.length;
     const tail = at >= blocks.length || (blocks[at] && blocks[at].type === 'image') ? [blank()] : [];
+    const inside = inFold(at);
+    [...added, ...tail].forEach((b) => folded(b, inside));
     files.forEach((file, i) => uploads.set(added[i].id, { file, preview: URL.createObjectURL(file), busy: true, error: '' }));
     op(() => blocks.splice(reuse ? at - 1 : at, reuse ? 1 : 0, ...added, ...tail), tail[0]?.id || added[added.length - 1].id);
     added.forEach((b) => send(b.id));
@@ -340,6 +405,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
   }
   function refresh(id) {
     const node = rows.querySelector(`[data-id="${id}"]`), b = blocks[index(id)];
+    // 收起來的區塊畫面上沒有，不用重畫
     if (node && b) node.replaceWith(row(b, 0));
   }
 
@@ -350,13 +416,13 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
   };
   function format(change) {
     const c = current();
-    if (!c || !c.b.content || c.f.from === c.f.to) return;
+    if (!c || !c.b.content || c.b.type === 'copy' || c.f.from === c.f.to) return;
     op(() => { c.b.content = change(c.b.content, c.f.from, c.f.to); }, c.b.id, c.f.from, c.f.to);
   }
   const mark = (m) => format((runs, a, z) => toggleMark(runs, a, z, m));
   async function linkDialog() {
     const c = current();
-    if (!c || !c.b.content) return;
+    if (!c || !c.b.content || c.b.type === 'copy') return;
     const { b, f } = c, from = f.from, to = f.to;
     const old = sliceRuns(b.content, from, Math.max(to, from + 1))[0]?.href || '';
     const r = await dialog('連結', [{ name: 'url', label: '網址（http、https 或 mailto）', value: old }], '套用');
@@ -389,7 +455,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     const pill = { type: 'pill', label: r.label.slice(0, 40), tone: tone.querySelector('select').value, ...(icon.querySelector('select').value ? { icon: icon.querySelector('select').value } : {}), ...(safeHref(r.href) ? { href: r.href } : {}) };
     return put([pill], at + 1);
   }
-  const insertPill = () => { const c = current(); if (c?.b.content) pillDialog(c.b, c.f.to); };
+  const insertPill = () => { const c = current(); if (c?.b.content && c.b.type !== 'copy') pillDialog(c.b, c.f.to); };
 
   /* ---------- 選單 ---------- */
   function closeMenu(restore) {
@@ -423,6 +489,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     openMenu(anchor, [
       ['上移', () => move(b.id, -1)], ['下移', () => move(b.id, 1)], ['複製', () => duplicate(b)],
       ['停用（收到底部）', () => retire(b)], ['刪除', () => remove(b)],
+      ...(canFold(b) ? [['移入上面的收合區', () => foldIn(b)]] : []), ...(b.fold ? [['移出收合區', () => foldOut(b)]] : []),
       ...(published ? [['刪除後，已發布的版本仍保留在版本紀錄', null]] : []),
       ...(b.content ? [['轉成', null], ...STYLES.filter(([k]) => k !== styleOf(b)).map(([k, t]) => [t, () => op(() => restyle(b, k), b.id)])] : []),
     ], () => anchor.focus());
@@ -453,7 +520,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
       line.hidden = true;
       rows.querySelector('.hbe-dragging')?.classList.remove('hbe-dragging');
       if (moved) { handle.dataset.dragged = '1'; setTimeout(() => delete handle.dataset.dragged, 0); }
-      if (!cancel && moved && at >= 0) moveTo(b.id, at);
+      if (!cancel && moved && at >= 0) moveTo(b.id, blocks[index(list()[at]?.dataset.id)] || null);
     };
     const onUp = () => end(false);
     const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); end(true); } };
@@ -482,7 +549,8 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     const length = runsLength(b.content);
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (e.shiftKey) op(() => { b.content = joinRuns(sliceRuns(b.content, 0, sel.from), [{ type: 'text', text: '\n' }], sliceRuns(b.content, sel.to)); }, b.id, sel.from + 1);
+      if (b.type === 'copy' && mod) { const p = folded(blank(), b.fold); op(() => blocks.splice(index(b.id) + 1, 0, p), p.id); }
+      else if (e.shiftKey || b.type === 'copy') op(() => { b.content = joinRuns(sliceRuns(b.content, 0, sel.from), [{ type: 'text', text: '\n' }], sliceRuns(b.content, sel.to)); }, b.id, sel.from + 1);
       else if (collapsed) split(b, sel.from);
       else { b.content = joinRuns(sliceRuns(b.content, 0, sel.from), sliceRuns(b.content, sel.to)); split(b, sel.from); }
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -498,8 +566,16 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
       else if (collapsed && dir > 0 && sel.from === length && nextOf(b)) {
         e.preventDefault();
         const next = nextOf(b);
-        if (next.type === 'divider') op(() => blocks.splice(index(next.id), 1), b.id, sel.from); else merge(b, next);
+        if (next.type === 'divider') op(() => blocks.splice(index(next.id), 1), b.id, sel.from);
+        else if (solid(next) || solid(b)) focusBlock(next.id);
+        else merge(b, next);
       }
+    } else if (e.key === 'Tab' && !LISTS.includes(b.type) && (e.shiftKey ? b.fold : canFold(b))) {
+      e.preventDefault();
+      (e.shiftKey ? foldOut : foldIn)(b, sel.from);
+    } else if (e.key === 'Tab' && LISTS.includes(b.type) && e.shiftKey && b.fold && !b.indent) {
+      e.preventDefault();
+      foldOut(b, sel.from);
     } else if (e.key === 'Tab' && LISTS.includes(b.type)) {
       e.preventDefault();
       op(() => { b.indent = Math.max(0, Math.min(3, (b.indent || 0) + (e.shiftKey ? -1 : 1))); }, b.id, sel.from);
@@ -513,11 +589,16 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     e.preventDefault();
     const files = imageFiles(e.clipboardData);
     // 有文字就當文字貼（例如從 Word 複製會同時帶一張字的圖）
-    if (files.length && !(e.clipboardData.getData('text/plain') || '').trim()) { addImages(files, index(b.id) + 1); return; }
+    if (files.length && !(e.clipboardData.getData('text/plain') || '').trim()) { addImages(files, after(b)); return; }
     const text = (e.clipboardData.getData('text/plain') || '').replace(/\r\n?/g, '\n');
     const html = plainNext ? '' : e.clipboardData.getData('text/html');
     const sel = selectionIn(node) || { from: 0, to: 0 };
     const url = safeHref(text.trim());
+    if (b.type === 'copy') {   // 範本原樣貼進去，不拆段、不帶格式
+      plainNext = false;
+      op(() => { b.content = joinRuns(sliceRuns(b.content, 0, sel.from), textRuns(text), sliceRuns(b.content, sel.to)); }, b.id, sel.from + text.length);
+      return;
+    }
     if (!plainNext && url && sel.from !== sel.to) { op(() => { b.content = setLink(b.content, sel.from, sel.to, url); }, b.id, sel.to); return; }
     plainNext = false;
     let parts = html ? blocksFromHtml(html) : [];
@@ -537,6 +618,8 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
       if (!head.length && first.type !== 'paragraph') { const { id, content, ...style } = first; Object.assign(b, style); }
       b.content = joinRuns(head, first.content);
       last.content = joinRuns(last.content, tail);
+      parts.forEach((p) => folded(p, b.fold || b.type === 'toggle'));
+      closed.delete(b.id);
       blocks.splice(index(b.id) + 1, 0, ...parts);
     }, last.id, caret);
   }
@@ -574,6 +657,10 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     let body;
     if (b.type === 'image') body = imageBody(b);
     else if (b.type === 'divider') body = el('div', { class: 'hbe-body', tabindex: '0', 'aria-label': '分隔線', on: { keydown: (e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b); } } } }, el('hr'));
+    else if (b.type === 'toggle') {
+      const open = !closed.has(b.id);
+      body = el('div', { class: 'hbe-body hbe-toggle' }, el('button', { type: 'button', class: 'hbe-fold', 'aria-expanded': String(open), 'aria-label': open ? '收起內容' : '展開內容', on: { click: () => { if (open) closed.add(b.id); else closed.delete(b.id); render(); rows.querySelector(`[data-id="${b.id}"] .hbe-fold`)?.focus(); } } }, open ? '▾' : '▸'), textBox(b, label));
+    } else if (b.type === 'copy') body = el('div', { class: 'hbe-body hbe-copy' }, el('span', { class: 'hbe-tag' }, '複製文字（Enter 換行，⌘／Ctrl＋Enter 跳出）'), textBox(b, label));
     else if (b.type === 'callout') body = el('div', { class: `hbe-body hbd-callout hbd-${b.tone}` }, el('strong', { class: 'hbd-callout-label' }, CALLOUTS[b.tone]), textBox(b, label));
     else if (b.type === 'todo') body = el('div', { class: `hbe-body hbd-todo hbd-in${b.indent || 0}` }, el('input', { type: 'checkbox', disabled: true, 'aria-label': '閱讀時可勾選' }), textBox(b, label));
     else if (LISTS.includes(b.type)) body = el('div', { class: `hbe-body hbe-li hbd-in${b.indent || 0}` }, el('span', { class: 'hbe-marker', 'aria-hidden': 'true' }, b.type === 'ordered' ? `${n}.` : '•'), textBox(b, label));
@@ -583,20 +670,21 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
       handle.addEventListener('pointerdown', (e) => drag(e, b, handle));
       handle.addEventListener('click', () => { if (!handle.dataset.dragged) blockMenu(b, handle); });
     }
-    return el('div', { class: 'hbe-row', 'data-id': b.id },
+    return el('div', { class: 'hbe-row' + (b.fold ? ' hbe-folded' : ''), 'data-id': b.id },
       canEdit ? el('div', { class: 'hbe-gutter' }, handle, btn('＋', (e) => openMenu(e.target, insertItems(b.id), () => focusBlock(b.id)), { class: 'hbe-add', 'aria-label': `在「${label}」下方新增`, title: '在下方新增' })) : null,
       body);
   }
   function render() {
     closeMenu();
-    let n = 0;
-    rows.replaceChildren(...active().map((b) => { n = b.type === 'ordered' ? n + 1 : 0; return row(b, n); }));
+    let n = 0, inside = false;
+    rows.replaceChildren(...shown().map((b) => { n = b.type === 'ordered' ? (!!b.fold === inside ? n : 0) + 1 : 0; inside = !!b.fold; return row(b, n); }));
     const old = blocks.filter((b) => b.off);
     retired.hidden = !old.length;
-    retired.replaceChildren(el('summary', {}, `已停用項目（${old.length}）`), ...old.map((b) => el('div', { class: 'hbd-old' },
-      el('p', { class: 'hbd-why' }, `原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}`),
-      el('p', {}, b.type === 'image' ? `（圖片）${b.caption || ''}` : plainRuns(b.content) || '（分隔線）'),
-      canEdit ? el('div', { class: 'row' }, btn('重新啟用', () => op(() => { b.off = null; }, b.id)), btn('刪除', () => op(() => blocks.splice(index(b.id), 1)), { class: 'danger' })) : null)));
+    const summary = (b) => (b.type === 'image' ? `（圖片）${b.caption || ''}` : plainRuns(b.content) || '（分隔線）');
+    retired.replaceChildren(el('summary', {}, `已停用項目（${units(old).length}）`), ...units(old).map((unit) => el('div', { class: 'hbd-old' },
+      el('p', { class: 'hbd-why' }, `原因：${unit[0].off.reason}・日期：${unit[0].off.date}・替代：${unit[0].off.replace}`),
+      ...unit.map((b) => el('p', {}, summary(b))),
+      canEdit ? el('div', { class: 'row' }, btn('重新啟用', () => op(() => { unit.forEach((x) => { x.off = null; }); }, unit[0].id)), btn('刪除', () => op(() => unit.forEach((x) => blocks.splice(blocks.indexOf(x), 1))), { class: 'danger' })) : null)));
   }
 
   /* ---------- 工具列 ---------- */

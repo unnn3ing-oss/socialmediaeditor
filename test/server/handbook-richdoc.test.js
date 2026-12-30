@@ -138,3 +138,17 @@ test('圖片區塊：代號、寬度、不存在的圖一律不收', async () =>
     assert.equal((await save(env, sys, doc([block]))).status, 400, JSON.stringify(block));
   }
 });
+
+test('收合區與複製文字：可存可發布、搜尋得到；複製文字只收純文字', async () => {
+  const { env, sys, rd } = await setup();
+  const blocks = [{ id: 't1', type: 'toggle', content: [t('完整步驟')] }, { id: 'c1', type: 'paragraph', fold: true, content: [t('收在裡面的示例')] }, { id: 'k1', type: 'copy', content: [t('【直播】可複製範本\n第二行')] }];
+  assert.equal((await save(env, sys, doc(blocks))).ok, true);
+  assert.equal((await publish(env, sys)).ok, true);
+  const q = async (s) => (await call(env, `/handbook/search?q=${encodeURIComponent(s)}`, { token: rd.token })).data.items[0]?.blockId;
+  assert.equal(await q('收在裡面'), 'c1');
+  assert.equal(await q('可複製範本'), 'k1');
+  for (const bad of [
+    { id: 'x', type: 'copy', content: [t('a', { marks: ['b'] })] }, { id: 'x', type: 'copy', content: [t('a', { href: 'https://example.com/' })] },
+    { id: 'x', type: 'copy', content: [{ type: 'pill', label: 'a', tone: 'red' }] }, { id: 'x', type: 'paragraph', fold: 'yes', content: [] }, { id: 'x', type: 'toggle', fold: true, content: [] },
+  ]) assert.equal((await save(env, sys, doc([bad]))).status, 400, JSON.stringify(bad));
+});

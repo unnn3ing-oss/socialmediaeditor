@@ -426,3 +426,140 @@ test('超過 5 MB 的截圖先縮圖再上傳；不支援的格式說清楚', as
   assert.equal(errors.length, 0, errors.join('\n'));
   await page.close();
 });
+
+test('圖片前一行按 Delete：選到圖片，不會出錯也不會刪掉圖', async () => {
+  errors.length = 0;
+  const be = await backend();
+  const page = await newDoc(be, be.sys);
+  await page.keyboard.type('上面一行');
+  const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#hbCard .hbe-bar button', { hasText: /^圖片$/ }).click()]);
+  await pick.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: await makePng(page, '#155bd7') });
+  await page.waitForFunction(() => document.querySelector('#hbCard .hbe-figure') && !document.querySelector('#hbCard .hbe-uploading'));
+  const line = page.locator('#hbCard .hbe-text', { hasText: '上面一行' });
+  await line.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Delete');
+  await page.keyboard.type('x');
+  assert.equal(await images(page).count(), 1);
+  assert.equal(errors.length, 0, errors.join('\n'));
+  await page.close();
+});
+
+test('收合區與複製文字：鍵盤建立、收合、移進移出、整組移動，發布後閱讀端預設收合、可複製、搜尋會展開', async () => {
+  errors.length = 0;
+  const be = await backend();
+  const page = await newDoc(be, be.sys);
+  await insert(page, '收合區');
+  await page.keyboard.type('完整步驟');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('收在裡面第一行');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('收在裡面第二行');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');   // 空行再按一次 Enter：離開收合區
+  await page.keyboard.type('外面的段落');
+  const types = async () => (await draft(page, be)).blocks.map((b) => b.type + (b.fold ? '*' : ''));
+  assert.deepEqual(await types(), ['toggle', 'paragraph*', 'paragraph*', 'paragraph']);
+  // Tab 移進、Shift+Tab 移出
+  await page.keyboard.press('Tab');
+  assert.deepEqual(await types(), ['toggle', 'paragraph*', 'paragraph*', 'paragraph*']);
+  await page.keyboard.press('Shift+Tab');
+  assert.deepEqual(await types(), ['toggle', 'paragraph*', 'paragraph*', 'paragraph']);
+
+  await insert(page, '複製文字');
+  await page.keyboard.type('【直播】示例標題');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.type('第二行');
+  let a = await draft(page, be);
+  assert.deepEqual(a.blocks.at(-1), { id: a.blocks.at(-1).id, type: 'copy', content: [{ type: 'text', text: '【直播】示例標題\n第二行' }] });
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.type('結尾');
+  assert.equal((await draft(page, be)).blocks.at(-1).type, 'paragraph');
+
+  // 收起來只剩標題；整組往下移時裡面跟著走
+  const head = rows(page).filter({ hasText: '完整步驟' });
+  await head.locator('.hbe-fold').click();
+  assert.equal(await rows(page).filter({ hasText: '收在裡面' }).count(), 0);
+  await head.locator('.hbe-text').click();
+  await page.keyboard.press('Alt+ArrowDown');
+  assert.deepEqual(await types(), ['paragraph', 'toggle', 'paragraph*', 'paragraph*', 'copy', 'paragraph']);
+  await head.locator('.hbe-fold').click();
+  assert.equal(await rows(page).filter({ hasText: '收在裡面' }).count(), 2);
+  await shot(page, 'hbe-toggle-edit');
+
+  await page.locator('#hbCard .hbe-settings summary').click();
+  await page.locator('#hbCard .hbe-settings select').nth(1).selectOption('直播');
+  await saved(page);
+  a = await draft(page, be);
+  await click(page, '發布');
+  await page.click('#tbxCfYes');
+  await page.locator('#hbRoot tbody tr', { hasText: '已發布' }).waitFor();
+  const reader = await read(be, be.ed, a.id);
+  const fold = reader.frame.locator('.hbd details.hbd-toggle');
+  assert.equal(await fold.getAttribute('open'), null, '預設收合');
+  assert.equal(await reader.frame.locator('.hbd', { hasText: '收在裡面第一行' }).locator('p:visible', { hasText: '收在裡面' }).count(), 0);
+  await fold.locator('summary').click();
+  assert.equal(await fold.locator('p:visible').count(), 2);
+  await reader.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const copy = reader.frame.locator('.hbd-copy button');
+  await copy.click();
+  await reader.frame.locator('.hbd-copy button', { hasText: '已複製' }).waitFor();
+  assert.equal(await reader.page.evaluate(() => navigator.clipboard.readText()), '【直播】示例標題\n第二行');
+  await shot(reader.page, 'hbe-toggle-reader');
+  // 從搜尋結果跳到收合區裡面的字：自動展開
+  await fold.locator('summary').click();
+  await reader.frame.locator('#nav button', { hasText: '手冊首頁' }).click();
+  await reader.frame.locator('#q').fill('裡面第二行');
+  await reader.frame.locator('.hb-result').first().click();
+  await reader.frame.locator('.hbd details.hbd-toggle[open] p', { hasText: '收在裡面第二行' }).waitFor();
+  assert.equal(errors.length, 0, errors.join('\n'));
+  await reader.page.close();
+  await page.close();
+});
+
+test('收合區：拖進去、整組拖曳、整組停用與重新啟用；復原一步到位', async () => {
+  errors.length = 0;
+  const be = await backend();
+  const page = await newDoc(be, be.sys);
+  await page.keyboard.type('開頭');
+  await page.keyboard.press('Enter');
+  await insert(page, '收合區');
+  await page.keyboard.type('標題');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('甲');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('乙');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('丙');
+  const state = async () => (await draft(page, be)).blocks.map((b) => (b.content[0]?.text || '') + (b.fold ? '*' : '') + (b.off ? '×' : ''));
+  assert.deepEqual(await state(), ['開頭', '標題', '甲*', '乙*', '丙']);
+  const row = (name) => rows(page).filter({ has: page.locator('.hbe-text', { hasText: new RegExp(`^${name}$`) }) });
+  const dragTo = async (from, to) => {
+    await row(from).hover();
+    const h = await row(from).locator('.hbe-handle').boundingBox(), t = await row(to).boundingBox();
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x, t.y + 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  await dragTo('丙', '乙');
+  assert.deepEqual(await state(), ['開頭', '標題', '甲*', '丙*', '乙*']);
+  await dragTo('標題', '開頭');
+  assert.deepEqual(await state(), ['標題', '甲*', '丙*', '乙*', '開頭']);
+  await click(page, '↶');
+  assert.deepEqual(await state(), ['開頭', '標題', '甲*', '丙*', '乙*']);
+  await row('標題').hover();
+  await row('標題').locator('.hbe-handle').click();
+  await page.locator('#hbCard .hbe-menu button', { hasText: '停用' }).click();
+  await page.locator('dialog input[name="reason"]').fill('示例');
+  await page.locator('dialog input[name="replace"]').fill('未確認');
+  await page.locator('dialog [data-ok]').click();
+  assert.deepEqual(await state(), ['開頭', '標題×', '甲*×', '丙*×', '乙*×']);
+  await page.locator('#hbCard .hbd-retired summary').click();
+  await click(page, '重新啟用');
+  assert.deepEqual(await state(), ['開頭', '標題', '甲*', '丙*', '乙*']);
+  assert.equal(errors.length, 0, errors.join('\n'));
+  await page.close();
+});
