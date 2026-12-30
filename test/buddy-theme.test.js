@@ -40,7 +40,8 @@ test('每個裝扮用到的配件、道具、飲料都有資料，台詞不空',
     if (t.cup) assert.ok(CUPS[t.cup], `${k}.cup`);
     assert.ok(t.lines.length > 0 && t.name, k);
     const sc = SCENES[k];
-    assert.ok(sc && sc.w > 0 && sc.h > 0 && sc.h <= 16 && sc.r.length > 0, `${k} 場景小物（高度不超過 16 格＝32px，側邊欄放得下）`);
-    sc.r.forEach((r) => assert.ok(r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= sc.w && r[1] + r[3] <= sc.h, `${k} 小物像素在框內：${r}`));
+    assert.ok(sc && sc.w > 0 && sc.h > 0 && sc.h * (sc.px || 2) <= 32 && sc.r.length > 0, `${k} 場景小物（高度不超過 32px，側邊欄放得下）`);
+    if (sc.tall) assert.ok(sc.tall.h * (sc.tall.px || 2) <= 56, `${k} 高版不超出 64px 頂欄跑道（離底 8px）`);
+    [...sc.r, ...(sc.tall ? sc.tall.r : [])].forEach((r) => assert.ok(r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= sc.w && r[1] + r[3] <= (sc.tall || sc).h, `${k} 小物像素在框內：${r}`));
   }
 });

@@ -100,6 +100,13 @@
 @keyframes bd-sc-tw { 0%, 100% { opacity: 1 } 50% { opacity: .25 } }
 /* 白色小物（雪人、玉兔、幽靈）在白底會消失：描一圈淡藍灰邊（靜態濾鏡） */
 .bd-scene.outline { filter: drop-shadow(1px 0 0 #9fb3cc) drop-shadow(-1px 0 0 #9fb3cc) drop-shadow(0 1px 0 #9fb3cc) drop-shadow(0 -1px 0 #9fb3cc); }
+/* 跨年／元旦：由上而下的黑色漸層夜空＋煙火（只動 transform／opacity；顏色同吉祥物裝飾，寫死色） */
+.bd-lane[data-theme=newyear] { background: linear-gradient(to bottom, #000 0%, #070a18 45%, #1b2547 100%); border-radius: var(--radius-control, 10px); }
+.bd-fw { position: absolute; inset: 0; overflow: hidden; overflow: clip; pointer-events: none; z-index: 0; border-radius: inherit; }
+.bd-fw svg { position: absolute; overflow: visible; shape-rendering: crispEdges; animation: bd-fw 3s ease-out infinite; }
+@keyframes bd-fw { 0% { opacity: 0; transform: scale(.1) } 8% { opacity: 1 } 40% { opacity: 1; transform: scale(1) } 75% { opacity: .7; transform: scale(1.1) translateY(2px) } 100% { opacity: 0; transform: scale(1.15) translateY(5px) } }
+.bd-lane[data-theme=newyear] .zzz { color: #dbe4f5; }
+.bd-lane[data-theme=newyear] .lp-frame { fill: #8a96ab; }
 /* 暫停（看不到、分頁在背景、焦點在工具裡操作）：所有動畫停住，不耗資源 */
 .bd-paused, .bd-paused * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) { .bd-lane, .bd-lane * { animation: none !important; } .bd-fall { display: none; } }

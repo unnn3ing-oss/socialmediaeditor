@@ -46,8 +46,32 @@ export const CUPS = {
 
 // ---- 場景小物（預覽 docs/design/previews/2026-12-21-buddy-scenes.html，使用者 2026-12-21 確認）；鍵和 THEMES 相同 ----
 const K = { black: '#1d2939', white: '#f8fafc', shade: '#c9d8ee', red: '#d92d20', gold: '#f5b700', orange: '#f79009', green: '#3f8f3a', dgreen: '#24622a', brown: '#8a5a2b', pink: '#f0517a', gray: '#98a2b3', blue: '#53a8ff' };
-// 場景小物：固定站在跑道左邊、小 Claude 後面。w／h 為格數（每格 2px）；r＝[x, y, w, h, 顏色, class?]（tw／tw2＝閃爍）；
-// anim：bob＝輕飄、rise＝上下飄；outline：白色小物描淡藍灰邊（白底才看得到）
+// 場景小物：固定站在跑道左邊、小 Claude 後面。w／h 為格數（每格 px，預設 2px）；r＝[x, y, w, h, 顏色, class?]（tw／tw2＝閃爍）；
+// anim：bob＝輕飄、rise＝上下飄；outline：白色小物描淡藍灰邊（白底才看得到）；tall：頂欄用的高版（外掛側邊欄用本體，32px 內）
+// 台北 101（每格 1px）：塔尖＋頂冠＋8 節上寬下窄的斗形樓層＋下寬上窄的塔基。
+// floor＝每節高度（px）、spire＝塔尖高、base＝塔基高；總高＝spire + 3 + floor×8 + base
+function taipei101(floor, spire, base, extra) {
+  const W = 18, r = [], mid = W / 2;
+  const row = (y, w, h, fill, cls) => r.push([mid - w / 2, y, w, h, fill, cls]);
+  const glass = '#2fb59b', lip = '#a6f4dc', seam = '#14695d', steel = '#cbd5e1';
+  row(0, 2, 2, '#ff5a4d', 'tw');                 // 塔尖警示燈
+  row(2, 2, spire - 2, steel);
+  row(spire, 6, 1, steel); row(spire + 1, 4, 2, glass);   // 頂冠
+  let y = spire + 3;
+  for (let i = 0; i < 8; i++, y += floor) {
+    row(y, 14, 1, lip);                          // 每節頂端外翻的飛簷
+    row(y + 1, 12, floor - 2, glass);
+    row(y + floor - 1, 10, 1, seam);
+    if (floor > 3) row(y + 2, 2, 1, '#ffe08a', i % 2 ? 'tw' : 'tw2');   // 窗燈
+  }
+  const half = Math.ceil(base / 2);
+  row(y, 12, half, glass); row(y + half, 16, base - half, glass);
+  row(y, 4, 1, '#f5b700');                       // 塔基的如意金飾
+  row(y + half, 16, 1, lip);
+  row(y + base - 1, 18, 1, seam);
+  return { name: '台北 101', px: 1, w: W, h: y + base, r, ...extra };
+}
+
 export const SCENES = {
   winter: { name: '雪人', outline: true, w: 12, h: 16, r: [
     [3, 0, 6, 2, K.black], [2, 2, 8, 1, K.black],
@@ -59,10 +83,7 @@ export const SCENES = {
     [5, 0, 2, 2, K.gold, 'tw'], [5, 2, 2, 2, K.green], [4, 4, 4, 2, K.green], [3, 6, 6, 2, K.green], [2, 8, 8, 2, K.dgreen], [1, 10, 10, 2, K.dgreen],
     [4, 5, 1, 1, K.red, 'tw'], [7, 7, 1, 1, K.gold, 'tw2'], [3, 9, 1, 1, K.blue, 'tw'], [8, 9, 1, 1, K.red, 'tw2'], [6, 11, 1, 1, K.gold, 'tw'],
     [5, 12, 2, 2, K.brown], [3, 14, 6, 2, K.red], [5, 14, 2, 2, K.gold]] },
-  newyear: { name: '煙火', w: 12, h: 16, r: [
-    [6, 1, 1, 2, K.gold, 'tw'], [6, 8, 1, 2, K.gold, 'tw'], [2, 5, 2, 1, K.pink, 'tw2'], [9, 5, 2, 1, K.pink, 'tw2'], [5, 4, 3, 3, '#fdd34d'],
-    [3, 2, 1, 1, K.blue, 'tw'], [9, 2, 1, 1, K.blue, 'tw2'], [3, 8, 1, 1, '#12b76a', 'tw2'], [9, 8, 1, 1, '#12b76a', 'tw'],
-    [6, 11, 1, 1, K.gray], [6, 13, 1, 1, K.gray], [5, 15, 3, 1, K.red]] },
+  newyear: taipei101(3, 3, 2, { tall: taipei101(4, 9, 9) }),
   cny: { name: '鞭炮', w: 8, h: 16, r: [
     [2, 0, 4, 1, K.gold], [3, 1, 2, 1, K.red], [3, 2, 1, 14, K.brown],
     ...[3, 6, 9, 12].flatMap((y) => [[0, y, 3, 2, K.red], [0, y, 1, 2, K.gold], [4, y + 1, 3, 2, K.red], [6, y + 1, 1, 2, K.gold]])] },
@@ -95,9 +116,9 @@ export const SCENES = {
     [3, 2, 1, 1, '#fdb022'], [8, 1, 1, 1, '#fdb022'], [10, 3, 1, 1, K.red], [6, 3, 1, 1, '#fdb022'], [11, 0, 1, 1, '#e08a3c']] },
 };
 
-// wear：身上配件；hold：手上道具；cup：喝水換成；fall：飄落物（n 個，up＝往上飄）；sky：月亮；sip：喝的時候說；lines：點牠說
+// fireworks：黑色漸層夜空＋煙火；wear：身上配件；hold：手上道具；cup：喝水換成；fall：飄落物（n 個，up＝往上飄）；sky：月亮；sip：喝的時候說；lines：點牠說
 export const THEMES = {
-  newyear:   { name: '跨年／元旦', wear: ['party'], fall: 'confetti', lines: ['新年快樂！', '今年也一起加油', '倒數 10、9、8…'] },
+  newyear:   { name: '跨年／元旦', wear: ['party'], fireworks: true, fall: 'confetti', lines: ['新年快樂！', '今年也一起加油', '倒數 10、9、8…'] },
   cny:       { name: '春節', wear: ['guapi'], hold: 'hongbao', fall: 'confetti', lines: ['新年快樂！', '恭喜發財，紅包拿來', '初五開工囉', '年菜吃太多了…'] },
   lantern:   { name: '元宵', hold: 'lantern', lines: ['元宵節快樂', '提燈籠囉～', '湯圓吃了嗎？'] },
   valentine: { name: '情人節／七夕', wear: ['blush'], fall: 'heart', up: true, lines: ['情人節快樂 ♥', '今天也愛你的讀者', '七夕快樂～'] },

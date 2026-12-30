@@ -29,9 +29,22 @@ function el(parent, tag, attrs) {
 const rect = (parent, x, y, w, h, cls) => el(parent, 'rect', { x, y, width: w, height: h, class: cls || '' });
 const pix = (parent, list) => list.forEach(([x, y, w, h, fill]) => el(parent, 'rect', { x, y, width: w, height: h, fill }));
 const FALL_N = 5;   // 飄落物預設個數（上限，各主題可再少）
+// 煙火：[跑道橫向 %, 離頂 px, 直徑 px, 顏色, 延遲秒]；位置固定，只靠 CSS 做 transform／opacity
+const BURSTS = [[20, 3, 36, '#ffd23f', 0], [38, 12, 28, '#ff6fb5', -1.7], [56, 2, 40, '#53d8ff', -.9], [73, 10, 30, '#7cf29a', -2.4], [89, 4, 34, '#c59bff', -1.3]];
+// 一朵像素煙火：12 個方向，外圈亮點＋內側尾跡（viewBox 以中心為原點）
+function burst(parent, [left, top, size, color, delay]) {
+  const s = el(parent, 'svg', { viewBox: '-12 -12 24 24', width: size, height: size });
+  s.style.left = `calc(${left}% - ${size / 2}px)`;
+  s.style.top = `${top}px`;
+  s.style.animationDelay = `${delay}s`;
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6, at = (d, w, fill, opacity = 1) => el(s, 'rect', { x: Math.round(Math.cos(a) * d - w / 2), y: Math.round(Math.sin(a) * d - w / 2), width: w, height: w, fill, opacity });
+    at(10, 2.5, color); at(7, 1.5, color, .9); at(4.5, 1, '#fff', .8);
+  }
+}
 
-// theme：固定某個裝扮（THEMES 的鍵，測試／預覽用）；now：取得現在時間（測試用）
-export function createBuddy(lane, { random = Math.random, pauseWhen = null, theme = null, now = () => new Date() } = {}) {
+// theme：固定某個裝扮（THEMES 的鍵，測試／預覽用）；now：取得現在時間（測試用）；compact：矮跑道（外掛側邊欄），場景用 32px 版
+export function createBuddy(lane, { random = Math.random, pauseWhen = null, theme = null, now = () => new Date(), compact = false } = {}) {
   const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false, addEventListener() {}, removeEventListener() {} };
   let reduce = mq.matches;
 
@@ -72,9 +85,11 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null, them
   sky.className = 'bd-sky';
   const fall = document.createElement('div');
   fall.className = 'bd-fall';
+  const fireworks = document.createElement('div');
+  fireworks.className = 'bd-fw';
   rig.append(buddy, laptop, hold, bubble, zzz);
   const scene = el(document.createDocumentFragment(), 'svg', { class: 'bd-scene', 'aria-hidden': 'true' });   // 場景小物：站在跑道左邊，在小 Claude 後面
-  lane.append(scene, sky, fall, cup, rig);
+  lane.append(fireworks, scene, sky, fall, cup, rig);
 
   // ---- 裝扮（跨日才重畫） ----
   let themeKey = '', themeDay = '';
@@ -101,12 +116,14 @@ export function createBuddy(lane, { random = Math.random, pauseWhen = null, them
     if (c) { cup.setAttribute('viewBox', c.vb); pix(cup, c.r); }
     else { cup.setAttribute('viewBox', '0 0 6 8'); rect(cup, 0, 0, 6, 8, 'cup-glass'); rect(cup, 1, 2, 4, 5, 'cup-water'); }
     sky.classList.toggle('on', !!t.sky);
-    const sc = SCENES[key];
+    fireworks.textContent = '';
+    if (t.fireworks) BURSTS.forEach(([l, top, size, ...rest]) => burst(fireworks, compact ? [l, top / 2, size * .65, ...rest] : [l, top, size, ...rest]));
+    const sc = SCENES[key] && (!compact && SCENES[key].tall || SCENES[key]);
     scene.textContent = '';
     scene.setAttribute('class', 'bd-scene' + (sc ? ' on' : '') + (sc && sc.anim ? ' ' + sc.anim : '') + (sc && sc.outline ? ' outline' : ''));
     if (sc) {
       scene.setAttribute('viewBox', `0 0 ${sc.w} ${sc.h}`);
-      scene.setAttribute('width', sc.w * 2); scene.setAttribute('height', sc.h * 2);
+      scene.setAttribute('width', sc.w * (sc.px || 2)); scene.setAttribute('height', sc.h * (sc.px || 2));
       for (const [x, y, w, h, fill, cls] of sc.r) el(scene, 'rect', { x, y, width: w, height: h, fill, class: cls || '' });
     }
     fall.textContent = '';

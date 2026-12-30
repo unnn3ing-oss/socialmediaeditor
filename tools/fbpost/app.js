@@ -212,7 +212,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   function startBuddy() {
     if (buddyStarted || !document.documentElement.classList.contains('is-side') || !$('postBuddy')) return;
     buddyStarted = true;
-    import('../../ui/buddy.js').then(({ createBuddy }) => { const b = createBuddy($('postBuddy')); b.attachTyping(document); }).catch(() => { buddyStarted = false; });
+    import('../../ui/buddy.js').then(({ createBuddy }) => { const b = createBuddy($('postBuddy'), { compact: true }); b.attachTyping(document); }).catch(() => { buddyStarted = false; });
   }
   const dialog = createDialog({ beforeOpen: ensureCompose, onOpen: () => { startBuddy(); bgq.close(); placeLive(); if (steps) steps.reset(); live.refresh(); },
     onClose: () => { placeLive(); live.refresh().then(goFailed); } });   // 彈出視窗打開時，貼圖方框由 ResizeObserver 重新量尺寸
