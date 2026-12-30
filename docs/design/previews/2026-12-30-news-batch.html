@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新聞批次排程（原型）</title>
+<style>
+
+:root {
+  /* 藍白 C V2（2026-12-21 視覺換新 A）：白／淺灰／#155EEF、圓角 控制項 10／卡片 16／選單 12／對話框 20、細線少陰影。只做淺色。
+     間距與字級 Token 依 docs/design/UI_UX_DESIGN_RULES.md（SPACE-01、RESP-01）；新寫的樣式一律用 Token。 */
+  color-scheme: light;
+  --surface: #ffffff;
+  --stage: #f4f6fa;
+  --stage-glow: none;
+  --fill: #edf1f7;
+  --line: #dfe5ee;
+  --line-strong: #7d8da3;
+  --text: #121b2b;
+  --muted: #4f5d73;
+  --btn-text: #121b2b;
+  --accent: #155eef;
+  --accent-strong: #0b49c9;
+  --accent-soft: #e8f0ff;
+  --accent-tint: rgba(21, 94, 239, .06);
+  --placeholder: #637083;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04);
+  --shadow-btn: none;
+  --shadow-lift: 0 6px 20px rgba(21, 94, 239, .10), 0 1px 3px rgba(16, 24, 40, .06); /* 卡片 hover 浮起 */
+  --shadow-menu: 0 8px 24px rgba(16, 24, 40, .14), 0 2px 6px rgba(16, 24, 40, .06);
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-menu: 12px;
+  --radius-dialog: 20px;
+  --ok-bg: #ecfdf3; --ok-line: #abefc6; --ok-text: #067647;
+  --reload-bg: #dbe8ff; --reload-line: #a9c4fb; --reload-busy: #b54708;
+  --warn-bg: #fffaeb; --warn-line: #fedf89; --warn-text: #93370d;
+  --bad-bg: #fef3f2; --bad-line: #fecdca; --bad-text: #b42318;
+  /* 流量來源配色（數據報表圖表與圖例） */
+  --src-fb: #155eef; --src-threads: #101828; --src-ig: #c11574; --src-other: #98a2b3;
+  --src-google: #dc6803; --src-yahoo: #f79009; --src-bing: #fdb022; --src-search-other: #fec84b;
+  --src-line: #079455; --src-line-ent: #73e2a3; --src-direct: #667085;
+  /* 間距（SPACE-01）：群組內用 tight、一般 default、區塊之間 section */
+  --space-micro: 4px;
+  --space-tight: 8px;
+  --space-snug: 12px; /* 例外（AI-01，C2 定案）：卡片／列表內距，8 太擠、16 太鬆 */
+  --space-default: 16px;
+  --space-comfortable: 24px;
+  --space-section: 32px;
+  --space-large-section: 48px;
+  /* 字級 */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 15px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 22px;
+  /* 共用 toast（ui/toast.css）：深底，取代各工具寫死的 #1f2328／#101828；有底部操作列的工具自己覆寫 --toast-bottom */
+  --toast-bg: #182230; --toast-text: #ffffff; --toast-action: #84adff;
+  --toast-ok: #47cd89; --toast-warn: #fdb022; --toast-bad: #f97066;
+  --z-toast: 200; --toast-bottom: 24px;
+  --danger: #d92d20; --danger-strong: #b42318;
+  --font: 'Noto Sans TC', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--font); font-size: 15px; line-height: 1.6; color: var(--text); background: var(--stage); }
+[hidden] { display: none !important; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* 按鈕 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 44px; min-width: 44px; padding-block: 0; padding-inline: var(--space-default);
+  font: 500 15px/1 var(--font); border-radius: var(--radius-control); border: 1px solid var(--line-strong);
+  cursor: pointer; text-decoration: none;
+  transition: background-color .1s ease, color .1s ease, border-color .1s ease;
+}
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: var(--shadow-btn); }
+.btn-secondary { background: var(--surface); border-color: var(--line-strong); color: var(--btn-text); }
+.btn-sm { height: 36px; padding-inline: 14px; font-size: 14px; }
+/* 按鈕變體（BUTTON-02／03）：圖示那一側內距較小，文字側維持；方向用 logical properties */
+.btn-lead { padding-inline-start: 12px; }
+.btn-trail { padding-inline-end: 12px; }
+.btn-sm.btn-lead { padding-inline-start: 10px; }
+.btn-sm.btn-trail { padding-inline-end: 10px; }
+.btn-icon { padding-inline: 0; width: 44px; }
+.btn-sm.btn-icon { width: 36px; }
+.btn > svg, .btn > .btn-ico { flex: none; inline-size: 1.15em; block-size: 1.15em; }
+.btn-primary:hover { background: var(--accent-strong); }
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+.btn-primary:active { background: var(--accent-strong); }
+.btn-secondary:active { background: var(--accent-soft); }
+.btn:focus-visible, .switch:focus-visible, .pill:focus-visible, .card:focus-visible,
+a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.btn[disabled], .btn[disabled]:hover, .btn[disabled]:active {
+  background: var(--fill); color: #6b7280; border-color: var(--line);
+  cursor: not-allowed; transform: none; box-shadow: none;
+}
+
+/* 開關：二選一，兩側文字 */
+.switch-wrap { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; color: var(--muted); }
+.switch-wrap .is-on { color: var(--accent); font-weight: 500; }
+.switch {
+  width: 48px; height: 28px; padding: 3px; border-radius: 999px; flex: none;
+  background: var(--fill); border: 1px solid var(--line-strong);
+  display: inline-flex; align-items: center; cursor: pointer; position: relative;
+}
+.switch::after {
+  content: ''; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  border: 1px solid var(--line-strong); transition: transform .15s ease;
+}
+.switch[aria-checked='true'] { background: var(--accent); border-color: var(--accent-strong); }
+.switch[aria-checked='true']::after { transform: translateX(20px); border-color: var(--accent-strong); }
+/* 觸控目標 44px：以透明延伸區補足 */
+.switch::before { content: ''; position: absolute; inset: -8px -4px; }
+
+/* 狀態膠囊 */
+.pill {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 29px; padding: 5px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface);
+  font: 500 13px/1.2 var(--font); font-variant-numeric: tabular-nums; color: var(--text);
+}
+button.pill { cursor: pointer; position: relative; }
+button.pill::after { content: ''; position: absolute; inset: -8px 0; }
+.pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.pill-ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-text); }
+.pill-warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
+
+/* 骨架 */
+@keyframes sk-shimmer { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
+.sk {
+  display: inline-block; border-radius: 4px;
+  background: linear-gradient(90deg, var(--fill) 25%, #fff 50%, var(--fill) 75%);
+  background-size: 200% 100%;
+  animation: sk-shimmer 1.5s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; }
+  .btn, .switch::after { transition: none; }
+}
+
+/* 對話框 */
+.dialog {
+  border: 1px solid var(--line); border-radius: var(--radius-dialog); padding: 24px; box-shadow: var(--shadow-menu);
+  width: min(440px, calc(100vw - 32px)); background: var(--surface); color: var(--text);
+}
+.dialog::backdrop { background: rgba(16, 24, 40, .45); }
+.dialog h2 { margin: 0 0 16px; font-size: 18px; font-weight: 700; }
+.dialog .actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 20px; }
+
+/* 卡片 */
+.card {
+  display: flex; flex-direction: column; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius-card); overflow: hidden; box-shadow: var(--shadow);
+  color: var(--text); text-decoration: none; text-align: left; padding: 0; font: inherit;
+}
+.card { transition: border-color .15s ease, background-color .15s ease; }
+a.card, button.card { cursor: pointer; }
+a.card:hover, button.card:hover { border-color: var(--accent); background: #fbfcff; box-shadow: var(--shadow-lift); }
+@media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+
+/* 欄位：標籤在上 */
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--text); }
+.field input, .field textarea, .field select {
+  font: 400 15px/1.5 var(--font); color: var(--text); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control); padding: 10px 12px; min-height: 44px;
+  min-width: 0; max-width: 100%; /* iPhone 輸入框預設較寬，放在窄欄裡要能縮 */
+}
+.field input::placeholder, .field textarea::placeholder { color: var(--placeholder); }
+/* 手機輸入字至少 16px，避免 iOS 點進去自動放大 */
+@media (max-width: 820px) { .field input, .field textarea, .field select { font-size: 16px; } }
+
+body{font-size:14px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.sim{background:var(--warn-bg);border-bottom:1px solid var(--warn-line);color:var(--warn-text);padding:var(--space-micro) var(--space-default);font-size:var(--fs-xs)}
+header{display:flex;align-items:center;gap:var(--space-snug);padding:var(--space-tight) var(--space-default)}
+h1{font-size:var(--fs-xl);margin:0}
+.tabs{display:flex;background:var(--fill);border-radius:var(--radius-control);padding:var(--space-micro);gap:var(--space-micro)}
+.tabs button{border:0;background:transparent;height:32px;padding:0 var(--space-default);border-radius:6px;font:500 var(--fs-base) var(--font);color:var(--text)}
+.tabs button.on{background:#fff;color:var(--accent)}
+.grow{flex:1}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,440px) minmax(0,1fr);gap:var(--space-snug);padding:0 var(--space-default)}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-card);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:var(--space-tight);align-items:center;padding:var(--space-tight) var(--space-snug);border-bottom:1px solid var(--line)}
+.bar label{display:flex;align-items:center;gap:var(--space-micro);color:var(--muted);font-size:var(--fs-sm)}
+input,select,textarea{font:400 var(--fs-base) var(--font);color:var(--text);border:1px solid var(--line-strong);border-radius:var(--radius-control);background:#fff;padding:var(--space-micro) var(--space-tight);min-height:32px}
+input[type=checkbox]{min-height:0;width:18px;height:18px;accent-color:var(--accent);flex:none;margin:0}
+#list{overflow:auto;list-style:none;margin:0;padding:0;flex:1}
+#list li{display:flex;gap:var(--space-tight);padding:var(--space-tight) var(--space-snug);border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start}
+#list li input[type=checkbox]{margin-top:2px}
+#list li.cur{background:var(--accent-soft)}
+#list li.done{color:var(--muted)}
+.t{flex:1;min-width:0;line-height:1.45}
+.meta{display:flex;gap:var(--space-micro);flex-wrap:wrap;font-size:var(--fs-xs);color:var(--muted);margin-top:2px;align-items:center}
+.chip{border:1px solid var(--line);border-radius:6px;padding:0 6px;background:var(--fill)}
+.chip.ok{background:var(--ok-bg);border-color:var(--ok-line);color:var(--ok-text)}
+.chip.warn{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn-text)}
+.chip.bad{background:var(--bad-bg);border-color:var(--bad-line);color:var(--bad-text)}
+.edit{display:grid;grid-template-columns:auto minmax(280px,1fr);gap:var(--space-default);padding:var(--space-snug);min-height:0;flex:1}
+.pv{display:flex;flex-direction:column;gap:var(--space-tight);min-height:0}
+canvas#cv{width:min(36vw,calc(100vh - 260px));aspect-ratio:1;border-radius:var(--radius-control);cursor:grab;touch-action:none;background:var(--fill)}
+.zoom{display:flex;gap:var(--space-tight);align-items:center;font-size:var(--fs-xs);color:var(--muted)}
+.zoom input{flex:1;padding:0;border:0}
+.fields{overflow:auto;display:flex;flex-direction:column;gap:var(--space-tight);padding-right:var(--space-micro);min-width:0}
+.fields label{display:flex;flex-direction:column;gap:var(--space-micro);font-weight:600;font-size:var(--fs-sm)}
+.fields textarea{resize:vertical;font-weight:400}
+.hint{font-weight:400;font-size:var(--fs-xs);color:var(--muted)}
+.hint.bad{color:var(--bad-text)} .hint.warn{color:var(--warn-text)}
+.cmt{background:var(--stage);border-radius:var(--radius-control);padding:var(--space-tight);font-size:var(--fs-xs);color:var(--muted);word-break:break-all}
+.empty{margin:auto;color:var(--muted);text-align:center;padding:var(--space-section)}
+footer{display:flex;align-items:center;gap:var(--space-snug);padding:var(--space-tight) var(--space-default)}
+#sum{font-size:var(--fs-base)} #why{color:var(--bad-text);font-size:var(--fs-sm)}
+.row{display:flex;gap:var(--space-tight);align-items:center;flex-wrap:wrap}
+.mini{height:28px;min-width:28px;border:1px solid var(--line-strong);background:#fff;border-radius:6px;cursor:pointer;font:500 var(--fs-xs) var(--font)}
+dialog .plan{max-height:240px;overflow:auto;margin:0;padding-left:20px}
+@media (max-width:900px){body{height:auto;overflow:auto}main,.edit{grid-template-columns:1fr}canvas#cv{width:100%}#list{max-height:320px}}
+</style></head><body>
+<div class="sim">原型：不連臉書、不寫 RD。標題取自 2026-12-30 公開新聞 sitemap；照片、圖說、藍框緞帶、RD 占用時段與送出結果都是模擬。</div>
+<header><h1>排程發布</h1>
+  <div class="tabs" role="tablist"><button data-tab="x">已排程</button><button data-tab="x">已發佈</button><button class="on">新聞批次</button></div>
+  <span class="chip ok" id="target">發到：國際＋粉（依後台 RD 區段設定）</span><span class="grow"></span>
+  <button class="btn btn-secondary btn-sm" id="reload">重新抓取</button></header>
+<main>
+  <section class="box" aria-label="新聞清單">
+    <div class="bar">
+      <label>系統挑稿 <select id="count"><option value="3">3 則</option><option value="5" selected>5 則</option><option value="8">8 則</option></select></label>
+      <button type="button" class="mini" id="pick">重新挑稿</button>
+      <span class="chip">發布時段 08:00–16:00</span>
+      <label>起始 <input type="datetime-local" id="start" step="300"></label>
+      <label>間隔 <select id="gap"><option value="15">15 分</option><option value="30" selected>30 分</option><option value="45">45 分</option><option value="60">60 分</option></select></label>
+      <label><input type="checkbox" id="avoid" checked>避開 RD 已占時段</label>
+      <label><input type="checkbox" id="hidev" checked>隱藏「影音／」</label>
+    </div>
+    <ul id="list"></ul>
+  </section>
+  <section class="box" aria-label="預覽與修改">
+    <div class="empty" id="empty">從左側勾選新聞，或點一則查看預覽</div>
+    <div class="edit" id="edit" hidden>
+      <div class="pv">
+        <canvas id="cv" width="1080" height="1080" aria-label="套版預覽，可拖曳調整照片位置"></canvas>
+        <div class="zoom">照片縮放<input type="range" id="zoom" min="1" max="3" step="0.01" value="1">可拖曳移動</div>
+      </div>
+      <div class="fields">
+        <div class="row"><b id="when"></b><span id="order" class="row"></span></div>
+        <label>小編文（第一行，可留空）<textarea id="lead" rows="2" placeholder="留空＝【看更多新聞內容】"></textarea></label>
+        <label>圖上標題<textarea id="title" rows="3"></textarea><span class="hint" id="tHint"></span></label>
+        <label class="row" id="ackRow" hidden><span class="row"><input type="checkbox" id="ack">超過 15 字會縮小字級，我看過預覽了</span></label>
+        <label>貼文內容（自動組成，可改）<textarea id="msg" rows="4"></textarea></label>
+        <div class="cmt" id="cmt"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer><span id="sum" aria-live="polite"></span><span id="why"></span><span class="grow"></span>
+  <button class="btn btn-secondary btn-sm" id="clear">清除勾選</button>
+  <button class="btn btn-primary" id="send">排程</button></footer>
+<dialog class="dialog" id="dlg"><h2 id="dTitle"></h2><ol class="plan" id="plan"></ol><div class="actions"><button class="btn btn-secondary" id="no" autofocus>先不要</button><button class="btn btn-primary" id="yes">確認排程</button></div></dialog>
+<script>
+// 網新快速排程的標題／連結規則（純函式，不碰 DOM）。
+// 來源：unnn3ing-oss/schedulenewnet web/rules.js（標題換行那段原本又是逐字複製自 QuickPatterntool/quickfill.js）。
+// 改這裡要和網新、QPT 同步；粉專清單與 utm 不在這裡，由後端 /fb/pages 提供（後台可編輯）。
+// 全形（含中日韓標點）算 1，半形（ASCII、半形片假名）算 0.5
+function charWidth(str) {
+  let w = 0;
+  for (const ch of String(str == null ? '' : str)) w += /[\u0000-\u007f｡-ﾟ]/.test(ch) ? 0.5 : 1;
+  return w;
+}
+
+function articleId(url) {
+  const m = /(\d{6,8})(?:[/?#]|$)/.exec(String(url || ''));
+  return m ? m[1] : '';
+}
+
+// 手動沒填時：標題第一行去空白後前 5 字
+function shortTitle(lines) {
+  const first = (Array.isArray(lines) ? lines : [lines])[0] || '';
+  return Array.from(String(first).replace(/\s+/g, '')).slice(0, 5).join('');
+}
+
+// 文章網址 + 粉專 utm。已含同樣的參數（大小寫要相同）就不重複附加；氣象的大寫 Facebook 原樣帶出。
+function buildLink(url, utm) {
+  url = String(url || '').trim();
+  if (!url) return '';
+  utm = String(utm || '').trim().replace(/^[?&]+/, '');
+  if (!utm) return url;
+  const hashAt = url.indexOf('#');
+  const base = hashAt >= 0 ? url.slice(0, hashAt) : url;
+  const hash = hashAt >= 0 ? url.slice(hashAt) : '';
+  const q = base.indexOf('?');
+  const have = new Set(q >= 0 ? base.slice(q + 1).split('&') : []);
+  if (utm.split('&').every(p => have.has(p))) return url;
+  return base + (q >= 0 ? (/[?&]$/.test(base) ? '' : '&') : '?') + utm + hash;
+}
+
+// 網址路徑第一段是 entertainment 就用娛樂粉框，其他一律新聞藍框
+const frameForUrl = url => (/^https?:\/\/[^/]+\/entertainment(\/|\?|#|$)/i.test(String(url || '').trim()) ? 'ent' : 'news');
+
+// ===== 以下 標題換行 整段複製自 quickpatterntool/quickfill.js（逐字，不要改；QPT 改了就同步）=====
+// ---- 標題換行 ----------------------------------------------------------------
+// 強斷點：每個空格（半形／全形）換一行（空格本身丟掉）；「！」「？」之後也換行（標點留在上一行），
+//        連續的標點和緊接著的右引號／右括號留在同一行。標題裡有幾個強斷點就一定會分成幾段。
+// 弱斷點：全形「：」。標題通常 2～3 段，所以：
+//   1) 強斷點切出來不到 3 段時，用「：」補斷，補到 3 段為止；
+//   2) 已經有 3 段以上時，「：」不拆（例：「蔡英文現身！12萬洋流挺沈伯洋　賴清德：對手認知作戰已開始」維持 3 段）；
+//   3) 但如果某一行字數太多（放不下一行、會被縮小字級），才在那行的「：」多拆一段，變 4 段。
+// 一行放得下多少：畫布標題區寬 960px ÷ 字級 67px ≈ 14.3 個全形字，所以超過 14 個全形字算太長。
+// 只認全形「：」，半形「:」常出現在時間（12:30）或網址裡，不拆。
+const STRONG_BREAK = /[！？!?]/;
+const CLOSERS = /[」』）)”’》】〕]/;
+const TARGET_LINES = 3;
+const LINE_CAPACITY = 14;   // 一行放得下的全形字數
+
+// 估算一行的寬度（以全形字為 1）：全形 1、英數約 0.55、其他半形符號約 0.35
+function lineWidth(text) {
+  let w = 0;
+  for (const ch of text) {
+    if (ch.charCodeAt(0) > 0x7f) w += 1;
+    else w += /[A-Za-z0-9]/.test(ch) ? 0.55 : 0.35;
+  }
+  return w;
+}
+
+function splitStrong(s) {
+  const lines = [];
+  let cur = '';
+  const push = () => { if (cur.trim()) lines.push(cur.trim()); cur = ''; };
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (/[\s　]/.test(ch)) { push(); continue; }
+    cur += ch;
+    if (STRONG_BREAK.test(ch)) {
+      while (i + 1 < s.length && (STRONG_BREAK.test(s[i + 1]) || CLOSERS.test(s[i + 1]))) cur += s[++i];
+      push();
+    }
+  }
+  push();
+  return lines;
+}
+
+// 在一行裡找「：」的斷點（冒號後面還有字才算；緊接著的標點、右引號留在冒號那一行）
+function colonCuts(line) {
+  const cuts = [];
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] !== '：') continue;
+    let j = i;
+    while (j + 1 < line.length && (line[j + 1] === '：' || STRONG_BREAK.test(line[j + 1]) || CLOSERS.test(line[j + 1]))) j++;
+    if (j + 1 < line.length) cuts.push(j + 1);
+    i = j;
+  }
+  return cuts;
+}
+
+// 太長的一行：在「：」拆成兩半（選讓較長那半最短的斷點），拆完還太長就再拆
+function splitIfTooLong(line) {
+  if (lineWidth(line) <= LINE_CAPACITY) return [line];
+  const cuts = colonCuts(line);
+  if (!cuts.length) return [line];
+  const cut = cuts.reduce((best, c) =>
+    Math.max(lineWidth(line.slice(0, c)), lineWidth(line.slice(c))) < Math.max(lineWidth(line.slice(0, best)), lineWidth(line.slice(best))) ? c : best, cuts[0]);
+  return [...splitIfTooLong(line.slice(0, cut)), ...splitIfTooLong(line.slice(cut))];
+}
+
+function breakTitle(title) {
+  const s = String(title).replace(/\s*\n\s*/g, ' ').trim();
+  let lines = splitStrong(s);
+
+  // 1) 不到 3 段：用「：」補斷到 3 段
+  let budget = TARGET_LINES - lines.length;
+  if (budget > 0) {
+    const topped = [];
+    for (const line of lines) {
+      let from = 0;
+      for (const cut of colonCuts(line)) {
+        if (budget <= 0) break;
+        topped.push(line.slice(from, cut));
+        from = cut;
+        budget--;
+      }
+      topped.push(line.slice(from));
+    }
+    lines = topped;
+  }
+
+  // 2) 還有放不下一行的長句：才在「：」多拆一段（可能因此變成 4 段）
+  return lines.flatMap(splitIfTooLong);
+}
+
+// 改標有換行 = 小編排好的分行，圖上照這個分；單行改標才交給 breakTitle
+function overrideLines(override) {
+  if (/\n/.test(override)) return override.split('\n').map(l => l.trim()).filter(Boolean);
+  return breakTitle(override);
+}
+// ===== 複製結束 =====
+
+// 沒有空格、沒有標點可斷的長標題：在成對的引號（「」『』）前後斷開。
+// 例：莫允雯、江宜蓉宣傳「有愛我們床上談」現身聯誼活動 → 莫允雯、江宜蓉宣傳／「有愛我們床上談」／現身聯誼活動
+// 只在原本斷不出來（只有 1 行）且放不下一行時才動；小編自己排好的換行、已經斷成多行的都不碰。
+function splitAtQuotes(line) {
+  const m = /^([^「『]*)([「『][^」』]+[」』])([，,、；;。.]?)(.*)$/.exec(line);
+  if (!m) return [line];
+  const parts = [m[1], m[2] + m[3], m[4]].map(x => x.trim()).filter(Boolean);
+  return parts.length > 1 ? parts : [line];
+}
+// 帶入標題用：overrideLines 再加上面這一步
+function autoLines(title) {
+  const lines = overrideLines(title);
+  if (lines.length !== 1 || /\n/.test(title) || lineWidth(lines[0]) <= LINE_CAPACITY) return lines;
+  return splitAtQuotes(lines[0]);
+}
+
+
+
+// 共用畫圖核心（1080×1080 套版）：「圖片套版」與「排程發布」共用，兩邊輸出一模一樣。
+// 不讀任何工具的畫面元素，也不寫死任何工具的規則（例如框怎麼依網址判斷由各工具決定）。
+// 公司素材（緞帶、Logo）與字型是否載入由呼叫端傳進 createRenderer。
+//
+// source：{ type: 'image', image, view } | { type: 'color', color }
+// frame：'generic'（通用框 C）| 'entertainment'（粉）| 'news'（藍）
+// fx（見 fx.js）：{ photo(ctx) 照片畫完馬上叫；mosaic(ctx) 背景之後、邊框與標題之前；stickers(ctx) 最後 }
+// gen（通用框）：{ tag, color }
+
+const SIZE = 1080;
+
+// ---- 色票（純色背景）----
+// HSB/HSV breakdown of a #rrggbb color — used to sort the swatch list.
+function hexToHSB(hex) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const delta = max - min;
+  let hue = 0;
+  if (delta !== 0) {
+    if (max === r) hue = ((g - b) / delta) % 6;
+    else if (max === g) hue = (b - r) / delta + 2;
+    else hue = (r - g) / delta + 4;
+    hue *= 60;
+    if (hue < 0) hue += 360;
+  }
+  return { hue, saturation: max === 0 ? 0 : delta / max, brightness: max };
+}
+// Near-neutrals come first, dark → light; then colors by hue (pinks/magentas count as reds).
+const NEUTRAL_SATURATION = 0.15;
+const PINK_HUE_START = 320;
+const redFamilyHue = hue => (hue >= PINK_HUE_START ? hue - 360 : hue);
+const PRESET_COLORS = [
+  '#c80000','#ff3916','#5fa646','#4c8b74','#ff9900','#1c6294','#cb6ce6','#d84040','#ff7ead','#004aad',
+  '#000000','#48413f','#a6a6a6','#5CAFCC','#FFDD30','#7261C9','#D13885','#3667A8','#3F8C59',
+  '#e60012','#e6007e','#8e24aa','#0a1f44','#0b5345','#ff6d00','#00a3c4','#ffe600'   // 醒目底色（2026-11-21 加）
+].sort((a, b) => {
+  const ha = hexToHSB(a), hb = hexToHSB(b);
+  const aNeutral = ha.saturation < NEUTRAL_SATURATION, bNeutral = hb.saturation < NEUTRAL_SATURATION;
+  if (aNeutral !== bNeutral) return aNeutral ? -1 : 1;
+  if (aNeutral) return ha.brightness - hb.brightness;
+  return redFamilyHue(ha.hue) - redFamilyHue(hb.hue) || hb.saturation - ha.saturation;
+});
+
+// ---- 照片位置：view = { zoom, x, y }；zoom 1 是置中 cover，x/y 是偏移（畫布 px）----
+const MAX_ZOOM = 5;
+function newView() { return { zoom: 1, x: 0, y: 0 }; }
+// w／h：照片要蓋滿的框（預設整張畫布；拼圖時是半邊 540×1080），dx／dy 相對框的左上角
+function coverGeometry(image, view, w = SIZE, h = SIZE) {
+  const s = Math.max(w / image.width, h / image.height) * view.zoom;
+  const dw = image.width * s, dh = image.height * s;
+  return { s, dw, dh, dx: (w - dw) / 2 + view.x, dy: (h - dh) / 2 + view.y };
+}
+function clampView(image, view, w = SIZE, h = SIZE) {
+  view.zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom));
+  const { dw, dh } = coverGeometry(image, view, w, h);
+  const mx = (dw - w) / 2, my = (dh - h) / 2;
+  view.x = Math.min(mx, Math.max(-mx, view.x));
+  view.y = Math.min(my, Math.max(-my, view.y));
+}
+
+function loadImg(url) {
+  return new Promise(resolve => {
+    if (!url) return resolve(null);
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => resolve(null);
+    im.src = url;
+  });
+}
+
+// 拼圖：畫布左右各半，各自一張照片與位置；兩半直接相接，沒有中間線
+const SPLIT_W = SIZE / 2;
+const splitHalf = (x) => (x < SPLIT_W ? 0 : 1);
+
+function hasBackground(source) {
+  return !!source && ((source.type === 'color' && source.color) || (source.type === 'image' && source.image));
+}
+
+// ---- 通用框（框 C）常數 ----
+const GEN_COLORS = [
+  { name: '墨黑', hex: '#202124' }, { name: '海軍藍', hex: '#1f3a5f' }, { name: '磚紅', hex: '#b03a2e' },
+  { name: '森綠', hex: '#2f6b4f' }, { name: '琥珀', hex: '#e0a100' }
+];
+const GEN_DEFAULT = () => ({ tag: '快訊', color: GEN_COLORS[0].hex });
+const GEN_TITLE_X = 108, GEN_TITLE_MAX_W = 900;
+const GEN_L1 = 72, GEN_L2 = 50, GEN_L1_BASE = 915, GEN_L2_BASE = 995;
+
+// ---- 標題版面 ----
+const BOX_CENTER = 880;      // 標題區塊固定的垂直中心（實測 TVBS 輸出，1～3 行都對齊這裡）
+const LINE_HEIGHT_RATIO = 93 / 67;
+const MAX_TITLE_LINES = 4;     // 標題最多 4 行，第 5 行起不畫
+// 「排程發布」的套版排法（照舊版排程發布）：最後一行中心固定在 y 931、往上長；行距 93（66px 時，隨字級等比）；左右留白 30
+const BOTTOM_TITLE = { lastY: 931, lineHeight: 93, basePx: 66, padX: 30 };
+const bottomLineHeight = (px) => BOTTOM_TITLE.lineHeight * px / BOTTOM_TITLE.basePx;
+// 1～3 行以 BOX_CENTER 置中；4 行時最後一行對齊 3 行的底線、整塊往上長
+const anchorY = (centerY, n, lineHeight) => (centerY === BOX_CENTER && n > 3 ? centerY - (n - 3) * lineHeight / 2 : centerY);
+
+// 字級以 Canva「字級」為單位（Canva 50 ＝ 1080 畫布上 67px）
+const CANVA_TO_PX = 67 / 50;
+const DEFAULT_CANVA_SIZE_IMAGE = 50; // 圖片／緞帶框
+const DEFAULT_CANVA_SIZE_COLOR = 60; // 純色背景
+const FONT_SIZE_MIN = 50;
+const FONT_SIZE_MAX = 70;
+const canvaToPx = (canvaSize) => canvaSize * CANVA_TO_PX;
+const defaultCanvaSizeFor = (bgType) => (bgType === 'color' ? DEFAULT_CANVA_SIZE_COLOR : DEFAULT_CANVA_SIZE_IMAGE);
+// 圖片背景固定字級 50，只有純色背景可調
+const effectiveCanvaSize = (bg, chosen) => (bg && bg.type === 'image' ? DEFAULT_CANVA_SIZE_IMAGE : chosen);
+
+// 輸入框怎麼分行，畫面就怎麼分行：頭尾的空行不畫，中間的空行留成空隙
+function titleRows(titleText) {
+  const rows = titleText.replace(/\r/g, '').split('\n').map(l => (l.trim() ? l : ''));
+  let first = 0, last = rows.length - 1;
+  while (first <= last && !rows[first]) first++;
+  while (last >= first && !rows[last]) last--;
+  return { lines: rows.slice(first, last + 1), lead: first, total: rows.length };
+}
+const parseLines = (titleText) => titleRows(titleText).lines;
+
+// 淺色純色背景用深色標題（WCAG 相對亮度門檻）
+const DARK_TEXT_LUMINANCE = 0.35;
+const TITLE_LIGHT = '#ffffff';
+const TITLE_DARK = '#111111';
+function relativeLuminance(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const usesDarkTitle = (bg) => !!(bg && bg.type === 'color' && bg.color && relativeLuminance(bg.color) > DARK_TEXT_LUMINANCE);
+
+const RIBBON_W = 230, RIBBON_H = 215; // 緞帶原始尺寸
+const LOGO_W = 170, LOGO_H = 100, LOGO_X = 455, LOGO_Y = 955;
+const FONT_FALLBACK = `"Microsoft JhengHei", "PingFang TC", "PMingLiU", sans-serif`;
+
+// assets：{ ribbonEnt, ribbonNews, logo }（網址，可為 null）；fontLoaded：公司標題字型 WHZ-Heavy 已載入
+function createRenderer({ ribbonEnt = null, ribbonNews = null, logo = null, fontLoaded = false } = {}) {
+  let ribbonImg = null, ribbonNewsImg = null, logoImg = null;
+  const ready = Promise.all([
+    loadImg(ribbonEnt).then(im => { ribbonImg = im; }),
+    loadImg(ribbonNews).then(im => { ribbonNewsImg = im; }),
+    loadImg(logo).then(im => { logoImg = im; })
+  ]);
+
+  // 標題字型：有公司字型就用它；沒有就用 Noto Sans TC（粗細由 weight 指定）
+  function titleFont(size, weight = 900) {
+    return fontLoaded
+      ? `${size}px "WHZ-Heavy", ${FONT_FALLBACK}`
+      : `${weight} ${size}px "Noto Sans TC", ${FONT_FALLBACK}`;
+  }
+
+  function fitFontSize(targetCtx, lines, maxWidth, baseSize, weight = 900) {
+    let size = baseSize;
+    targetCtx.font = titleFont(size, weight);
+    const widest = Math.max(...lines.map(l => targetCtx.measureText(l).width));
+    if (widest > maxWidth) size = Math.max(24, Math.floor(size * maxWidth / widest));
+    return size;
+  }
+
+  function drawImageCover(targetCtx, image, view = newView()) {
+    const g = coverGeometry(image, view);
+    targetCtx.drawImage(image, g.dx, g.dy, g.dw, g.dh);
+  }
+
+  function drawSplit(targetCtx, halves) {
+    halves.forEach((h, i) => {
+      if (!h || !h.image) return;
+      const g = coverGeometry(h.image, h.view || newView(), SPLIT_W, SIZE), x0 = i * SPLIT_W;
+      targetCtx.save();
+      targetCtx.beginPath(); targetCtx.rect(x0, 0, SPLIT_W, SIZE); targetCtx.clip();
+      targetCtx.drawImage(h.image, x0 + g.dx, g.dy, g.dw, g.dh);
+      targetCtx.restore();
+    });
+  }
+
+  function drawGradient(targetCtx) {
+    const grad = targetCtx.createLinearGradient(0, 0, 0, SIZE);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.45, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.7, 'rgba(0,0,0,0.35)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.75)');
+    targetCtx.fillStyle = grad;
+    targetCtx.fillRect(0, 0, SIZE, SIZE);
+  }
+
+  function drawRibbon(targetCtx, frame) {
+    const im = frame === 'news' ? ribbonNewsImg : ribbonImg;
+    if (!im) return;
+    targetCtx.drawImage(im, SIZE - RIBBON_W, 0, RIBBON_W, RIBBON_H);
+  }
+
+  function drawLogoBottom(targetCtx) {
+    if (!logoImg) return;
+    targetCtx.drawImage(logoImg, LOGO_X, LOGO_Y, LOGO_W, LOGO_H);
+  }
+
+  // ---- 通用框：照片滿版＋底部黑色漸層＋左上角標籤＋左側主色直條的標題 ----
+  function drawGenericGradient(c) {
+    const grad = c.createLinearGradient(0, 560, 0, SIZE);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.78)');
+    c.fillStyle = grad;
+    c.fillRect(0, 560, SIZE, SIZE - 560);
+  }
+  // 角標留空就整個不畫；字太長時色塊變寬（左右各留 48px）
+  function genTagWidth(c, tag) {
+    c.font = titleFont(50, 900);
+    return Math.max(290, Math.ceil(c.measureText(tag).width) + 96);
+  }
+  function drawGenericTag(c, gen) {
+    const tag = (gen.tag || '').trim();
+    if (!tag) return;
+    const w = genTagWidth(c, tag);
+    c.fillStyle = gen.color;
+    c.fillRect(0, 70, w, 96);
+    c.fillStyle = 'rgba(255,255,255,0.9)';
+    c.fillRect(w, 70, 14, 96);
+    c.fillStyle = '#fff';
+    c.font = titleFont(50, 900);
+    c.textAlign = 'center';
+    c.textBaseline = 'alphabetic';
+    c.fillText(tag, w / 2, 135);
+  }
+  // 第一行大標 72px、第二行副標 50px（可空）；只有一行時整組下移，標題底部對齊 y≈995
+  function genTitleLines(titleText) {
+    const lines = parseLines(titleText).filter(l => l.trim());
+    return { l1: lines[0] || '', l2: lines.slice(1).join(' ') };
+  }
+  function genTitleLayout(c, titleText) {
+    const { l1, l2 } = genTitleLines(titleText);
+    if (!l1 && !l2) return null;
+    const main = l1 || l2;
+    const sub = l1 ? l2 : '';
+    const s1 = fitFontSize(c, [main], GEN_TITLE_MAX_W, GEN_L1, 900);
+    const s2 = sub ? fitFontSize(c, [sub], GEN_TITLE_MAX_W, GEN_L2, 500) : 0;
+    const base1 = sub ? GEN_L1_BASE : GEN_L2_BASE;
+    return { main, sub, s1, s2, base1, base2: GEN_L2_BASE };
+  }
+  function drawGenericTitle(c, titleText, gen) {
+    const L = genTitleLayout(c, titleText);
+    if (!L) return;
+    // 主色直條：從第一行字頂到最後一行基線下方 7px
+    const top = L.base1 - Math.round(L.s1 * 0.875);
+    const bottom = (L.sub ? L.base2 : L.base1) + 7;
+    c.fillStyle = gen.color;
+    c.fillRect(72, top, 10, bottom - top);
+    c.textAlign = 'left';
+    c.textBaseline = 'alphabetic';
+    c.fillStyle = '#fff';
+    c.font = titleFont(L.s1, 900);
+    c.fillText(L.main, GEN_TITLE_X, L.base1);
+    if (L.sub) {
+      c.globalAlpha = 0.9;
+      c.font = titleFont(L.s2, 500);
+      c.fillText(L.sub, GEN_TITLE_X, L.base2);
+      c.globalAlpha = 1;
+    }
+  }
+
+  // 排程發布用：最後一行固定在 BOTTOM_TITLE.lastY，往上排（不影響「圖片套版」的置中排法）
+  function drawTitleBottom(targetCtx, lines, baseSize, color = TITLE_LIGHT) {
+    lines = lines.slice(0, MAX_TITLE_LINES);
+    if (lines.length === 0) return;
+    const fontSize = fitFontSize(targetCtx, lines, SIZE - BOTTOM_TITLE.padX * 2, baseSize);
+    const lh = bottomLineHeight(fontSize);
+    const n = lines.length;
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    targetCtx.font = titleFont(fontSize);
+    targetCtx.fillStyle = color;
+    lines.forEach((line, i) => targetCtx.fillText(line, SIZE / 2, BOTTOM_TITLE.lastY - (n - 1 - i) * lh));
+  }
+
+  function drawTitle(targetCtx, lines, baseSize, centerY, color = TITLE_LIGHT) {
+    lines = lines.slice(0, MAX_TITLE_LINES);
+    if (lines.length === 0) return;
+    const paddingX = 60;
+    const maxWidth = SIZE - paddingX * 2;
+    const fontSize = fitFontSize(targetCtx, lines, maxWidth, baseSize);
+    const lineHeight = fontSize * LINE_HEIGHT_RATIO;
+    const n = lines.length;
+    centerY = anchorY(centerY, n, lineHeight);
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    targetCtx.font = titleFont(fontSize);
+    lines.forEach((line, i) => {
+      const y = centerY - (n - 1) * lineHeight / 2 + i * lineHeight;
+      targetCtx.fillStyle = color;
+      targetCtx.fillText(line, SIZE / 2, y);
+    });
+  }
+
+  // fontSize 是畫布 px（用 canvaToPx 換算）
+  function renderComposite(targetCtx, source, titleText, fontSize, frame, fx, gen, opts = {}) {
+    targetCtx.clearRect(0, 0, SIZE, SIZE);
+    targetCtx.canvas.classList.toggle('pannable', !!(source && ((source.type === 'image' && source.image) || source.type === 'split')));
+    if (source && source.type === 'color') {
+      targetCtx.fillStyle = source.color;
+      targetCtx.fillRect(0, 0, SIZE, SIZE);
+      if (fx && fx.mosaic) fx.mosaic(targetCtx);
+      drawLogoBottom(targetCtx);
+      drawTitle(targetCtx, parseLines(titleText), fontSize, SIZE / 2, usesDarkTitle(source) ? TITLE_DARK : TITLE_LIGHT);
+    } else {
+      if (source.type === 'split') drawSplit(targetCtx, source.halves);
+      else drawImageCover(targetCtx, source.image, source.view);
+      if (fx && fx.photo) fx.photo(targetCtx);
+      if (fx && fx.mosaic) fx.mosaic(targetCtx);
+      if (frame === 'generic') {
+        const g = gen || GEN_DEFAULT();
+        drawGenericGradient(targetCtx);
+        drawGenericTag(targetCtx, g);
+        drawGenericTitle(targetCtx, titleText, g);
+      } else {
+        drawGradient(targetCtx);
+        drawRibbon(targetCtx, frame);
+        if (opts.titleAnchor === 'bottom') drawTitleBottom(targetCtx, parseLines(titleText), fontSize);
+        else drawTitle(targetCtx, parseLines(titleText), fontSize, BOX_CENTER);
+      }
+    }
+    if (fx && fx.stickers) fx.stickers(targetCtx);
+  }
+
+  // 只讀：標題實際排版（和 drawTitle／drawTitleBottom 同一套算法），給預覽上的編輯框對位用，不畫任何東西
+  // anchor：'bottom'＝排程發布套版（最後一行固定在 BOTTOM_TITLE.lastY）、'center'＝純色背景置中
+  let measureCtx = null;
+  function titleLayout(titleText, baseSize, anchor = 'center') {
+    if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+    const c = measureCtx;
+    const { lines, lead, total } = titleRows(titleText);
+    const shown = lines.slice(0, MAX_TITLE_LINES);
+    const bottom = anchor === 'bottom';
+    const maxWidth = bottom ? SIZE - BOTTOM_TITLE.padX * 2 : SIZE - 120;
+    const fontSize = shown.length ? fitFontSize(c, shown, maxWidth, baseSize) : baseSize;
+    const lineHeight = bottom ? bottomLineHeight(fontSize) : fontSize * LINE_HEIGHT_RATIO;
+    const n = Math.max(1, shown.length);
+    const firstY = bottom ? BOTTOM_TITLE.lastY - (n - 1) * lineHeight : SIZE / 2 - (n - 1) * lineHeight / 2;
+    c.font = titleFont(fontSize);
+    c.textBaseline = 'alphabetic';
+    const widths = shown.map((l) => c.measureText(l).width);
+    // canvas 的 middle 以字身框中線對齊；DOM 以字型上下緣置中。算出兩者基線差，讓編輯框的字和畫布同一位置
+    const m = c.measureText('國');
+    const shift = (m.emHeightAscent != null && m.fontBoundingBoxAscent != null)
+      ? ((m.emHeightAscent - m.emHeightDescent) - (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent)) / 2 : 0;
+    return { font: titleFont(fontSize), fontSize, lineHeight, firstY, lead, total, lines: shown, widths, shift, maxWidth };
+  }
+  // 量一行文字前 i 個字的寬度（游標落點用）
+  function measureTitle(text, fontSize) {
+    if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+    measureCtx.font = titleFont(fontSize);
+    return measureCtx.measureText(text).width;
+  }
+
+  // 字型晚一步載好時（loadComposeAssets 的 waitFont:false）用它切換成公司字型
+  function setFontLoaded(v) { fontLoaded = Boolean(v); }
+
+  return { ready, fontLoaded, setFontLoaded, titleFont, fitFontSize, drawImageCover, renderComposite, titleLayout, measureTitle };
+}
+
+// Google 把 Noto Sans TC 切成很多段，canvas 畫字不會自動載入沒用過的那段，缺字會退回系統字型。
+// 畫標題前先用實際文字載入（粗體 900 與副標 500 兩種），最多等 5 秒就放行。公司字型缺字時也會退到 Noto。
+function loadTitleGlyphs(text, timeoutMs = 5000) {
+  const t = String(text || '').replace(/\s+/g, '') || '標題';
+  if (typeof document === 'undefined' || !document.fonts) return Promise.resolve();
+  return Promise.race([
+    Promise.all([
+      document.fonts.load(`900 67px "Noto Sans TC"`, t),
+      document.fonts.load(`500 50px "Noto Sans TC"`, t),
+    ]).catch(() => {}),
+    new Promise((r) => setTimeout(r, timeoutMs)),
+  ]);
+}
+
+</script>
+<script>
+const RAW=[
+['4072821','15:17','想跟川普跨年？海湖莊園門票破8萬　700席全滿吸金8900萬'],
+['4072815','14:39','Gucci母公司CEO失言！諷頂級客是瘋子　把金主「當乳牛榨乾」'],
+['4072667','14:27','影音／黃魚泡10分鐘變金黃！　上海揭工業染色、水沖紙擦不褪色'],
+['4072679','14:27','影音／美軍空襲古巴引爆全球反美潮！多國領袖譴責　英國也挺不動'],
+['4072782','14:16','有片／把比薩斜塔當跳台！男登塔「定點跳傘」落跑　恐被罰35萬'],
+['4072775','14:06','Muse推手翻車！Meta AI長被爆罵人類是智障　道歉了但反批紐時'],
+['4072755','13:46','達賴喇嘛認定轉世靈童！美國出生11歲雙胞男童　登基蒙古佛教領袖'],
+['4072747','13:40','星巴克要賣披薩了！搶攻下午茶商機　2027年全新菜單曝'],
+['4072726','13:05','羽絨外套扁塌別急著丟！UNIQLO親授「3招」恢復蓬鬆超暖'],
+['4072714','12:40','又是行動電源！聯合航空起飛前「起火冒煙」男客手臂嚴重燒傷'],
+['4072700','12:32','AI末日恐慌蔓延矽谷！　奧特曼砸3000萬美元打造地下避難莊園'],
+['4072694','12:27','美記者揭川普「台灣真心話」　認：離台太遠、北京動手也無能為力'],
+['4072669','12:06','為一台PS5鬧出人命！美男遭好友兄弟開槍亡　母聖誕痛失獨子']];
+const $=(id)=>document.getElementById(id);
+const pad=(n)=>String(n).padStart(2,'0');
+const local=(d)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const hm=(d)=>`${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const M=60000, round5=(ms)=>Math.ceil(ms/(5*M))*5*M;
+const minStart=()=>round5(Date.now()+15*M);
+const OPEN=8*60, CLOSE=16*60, DEF_LEAD='【看更多新聞內容】';
+const mod=(t)=>{const d=new Date(t);return d.getHours()*60+d.getMinutes();};
+function inWindow(t){const d=new Date(t),m=mod(t);if(m>=OPEN&&m<=CLOSE)return t;if(m>CLOSE)d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return d.getTime();}
+const defStart=inWindow(round5(Date.now()+30*M)), busySlot=defStart+30*M;   // 模擬：RD 已占一格
+const items=RAW.map(([id,time,head],i)=>({id,time,head,flag:i===6?'sent':i===3||i===11?'rd':'',status:'',lead:'',title:autoLines(head.replace(/^(影音|有片)／/,'')).join('\n'),msg:null,view:newView(),ack:false,photo:null,fail:false}));
+let picked=[], cur=null, sending=false;
+const renderer=createRenderer({});
+function photoOf(it){
+  if(it.photo)return it.photo;
+  const c=document.createElement('canvas');c.width=1600;c.height=900;const x=c.getContext('2d');
+  const h=Number(it.id)*47%360,g=x.createLinearGradient(0,0,1600,900);
+  g.addColorStop(0,`hsl(${h} 35% 62%)`);g.addColorStop(1,`hsl(${(h+60)%360} 35% 32%)`);x.fillStyle=g;x.fillRect(0,0,1600,900);
+  x.fillStyle='rgba(255,255,255,.55)';x.beginPath();x.arc(800,330,170,0,7);x.fill();x.fillRect(560,520,480,380);
+  x.strokeStyle='rgba(255,255,255,.7)';x.lineWidth=6;x.strokeRect(20,20,1560,860);
+  x.fillStyle='#fff';x.font='bold 56px sans-serif';x.fillText('示意照片 16:9　左緣',50,90);x.textAlign='right';x.fillText('右緣',1550,90);
+  return it.photo=c;
+}
+const rows=(t)=>titleRows(t).lines;
+function problems(it){
+  const out=[],lines=rows(it.title);
+  if(!lines.length)out.push(['bad','缺標題']);
+  if(lines.length>4)out.push(['bad','標題超過 4 行']);
+  if(lines.some((l)=>charWidth(l)>15)&&!it.ack)out.push(['warn','字數待確認']);
+  return out;
+}
+const msgOf=(it)=>it.msg??`${it.lead.trim()||DEF_LEAD}\n【${rows(it.title).join(' ')}】\n（示意圖／圖片來源由原文帶入）\n#國際 #新聞`;
+function times(){
+  const gap=Number($('gap').value)*M;let t=new Date($('start').value).getTime();const out=new Map();
+  for(const it of picked){
+    let skipped=false,moved=false;
+    const fit=()=>{const f=inWindow(t);if(f!==t){t=f;moved=true;}};
+    fit();
+    if($('avoid').checked)while(t===busySlot){t+=gap;skipped=true;fit();}
+    out.set(it.id,{t,skipped,moved});t+=gap;
+  }
+  return out;
+}
+const startOk=()=>new Date($('start').value).getTime()>=minStart()-5*M;
+function drawList(){
+  const tm=times();$('list').textContent='';
+  for(const it of items){
+    if($('hidev').checked&&it.head.startsWith('影音／')&&!picked.includes(it))continue;
+    const li=document.createElement('li');li.className=(it===cur?'cur ':'')+(it.flag==='sent'?'done':'');
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=picked.includes(it);cb.disabled=it.flag==='sent'||sending;cb.setAttribute('aria-label','勾選 '+it.head);
+    cb.onclick=(e)=>{e.stopPropagation();if(cb.checked){picked.push(it);cur=it;}else picked=picked.filter((x)=>x!==it);draw();};
+    const t=document.createElement('div');t.className='t';t.textContent=it.head;
+    const meta=document.createElement('div');meta.className='meta';
+    const chip=(text,cls='')=>{const s=document.createElement('span');s.className='chip '+cls;s.textContent=text;meta.append(s);};
+    meta.append(it.time+' 發布');
+    if(it.flag==='sent')chip('本功能已排過','ok');
+    if(it.flag==='rd')chip('RD 查到，可能重複','warn');
+    if(picked.includes(it)){const v=tm.get(it.id);chip(`${picked.indexOf(it)+1}. 排 ${hm(new Date(v.t))}`);if(v.skipped)chip('已避開占用時段','warn');if(v.moved)chip('移到發布時段內','warn');if(!it.status)for(const[c,x]of problems(it))chip(x,c);}
+    if(it.status){chip(it.status,it.status.startsWith('失敗')?'bad':it.status==='已排程'?'ok':'');
+      if(it.status.startsWith('失敗')){const b=document.createElement('button');b.className='mini';b.textContent='重試';b.onclick=(e)=>{e.stopPropagation();run([it],tm);};meta.append(b);}}
+    t.append(meta);li.append(cb,t);li.onclick=()=>{cur=it;draw();};$('list').append(li);
+  }
+}
+function paint(){
+  if(!cur)return;
+  const c=$('cv').getContext('2d');
+  renderer.renderComposite(c,{type:'image',image:photoOf(cur),view:cur.view},cur.title,canvaToPx(DEFAULT_CANVA_SIZE_IMAGE),'news',null,undefined,{titleAnchor:'bottom'});
+  c.fillStyle='#155eef';c.fillRect(0,1000,1080,80);c.fillStyle='#fff';c.font='600 34px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('公司藍框緞帶（示意）',540,1040);
+}
+function drawEdit(){
+  $('empty').hidden=!!cur;$('edit').hidden=!cur;if(!cur)return;
+  const n=picked.indexOf(cur),v=times().get(cur.id);
+  $('when').textContent=n<0?'尚未勾選':`第 ${n+1} 則・${hm(new Date(v.t))}`;
+  $('order').textContent='';
+  if(n>=0&&!sending)for(const[label,d]of[['↑ 提前',-1],['↓ 延後',1]]){const b=document.createElement('button');b.className='mini';b.textContent=label;b.disabled=n+d<0||n+d>=picked.length;b.onclick=()=>{[picked[n],picked[n+d]]=[picked[n+d],picked[n]];draw();};$('order').append(b);}
+  for(const[id,val]of[['lead',cur.lead],['title',cur.title],['msg',msgOf(cur)]])if(document.activeElement!==$(id))$(id).value=val;
+  const lines=rows(cur.title),w=lines.map(charWidth),over=w.some((x)=>x>15);
+  $('tHint').className='hint '+(lines.length>4?'bad':over?'warn':'');
+  $('tHint').textContent=`每行 15 字、最多 4 行・目前 ${w.join('／')}`+(lines.length>4?'（第 5 行起不會畫出）':'');
+  $('ackRow').hidden=!over;$('ack').checked=cur.ack;$('zoom').value=cur.view.zoom;
+  $('cmt').textContent=`第 1 則留言：看更多新聞內容 https://news.tvbs.com.tw/world/${cur.id}（正式版加 UTM）`;
+  paint();
+}
+function drawFoot(){
+  const tm=times(),list=picked.filter((x)=>x.status!=='已排程');
+  const bad=list.filter((x)=>problems(x).length).length;
+  const done=picked.length-list.length;
+  $('sum').textContent=!list.length&&done?`${done} 則已排程`:list.length?`已選 ${list.length} 則・${hm(new Date(tm.get(list[0].id).t))} → ${hm(new Date(tm.get(list.at(-1).id).t))}`:'尚未勾選新聞';
+  $('why').textContent=!list.length?'':!startOk()?'起始時間至少要在 15 分鐘後':bad?`還有 ${bad} 則要補資料`:'';
+  $('send').textContent=sending?'排程中…':`排程 ${list.length} 則`;
+  $('send').disabled=sending||!list.length||bad>0||!startOk();
+}
+const draw=()=>{drawList();drawEdit();drawFoot();};
+function autoPick(){
+  if(sending)return;
+  picked=items.filter((x)=>!x.flag&&!x.status&&!/^影音／/.test(x.head)).slice(0,Number($('count').value));
+  cur=picked[0]||null;draw();
+}
+async function run(list,tm){
+  sending=true;const wait=(ms)=>new Promise((r)=>setTimeout(r,ms));
+  for(const it of list){it.status='排隊中';}draw();
+  for(const it of list){
+    it.status='合成並送出中';draw();await wait(700);
+    if(picked.indexOf(it)===1&&!it.fail){it.fail=true;it.status='失敗（模擬：臉書暫時無法服務）';}
+    else{it.status='已排程';}
+    draw();
+  }
+  sending=false;draw();
+}
+$('lead').oninput=(e)=>{cur.lead=e.target.value;cur.msg=null;draw();};
+$('title').oninput=(e)=>{cur.title=e.target.value;cur.msg=null;cur.ack=false;draw();};
+$('msg').oninput=(e)=>{cur.msg=e.target.value;};
+$('ack').onchange=(e)=>{cur.ack=e.target.checked;draw();};
+$('zoom').oninput=(e)=>{cur.view.zoom=Number(e.target.value);clampView(photoOf(cur),cur.view);paint();};
+let drag=null;
+$('cv').onpointerdown=(e)=>{drag={x:e.clientX,y:e.clientY};$('cv').setPointerCapture(e.pointerId);};
+$('cv').onpointermove=(e)=>{if(!drag)return;const k=1080/$('cv').clientWidth;cur.view.x+=(e.clientX-drag.x)*k;cur.view.y+=(e.clientY-drag.y)*k;drag={x:e.clientX,y:e.clientY};clampView(photoOf(cur),cur.view);paint();};
+$('cv').onpointerup=()=>{drag=null;};
+for(const id of['start','gap','avoid','hidev'])$(id).onchange=draw;
+$('pick').onclick=autoPick;$('count').onchange=autoPick;
+$('clear').onclick=()=>{if(sending)return;picked=[];draw();};
+$('reload').onclick=()=>{$('reload').textContent='已是最新（模擬）';setTimeout(()=>$('reload').textContent='重新抓取',1500);autoPick();};
+for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{b.textContent='原型未含';setTimeout(()=>b.textContent=b===document.querySelector('[data-tab]')?'已排程':'已發佈',1200);};
+$('send').onclick=()=>{
+  const tm=times(),list=picked.filter((x)=>x.status!=='已排程');
+  $('dTitle').textContent=`排程 ${list.length} 則到國際＋粉？`;$('plan').textContent='';
+  for(const it of list){const li=document.createElement('li');li.textContent=`${hm(new Date(tm.get(it.id).t))}　${rows(it.title).join(' ')}`+(it.flag==='rd'?'（RD 查到，可能重複）':'');$('plan').append(li);}
+  $('dlg').showModal();$('no').focus();
+};
+$('no').onclick=()=>$('dlg').close();
+$('yes').onclick=()=>{$('dlg').close();run(picked.filter((x)=>x.status!=='已排程'),times());};
+$('start').value=local(new Date(defStart));
+document.fonts.ready.then(paint);
+autoPick();
+
+</script>
+</body></html>
