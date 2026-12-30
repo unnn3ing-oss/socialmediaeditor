@@ -2723,7 +2723,7 @@ test('13 吋 MacBook（1280×700）：左欄預覽、按鈕列、色票不用捲
   await a.page.close();
 });
 
-test('模式列放不下兩組時，沒在用的那組收成鈕；點了展開並切過去；放得下就都展開', async () => {
+test('模式列一次只展開一組，另一組收成鈕；點了展開並切過去；寬螢幕也一樣', async () => {
   const a = await newPage('admin', { width: 1158, height: 700 }, rdOpts());
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(a.page);
@@ -2746,8 +2746,8 @@ test('模式列放不下兩組時，沒在用的那組收成鈕；點了展開�
   assert.equal(await a.page.getAttribute('#modeSeg [data-mode=color]', 'aria-pressed'), 'true', '回到原本的發文形式');
   assert.equal(await a.page.isHidden('#postVideoFrame'), true);
   await a.page.setViewportSize({ width: 1920, height: 850 });
-  await a.page.waitForSelector('#videoPill', { state: 'hidden' });
-  assert.deepEqual(await shown(), { modeSeg: true, videoModes: true, postPill: false, videoPill: false });
+  await a.page.waitForTimeout(400);
+  assert.deepEqual(await shown(), { modeSeg: true, videoModes: false, postPill: false, videoPill: true });
   assert.deepEqual(a.errors, []);
   await a.page.close();
 });

@@ -1211,6 +1211,13 @@ html:not(.is-side) .post:not(.step2) #postModes {
 #postModes .seg button { flex: none; white-space: nowrap; }
 /* 寬度放不下兩組時，沒在用的那組收成一顆鈕；底色、圓角與分段鈕外框一致（video-modes.js 加 is-compact） */
 .mode-pill { display: none; flex: none; align-items: center; gap: var(--space-tight); box-sizing: border-box; align-self: center; height: 48px; padding: 0 5px 0 var(--space-default); border: 0; border-radius: 18px; background: #e7ecf3; font: 500 13px var(--font); color: #475467; white-space: nowrap; cursor: pointer; }
+.video-log { flex: none; align-self: center; box-sizing: border-box; margin-left: auto; height: 34px; padding: 0 var(--space-tight); border: 0; border-radius: 999px; background: #e7ecf3; font: 500 13px var(--font); color: #475467; white-space: nowrap; cursor: pointer; }
+.video-log[hidden] { display: none; }
+/* 影片模式（桌面）：切換鈕那一列撐滿，送出紀錄靠最右 */
+@media (min-width: 821px) {
+  html:not(.is-side) .post.video-open .post-head #postModes { flex-grow: 1; max-width: none; gap: var(--space-tight); }
+  .post.video-open .post-head #postBuddy { display: none; }
+}
 .mode-pill b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--accent); box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
 .mode-pill svg { width: 16px; height: 16px; }
 @keyframes mode-in { from { opacity: 0; transform: translateX(-12px); } }

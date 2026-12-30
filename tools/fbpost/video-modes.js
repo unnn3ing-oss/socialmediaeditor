@@ -6,19 +6,20 @@ export function initVideoModes() {
   const post = $('tab-new'), frame = $('postVideoFrame');
   const modes = $('videoModes'), buttons = [...modes.querySelectorAll('[data-video]')];
   const mobile = matchMedia('(max-width: 820px)');
-  const box = $('postModes');
-  let active = false, lastVideo = 'youtube';
+  const box = $('postModes'), logBtn = $('videoLogBtn');   // 桌面：送出紀錄放在切換鈕同一列最右邊（手機仍用影片工具裡那顆）
+  let active = false, lastVideo = 'youtube', inLog = false;
 
-  // 兩組放不下時，沒在用的那組收成一顆鈕（手機維持整列橫滑）
+  // 一次只展開一組：另一組收成一顆鈕（手機維持整列橫滑、兩組都展開）
   function fit() {
-    box.classList.remove('is-compact');
-    if (!mobile.matches && box.clientWidth) box.classList.toggle('is-compact', box.scrollWidth > box.clientWidth + 1);
+    box.classList.toggle('is-compact', !mobile.matches);
   }
 
   function paint(mode) {
     post.classList.toggle('video-open', active);
     frame.hidden = !active;
-    if (active && mode) lastVideo = mode;
+    if (active && mode && mode !== 'log') lastVideo = mode;
+    logBtn.hidden = !active || mobile.matches;
+    logBtn.textContent = inLog ? '返回列表' : '送出紀錄';
     fit();
     for (const button of $('modeSeg').querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(!active && button.classList.contains('is-on')));
@@ -34,6 +35,7 @@ export function initVideoModes() {
     }
   }
   function select(mode) {
+    inLog = mode === 'log';
     frame.dataset.mode = mode;
     paint(mode);
     if (!frame.hasAttribute('src')) {
@@ -57,7 +59,9 @@ export function initVideoModes() {
     active = true;
     select(button.dataset.video);
   });
+  logBtn.addEventListener('click', () => { active = true; select(inLog ? 'new' : 'log'); });
   frame.addEventListener('video-mode', event => {
+    inLog = event.detail === 'log';
     frame.dataset.mode = event.detail === 'log' ? 'new' : event.detail;
     paint(frame.dataset.mode);
   });
@@ -85,6 +89,7 @@ export function initVideoModes() {
   function resize() {
     modes.querySelector('[data-video=nas]').hidden = mobile.matches;
     if (mobile.matches && frame.dataset.mode === 'nas') select('new');
+    paint(frame.dataset.mode);
   }
   mobile.addEventListener('change', resize);
   resize();
