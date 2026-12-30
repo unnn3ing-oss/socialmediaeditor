@@ -1,11 +1,12 @@
 // 抓文章、主圖，套版（主圖抓不到改出文字圖；和排程發布同一個 renderer、同樣的字級與標題位置，輸出一致）
 import { parseArticle, mainCaption } from '../../sdk/news-article.js';
 import { autoLines } from '../../sdk/news-rules.js';
+import { frameForUrl } from '../fbpost/rules.js';
 import { loadImg, newView, loadTitleGlyphs, SIZE } from '../../ui/compose/render.js';
 
 const TITLE_PX = 66;                  // 同 tools/fbpost/compose.js TITLE_PX.image
 const TEXT_PX = 76;                   // 同 TITLE_PX.color（純文字圖）
-const TEXT_BG = '#004aad';            // 文字圖底色：和藍框同色系（ui/compose PRESET_COLORS）
+const TEXT_BG = { news: '#004aad', entertainment: '#D13885' };   // 文字圖底色：和框同色系（ui/compose PRESET_COLORS）
 const MAX_UPLOAD = 8 * 1024 * 1024;   // 同 server/fb/post.js MAX_IMAGE
 
 export async function loadArticle(tb, url) {
@@ -23,12 +24,12 @@ export async function loadArticle(tb, url) {
     } catch { /* 下面統一報錯 */ }
   }
   await loadTitleGlyphs(a.title);
-  return { title: autoLines(a.title).join('\n'), caption: mainCaption(a), tags: a.tags, image, view: newView(), textCard: !image };   // 主圖抓不到：改出文字圖
+  return { title: autoLines(a.title).join('\n'), caption: mainCaption(a), tags: a.tags, image, view: newView(), textCard: !image, frame: frameForUrl(url) };   // 主圖抓不到：改出文字圖
 }
 
 export function compose(renderer, ctx, art, title) {
-  if (art.textCard) renderer.renderComposite(ctx, { type: 'color', color: TEXT_BG }, title, TEXT_PX, 'news');   // 和排程發布「純文字圖」同畫法
-  else renderer.renderComposite(ctx, { type: 'image', image: art.image, view: art.view }, title, TITLE_PX, 'news', null, undefined, { titleAnchor: 'bottom' });
+  if (art.textCard) renderer.renderComposite(ctx, { type: 'color', color: TEXT_BG[art.frame] }, title, TEXT_PX, art.frame);   // 和排程發布「純文字圖」同畫法
+  else renderer.renderComposite(ctx, { type: 'image', image: art.image, view: art.view }, title, TITLE_PX, art.frame, null, undefined, { titleAnchor: 'bottom' });
 }
 
 export async function composeFile(renderer, art, title) {

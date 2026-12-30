@@ -26,6 +26,7 @@ const RULES = [
   ['DELETE', /^\/admin\/(threads|iglogin)\/accounts\/(\d+)$/, 'link_remove', (m) => APP[m[1]] + ' ' + m[2]],
   ['POST', /^\/admin\/ga4\/disconnect$/, 'link_remove', () => 'GA4'],
   ['POST', /^\/admin\/fb\/pages$/, 'set_pages'],
+  ['POST', /^\/admin\/fb\/newsbatch$/, 'set_newsbatch'],
   ['POST', /^\/admin\/fb\/presets$/, 'set_presets'],
   ['POST', /^\/admin\/fb\/warnings$/, 'set_warnings'],
   ['POST', /^\/admin\/fb\/video-settings$/, 'set_video'],

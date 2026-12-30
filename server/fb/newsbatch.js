@@ -3,8 +3,13 @@
 //   failed 可再認領（同一個 sendId，fb_sends 會擋掉重複）；deleted 可再認領（gen+1，換新 sendId）；claimed 超過 10 分鐘視為中斷可再認領
 import { ok, fail, readBody } from '../core/http.js';
 import { listPages } from './pages.js';
+import { listAccounts } from './threads.js';
 
-export const SECTIONS = { world: { rd: 'intl', label: '國際' } };
+// 公司網站分類（網址第一段 → 中文名）
+export const CATS = { world: '國際', politics: '政治', local: '社會', life: '生活', entertainment: '娛樂', money: '財經', tech: '科技', health: '健康', china: '大陸', cars: '汽車', travel: '食尚', sports: '體育', esg: 'ESG' };
+const GAPS = [15, 30, 45, 60], COUNTS = [3, 5, 8];
+const DEF_CFG = { on: false, cats: [], open: '08:00', close: '16:00', gap: 30, count: 5 };
+const ACCOUNT_RE = /^(th:)?\d{1,30}$/;
 const SITEMAP = 'https://news.tvbs.com.tw/sitemap/news-sitemap';
 const MAX_XML = 4 * 1024 * 1024;
 const MEM_MS = 180000;
@@ -22,9 +27,11 @@ const entities = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, 
   try { return String.fromCodePoint(l[1] === 'x' ? parseInt(l.slice(2), 16) : parseInt(l.slice(1), 10)); } catch { return m; }
 });
 
-export function parseSitemap(xml, section) {
+export function parseSitemap(xml, cats) {
+  const want = [].concat(cats).filter((c) => Object.hasOwn(CATS, c));
   const out = [];
-  const loc = new RegExp('<loc>\\s*(https://news\\.tvbs\\.com\\.tw/' + section + '/(\\d{6,9}))\\s*</loc>');
+  if (!want.length) return out;
+  const loc = new RegExp('<loc>\\s*(https://news\\.tvbs\\.com\\.tw/(' + want.join('|') + ')/(\\d{6,9}))\\s*</loc>');
   for (const block of String(xml).split('</url>')) {
     const m = loc.exec(block);
     if (!m) continue;
@@ -32,7 +39,7 @@ export function parseSitemap(xml, section) {
     const date = /<news:publication_date>\s*([^<\s]+)\s*<\/news:publication_date>/.exec(block);
     const at = date ? Date.parse(date[1]) : NaN;
     if (!title || !Number.isFinite(at)) continue;
-    out.push({ aid: m[2], url: m[1], title: entities(title[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')).trim(), at });
+    out.push({ aid: m[3], url: m[1], cat: m[2], title: entities(title[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')).trim(), at });
   }
   return out.sort((a, b) => b.at - a.at);
 }
@@ -58,30 +65,73 @@ async function ensure(env) {
   ready.add(env.DB);
 }
 
-// 目標粉專＝後台 RD 區段指到的那一個；0 個或多個都不給送
-async function targetPage(env, section) {
-  const hit = (await pagesImpl(env)).filter((p) => p.rd === SECTIONS[section].rd);
-  if (hit.length === 1) return { page: { id: hit[0].id, short: hit[0].short }, pageError: '' };
-  return { page: null, pageError: hit.length ? `管理後台有 ${hit.length} 個粉專設為「${SECTIONS[section].label}」RD 區段，請只留一個` : `管理後台還沒有粉專設定「${SECTIONS[section].label}」RD 區段` };
+// ---- 社群帳號與設定（管理頁「新聞批次排程」；fb_settings k='newsbatch'）----
+// 帳號＝臉書粉專（id）＋ Threads（th:id）。名稱一律用管理後台的簡稱，不寫死
+export async function allAccounts(env) {
+  const out = [];
+  let error = '';
+  try { for (const p of await pagesImpl(env)) out.push({ id: p.id, platform: 'fb', short: p.short, rd: p.rd || '' }); }
+  catch (e) { error = '讀不到臉書粉專：' + String((e && e.message) || e).slice(0, 100); }
+  for (const a of await listAccounts(env).catch(() => [])) if (!a.broken) out.push({ id: 'th:' + a.id, platform: 'th', short: a.short, rd: a.rd || '' });
+  return { list: out, error };
+}
+async function savedConfig(env) {
+  const r = await env.DB.prepare("SELECT v FROM fb_settings WHERE k = 'newsbatch'").first().catch(() => null);
+  try { return r ? JSON.parse(r.v).accounts || {} : null; } catch { return null; }
+}
+// 從沒存過：沿用第一版行為（RD 區段「國際」的那一個粉專、國際分類）
+function configOf(saved, account, list) {
+  if (saved) return { ...DEF_CFG, ...(saved[account.id] || {}) };
+  const intl = list.filter((a) => a.platform === 'fb' && a.rd === 'intl');
+  return intl.length === 1 && intl[0].id === account.id ? { ...DEF_CFG, on: true, cats: ['world'] } : { ...DEF_CFG };
+}
+async function accountsWithConfig(env) {
+  const { list, error } = await allAccounts(env);
+  const saved = await savedConfig(env);
+  return { list: list.map((a) => ({ ...a, cfg: configOf(saved, a, list) })), error };
+}
+const enabled = (a) => a.cfg.on && a.cfg.cats.length > 0;
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function validConfig(body) {
+  if (!body || !body.accounts || typeof body.accounts !== 'object') return null;
+  const entries = Object.entries(body.accounts);
+  if (entries.length > 200) return null;
+  const out = {};
+  for (const [id, c] of entries) {
+    if (!ACCOUNT_RE.test(id) || !c || !Array.isArray(c.cats) || c.cats.some((x) => !Object.hasOwn(CATS, x))) return null;
+    if (!HHMM.test(c.open) || !HHMM.test(c.close) || c.open >= c.close || !GAPS.includes(c.gap) || !COUNTS.includes(c.count)) return null;
+    if (c.on && !c.cats.length) return null;
+    out[id] = { on: !!c.on, cats: [...new Set(c.cats)], open: c.open, close: c.close, gap: c.gap, count: c.count };
+  }
+  return out;
+}
+export async function newsAdminState(env) {
+  const { list, error } = await accountsWithConfig(env);
+  return { cats: CATS, accounts: list, error };
+}
+export async function saveNewsConfig(env, accounts) {
+  await env.DB.prepare("INSERT INTO fb_settings (k, v, updated) VALUES ('newsbatch', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated")
+    .bind(JSON.stringify({ accounts }), Date.now()).run();
 }
 
 async function listNews(request, env) {
   const q = new URL(request.url).searchParams;
-  const section = q.get('section') || 'world';
-  if (!Object.hasOwn(SECTIONS, section)) return fail(request, env, 'bad_request');
+  const { list, error } = await accountsWithConfig(env);
+  const accounts = list.filter(enabled);
+  const want = q.get('account');
+  const account = accounts.find((a) => a.id === want) || (want ? null : accounts[0]) || null;
+  const head = { accounts, cats: CATS, account: account ? account.id : null, accountError: account ? '' : error || (want ? '這個帳號沒有啟用，請重新整理' : '還沒有啟用的社群帳號，請到管理後台「新聞批次排程」設定') };
+  if (!account) return ok(request, env, { ...head, items: [] }, { 'cache-control': 'no-store' });
   let items;
-  try { items = parseSitemap(await sitemap(q.get('fresh') === '1'), section); }
+  try { items = parseSitemap(await sitemap(q.get('fresh') === '1'), account.cfg.cats); }
   catch (e) { return fail(request, env, 'bad_request', '讀不到新聞清單：' + String((e && e.message) || e).slice(0, 100)); }
-  if (!items.length) { mem = null; return fail(request, env, 'bad_request', '新聞清單是空的，網站格式可能改了'); }
-  const target = await targetPage(env, section);
+  if (!items.length) mem = null;   // 可能是網站格式改了：下次重抓
+  await ensure(env);
   const records = new Map();
-  if (target.page) {
-    await ensure(env);
-    const since = Date.now() - 30 * 86400000;
-    const rows = await env.DB.prepare('SELECT aid, status, at, updated FROM autopost_items WHERE page = ? AND updated > ?').bind(target.page.id, since).all();
-    for (const r of rows.results || []) records.set(r.aid, { status: r.status === 'claimed' && r.updated < Date.now() - STALE_CLAIM_MS ? 'failed' : r.status, at: r.at });   // 中斷的認領當失敗（重送有 sendId 擋重複）
-  }
-  return ok(request, env, { ...target, items: items.map((x) => ({ ...x, record: records.get(x.aid) || null })) }, { 'cache-control': 'no-store' });
+  const rows = await env.DB.prepare('SELECT aid, status, at, updated FROM autopost_items WHERE page = ? AND updated > ?').bind(account.id, Date.now() - 30 * 86400000).all();
+  for (const r of rows.results || []) records.set(r.aid, { status: r.status === 'claimed' && r.updated < Date.now() - STALE_CLAIM_MS ? 'failed' : r.status, at: r.at });   // 中斷的認領當失敗（重送有 sendId 擋重複）
+  return ok(request, env, { ...head, items: items.map((x) => ({ ...x, record: records.get(x.aid) || null })) }, { 'cache-control': 'no-store' });
 }
 
 async function body(request) {
@@ -89,12 +139,13 @@ async function body(request) {
   if (!buf) return null;
   try { return JSON.parse(new TextDecoder().decode(buf)); } catch { return null; }
 }
-const validIds = async (env, b) => !!b && /^\d{6,9}$/.test(b.aid) && /^\d{1,30}$/.test(b.page)
-  && (await targetPage(env, 'world')).page?.id === b.page;
+const validIds = (b) => !!b && /^\d{6,9}$/.test(b.aid) && ACCOUNT_RE.test(b.page);
+// 只能認領到啟用中的帳號
+const claimable = async (env, b) => validIds(b) && (await accountsWithConfig(env)).list.some((a) => a.id === b.page && enabled(a));
 
 async function claim(request, env, me) {
   const b = await body(request);
-  if (!(await validIds(env, b))) return fail(request, env, 'bad_request');
+  if (!(await claimable(env, b))) return fail(request, env, 'bad_request');
   await ensure(env);
   const now = Date.now();
   const r = await env.DB.prepare(
@@ -104,13 +155,13 @@ async function claim(request, env, me) {
   ).bind(b.aid, b.page, me.who.uid, now, now - STALE_CLAIM_MS).run();
   const row = await env.DB.prepare('SELECT status, gen FROM autopost_items WHERE aid = ? AND page = ?').bind(b.aid, b.page).first();
   const claimed = !!(r.meta && r.meta.changes);
-  return ok(request, env, { claimed, status: row.status, ...(claimed ? { sendId: `ap-${b.aid}-${b.page}-${row.gen}` } : {}) });
+  return ok(request, env, { claimed, status: row.status, ...(claimed ? { sendId: `ap-${b.aid}-${b.page.replace(':', '')}-${row.gen}` } : {}) });
 }
 
 async function result(request, env, me) {
   const b = await body(request);
-  if (!(await validIds(env, b)) || !RESULTS.includes(b.status)) return fail(request, env, 'bad_request');
-  const postId = /^\d{1,30}(_\d{1,30})?$/.test(b.postId || '') ? b.postId : '';
+  if (!validIds(b) || !RESULTS.includes(b.status)) return fail(request, env, 'bad_request');
+  const postId = /^(\d{1,30}(_\d{1,30})?|th-\d{1,30}-[0-9a-f]{12})$/.test(b.postId || '') ? b.postId : '';   // Threads 存工作 ID
   await ensure(env);
   // 只收認領者對自己那筆的回報；另外只允許把「結果不明」解除成 deleted（人確認沒發出）。過期分頁的回報不會蓋掉新狀態
   const r = await env.DB.prepare("UPDATE autopost_items SET status = ?, post_id = ?, at = ?, updated = ? WHERE aid = ? AND page = ? AND ((status = 'claimed' AND by = ?) OR (status = 'unknown' AND ? = 'deleted'))")

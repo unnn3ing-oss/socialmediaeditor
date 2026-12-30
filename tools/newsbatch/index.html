@@ -21,6 +21,7 @@
 <div id="app" hidden>
   <header class="head-row">
     <h1>新聞批次排程</h1>
+    <label class="inline">發到 <select id="account"></select></label>
     <span class="chip" id="target"></span>
     <span class="grow"></span>
     <button type="button" class="btn btn-secondary btn-sm" id="reload">重新抓取</button>
@@ -29,7 +30,7 @@
     <div class="bar">
       <label class="inline">系統挑稿 <select id="count"><option value="3">3 則</option><option value="5" selected>5 則</option><option value="8">8 則</option></select></label>
       <button type="button" class="mini" id="pick">重新挑稿</button>
-      <span class="chip">發布時段 08:00–16:00</span>
+      <span class="chip" id="window"></span>
       <label class="inline">起始 <input type="datetime-local" id="start" step="300"></label>
       <label class="inline">間隔 <select id="gap"><option value="15">15 分</option><option value="30" selected>30 分</option><option value="45">45 分</option><option value="60">60 分</option></select></label>
       <label class="inline"><input type="checkbox" id="avoid" checked>避開 RD 已占時段</label>

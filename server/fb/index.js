@@ -34,7 +34,7 @@ import { registerDuty } from './duty.js';
 import { trendAdminState, saveTrendCfg, cleanTrendCfg } from './sweep.js';
 import { registerThreads } from './threads.js';
 import { registerThreadsVideo } from './threadsvideo.js';
-import { registerNewsBatch, markNewsDeleted } from './newsbatch.js';
+import { registerNewsBatch, markNewsDeleted, newsAdminState, saveNewsConfig, validConfig } from './newsbatch.js';
 import { registerIg, cachedIgNames, adminPageList } from './ig.js';
 
 // 把例外轉成回應：設定錯誤（fb_off／fb_token）、臉書錯誤（fb_error 附原因）
@@ -373,6 +373,13 @@ adminRoute('POST', /^\/admin\/fb\/warnings$/, async (request, env) => {
   if (!groups || !Number.isSafeInteger(body.revision) || body.revision < 0) return fail(request, env, 'bad_request', '請輸入完整且不重複的警語。');
   const saved = await saveWarnings(env, groups, body.revision);
   return saved ? ok(request, env, saved) : fail(request, env, 'warning_conflict', '警語清單已被更新，請重新載入後再修改。');
+});
+adminRoute('GET', /^\/admin\/fb\/newsbatch$/, async (request, env) => ok(request, env, await newsAdminState(env)));
+adminRoute('POST', /^\/admin\/fb\/newsbatch$/, async (request, env) => {
+  const accounts = validConfig(await readJsonBody(request, 65536));
+  if (!accounts) return fail(request, env, 'bad_request', '設定格式不正確：啟用的帳號要選分類，時段的開始要早於結束。');
+  await saveNewsConfig(env, accounts);
+  return ok(request, env, await newsAdminState(env));
 });
 adminRoute('GET', /^\/admin\/fb\/presets$/, async (request, env) => ok(request, env, await listPresets(env)));
 adminRoute('POST', /^\/admin\/fb\/presets$/, async (request, env) => {

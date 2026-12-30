@@ -41,3 +41,12 @@ test('titleProblems：缺標題、超過 4 行擋；超過 15 字要確認', asy
   assert.deepEqual(titleProblems('一二三四五六七八九十一二三四五六', false), ['字數待確認']);
   assert.deepEqual(titleProblems('一二三四五六七八九十一二三四五六', true), []);
 });
+
+test('自訂時段與 Threads 字數', async () => {
+  const { inWindow, schedule, threadsLen } = await load();
+  const win = { open: '10:30', close: '20:00' };
+  assert.equal(inWindow(at(30, 9), win), at(30, 10, 30));
+  assert.equal(inWindow(at(30, 19, 55), win), at(30, 19, 55));
+  assert.deepEqual(schedule(2, { start: at(30, 20), gap: 30, window: win }).map((x) => x.at), [at(30, 20), at(31, 10, 30)]);
+  assert.equal(threadsLen('ab😀'), 6);
+});

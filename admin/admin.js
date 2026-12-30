@@ -592,7 +592,7 @@ if (window.top !== window.self) {
     if (can('access')) jobs.push(acLoad());
     if (can('profiles')) jobs.push(tpLoad().then(function () { if (can('fbconn')) return fbReload(); }));
     else if (can('fbconn')) jobs.push(fbReload());
-    if (can('pages')) jobs.push(pgLoad());
+    if (can('pages')) jobs.push(pgLoad(), nbLoad());
     if (can('presets')) jobs.push(psLoad(), wnLoad());
     if (can('video')) jobs.push(vsLoad());
     if (can('linepush')) jobs.push(lpLoad());
@@ -1396,6 +1396,69 @@ if (window.top !== window.self) {
       .then(function () { fxEnd($('trSave'), $('trMsg'), '已儲存'); });
   };
 
+  // ---- 新聞批次排程（/admin/fb/newsbatch）：帳號 × 網站分類 ----
+  var nbData = null;
+  function nbEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function nbSelect(values, value, unit, label) {
+    var s = nbEl('select'); s.setAttribute('aria-label', label);
+    values.forEach(function (v) { s.add(new Option(v + ' ' + unit, v)); }); s.value = value; return s;
+  }
+  function nbRender() {
+    var box = $('nbRows'); box.textContent = '';
+    nbData.accounts.forEach(function (a) {
+      var c = a.cfg, row = nbEl('div', 'nb-acct' + (c.on ? '' : ' off')); row.dataset.id = a.id;
+      var name = nbEl('label', 'nb-name'), on = nbEl('input', 'nb-on'); on.type = 'checkbox'; on.checked = c.on;
+      on.onchange = function () { row.classList.toggle('off', !on.checked); };
+      name.append(on, document.createTextNode(a.short), nbEl('span', 'nb-plat', a.platform === 'th' ? 'Threads' : '臉書'));
+      var cats = nbEl('div', 'nb-cats'); cats.setAttribute('role', 'group'); cats.setAttribute('aria-label', a.short + '抓取分類');
+      Object.keys(nbData.cats).forEach(function (k) {
+        var l = nbEl('label'), i = nbEl('input'); i.type = 'checkbox'; i.value = k; i.checked = c.cats.indexOf(k) >= 0;
+        l.append(i, nbEl('span', '', nbData.cats[k])); cats.appendChild(l);
+      });
+      var opts = nbEl('div', 'nb-opts'), open = nbEl('input', 'nb-open'), close = nbEl('input', 'nb-close');
+      open.type = close.type = 'time'; open.value = c.open; close.value = c.close; open.setAttribute('aria-label', a.short + '開始時間'); close.setAttribute('aria-label', a.short + '結束時間');
+      var gap = nbSelect([15, 30, 45, 60], c.gap, '分', a.short + '間隔'); gap.className = 'nb-gap';
+      var count = nbSelect([3, 5, 8], c.count, '則', a.short + '每次則數'); count.className = 'nb-count';
+      opts.append('時段 ', open, '–', close, ' 間隔 ', gap, ' 每次 ', count);
+      row.append(name, cats, opts); box.appendChild(row);
+    });
+    $('nbSave').hidden = !nbData.accounts.length;
+  }
+  function nbCollect() {
+    var accounts = {};
+    Array.prototype.forEach.call($('nbRows').children, function (row) {
+      accounts[row.dataset.id] = {
+        on: row.querySelector('.nb-on').checked,
+        cats: Array.prototype.map.call(row.querySelectorAll('.nb-cats input:checked'), function (i) { return i.value; }),
+        open: row.querySelector('.nb-open').value, close: row.querySelector('.nb-close').value,
+        gap: Number(row.querySelector('.nb-gap').value), count: Number(row.querySelector('.nb-count').value)
+      };
+    });
+    return accounts;
+  }
+  function nbLoad() {
+    say($('nbMsg'), '讀取中');
+    return api('/admin/fb/newsbatch').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      nbData = res.data; nbRender(); say($('nbMsg'), nbData.error || '', nbData.error ? 'err' : '');
+    }).catch(function (e) { say($('nbMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('nbSave').onclick = function () {
+    var accounts = nbCollect();
+    for (var i = 0; i < nbData.accounts.length; i++) {
+      var a = nbData.accounts[i], c = accounts[a.id];
+      if (c.on && !c.cats.length) return say($('nbMsg'), '「' + a.short + '」已啟用，請至少選一個分類。', 'err');
+      if (!c.open || !c.close || c.open >= c.close) return say($('nbMsg'), '「' + a.short + '」的時段開始要早於結束。', 'err');
+    }
+    fxStart($('nbSave'), '儲存中'); say($('nbMsg'), '儲存中');
+    api('/admin/fb/newsbatch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accounts: accounts }) }).then(function (res) {
+      if (res.ok) { nbData = res.data; nbRender(); say($('nbMsg'), '已儲存', 'good'); }
+      else if (res.code === 'unauthorized') expired();
+      else say($('nbMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('nbMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd($('nbSave'), $('nbMsg'), '已儲存'); });
+  };
+
   // ---- 活動留言（/admin/fb/presets）----
   var psItems = [];   // { name, body }
   var PS_MAX = 20;
@@ -1817,7 +1880,7 @@ if (window.top !== window.self) {
     sw_access: '發布工具開關', sw_postlog: '發文紀錄開關', sw_selfreg: '自行註冊設定', sw_vis: '未登入隱藏工具', sw_dash: '後台首頁項目', sw_labs: '實驗功能',
     tok_group_add: '新增權杖組', tok_group_edit: '修改權杖組', tok_group_use: '切換使用中權杖組', tok_group_del: '刪除權杖組', tok_save: '儲存臉書權杖', tok_clear: '清除臉書權杖',
     app_save: '儲存 App 密鑰', app_clear: '清除 App 密鑰', link_start: '開始授權帳號', link_remove: '移除授權帳號',
-    set_pages: '修改粉專設定', set_presets: '修改活動留言', set_warnings: '修改警語', set_video: '修改檔名與標籤', set_trend: '修改趨勢偵測', set_linepush: '修改 LINE 推播設定', set_threads: '修改 Threads 帳號', set_bg: '修改文字背景', set_guard: '修改守門規則', set_rundown: '修改 Rundown 檢查時段',
+    set_pages: '修改粉專設定', set_newsbatch: '修改新聞批次排程', set_presets: '修改活動留言', set_warnings: '修改警語', set_video: '修改檔名與標籤', set_trend: '修改趨勢偵測', set_linepush: '修改 LINE 推播設定', set_threads: '修改 Threads 帳號', set_bg: '修改文字背景', set_guard: '修改守門規則', set_rundown: '修改 Rundown 檢查時段',
     asset_put: '上傳素材', asset_del: '刪除素材' };
   function sfEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function sfCall(path, method, body, msgEl, done) {
@@ -2397,7 +2460,7 @@ if (window.top !== window.self) {
   // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
     post: [['presets', '活動留言', 'psCard', 1], ['warnings', '警語', 'wnCard', 1], ['bg', '文字背景', 'bgCard', 1], ['video', '檔名與標籤', 'vsCard', 2],
-      ['pages', '粉專設定', 'pgCard', 3], ['thacct', 'Threads 帳號', 'thCard', 3], ['linepush', 'LINE 推播', 'lpCard', 4], ['trend', '趨勢偵測', 'trCard', 4]],
+      ['pages', '粉專設定', 'pgCard', 3], ['newsbatch', '新聞批次排程', 'nbCard', 3], ['thacct', 'Threads 帳號', 'thCard', 3], ['linepush', 'LINE 推播', 'lpCard', 4], ['trend', '趨勢偵測', 'trCard', 4]],
     guard: [['log', '隱藏紀錄', 'gdLogCard', 1], ['set', '守門規則', 'gdCard', 1]],
     people: [['staff', '員工帳號', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
     conn: [['fb', '臉書狀態', 'fsCard', 1], ['usage', '臉書用量', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],
