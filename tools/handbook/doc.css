@@ -22,7 +22,7 @@
 .hbd-tone-red { background: #fbe0de; }
 .hbd-tone-green { background: #dcf0e1; }
 .hbd-tone-yellow { background: #fdf0c2; }
-.hbd-ico { width: 16px; height: 16px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; display: inline-grid; place-items: center; font: 700 11px/1 sans-serif; color: #fff; }
+.hbd-ico { width: 16px; height: 16px; border-radius: 4px; margin-right: 6px; vertical-align: middle; position: relative; top: -1px; display: inline-grid; place-items: center; font: 700 11px/1 sans-serif; color: #fff; }
 .hbd-ico-youtube { background: #e00; height: 12px; }
 .hbd-ico-youtube::after { content: ''; border-left: 6px solid #fff; border-block: 3.5px solid transparent; }
 .hbd-ico-facebook { background: #1877f2; border-radius: 50%; }
