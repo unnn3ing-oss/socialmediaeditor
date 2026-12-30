@@ -441,3 +441,5 @@ dialog.srch li.none{cursor:default;color:var(--muted)}
 .nb-opts select,.nb-opts input{width:auto;min-width:0;min-height:32px;margin:0;padding:2px 6px}
 .nb-acct.off .nb-cats,.nb-acct.off .nb-opts{opacity:.45}
 @media (max-width:820px){.nb-acct{grid-template-columns:1fr}.nb-cats span{padding:9px 12px}}
+.ga-testing{display:flex;gap:var(--space-tight);align-items:center;margin-top:var(--space-tight)}
+.ga-testing input{width:auto;margin:0}

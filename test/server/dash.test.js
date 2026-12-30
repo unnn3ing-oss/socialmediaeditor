@@ -83,7 +83,7 @@ test('全站開關：只有已解鎖系統管理者；關掉的項目任何人�
   assert.equal((await call(env, '/admin/dash/config', { headers: adm })).status, 403, '未解鎖不能改');
   assert.equal((await call(env, '/admin/dash/config', { headers: d1 })).status, 403);
   const g = (await call(env, '/admin/dash/config', { headers: sys })).body.data;
-  assert.equal(g.items.length, 12, '沒存過＝全部（含背景巡檢）');
+  assert.equal(g.items.length, 13, '沒存過＝全部（含背景巡檢）');
   assert.equal((await post(env, sys, '/admin/dash/config', { items: 'x' })).status, 400);
   const r = await post(env, sys, '/admin/dash/config', { items: ['logs', 'nope', 'access'] });
   assert.deepEqual(r.body.data.items, ['access', 'logs'], '未知 key 剔除、照固定順序');
@@ -119,4 +119,17 @@ test('背景巡檢項目：沒開、正常、太久沒跑、出錯', async () =>
   assert.equal(m.sweepItem({ on: true }, { at: now - 20 * 60000, posts: 1, error: '' }, now).level, 'warn');
   assert.equal(m.sweepItem({ on: true }, { at: now - 60000, posts: 1, error: 'throttled' }, now).level, 'bad');
   assert.equal(m.sweepItem({ on: true }, { at: 0 }, now).level, 'warn', '開了但還沒跑過');
+});
+
+test('GA4 授權倒數：沒到期日、測試中 7 天、限時授權、錯誤', async () => {
+  const { ga4Item } = await import('../../server/core/dash.js');
+  const DAY = 86400000, now = 100 * DAY, base = { linked: true, linkedAt: now, error: '' };
+  assert.equal(ga4Item(null, now).level, 'info');
+  assert.deepEqual(ga4Item(base, now), { level: 'ok', text: '已連結（沒有到期日）' });
+  assert.deepEqual(ga4Item({ ...base, testing: true }, now), { level: 'ok', text: '7 天後到期' });
+  assert.deepEqual(ga4Item({ ...base, testing: true }, now + 4 * DAY), { level: 'warn', text: '3 天後到期，要重新連結' });
+  assert.equal(ga4Item({ ...base, testing: true }, now + 6.5 * DAY).level, 'bad');
+  assert.equal(ga4Item({ ...base, testing: true }, now + 8 * DAY).text, '授權已到期，要重新連結');
+  assert.equal(ga4Item({ ...base, refreshExp: now + 2 * DAY }, now).level, 'warn');
+  assert.equal(ga4Item({ ...base, error: 'relink' }, now).text, '授權已失效，要重新連結');
 });

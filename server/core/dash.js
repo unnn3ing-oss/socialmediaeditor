@@ -44,6 +44,18 @@ export function tokenItem({ warn, hasStored, hasUser }) {
   if (hasUser) return { level: 'info', text: '只有使用者權杖，到期日要到臉書連線查看' };
   return { level: 'warn', text: '尚未設定權杖' };
 }
+// GA4 授權倒數。Google 一般不給 refresh token 到期日（developers.google.com/identity/protocols/oauth2 「Refresh token expiration」）：
+//   限時授權才回 refresh_token_expires_in（refreshExp）；同意畫面「外部＋測試中」固定 7 天（管理頁勾 testing，從連結時間起算）
+export function ga4Item(r, now = Date.now()) {
+  if (!r || !r.linked) return { level: 'info', text: '尚未連結' };
+  const exp = r.refreshExp || (r.testing && r.linkedAt ? r.linkedAt + 7 * DAY : 0);
+  if (exp && exp <= now) return { level: 'bad', text: '授權已到期，要重新連結' };
+  if (r.error === 'relink') return { level: 'bad', text: '授權已失效，要重新連結' };
+  if (r.error) return { level: 'bad', text: '讀取失敗：' + cut(r.error, 30) };
+  if (!exp) return { level: 'ok', text: '已連結（沒有到期日）' };
+  const days = Math.ceil((exp - now) / DAY);
+  return { level: days <= 1 ? 'bad' : days <= 3 ? 'warn' : 'ok', text: (days <= 1 ? '1 天內到期' : days + ' 天後到期') + (days <= 3 ? '，要重新連結' : '') };
+}
 export function webhookItem({ signReady, last }, now = Date.now()) {
   if (!signReady) return { level: 'info', text: '未設定 App 密鑰（留言管理未使用）' };
   return { level: 'ok', text: last ? ago(last.at, now) + '收到通知' : '尚未收到通知' };
@@ -83,6 +95,7 @@ async function read(env, now) {
       const [stored, broken, user] = await Promise.all([t.storedPageTokens(env), t.brokenAt(env), t.userToken(env)]);
       return tokenItem({ warn: tokenWarn({ stored, userExpires: null, broken, now }), hasStored: !!stored, hasUser: !!user.token });
     },
+    ga4: async () => ga4Item(await (await import('./ga4.js')).readGa4(env), now),
     webhook: async () => { const [creds, w] = await Promise.all([(await ts()).allAppCreds(env), import('../fb/webhook.js')]); return webhookItem({ signReady: creds.length > 0, last: await w.readLast(env) }, now); },
     groups: async () => {
       const { ensureStaff } = await import('./staff.js');

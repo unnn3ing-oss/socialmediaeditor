@@ -964,7 +964,7 @@ if (window.top !== window.self) {
   };
   // ---- GA4 連線（/admin/ga4/*）----
   function gaShow(d) {
-    $('gaUrl').textContent = d.callback; $('gaClient').value = d.clientId || ''; $('gaProp').value = d.property || '';
+    $('gaUrl').textContent = d.callback; $('gaClient').value = d.clientId || ''; $('gaProp').value = d.property || ''; $('gaTesting').checked = !!d.testing;
     var s = d.error === 'relink' ? '授權已失效，請重新按「連結 Google 帳號」。' : d.linked ? '已連結 ' + (d.email || '') + '（' + fmtTime(d.linkedAt) + '）' + (d.lastOk ? '，上次成功讀取 ' + fmtTime(d.lastOk) : '') : d.hasSecret ? '已存設定，還沒連結 Google 帳號。' : '還沒設定。';
     $('gaState').textContent = s; $('gaState').className = d.error === 'relink' ? 'err' : d.linked ? 'good' : '';
   }
@@ -980,7 +980,7 @@ if (window.top !== window.self) {
   };
   $('gaSave').onclick = function () {
     fxStart($('gaSave'), '儲存中');
-    api('/admin/ga4/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: $('gaClient').value.trim(), secret: $('gaSecret').value.trim(), property: $('gaProp').value.trim() }) }).then(function (res) {
+    api('/admin/ga4/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: $('gaClient').value.trim(), secret: $('gaSecret').value.trim(), property: $('gaProp').value.trim(), testing: $('gaTesting').checked }) }).then(function (res) {
       if (res.ok) { $('gaSecret').value = ''; gaShow(res.data); say($('gaMsg'), '已儲存設定。', 'good'); return; }
       if (res.code === 'unauthorized') return expired();
       say($('gaMsg'), res.error || '儲存失敗。', 'err');

@@ -11,3 +11,8 @@
 - 使用者確認原型後實作（一次選一個帳號）。臉書粉專＋Threads；無新資料表（`fb_settings`）。
 - 工作分支上，併入 `main` 前需使用者說「推」。
 - 未驗：真實 Threads 圖文排程、真實臉書／RD、粉框套版。
+
+## 另：後台首頁 GA4 授權倒數（2026-12-30）
+
+- 首頁項目 `ga4`。Google 只在限時授權時回到期秒數（[官方文件](https://developers.google.com/identity/protocols/oauth2)「Refresh token expiration」，2026-12-30 查閱）；「外部＋測試中」固定 7 天，由 GA4 授權卡勾選。
+- 之前已儲存過「後台首頁項目」的話，要到進階設定把「GA4 授權」勾起來。
