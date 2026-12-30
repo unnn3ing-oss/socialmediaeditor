@@ -224,7 +224,7 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
             break;
           }
           data = { items: [
-            { id, title: '公司影片測試', duration: 30, uploaded: Math.floor(Date.now() / 1000) - 5 * 3600 },
+            { id, title: '公司影片測試', duration: 30, uploaded: Math.floor(Date.now() / 1000) - 5 * 3600, views: 12345 },
             { id: 'bcdefghijkl', title: '只有標題的影片' },
             { id: 'cdefghijklm', title: '另一支影片', duration: 180 },
           ] };
@@ -1999,7 +1999,7 @@ test('YouTube 卡片顯示上傳時間；發布方式選單是粉專按鈕的一
     await page.getByRole('tab', { name: 'YouTube 影片' }).click();
     const card = page.locator('.yt-card').filter({ hasText: '公司影片測試' });
     await card.waitFor();
-    assert.equal(await card.locator('.yt-uploaded').textContent(), '約 5 小時前');
+    assert.equal(await card.locator('.yt-uploaded').textContent(), '約 5 小時前・觀看 1.2 萬次');
     assert.equal(await page.locator('.yt-card').filter({ hasText: '只有標題的影片' }).locator('.yt-uploaded').count(), 0);
     if (SHOT) await page.locator('#tab-youtube').screenshot({ path: SHOT + '/yt-uploaded.png' });
 

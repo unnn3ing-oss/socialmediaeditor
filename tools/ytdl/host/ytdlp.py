@@ -57,6 +57,7 @@ class VideoRef:
     url: str
     duration: int | None = None
     uploaded: int | None = None   # 上傳時間（epoch 秒）；清單模式只有近似值，沒有就是 None
+    views: int | None = None      # 觀看次數；只有英文清單的數字解析得準，沒有就是 None
 
 
 @dataclass
@@ -326,7 +327,9 @@ def resolve(engine: Engine, urls: list[str], limit: int | None = None,
             duration = int(duration) if isinstance(duration, (int, float)) and not isinstance(duration, bool) else None
             stamp = entry.get("timestamp") or entry.get("release_timestamp")
             uploaded = int(stamp) if isinstance(stamp, (int, float)) and not isinstance(stamp, bool) and stamp > 0 else None
-            refs.append(VideoRef(vid, title, address, duration, uploaded))
+            count = entry.get("view_count")
+            views = count if type(count) is int and count >= 0 else None
+            refs.append(VideoRef(vid, title, address, duration, uploaded, views))
     if not refs and first_error:
         raise first_error
     refs = refs[:limit] if limit else refs

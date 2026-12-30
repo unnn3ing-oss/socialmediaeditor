@@ -3,6 +3,7 @@
 按任務搜尋相關版本或主題。下方保留原有進度與待辦，交接路徑以專案根目錄為準。
 
 ## 目前進度
+- **2026-12-30：公司頻道影片顯示重新整理當下的觀看次數（已併入 main，待部署 `toolbox-site`；分支 `claude/gracious-hamilton-yla7wi`；下載助手 0.12.0→0.13.0，從 main 自動更新；外掛不動不升版）**：頻道影片與 Shorts 卡片在上傳時間後顯示觀看次數（YouTube 清單的縮寫數字，取自原本就在讀的英文清單，不多發請求），沒有就不顯示。下載助手 pytest 774 通過（17 略過）、`npm test` 1566、`fbvideo` 70、`fbpost-compose` 37（連三次通過，先前一次 36/1 未重現）。真實 YouTube 與真機未驗。
 - **2026-12-30：排程發布「純文字」模式帶入網址，切回照片套版不再遺失圖說（已併入 main，待部署 `toolbox-site`；分支 `claude/trusting-newton-ca6rt9`；外掛不動不升版）**：`fbpost-compose` 38 通過（模擬資料），`npm test` 1565 通過，實機未驗。
 - **2026-12-30：排程發布模式列一次只展開一組、「送出紀錄」移到同一行最右（已併入 main，待部署 `toolbox-site`；分支 `claude/gracious-hamilton-yla7wi`；只改網頁，外掛不動不升版）**：桌面上發文與影片發布只展開目前那組，另一組收成鈕（寬螢幕也一樣）；影片模式的「送出紀錄／返回列表」在頁首最右，手機版不變。`fbpost` 107、`fbpost-compose` 37、`fbvideo` 70、`fbpost-mobile` 4、`fbpost-wide` 10 通過（模擬資料），實機未驗。
 - **2026-12-30：工作手冊新版文件編輯器（已併入 main，待部署 `toolbox-site`；分支 `claude/determined-bell-fewz4h`；外掛不動不升版；無新資料表）**：自行開發的連續編輯器（膠囊、圖片、收合區、複製文字、按鈕、左側分類樹與排序、預覽、發布、閱讀與匯出）；舊區塊格式與舊編輯器並存。Phase 7（排程發布「欄位說明」）仍只在分支、未併入。未驗：Safari、觸控實機、正式部署。交接：[2026-12-28-handbook-phase0-1.md](2026-12-28-handbook-phase0-1.md)。

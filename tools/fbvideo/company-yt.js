@@ -1,6 +1,6 @@
 import { isYouTubeUrl } from '../ytdl/ext/lib/urls.js';
 import * as fx from '../../ui/fx.js';
-import { durText, uploadedText } from './util.js';
+import { durText, uploadedText, viewsText } from './util.js';
 
 export const TEMP_DIR = 'tbx-company-youtube';
 const READ_SIZE = 512 * 1024;
@@ -291,8 +291,9 @@ export function initCompanyYt({ tb, companyDestinations, addCompanyVideo, getCom
       heading.id = 'yt-title-' + id;
       const info = text('div', '', 'yt-card-info');
       info.append(heading);
-      const when = uploadedText(uploaded);
-      if (when) { const stamp = text('p', when, 'yt-uploaded'); stamp.title = '上傳時間（YouTube 清單只提供近似值）'; info.append(stamp); }
+      // 上傳時間與觀看次數同一行，卡片高度不變
+      const facts = [uploadedText(uploaded), viewsText(item.views)].filter(Boolean).join('・');
+      if (facts) { const stamp = text('p', facts, 'yt-uploaded'); stamp.title = '上傳時間與重新整理當下的觀看次數（YouTube 清單只提供近似值）'; info.append(stamp); }
       const actions = text('div', '', 'yt-actions');
       const button = text('button', '', 'btn yt-queue');
       button.type = 'button';
