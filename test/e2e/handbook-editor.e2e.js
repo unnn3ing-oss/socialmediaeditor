@@ -302,3 +302,127 @@ test('往下捲動時格式工具列仍在、沒被頁首蓋住（桌面與 390p
     await page.close();
   }
 });
+
+// 虛構截圖：在瀏覽器裡畫一張 640×360 的色塊圖
+const makePng = async (page, color) => Buffer.from((await page.evaluate((c) => { const cv = document.createElement('canvas'); cv.width = 640; cv.height = 360; const g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 640, 360); g.fillStyle = '#fff'; g.font = '40px sans-serif'; g.fillText('示例畫面', 40, 80); return cv.toDataURL('image/png'); }, color)).split(',')[1], 'base64');
+const sendFile = (target, type, bytes, at) => target.evaluate((el, a) => {
+  const t = new DataTransfer();
+  t.items.add(new File([Uint8Array.from(atob(a.b64), (c) => c.charCodeAt(0))], 'image.png', { type: 'image/png' }));
+  const init = { bubbles: true, cancelable: true, clientX: a.x, clientY: a.y };
+  if (a.type === 'paste') el.dispatchEvent(new ClipboardEvent('paste', { ...init, clipboardData: t }));
+  else for (const name of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(name, { ...init, dataTransfer: t }));
+}, { type, b64: bytes.toString('base64'), x: at?.x || 0, y: at?.y || 0 });
+const images = (page) => page.locator('#hbCard .hbe-figure');
+const loaded = (img) => img.evaluate((i) => new Promise((done) => { const ok = () => done(i.naturalWidth); if (i.complete && i.naturalWidth) ok(); else i.addEventListener('load', ok, { once: true }); }));
+
+test('圖片：貼上、上傳失敗重試、拖入、選檔、縮放、圖說、替換、移除，發布後閱讀端可放大', async () => {
+  errors.length = 0;
+  const be = await backend();
+  const page = await newDoc(be, be.sys);
+  let fail = true;
+  await page.route(API + '/handbook/admin/image**', (route) => (route.request().method() === 'POST' && fail ? route.abort() : route.fallback()));
+  const red = await makePng(page, '#b42318'), blue = await makePng(page, '#155bd7');
+  await page.keyboard.type('交接畫面');
+  await page.keyboard.press('Enter');
+  await sendFile(box(page, 1), 'paste', red);
+  await images(page).locator('.hbe-upload-error').waitFor();
+  assert.equal(await images(page).locator('img').count(), 1, '失敗時仍看得到這張圖');
+  await shot(page, 'hbe-image-failed');
+  await click(page, '發布');
+  assert.equal(await page.locator('#tbxCfYes:visible').count(), 0, '沒上傳完不能發布');
+  await page.locator('#hbMsg', { hasText: '圖片' }).waitFor();
+  assert.equal((await draft(page, be)).blocks.find((b) => b.type === 'image').image, '');
+  fail = false;
+  await images(page).locator('button', { hasText: '重試' }).click();
+  await images(page).locator('.hbe-upload-error').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => !document.querySelector('#hbCard .hbe-uploading'));
+  await saved(page);
+  let a = await draft(page, be);
+  assert.match(a.blocks.find((b) => b.type === 'image').image, /^img:/);
+  assert.equal(await loaded(images(page).locator('img')), 640);
+
+  // 圖說、替代文字、寬度
+  await images(page).locator('input[aria-label="圖說"]').fill('直播畫面示例');
+  await images(page).locator('button', { hasText: '替代文字' }).click();
+  await page.locator('dialog input[name="alt"]').fill('紅色示例畫面');
+  await page.locator('dialog [data-ok]').click();
+  const handle = images(page).locator('[role="slider"]');
+  await handle.focus();
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+  assert.equal(await handle.getAttribute('aria-valuenow'), '70');
+  const bar = await handle.boundingBox();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bar.x - 150, bar.y, { steps: 6 });
+  await page.mouse.up();
+  const width = Number(await images(page).locator('[role="slider"]').getAttribute('aria-valuenow'));
+  assert.ok(width < 70 && width >= 20, String(width));
+
+  // 替換：保留寬度與圖說，可復原
+  const before = (await draft(page, be)).blocks.find((b) => b.type === 'image').image;
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), images(page).locator('button', { hasText: '換圖' }).click()]);
+  await chooser.setFiles({ name: 'b.png', mimeType: 'image/png', buffer: blue });
+  await page.waitForFunction(() => !document.querySelector('#hbCard .hbe-uploading'));
+  await saved(page);
+  let pic = (await draft(page, be)).blocks.find((b) => b.type === 'image');
+  assert.notEqual(pic.image, before);
+  assert.deepEqual([pic.width, pic.caption, pic.alt], [width, '直播畫面示例', '紅色示例畫面']);
+  await click(page, '↶');
+  await saved(page);
+  assert.equal((await draft(page, be)).blocks.find((b) => b.type === 'image').image, before);
+  await click(page, '↷');
+
+  // 拖入到最上面、從工具列選檔再移除
+  const first = await rows(page).first().boundingBox();
+  await sendFile(page.locator('#hbCard .hbe'), 'drop', blue, { x: first.x + 100, y: first.y + 1 });
+  await page.waitForFunction(() => !document.querySelector('#hbCard .hbe-uploading'));
+  assert.equal(await rows(page).first().locator('.hbe-figure').count(), 1);
+  await box(page, 0).click();
+  const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#hbCard .hbe-bar button', { hasText: /^圖片$/ }).click()]);
+  await pick.setFiles({ name: 'c.png', mimeType: 'image/png', buffer: blue });
+  await page.waitForFunction(() => document.querySelectorAll('#hbCard .hbe-figure').length === 3 && !document.querySelector('#hbCard .hbe-uploading'));
+  await images(page).nth(1).locator('button', { hasText: '移除' }).click();
+  assert.equal(await images(page).count(), 2);
+  await saved(page);
+  await shot(page, 'hbe-image-edit');
+
+  await page.locator('#hbCard .hbe-settings summary').click();
+  await page.locator('#hbCard .hbe-settings select').nth(1).selectOption('直播');
+  await saved(page);
+  a = await draft(page, be);
+  await click(page, '發布');
+  await page.click('#tbxCfYes');
+  await page.locator('#hbRoot tbody tr', { hasText: '已發布' }).waitFor();
+  const reader = await read(be, be.ed, a.id);
+  assert.equal(await reader.frame.locator('.hbd figure img').count(), 2);
+  assert.equal(await loaded(reader.frame.locator('.hbd figure img').nth(1)), 640);
+  assert.equal(await reader.frame.locator('.hbd figcaption', { hasText: '直播畫面示例' }).count(), 1);
+  assert.equal(await reader.frame.locator('.hbd figure img').nth(1).getAttribute('alt'), '紅色示例畫面');
+  await shot(reader.page, 'hbe-image-reader');
+  await reader.frame.locator('.hbd figure button').nth(1).click();
+  assert.equal(await reader.frame.locator('dialog.hbd-zoom[open] img').count(), 1);
+  await reader.page.keyboard.press('Escape');
+  await reader.frame.locator('dialog.hbd-zoom').waitFor({ state: 'detached' });
+  await reader.page.setViewportSize({ width: 390, height: 780 });
+  assert.equal(await reader.frame.locator('.hbd').evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+  await reader.page.close();
+  assert.equal(errors.length, 0, errors.join('\n'));
+  await page.close();
+});
+
+test('超過 5 MB 的截圖先縮圖再上傳；不支援的格式說清楚', async () => {
+  errors.length = 0;
+  const be = await backend();
+  const page = await newDoc(be, be.sys);
+  const noise = Buffer.from(await page.evaluate(() => { const cv = document.createElement('canvas'); cv.width = 2600; cv.height = 1600; const g = cv.getContext('2d'), d = g.createImageData(cv.width, cv.height); for (let i = 0; i < d.data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.random() * 256; g.putImageData(d, 0, 0); return cv.toDataURL('image/png').split(',')[1]; }), 'base64');
+  assert.ok(noise.length > 5 * 1024 * 1024, String(noise.length));
+  const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#hbCard .hbe-bar button', { hasText: /^圖片$/ }).click()]);
+  await pick.setFiles([{ name: 'big.png', mimeType: 'image/png', buffer: noise }, { name: 'a.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') }]);
+  await images(page).nth(1).locator('.hbe-upload-error', { hasText: '只接受' }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('#hbCard .hbe-uploading'), null, { timeout: 60000 });
+  assert.equal(await loaded(images(page).first().locator('img')), 2400);
+  await saved(page);
+  assert.match((await draft(page, be)).blocks.find((b) => b.type === 'image').image, /^img:/);
+  assert.equal(errors.length, 0, errors.join('\n'));
+  await page.close();
+});

@@ -1,7 +1,7 @@
 // 工作手冊新版編輯器（format 2）：每個區塊各自是一個可編輯區，像文件一樣連續打字。自行開發，不用第三方函式庫。
 //   打字時只讀 DOM 回模型、不重畫正在打的那一段（中文選字才不會被打斷）；結構變動才重畫。
 //   存檔、復原紀錄、版本衝突沿用 handbook.js（commit＝改模型前記一步復原並排程儲存）。
-import { MARKS, TONES, ICONS, CALLOUTS, LISTS, safeHref, runsLength, plainRuns, joinRuns, sliceRuns, toggleMark, setLink, clearRuns, inlineNodes, pillNode } from '../tools/handbook/doc.js';
+import { MARKS, TONES, ICONS, CALLOUTS, LISTS, safeHref, runsLength, plainRuns, joinRuns, sliceRuns, toggleMark, setLink, clearRuns, inlineNodes, pillNode, zoom } from '../tools/handbook/doc.js';
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -32,6 +32,23 @@ const restyle = (b, key) => {
   Object.assign(b, patch);
   b.content = b.content || [];
 };
+const newImage = () => ({ id: rid(), type: 'image', image: '', width: 100, caption: '', alt: '' });
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_UPLOAD = 5 * 1024 * 1024;
+const imageFiles = (data) => [...(data?.files || [])].filter((f) => f.type.startsWith('image/'));
+// 超過上限（例如 Retina 整頁截圖）才縮圖轉檔；其他原樣上傳
+async function fit(file) {
+  if (!IMAGE_TYPES.includes(file.type)) throw new Error('只接受 PNG、JPEG、WebP。');
+  if (file.size <= MAX_UPLOAD) return file;
+  const bm = await createImageBitmap(file);
+  const scale = Math.min(1, 2400 / bm.width);
+  const canvas = el('canvas', { width: Math.round(bm.width * scale), height: Math.round(bm.height * scale) });
+  canvas.getContext('2d').drawImage(bm, 0, 0, canvas.width, canvas.height);
+  bm.close();
+  const out = await new Promise((done) => canvas.toBlob(done, 'image/webp', 0.9));
+  if (!out || out.size > MAX_UPLOAD) throw new Error('圖片超過 5 MB，請先縮小。');
+  return new File([out], file.name.replace(/\.\w+$/, '') + '.webp', { type: out.type });
+}
 const blank = (key = 'paragraph') => { const b = { id: rid(), type: 'paragraph', content: [] }; restyle(b, key); return b; };
 
 /* ---------- DOM ↔ 行內內容 ---------- */
@@ -127,7 +144,7 @@ function blocksFromHtml(html) {
   return out;
 }
 
-export function createDocEditor({ article, canEdit, commit, undo, redo, save, dialog, state }) {
+export function createDocEditor({ article, canEdit, commit, touch, undo, redo, save, dialog, state, images }) {
   const blocks = article.blocks;
   const rows = el('div', { class: 'hbe-blocks', 'aria-label': '文章內容' });
   const retired = el('details', { class: 'hbd-retired' });
@@ -138,6 +155,9 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
   const active = () => blocks.filter((b) => !b.off);
   const textEl = (id) => rows.querySelector(`[data-id="${id}"] .hbe-text`);
   if (canEdit && !active().length) blocks.push(blank());
+  // 上傳狀態跨重畫保留：uploads＝上傳中／失敗的檔案；done＝新圖上傳完成的代號（復原到上傳前的快照時補回去）
+  const uploads = state.uploads || (state.uploads = new Map());
+  const done = state.done || (state.done = new Map());
 
   // 結構性的改動：記一步、改、重畫、放游標
   function op(fn, focus, from = 0, to = from) {
@@ -176,6 +196,7 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
     if (b.type !== 'paragraph') return op(() => restyle(b, 'paragraph'), b.id);
     const prev = prevOf(b);
     if (!prev) return undefined;
+    if (prev.type === 'image') return b.content.length ? focusBlock(prev.id) : op(() => blocks.splice(index(b.id), 1), prev.id);   // 不直接把圖刪掉
     if (prev.type === 'divider') return op(() => blocks.splice(index(prev.id), 1), b.id);
     return merge(prev, b);
   }
@@ -192,6 +213,7 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
     op(() => { blocks.splice(index(id), 1); blocks.splice(before ? index(before.id) : blocks.length, 0, block); }, id, 0);
   }
   function insertAfter(id, key) {
+    if (key === 'image') return pickFiles((files) => addImages(files, id ? index(id) + 1 : blocks.length), true);
     const i = id ? index(id) : blocks.length - 1;
     if (key === 'divider') {
       const rule = { id: rid(), type: 'divider' }, next = blank();
@@ -207,6 +229,118 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
   async function retire(b) {
     const r = await dialog('停用這個區塊', [{ name: 'reason', label: '停用原因', required: true }, { name: 'replace', label: '替代做法', required: true, placeholder: '沒有就填「未確認」' }], '停用');
     if (r) op(() => { b.off = { reason: r.reason, date: today(), replace: r.replace }; if (!active().length) blocks.push(blank()); });
+  }
+
+  /* ---------- 圖片 ---------- */
+  function pickFiles(use, multiple) {
+    const input = el('input', { type: 'file', accept: IMAGE_TYPES.join(','), multiple, hidden: true, on: { change: () => { const files = [...input.files]; input.remove(); if (files.length) use(files); } } });
+    wrap.append(input);
+    input.click();
+  }
+  // at＝插在 blocks 的第幾個位置；那裡前一個是空白段落就直接佔用
+  function addImages(files, at = blocks.length) {
+    const added = files.map(newImage);
+    const before = blocks[at - 1];
+    const reuse = before && before.type === 'paragraph' && !before.off && !before.content.length;
+    const tail = at >= blocks.length || (blocks[at] && blocks[at].type === 'image') ? [blank()] : [];
+    files.forEach((file, i) => uploads.set(added[i].id, { file, preview: URL.createObjectURL(file), busy: true, error: '' }));
+    op(() => blocks.splice(reuse ? at - 1 : at, reuse ? 1 : 0, ...added, ...tail), tail[0]?.id || added[added.length - 1].id);
+    added.forEach((b) => send(b.id));
+  }
+  function replaceImage(b, file) {
+    uploads.set(b.id, { file, preview: URL.createObjectURL(file), busy: true, error: '', replace: true });
+    refresh(b.id);
+    send(b.id);
+  }
+  async function send(id) {
+    const u = uploads.get(id);
+    if (!u) return;
+    u.busy = true; u.error = '';
+    state.editor.refresh(id);
+    try {
+      const ref = await images.upload(await fit(u.file));
+      if (uploads.get(id) !== u) return;   // 期間又換了別張或移除了
+      uploads.delete(id);
+      URL.revokeObjectURL(u.preview);
+      if (!u.replace) done.set(id, ref);
+      state.editor.uploaded(id, ref, u.replace);
+    } catch (e) {
+      if (uploads.get(id) !== u) return;
+      u.busy = false;
+      u.error = e instanceof TypeError ? '連不上後端。' : e.message || '上傳失敗。';
+      state.editor.refresh(id);
+    }
+  }
+  function uploaded(id, ref, replace) {
+    const b = blocks[index(id)];
+    if (!b) return;
+    if (replace) commit('img' + (++seq) + Date.now(), () => { b.image = ref; });   // 換圖可以復原
+    else touch(() => { b.image = ref; });                                            // 新圖上傳完成不另記一步
+    refresh(id);
+  }
+  function drop(id) { uploads.delete(id); refresh(id); }
+  async function altDialog(b) {
+    const r = await dialog('替代文字', [{ name: 'alt', label: '這張圖是什麼（看不到圖的人會聽到這段）', value: b.alt || '' }], '確定');
+    if (r) op(() => { b.alt = r.alt.slice(0, 500); }, b.id);
+  }
+  // 右下角拖曳（或方向鍵）調整寬度
+  function resizer(b, figure) {
+    const node = el('span', { class: 'hbe-resize', role: 'slider', tabindex: '0', 'aria-label': '圖片寬度（百分比）', 'aria-valuemin': '20', 'aria-valuemax': '100', 'aria-valuenow': String(b.width || 100) });
+    const clamp = (v) => Math.max(20, Math.min(100, Math.round(v / 5) * 5));
+    const set = (v) => { figure.style.width = `${v}%`; node.setAttribute('aria-valuenow', String(v)); };
+    node.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+      if (!d) return;
+      e.preventDefault(); e.stopPropagation();
+      const v = clamp((b.width || 100) + d);
+      set(v);
+      commit(`width:${b.id}`, () => { b.width = v; });
+    });
+    node.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const startX = e.clientX, from = figure.offsetWidth, full = figure.parentElement.clientWidth;
+      let v = b.width || 100;
+      const move = (ev) => { v = clamp(((from + ev.clientX - startX) / full) * 100); set(v); };
+      const up = () => {
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        if (v !== (b.width || 100)) commit('width' + (++seq) + Date.now(), () => { b.width = v; });
+      };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+    });
+    return node;
+  }
+  function imageBody(b) {
+    const u = uploads.get(b.id);
+    const img = el('img', { alt: b.alt || b.caption || '' });
+    if (u) img.src = u.preview;
+    else if (b.image) images.load(b.image).then((src) => { img.src = src; }, () => { img.alt = '圖片載入失敗'; });
+    const figure = el('figure', { class: 'hbd-figure hbe-figure' });
+    figure.style.width = `${b.width || 100}%`;
+    const replace = () => pickFiles(([file]) => replaceImage(b, file));
+    const act = (text, fn, cls) => btn(text, fn, cls ? { class: cls } : {});
+    const status = u?.busy ? el('p', { class: 'hbe-uploading', role: 'status' }, '上傳中…')
+      : u ? el('p', { class: 'hbe-upload-error', role: 'alert' }, `上傳失敗：${u.error} `, act('重試', () => send(b.id)), u.replace ? act('保留原圖', () => drop(b.id)) : act('移除', () => remove(b)))
+        : !b.image ? el('p', { class: 'hbe-upload-error' }, '這張圖沒有上傳完成。請重新選檔，或移除。') : null;
+    const caption = el('input', { type: 'text', class: 'hbe-caption', 'aria-label': '圖說', placeholder: '圖說（選填）', maxlength: '500', value: b.caption || '', disabled: !canEdit, on: { input: (e) => commit(`caption:${b.id}`, () => { b.caption = e.target.value; }) } });
+    figure.append(
+      status || '',   // 狀態放圖的上方，大圖也看得到
+      el('div', { class: 'hbe-shot' }, img.src || u || b.image ? img : null, canEdit ? resizer(b, figure) : null),
+      caption,
+      canEdit ? el('div', { class: 'hbe-imgtools' }, act(b.image || u ? '換圖' : '選檔', replace), act('替代文字', () => altDialog(b)), act('放大', () => img.src && zoom(img.src, img.alt)), act('移除', () => remove(b), 'danger')) : null);
+    return el('div', { class: 'hbe-body hbe-image', tabindex: '0', 'aria-label': `圖片：${b.caption || b.alt || '未命名'}`, on: { keydown: (e) => {
+      if (e.target !== e.currentTarget) return;   // 圖說與按鈕照常打字
+      const near = e.key === 'ArrowUp' ? prevOf(b) : e.key === 'ArrowDown' ? nextOf(b) : null;
+      if (e.altKey && near !== null) { e.preventDefault(); move(b.id, e.key === 'ArrowUp' ? -1 : 1); }
+      else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b); }
+      else if (e.key === 'Enter') { e.preventDefault(); const p = blank(); op(() => blocks.splice(index(b.id) + 1, 0, p), p.id); }
+      else if (near) { e.preventDefault(); focusBlock(near.id, e.key === 'ArrowUp' ? runsLength(near.content || []) : 0); }
+    } } }, figure);
+  }
+  function refresh(id) {
+    const node = rows.querySelector(`[data-id="${id}"]`), b = blocks[index(id)];
+    if (node && b) node.replaceWith(row(b, 0));
   }
 
   /* ---------- 格式、連結、膠囊 ---------- */
@@ -283,7 +417,7 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
     menu = { node, back };
     node.querySelector('button').focus({ preventScroll: true });
   }
-  const insertItems = (id) => [...STYLES.map(([k, t]) => [t, () => insertAfter(id, k)]), ['分隔線', () => insertAfter(id, 'divider')]];
+  const insertItems = (id) => [['圖片', () => insertAfter(id, 'image')], ...STYLES.map(([k, t]) => [t, () => insertAfter(id, k)]), ['分隔線', () => insertAfter(id, 'divider')]];
   function blockMenu(b, anchor) {
     const published = state.publishedIds.has(b.id);
     openMenu(anchor, [
@@ -377,6 +511,9 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
   }
   function paste(e, b, node) {
     e.preventDefault();
+    const files = imageFiles(e.clipboardData);
+    // 有文字就當文字貼（例如從 Word 複製會同時帶一張字的圖）
+    if (files.length && !(e.clipboardData.getData('text/plain') || '').trim()) { addImages(files, index(b.id) + 1); return; }
     const text = (e.clipboardData.getData('text/plain') || '').replace(/\r\n?/g, '\n');
     const html = plainNext ? '' : e.clipboardData.getData('text/html');
     const sel = selectionIn(node) || { from: 0, to: 0 };
@@ -431,10 +568,12 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
     return node;
   }
   function row(b, n) {
-    const name = b.type === 'divider' ? '分隔線' : STYLES.find((s) => s[0] === styleOf(b))[1];
-    const label = `${name}：${plainRuns(b.content).slice(0, 20) || '空白'}`;
+    if (b.type === 'image' && !b.image && done.has(b.id)) b.image = done.get(b.id);
+    const name = b.type === 'divider' ? '分隔線' : b.type === 'image' ? '圖片' : STYLES.find((s) => s[0] === styleOf(b))[1];
+    const label = `${name}：${(b.type === 'image' ? b.caption || '' : plainRuns(b.content)).slice(0, 20) || '空白'}`;
     let body;
-    if (b.type === 'divider') body = el('div', { class: 'hbe-body', tabindex: '0', 'aria-label': '分隔線', on: { keydown: (e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b); } } } }, el('hr'));
+    if (b.type === 'image') body = imageBody(b);
+    else if (b.type === 'divider') body = el('div', { class: 'hbe-body', tabindex: '0', 'aria-label': '分隔線', on: { keydown: (e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b); } } } }, el('hr'));
     else if (b.type === 'callout') body = el('div', { class: `hbe-body hbd-callout hbd-${b.tone}` }, el('strong', { class: 'hbd-callout-label' }, CALLOUTS[b.tone]), textBox(b, label));
     else if (b.type === 'todo') body = el('div', { class: `hbe-body hbd-todo hbd-in${b.indent || 0}` }, el('input', { type: 'checkbox', disabled: true, 'aria-label': '閱讀時可勾選' }), textBox(b, label));
     else if (LISTS.includes(b.type)) body = el('div', { class: `hbe-body hbe-li hbd-in${b.indent || 0}` }, el('span', { class: 'hbe-marker', 'aria-hidden': 'true' }, b.type === 'ordered' ? `${n}.` : '•'), textBox(b, label));
@@ -456,7 +595,7 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
     retired.hidden = !old.length;
     retired.replaceChildren(el('summary', {}, `已停用項目（${old.length}）`), ...old.map((b) => el('div', { class: 'hbd-old' },
       el('p', { class: 'hbd-why' }, `原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}`),
-      el('p', {}, plainRuns(b.content) || '（分隔線）'),
+      el('p', {}, b.type === 'image' ? `（圖片）${b.caption || ''}` : plainRuns(b.content) || '（分隔線）'),
       canEdit ? el('div', { class: 'row' }, btn('重新啟用', () => op(() => { b.off = null; }, b.id)), btn('刪除', () => op(() => blocks.splice(index(b.id), 1)), { class: 'danger' })) : null)));
   }
 
@@ -466,10 +605,30 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
   const bar = canEdit ? el('div', { class: 'hbe-bar', role: 'toolbar', 'aria-label': '格式' },
     tool('↶', '復原（⌘Z）', undo), tool('↷', '重做（⌘⇧Z）', redo), styleSel,
     tool(el('b', {}, 'B'), '粗體（⌘B）', () => mark('b')), tool(el('i', {}, 'I'), '斜體（⌘I）', () => mark('i')), tool(el('u', {}, 'U'), '底線（⌘U）', () => mark('u')), tool(el('s', {}, 'S'), '刪除線', () => mark('s')),
-    tool('清除格式', '清除格式', () => format(clearRuns)), tool('連結', '連結（⌘K）', linkDialog), tool('膠囊', '插入膠囊', insertPill),
+    tool('清除格式', '清除格式', () => format(clearRuns)), tool('連結', '連結（⌘K）', linkDialog), tool('膠囊', '插入膠囊', insertPill), tool('圖片', '插入圖片（也可以直接貼上或拖進來）', () => insertAfter(current()?.b.id, 'image')),
     el('button', { type: 'button', on: { mousedown: (e) => e.preventDefault(), click: (e) => openMenu(e.currentTarget, insertItems(current()?.b.id), () => current() && focusBlock(current().b.id, current().f.from)) } }, '插入 ▾')) : null;
 
   const wrap = el('div', { class: 'hbe' }, bar, rows, line, retired);
+  // 從外面拖圖進來：藍線標出會插在哪
+  const dropAt = (y) => { const items = [...rows.children]; const i = items.findIndex((r) => { const x = r.getBoundingClientRect(); return y < x.top + x.height / 2; }); return { items, i: i < 0 ? items.length : i }; };
+  if (canEdit) {
+    wrap.addEventListener('dragover', (e) => {
+      if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+      e.preventDefault();
+      const { items, i } = dropAt(e.clientY), box = (items[i] || items[items.length - 1]).getBoundingClientRect();
+      line.hidden = false;
+      line.style.top = `${(items[i] ? box.top : box.bottom) - wrap.getBoundingClientRect().top}px`;
+    });
+    wrap.addEventListener('dragleave', (e) => { if (!wrap.contains(e.relatedTarget)) line.hidden = true; });
+    wrap.addEventListener('drop', (e) => {
+      line.hidden = true;
+      e.preventDefault();
+      const files = imageFiles(e.dataTransfer);
+      if (!files.length) return;
+      const { items, i } = dropAt(e.clientY);
+      addImages(files, items[i] ? index(items[i].dataset.id) : blocks.length);
+    });
+  }
   // 記住最後的游標位置：工具列的下拉與對話框會把焦點帶走
   const track = () => {
     if (!wrap.isConnected) { document.removeEventListener('selectionchange', track); return; }
@@ -484,5 +643,7 @@ export function createDocEditor({ article, canEdit, commit, undo, redo, save, di
   wrap.addEventListener('focusout', (e) => { if (menu && !menu.node.contains(e.relatedTarget)) setTimeout(() => { if (menu && !menu.node.contains(document.activeElement)) closeMenu(); }, 0); });
   render();
 
-  return { node: wrap, focus: focusBlock, first: () => active()[0]?.id };
+  const api = { node: wrap, focus: focusBlock, first: () => active()[0]?.id, refresh, uploaded };
+  state.editor = api;
+  return api;
 }

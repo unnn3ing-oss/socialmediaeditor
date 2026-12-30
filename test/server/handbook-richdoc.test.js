@@ -114,3 +114,27 @@ test('搜尋找得到內文與膠囊，段落標題取最近的小標；停用�
   assert.equal((await q('以前的示例')).length, 0);
   assert.equal((await q('以前的示例', true)).length, 1);
 });
+
+const pic = (id, image, extra) => ({ id, type: 'image', image, ...extra });
+const readImage = async (env, who, ref) => (await raw(env, '/handbook/image/' + ref, { token: who.token })).status;
+
+test('圖片區塊：上傳中可存草稿但不能發布；發布後讀者只讀得到發布版引用的圖', async () => {
+  const { env, sys, rd } = await setup();
+  const a = (await upload(env, sys)).data.id, b = (await upload(env, sys)).data.id;
+  assert.equal((await save(env, sys, doc([pic('i1', ''), pic('i2', 'img:' + a, { width: 50, caption: '交接畫面示例', alt: '示例' })]))).ok, true);
+  assert.equal((await publish(env, sys)).code, 'hb_image_pending');
+  assert.equal(await readImage(env, rd, a), 404, '還沒發布');
+  assert.equal((await save(env, sys, doc([pic('i2', 'img:' + a, { width: 50, caption: '交接畫面示例', alt: '示例' })]))).ok, true);
+  assert.equal((await publish(env, sys)).ok, true);
+  assert.equal(await readImage(env, rd, a), 200);
+  assert.equal(await readImage(env, rd, b), 404);
+  const hit = (await call(env, '/handbook/search?q=' + encodeURIComponent('交接畫面'), { token: rd.token })).data.items;
+  assert.equal(hit[0].blockId, 'i2');
+});
+
+test('圖片區塊：代號、寬度、不存在的圖一律不收', async () => {
+  const { env, sys } = await setup();
+  for (const block of [pic('x', 'https://example.com/a.png'), pic('x', 'img:abcdefgh12345678'), pic('x', '', { width: 5 }), pic('x', '', { width: 101 }), pic('x', '', { caption: 'a'.repeat(501) }), pic('x', undefined)]) {
+    assert.equal((await save(env, sys, doc([block]))).status, 400, JSON.stringify(block));
+  }
+});

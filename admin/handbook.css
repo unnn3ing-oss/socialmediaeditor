@@ -134,3 +134,14 @@ dialog.hb-dlg .hb-scene { max-width: max(320px, calc((85vh - 300px) * 16 / 9)); 
   #hbCard .hbe-bar { top: var(--hbe-top, 0px); }
 }
 @media (pointer: coarse) { #hbCard .hbe-row:focus-within .hbe-gutter button { min-height: 32px; } }
+
+/* 新版編輯器的圖片區塊 */
+#hbCard .hbe-image { margin-bottom: var(--space-default); }
+#hbCard .hbe-figure { margin: 0; min-width: 160px; }
+#hbCard .hbe-shot { position: relative; min-height: 40px; }
+#hbCard .hbe-resize { position: absolute; right: -6px; bottom: -6px; width: 20px; height: 20px; border-radius: 6px; background: var(--accent); border: 2px solid var(--surface); cursor: nwse-resize; touch-action: none; }
+#hbCard .hbe-caption { width: 100%; max-width: none; margin-top: var(--space-micro); font-size: var(--fs-base); }
+#hbCard .hbe-imgtools { display: flex; flex-wrap: wrap; gap: var(--space-micro); margin-top: var(--space-micro); }
+#hbCard .hbe-imgtools button { min-height: 32px; font-size: var(--fs-sm); }
+#hbCard .hbe-uploading { margin: 0 0 var(--space-micro); color: var(--muted); }
+#hbCard .hbe-upload-error { margin: 0 0 var(--space-micro); color: var(--danger-strong); }

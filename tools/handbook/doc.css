@@ -42,3 +42,13 @@
 .hbd-retired summary { cursor: pointer; font-weight: 700; min-height: 32px; }
 .hbd-old { opacity: .75; margin-top: 12px; }
 .hbd-why { font-size: 14px; color: #5f6368; }
+
+.hbd-figure { margin: 0 0 16px; max-width: 100%; }
+.hbd-shot { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.hbd-figure img { display: block; width: 100%; height: auto; border: 1px solid #e2e6eb; border-radius: 8px; }
+.hbd-figure figcaption { font-size: 14px; color: #5f6368; margin-top: 6px; white-space: pre-wrap; }
+.hbd-missing { margin: 0; padding: 24px; border: 1px dashed #c3cad4; border-radius: 8px; color: #5f6368; text-align: center; }
+.hbd-zoom { border: 0; padding: 12px; border-radius: 12px; max-width: 96vw; max-height: 94vh; cursor: zoom-out; }
+.hbd-zoom::backdrop { background: rgba(16, 24, 40, .72); }
+.hbd-zoom img { display: block; max-width: calc(96vw - 24px); max-height: calc(94vh - 72px); }
+.hbd-zoom-close { display: block; margin: 0 0 8px auto; min-height: 36px; }

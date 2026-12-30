@@ -8,10 +8,16 @@ const TOOLS = { livereq: '直播需求單', fbpost: '排程發布' };
 const pad = (v) => String(v).padStart(2, '0');
 // 新版文件：連結保留成「文字（網址）」，清單連續的併在一起
 const lineOf = (runs = []) => runs.map((r) => (r.type === 'pill' ? r.label : r.text) + (r.href && r.href !== r.text ? `（${r.href}）` : '')).join('');
-function richContent(blocks) {
+function richContent(blocks, o) {
   const out = [];
   const LABEL = { info: '提示：', warning: '注意：', danger: '警告：' };
   for (const b of blocks) {
+    if (b.type === 'image') {
+      const caption = b.caption || b.alt || '圖片';
+      if (o.img && b.image) out.push({ t: 'shot', key: 'img-' + b.id, ref: b.image, box: null, caption });
+      else out.push({ t: 'p', text: `（圖：${caption}）` });
+      continue;
+    }
     const kind = { bullet: 'bullet', ordered: 'ordered', todo: 'check' }[b.type];
     if (kind) {
       const last = out[out.length - 1];
@@ -65,9 +71,9 @@ export function buildDoc(data, o = {}) {
     doc.push({ t: 'h1', text: (stopped(a) ? '［已停用］' : '') + a.title });
     if (o.meta) doc.push({ t: 'meta', text: [a.cat, a.work, a.done, a.owner && '負責人 ' + a.owner, a.review && '覆核日 ' + a.review].filter(Boolean).join('・') });
     if (a.format === 2) {
-      doc.push(...richContent(a.blocks.filter((x) => !x.off)));
+      doc.push(...richContent(a.blocks.filter((x) => !x.off), o));
       const gone = a.blocks.filter((x) => x.off);
-      if (gone.length) doc.push({ t: 'h2', text: '本章已停用的做法' }, ...gone.flatMap((b) => [{ t: 'p', text: `［已停用］原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}` }, ...richContent([b])]));
+      if (gone.length) doc.push({ t: 'h2', text: '本章已停用的做法' }, ...gone.flatMap((b) => [{ t: 'p', text: `［已停用］原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}` }, ...richContent([b], o)]));
       continue;
     }
     for (const b of a.blocks.filter((x) => !x.off)) doc.push({ t: 'h2', text: b.title }, ...content(b, data.rules, o));
