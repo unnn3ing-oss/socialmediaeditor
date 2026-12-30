@@ -258,3 +258,51 @@ test('診斷：限流紀錄帶路徑與權杖種類、錯誤日誌最多每 5 �
   const v = await readUsage(env);
   assert.equal(v.throttle.kind, undefined, '不認得的種類不記'); assert.equal(v.throttle.path, undefined);
 });
+
+const twAt = (hhmm) => Date.parse('2026-12-20T' + hhmm + ':00+08:00');
+
+test('讀瀏覽的避開時段：只有每個整點那一輪', async () => {
+  const { viewsQuiet } = await sw();
+  for (const t of ['07:00', '08:00', '13:00', '00:00']) assert.equal(viewsQuiet(twAt(t)), true, t);
+  for (const t of ['07:52', '07:56', '08:04', '08:12', '13:04', '23:56']) assert.equal(viewsQuiet(twAt(t)), false, t);
+});
+
+test('避開時段：貼文照讀、不讀瀏覽；管理頁立即巡檢仍會讀', async (t) => {
+  const now = Date.now();
+  const f = installFetch(fakeFb(['111'], 2, { t0: now, views: { '111_1': 500 } })); t.after(f.restore);
+  const env = fbEnv(); const s = await sw();
+  await s.saveTrendCfg(env, { on: true });
+  const st = await s.sweep(env, now, { noViews: true });
+  assert.equal(st.posts, 2);
+  assert.ok(!graphCalls(f).some((c) => c.query.ids || /insights$/.test(c.path)));
+  await s.sweep(env, now + 4 * MIN, { noViews: true, force: true });
+  assert.ok(graphCalls(f).some((c) => c.query.ids));
+});
+
+test('讀瀏覽被限流：暫停 30 分鐘只停瀏覽，其他粉專與貼文照讀', async (t) => {
+  const { gErr } = require('../helpers/fake-fb.js');
+  const now = Date.now();
+  const h = fakeFb(['111', '222'], 2, { t0: now });
+  const batch = h['GET /'];
+  let limited = true;
+  h['GET /'] = (c) => (limited ? gErr(100, 400, 'Unsupported') : batch(c));
+  h['GET /111_1/insights'] = () => gErr(4, 400, 'Page Insights is temporarily rate limited.');
+  const f = installFetch(h); t.after(f.restore);
+  const env = fbEnv(); const s = await sw();
+  await s.saveTrendCfg(env, { on: true });
+  const st = await s.sweep(env, now);
+  assert.equal(st.viewsHold, now + 30 * MIN);
+  assert.equal(st.error, '');
+  assert.equal(st.posts, 4, '222 的貼文照讀');
+  assert.equal(graphCalls(f).filter((c) => c.query.ids).length, 1, '被擋後不再讀別的粉專瀏覽');
+  limited = false;
+  let before = graphCalls(f).length;
+  const held = await s.sweep(env, now + 4 * MIN);
+  assert.equal(held.skipped, '', '瀏覽限流不讓整輪跳過');
+  assert.equal(held.posts, 4);
+  assert.ok(!graphCalls(f).slice(before).some((c) => c.query.ids));
+  before = graphCalls(f).length;
+  const after = await s.sweep(env, now + 32 * MIN);
+  assert.equal(after.viewsHold, 0);
+  assert.ok(graphCalls(f).slice(before).some((c) => c.query.ids));
+});
