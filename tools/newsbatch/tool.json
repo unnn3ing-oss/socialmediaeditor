@@ -1,0 +1,36 @@
+{
+  "id": "newsbatch",
+  "name": "新聞批次排程",
+  "group": "發文與素材",
+  "desc": "抓公司新聞分類、系統挑稿，一鍵依間隔排到臉書粉專或 Threads",
+  "icon": "icon.svg",
+  "thumb": "thumb.svg",
+  "entry": "index.html",
+  "tier": "public",
+  "requires": [],
+  "gate": {
+    "check": "/fb/open",
+    "badge": "管理員測試"
+  },
+  "assets": {
+    "frame.news.ribbon": {
+      "company": "pattern-ribbon-news",
+      "public": null
+    },
+    "frame.logo": {
+      "company": "pattern-logo-white",
+      "public": null
+    },
+    "font.title": {
+      "company": "font-whz-heavy",
+      "public": null
+    },
+    "frame.ent.ribbon": {
+      "company": "pattern-ribbon-ent",
+      "public": null
+    }
+  },
+  "ext": null,
+  "api": null,
+  "sdk": 1
+}

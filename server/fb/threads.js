@@ -13,6 +13,7 @@ import { putPublic, dropPublic } from '../core/pubimg.js';
 import { claimSend, finishSend } from './sends.js';
 import { commentText, MAX_LEAD as MAX_COMMENT_LEAD } from './comment.js';
 import { aidOf } from './manage.js';
+import { markNewsDeleted } from './newsbatch.js';
 import { parseExtras, parseWarn, timeOk, MAX_IMAGE, MAX_IMAGES, MAX_IMAGES_TOTAL } from './post.js';
 import { audit } from '../core/staff.js';
 import { saveThreadsUrl } from '../core/auditsocial.js';
@@ -597,6 +598,7 @@ export function registerThreads(route) {
     if (!r.ok) return fail(request, env, 'bad_request', r.error);
     if (!at) for (const im of (job.payload && job.payload.images) || []) await dropPublic(env, im.name);
     if (!at && video) await releaseVideo(env, video.ref, b.jobId);
+    if (!at) await markNewsDeleted(env, String(b.jobId)).catch(() => {});   // 新聞批次排程的紀錄
     await audit(env, me.who, at ? 'threads_reschedule' : 'delete', (job.payload && job.payload.account) || '', b.jobId, at ? 'at=' + b.at : 'threads');
     return ok(request, env, { ok: true });
   }

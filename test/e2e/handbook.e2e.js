@@ -187,7 +187,7 @@ test('工具深連結：開啟既有工具；這個人看不到的工具只顯�
   assert.equal(await frame.getByRole('button', { name: '開啟「發文紀錄」' }).count(), 0);   // 不在清單內
   await page.evaluate(() => window.__setCompany({ unlocked: true, staff: { id: 'R1' }, hide: ['fbvideo'] }));
   await frame.locator('#nav button[data-art="links"]').first().click();
+  await frame.getByRole('button', { name: '開啟「影片發布」' }).waitFor({ state: 'detached' });   // 等重畫完（舊畫面上「LINE 推播」本來就在）
   await frame.getByRole('button', { name: '開啟「LINE 推播」' }).waitFor();
-  assert.equal(await frame.getByRole('button', { name: '開啟「影片發布」' }).count(), 0);
   await page.close();
 });

@@ -23,7 +23,7 @@ test('未登入隱藏工具：預設關閉；系統管理者解鎖才能改；�
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.data, { hide: [] }, '沒存過＝關閉，不隱藏');
   assert.match(r.cc, /max-age=60/);
-  assert.deepEqual((await call(env, '/admin/site/vis', { headers: sys })).body.data, { on: false, hide: ['fbpost', 'fbvideo', 'fbreports'] }, '預設勾三個');
+  assert.deepEqual((await call(env, '/admin/site/vis', { headers: sys })).body.data, { on: false, hide: ['fbpost', 'newsbatch', 'fbvideo', 'fbreports'] }, '預設勾發布與報表工具');
   assert.equal((await call(env, '/admin/site/vis')).status, 401);
   assert.equal((await call(env, '/admin/site/vis', { headers: adm })).status, 403, '未解鎖不能讀寫');
   assert.equal((await post(env, adm, { on: true, hide: ['fbpost'] })).status, 403);

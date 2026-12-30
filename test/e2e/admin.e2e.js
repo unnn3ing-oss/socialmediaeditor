@@ -13,6 +13,9 @@ test.before(async () => { srv = await serve(ROOT); browser = await launch(); });
 test.after(async () => { await browser.close(); await srv.close(); });
 
 let PG_SAVED = null;
+let NB_SAVED = null;
+const nbCfg = { on: false, cats: [], open: '08:00', close: '16:00', gap: 30, count: 5 };
+let NB = [{ id: '444', platform: 'fb', short: '國際＋', cfg: { ...nbCfg, on: true, cats: ['world'] } }, { id: 'th:999', platform: 'th', short: '新聞脆', cfg: { ...nbCfg } }];
 let GD_SAVED = null;
 const GD_CHECKS = [];
 let PS_SAVED = null;
@@ -111,6 +114,8 @@ const DATA = {
   'POST /admin/fb/backgrounds/fetch': (b) => { BG.fetches.push(b); return { done: 0, failed: 1, left: 0 }; },
   'POST /admin/fb/backgrounds/106018623298955': (b) => { BG.posts.push(b); if (b.name) BG.list[0].name = b.name; if (b.show !== undefined) BG.list[0].show = b.show; if (b.rnd !== undefined) BG.list[0].rnd = b.rnd; return { list: BG.list, batch: 10 }; },
   'POST /admin/fb/pages': (b) => { PG_SAVED = b; return b.pages.map((p) => ({ ...PAGES.find((x) => x.id === p.id), ...p })); },
+  'GET /admin/fb/newsbatch': () => ({ cats: { world: '國際', local: '社會', entertainment: '娛樂' }, error: '', accounts: NB }),
+  'POST /admin/fb/newsbatch': (b) => { NB_SAVED = b; NB = NB.map((x) => ({ ...x, cfg: b.accounts[x.id] })); return { cats: { world: '國際', local: '社會', entertainment: '娛樂' }, error: '', accounts: NB }; },
   'GET /admin/fb/warnings': () => warnings,
   'POST /admin/fb/warnings': (b) => (warnings = { revision: b.revision + 1, groups: b.groups }),
   'GET /admin/fb/presets': [{ name: '雙11抽獎', body: '雙11活動連結 https://example.com/a' }, { name: '訂閱', body: '歡迎訂閱' }],
@@ -1457,7 +1462,7 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#psCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['活動留言', '警語', '文字背景', '檔名與標籤', '粉專設定', 'Threads 帳號', 'LINE 推播', '趨勢偵測']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['活動留言', '警語', '文字背景', '檔名與標籤', '粉專設定', '新聞批次排程', 'Threads 帳號', 'LINE 推播', '趨勢偵測']);
   assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['檔名與標籤', '粉專設定', 'LINE 推播']);
   // 目前分類一直展開，標出目前功能
   assert.equal(await page.isVisible('#side-post'), true);
@@ -1992,4 +1997,26 @@ for (const width of [1280, 390]) test('新版 R2 串流可獨立勾選指定員�
   await page.waitForFunction(() => document.querySelector('#labR2Msg').textContent.includes('已關閉'));
   assert.equal(r2Opts.stream, false);
   assert.equal(VO.posts.length, 0);
+});
+
+test('新聞批次排程設定：帳號×分類，啟用沒選分類擋下，儲存送出完整設定', async () => {
+  const { page, calls } = await open({ width: 1440, height: 660 }, '#post/newsbatch');
+  await login(page);
+  await page.waitForSelector('#nbRows .nb-acct');
+  assert.equal(await page.locator('#nbRows .nb-acct').count(), 2);
+  const th = page.locator('.nb-acct[data-id="th:999"]');
+  await th.locator('.nb-on').check();
+  await page.click('#nbSave');
+  assert.match(await page.textContent('#nbMsg'), /至少選一個分類/);
+  assert.equal(NB_SAVED, null);
+  await th.locator('.nb-cats span', { hasText: '社會' }).click();
+  await th.locator('.nb-gap').selectOption('60');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-newsbatch.png') });
+  await page.click('#nbSave');
+  await page.waitForSelector('#nbMsg.good');
+  assert.deepEqual(NB_SAVED.accounts['th:999'], { on: true, cats: ['local'], open: '08:00', close: '16:00', gap: 60, count: 5 });
+  assert.deepEqual(NB_SAVED.accounts['444'].cats, ['world']);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+  assert.deepEqual(calls.filter((c) => typeof c === 'string'), []);
+  await page.context().close();
 });

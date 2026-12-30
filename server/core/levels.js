@@ -39,6 +39,7 @@ export const DASH_ITEMS = [
   { key: 'access', name: '排程發布', tab: 'adv' },
   { key: 'profile', name: '使用中臉書權杖組', tab: 'conn' },
   { key: 'fbtoken', name: '臉書權杖', tab: 'conn' },
+  { key: 'ga4', name: 'GA4 授權', tab: 'adv' },
   { key: 'webhook', name: 'Webhook', tab: 'conn' },
   { key: 'groups', name: '權限組', tab: 'people' },
   { key: 'logs', name: '未處理錯誤', tab: 'rec' },

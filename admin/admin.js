@@ -232,7 +232,7 @@ if (window.top !== window.self) {
   }
 
   // ---- 錯誤紀錄（/admin/logs）：留言失敗帶粉專、貼文摘要、類型、發布時間；狀態＝與首頁留言失敗通知同一套 ----
-  var LG_TOOL = { fbpost: '排程發布', fbvideo: '影片發布', auth: '登入', sweep: '背景巡檢', duty: '值班流量', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', fbreports: '數據報表', livereq: '直播需求單', ytdl: 'YT 批量下載', postlog: '發文紀錄', handbook: '工作手冊' };
+  var LG_TOOL = { fbpost: '排程發布', newsbatch: '新聞批次排程', fbvideo: '影片發布', auth: '登入', sweep: '背景巡檢', duty: '值班流量', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', fbreports: '數據報表', livereq: '直播需求單', ytdl: 'YT 批量下載', postlog: '發文紀錄', handbook: '工作手冊' };
   var LG_CODE = {
     read_denied: '讀不到貼文狀態', fb_throttle: '臉書限流', fb_code_1: '臉書暫時未知錯誤（臉書碼 1）', fb_kind_empty: '讀不到貼文類型', fb_list_lean: '貼文列表改用精簡欄位', reel_offset_412: 'Reels 上傳進度不一致（412）', direct_fallback: '平行上傳改回分段上傳',
     threads_failed: 'Threads 發文失敗', threads_reply_failed: 'Threads 回覆失敗', threads_reply_retried: 'Threads 回覆曾重試', threads_refresh_failed: 'Threads 權杖續期失敗', igl_refresh_failed: 'Instagram 權杖續期失敗',
@@ -592,7 +592,7 @@ if (window.top !== window.self) {
     if (can('access')) jobs.push(acLoad());
     if (can('profiles')) jobs.push(tpLoad().then(function () { if (can('fbconn')) return fbReload(); }));
     else if (can('fbconn')) jobs.push(fbReload());
-    if (can('pages')) jobs.push(pgLoad());
+    if (can('pages')) jobs.push(pgLoad(), nbLoad());
     if (can('presets')) jobs.push(psLoad(), wnLoad());
     if (can('video')) jobs.push(vsLoad());
     if (can('linepush')) jobs.push(lpLoad());
@@ -964,7 +964,7 @@ if (window.top !== window.self) {
   };
   // ---- GA4 連線（/admin/ga4/*）----
   function gaShow(d) {
-    $('gaUrl').textContent = d.callback; $('gaClient').value = d.clientId || ''; $('gaProp').value = d.property || '';
+    $('gaUrl').textContent = d.callback; $('gaClient').value = d.clientId || ''; $('gaProp').value = d.property || ''; $('gaTesting').checked = !!d.testing;
     var s = d.error === 'relink' ? '授權已失效，請重新按「連結 Google 帳號」。' : d.linked ? '已連結 ' + (d.email || '') + '（' + fmtTime(d.linkedAt) + '）' + (d.lastOk ? '，上次成功讀取 ' + fmtTime(d.lastOk) : '') : d.hasSecret ? '已存設定，還沒連結 Google 帳號。' : '還沒設定。';
     $('gaState').textContent = s; $('gaState').className = d.error === 'relink' ? 'err' : d.linked ? 'good' : '';
   }
@@ -980,7 +980,7 @@ if (window.top !== window.self) {
   };
   $('gaSave').onclick = function () {
     fxStart($('gaSave'), '儲存中');
-    api('/admin/ga4/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: $('gaClient').value.trim(), secret: $('gaSecret').value.trim(), property: $('gaProp').value.trim() }) }).then(function (res) {
+    api('/admin/ga4/app', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: $('gaClient').value.trim(), secret: $('gaSecret').value.trim(), property: $('gaProp').value.trim(), testing: $('gaTesting').checked }) }).then(function (res) {
       if (res.ok) { $('gaSecret').value = ''; gaShow(res.data); say($('gaMsg'), '已儲存設定。', 'good'); return; }
       if (res.code === 'unauthorized') return expired();
       say($('gaMsg'), res.error || '儲存失敗。', 'err');
@@ -1394,6 +1394,69 @@ if (window.top !== window.self) {
       else say($('trMsg'), res.code === 'bad_request' ? '數字超出範圍，請檢查。' : (res.error || '儲存失敗。'), 'err');
     }).catch(function () { say($('trMsg'), '連不上後端，請稍後再試。', 'err'); })
       .then(function () { fxEnd($('trSave'), $('trMsg'), '已儲存'); });
+  };
+
+  // ---- 新聞批次排程（/admin/fb/newsbatch）：帳號 × 網站分類 ----
+  var nbData = null;
+  function nbEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function nbSelect(values, value, unit, label) {
+    var s = nbEl('select'); s.setAttribute('aria-label', label);
+    values.forEach(function (v) { s.add(new Option(v + ' ' + unit, v)); }); s.value = value; return s;
+  }
+  function nbRender() {
+    var box = $('nbRows'); box.textContent = '';
+    nbData.accounts.forEach(function (a) {
+      var c = a.cfg, row = nbEl('div', 'nb-acct' + (c.on ? '' : ' off')); row.dataset.id = a.id;
+      var name = nbEl('label', 'nb-name'), on = nbEl('input', 'nb-on'); on.type = 'checkbox'; on.checked = c.on;
+      on.onchange = function () { row.classList.toggle('off', !on.checked); };
+      name.append(on, document.createTextNode(a.short), nbEl('span', 'nb-plat', a.platform === 'th' ? 'Threads' : '臉書'));
+      var cats = nbEl('div', 'nb-cats'); cats.setAttribute('role', 'group'); cats.setAttribute('aria-label', a.short + '抓取分類');
+      Object.keys(nbData.cats).forEach(function (k) {
+        var l = nbEl('label'), i = nbEl('input'); i.type = 'checkbox'; i.value = k; i.checked = c.cats.indexOf(k) >= 0;
+        l.append(i, nbEl('span', '', nbData.cats[k])); cats.appendChild(l);
+      });
+      var opts = nbEl('div', 'nb-opts'), open = nbEl('input', 'nb-open'), close = nbEl('input', 'nb-close');
+      open.type = close.type = 'time'; open.step = close.step = 300; open.value = c.open; close.value = c.close; open.setAttribute('aria-label', a.short + '開始時間'); close.setAttribute('aria-label', a.short + '結束時間');
+      var gap = nbSelect([15, 30, 45, 60], c.gap, '分', a.short + '間隔'); gap.className = 'nb-gap';
+      var count = nbSelect([3, 5, 8], c.count, '則', a.short + '每次則數'); count.className = 'nb-count';
+      opts.append('時段 ', open, '–', close, ' 間隔 ', gap, ' 每次 ', count);
+      row.append(name, cats, opts); box.appendChild(row);
+    });
+    $('nbSave').hidden = !nbData.accounts.length;
+  }
+  function nbCollect() {
+    var accounts = {};
+    Array.prototype.forEach.call($('nbRows').children, function (row) {
+      accounts[row.dataset.id] = {
+        on: row.querySelector('.nb-on').checked,
+        cats: Array.prototype.map.call(row.querySelectorAll('.nb-cats input:checked'), function (i) { return i.value; }),
+        open: row.querySelector('.nb-open').value, close: row.querySelector('.nb-close').value,
+        gap: Number(row.querySelector('.nb-gap').value), count: Number(row.querySelector('.nb-count').value)
+      };
+    });
+    return accounts;
+  }
+  function nbLoad() {
+    say($('nbMsg'), '讀取中');
+    return api('/admin/fb/newsbatch').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      nbData = res.data; nbRender(); say($('nbMsg'), nbData.error || '', nbData.error ? 'err' : '');
+    }).catch(function (e) { say($('nbMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('nbSave').onclick = function () {
+    var accounts = nbCollect();
+    for (var i = 0; i < nbData.accounts.length; i++) {
+      var a = nbData.accounts[i], c = accounts[a.id];
+      if (c.on && !c.cats.length) return say($('nbMsg'), '「' + a.short + '」已啟用，請至少選一個分類。', 'err');
+      if (!c.open || !c.close || c.open >= c.close) return say($('nbMsg'), '「' + a.short + '」的時段開始要早於結束。', 'err');
+    }
+    fxStart($('nbSave'), '儲存中'); say($('nbMsg'), '儲存中');
+    api('/admin/fb/newsbatch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accounts: accounts }) }).then(function (res) {
+      if (res.ok) { nbData = res.data; nbRender(); say($('nbMsg'), '已儲存', 'good'); }
+      else if (res.code === 'unauthorized') expired();
+      else say($('nbMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('nbMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd($('nbSave'), $('nbMsg'), '已儲存'); });
   };
 
   // ---- 活動留言（/admin/fb/presets）----
@@ -1817,7 +1880,7 @@ if (window.top !== window.self) {
     sw_access: '發布工具開關', sw_postlog: '發文紀錄開關', sw_selfreg: '自行註冊設定', sw_vis: '未登入隱藏工具', sw_dash: '後台首頁項目', sw_labs: '實驗功能',
     tok_group_add: '新增權杖組', tok_group_edit: '修改權杖組', tok_group_use: '切換使用中權杖組', tok_group_del: '刪除權杖組', tok_save: '儲存臉書權杖', tok_clear: '清除臉書權杖',
     app_save: '儲存 App 密鑰', app_clear: '清除 App 密鑰', link_start: '開始授權帳號', link_remove: '移除授權帳號',
-    set_pages: '修改粉專設定', set_presets: '修改活動留言', set_warnings: '修改警語', set_video: '修改檔名與標籤', set_trend: '修改趨勢偵測', set_linepush: '修改 LINE 推播設定', set_threads: '修改 Threads 帳號', set_bg: '修改文字背景', set_guard: '修改守門規則', set_rundown: '修改 Rundown 檢查時段',
+    set_pages: '修改粉專設定', set_newsbatch: '修改新聞批次排程', set_presets: '修改活動留言', set_warnings: '修改警語', set_video: '修改檔名與標籤', set_trend: '修改趨勢偵測', set_linepush: '修改 LINE 推播設定', set_threads: '修改 Threads 帳號', set_bg: '修改文字背景', set_guard: '修改守門規則', set_rundown: '修改 Rundown 檢查時段',
     asset_put: '上傳素材', asset_del: '刪除素材' };
   function sfEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function sfCall(path, method, body, msgEl, done) {
@@ -2107,7 +2170,7 @@ if (window.top !== window.self) {
   var AU_KIND = { template: '套版', textimg: '字圖', text: '文字', photo: '照片' };
   function auKind(detail) { var m = /(?:^|\s)kind=(\w+)/.exec(detail || ''); return m && AU_KIND[m[1]] ? AU_KIND[m[1]] : ''; }
   // 使用紀錄（server/core/usage.js）：action＝use_<工具>_<動作>，detail 的 n＝張數／支數、mode＝LINE 推播版型
-  var USE_TOOL = { pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', ytdl: 'YT 批量下載', fbreports: '數據報表', livereq: '直播需求單' };
+  var USE_TOOL = { newsbatch: '新聞批次排程', pattern: '圖片套版', linepush: 'LINE 推播', collage: '拼圖', watermark: '浮水印', resize: '尺寸', design: '設計', ytdl: 'YT 批量下載', fbreports: '數據報表', livereq: '直播需求單' };
   var USE_ACT = { open: '進入', download: '下載', super8: '載入 Super8' };
   var USE_MODE = { news: '新聞', ent: '娛樂', grid4: '四格' };
   function auUse(r) {
@@ -2397,7 +2460,7 @@ if (window.top !== window.self) {
   // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
     post: [['presets', '活動留言', 'psCard', 1], ['warnings', '警語', 'wnCard', 1], ['bg', '文字背景', 'bgCard', 1], ['video', '檔名與標籤', 'vsCard', 2],
-      ['pages', '粉專設定', 'pgCard', 3], ['thacct', 'Threads 帳號', 'thCard', 3], ['linepush', 'LINE 推播', 'lpCard', 4], ['trend', '趨勢偵測', 'trCard', 4]],
+      ['pages', '粉專設定', 'pgCard', 3], ['newsbatch', '新聞批次排程', 'nbCard', 3], ['thacct', 'Threads 帳號', 'thCard', 3], ['linepush', 'LINE 推播', 'lpCard', 4], ['trend', '趨勢偵測', 'trCard', 4]],
     guard: [['log', '隱藏紀錄', 'gdLogCard', 1], ['set', '守門規則', 'gdCard', 1]],
     people: [['staff', '員工帳號', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
     conn: [['fb', '臉書狀態', 'fsCard', 1], ['usage', '臉書用量', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],
