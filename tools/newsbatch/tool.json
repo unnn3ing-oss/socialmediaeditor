@@ -2,7 +2,7 @@
   "id": "newsbatch",
   "name": "新聞批次排程",
   "group": "發文與素材",
-  "desc": "抓國際新聞、系統挑稿，一鍵依間隔排到國際粉專",
+  "desc": "抓公司新聞分類、系統挑稿，一鍵依間隔排到臉書粉專或 Threads",
   "icon": "icon.svg",
   "thumb": "thumb.svg",
   "entry": "index.html",
@@ -23,6 +23,10 @@
     },
     "font.title": {
       "company": "font-whz-heavy",
+      "public": null
+    },
+    "frame.ent.ribbon": {
+      "company": "pattern-ribbon-ent",
       "public": null
     }
   },

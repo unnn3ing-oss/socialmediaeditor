@@ -85,7 +85,7 @@
       "id": "newsbatch",
       "name": "新聞批次排程",
       "group": "發文與素材",
-      "desc": "抓國際新聞、系統挑稿，一鍵依間隔排到國際粉專",
+      "desc": "抓公司新聞分類、系統挑稿，一鍵依間隔排到臉書粉專或 Threads",
       "tier": "public",
       "requires": [],
       "gate": {
@@ -94,7 +94,7 @@
       },
       "icon": "tools/newsbatch/icon.svg",
       "thumb": "tools/newsbatch/thumb.svg",
-      "entry": "tools/newsbatch/index.html?v=d5f2363bf3"
+      "entry": "tools/newsbatch/index.html?v=e9d26a2d2f"
     },
     {
       "id": "fbvideo",

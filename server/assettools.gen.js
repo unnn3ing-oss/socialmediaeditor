@@ -5,7 +5,7 @@ export const assetTools = {
   'line-grid4-ent': ['linepush'],
   'line-header': ['linepush'],
   'pattern-logo-white': ['fbpost', 'newsbatch', 'pattern'],
-  'pattern-ribbon-ent': ['fbpost', 'pattern'],
+  'pattern-ribbon-ent': ['fbpost', 'newsbatch', 'pattern'],
   'pattern-ribbon-news': ['fbpost', 'newsbatch', 'pattern'],
   'tbao-angry': ['design', 'fbpost', 'linepush', 'pattern'],
   'tbao-cry': ['design', 'fbpost', 'linepush', 'pattern'],

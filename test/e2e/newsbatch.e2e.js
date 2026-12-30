@@ -19,6 +19,8 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const NOW = new Date('2026-12-30T10:00:00+08:00');
 const TITLES = ['川普跨年派對門票破8萬', '影音／美軍空襲引爆反美潮', 'Gucci母公司CEO失言', '比薩斜塔定點跳傘落跑', '聯合航空起飛前起火冒煙', '星巴克要賣披薩了', '美男為一台遊戲機喪命'];
 const NEWS = TITLES.map((title, i) => ({ aid: String(4000100 - i), url: 'https://news.tvbs.com.tw/world/' + (4000100 - i), title, at: NOW.getTime() - (i + 1) * 600000, record: null }));
+const cfg = (over) => ({ on: true, cats: ['world'], open: '08:00', close: '16:00', gap: 30, count: 5, ...over });
+const ACCOUNTS = [{ id: '444', platform: 'fb', short: '國際＋', rd: 'intl', cfg: cfg() }, { id: 'th:111', platform: 'th', short: '新聞脆', rd: '', cfg: cfg({ open: '12:00', close: '20:00', gap: 60, count: 3 }) }];
 const article = (title, img) => `<html><head><meta property="og:image" content="${img}"><meta property="article:tag" content="美國"></head><body><h1>${title}</h1><article><figure><img src="${img}"><figcaption>（圖／路透社）</figcaption></figure></article></body></html>`;
 
 async function open(opts = {}) {
@@ -29,7 +31,14 @@ async function open(opts = {}) {
     const json = (data, status = 200) => { route.fulfill({ status, headers: CORS, json: status === 200 ? { ok: true, data } : data }); return true; };
     if (req.method() === 'OPTIONS') { route.fulfill({ status: 204, headers: CORS }); return true; }
     if (p === '/auth/status') return json({ company: true });
-    if (p === '/fb/news') return json(opts.news || { page: { id: '444', short: '國際＋' }, pageError: '', items: NEWS });
+    if (p === '/fb/news') {
+      if (opts.news) return json(opts.news);
+      const account = u.searchParams.get('account') || ACCOUNTS[0].id;
+      const list = opts.accounts || ACCOUNTS.slice(0, 1);
+      const a = list.find((x) => x.id === account) || list[0];
+      return json({ accounts: list, cats: { world: '國際', local: '社會' }, account: a.id, accountError: '', items: NEWS.map((x, i) => ({ ...x, cat: 'world' })) });
+    }
+    if (p === '/fb/threads/post') { const body = req.postDataBuffer().toString('utf8'); api.posts.push(body); return json({ ok: true, jobId: 'th-111-0123456789ab', scheduled: true }); }
     if (p === '/fetch/article') { const t = NEWS.find((x) => x.url === u.searchParams.get('url')).title; return json({ url: u.searchParams.get('url'), html: article(t, 'https://news-images.tvbs.com.tw/' + u.searchParams.get('url').split('/').pop() + '.png') }); }
     if (p === '/fetch/image' && opts.noImage && u.searchParams.get('url').includes(opts.noImage)) { route.fulfill({ status: 404, headers: CORS, json: { ok: false, error: { code: 'not_found' } } }); return true; }
     if (p === '/fetch/image') { route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'image/png' }, body: fakeAsset([40, 120, 90]) }); return true; }
@@ -60,7 +69,8 @@ test('系統挑 5 則（不含影音與 RD 查到的），避開 RD 時段，送
   const { page, frame, api, ctx, errors } = await open();
   await ready(frame);
   assert.equal(await frame.locator('#list li.on').count(), 5);
-  assert.equal(await frame.textContent('#target'), '發到：國際＋');
+  assert.equal(await frame.textContent('#target'), '抓取分類：國際');
+  assert.equal(await frame.inputValue('#account'), '444');
   assert.match(await frame.textContent('#sum'), /已選 5 則・12\/30 10:30 → 12\/30 13:00/);
   assert.equal(await frame.locator('#list li.on', { hasText: '聯合航空' }).count(), 0, 'RD 已有的不挑');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'newsbatch-1440.png') });
@@ -114,13 +124,13 @@ test('編輯：小編文、超字要確認、時段外順延到隔天', async ()
   await ctx.close();
 });
 
-test('沒有公司素材或國際粉專：擋送出並說明', async () => {
+test('沒有公司素材或可用帳號：擋送出並說明', async () => {
   const a = await open({ assets: {} });   // 假字型是 PNG，載入失敗
   await a.frame.waitForFunction(() => document.getElementById('why')?.textContent.includes('字型沒載入'));
   assert.equal(await a.frame.isDisabled('#send'), true);
   await a.ctx.close();
-  const b = await open({ news: { page: null, pageError: '管理後台還沒有粉專設定「國際」RD 區段', items: NEWS } });
-  await b.frame.waitForFunction(() => document.getElementById('why')?.textContent === '沒有可用的國際粉專');
+  const b = await open({ news: { accounts: [], cats: {}, account: null, accountError: '還沒有啟用的社群帳號', items: [] } });
+  await b.frame.waitForFunction(() => document.getElementById('why')?.textContent === '沒有可用的社群帳號');
   assert.equal(await b.frame.isDisabled('#send'), true);
   await b.ctx.close();
 });
@@ -171,6 +181,29 @@ test('主圖抓不到：改出文字圖、卡片有標註、不帶圖說，照�
   await frame.waitForFunction(() => document.getElementById('sum').textContent === '5 則已排程');
   assert.match(api.posts[0], /name="kind"\r\n\r\ntextimg/);
   assert.match(api.posts[1], /name="kind"\r\n\r\ntemplate/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('切到 Threads 帳號：套用該帳號時段間隔則數，走 Threads 排程、不寫 RD', async () => {
+  const { frame, api, ctx, errors } = await open({ accounts: ACCOUNTS });
+  await ready(frame);
+  await frame.selectOption('#account', 'th:111');
+  await frame.waitForFunction(() => document.getElementById('window').textContent.includes('12:00–20:00'));
+  await ready(frame);
+  assert.equal(await frame.locator('#list li.on').count(), 3);
+  assert.equal(await frame.inputValue('#gap'), '60');
+  assert.equal(await frame.isDisabled('#rd'), true);
+  assert.match(await frame.textContent('#sum'), /12\/30 12:00 → 12\/30 14:00/);
+  await frame.click('#send');
+  assert.match(await frame.textContent('#tbxConfirm'), /Threads・新聞脆/);
+  await frame.click('#tbxCfYes');
+  await frame.waitForFunction(() => document.getElementById('sum').textContent === '3 則已排程');
+  assert.match(api.posts[0], /name="account"\r\n\r\n111\r\n/);
+  assert.match(api.posts[0], /name="text"\r\n\r\n【看更多新聞內容】/);
+  assert.match(api.posts[0], /name="sendId"/);
+  assert.deepEqual(api.results.map((r) => [r.page, r.postId]), Array(3).fill(['th:111', 'th-111-0123456789ab']));
+  assert.equal(api.rundown.length, 0);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

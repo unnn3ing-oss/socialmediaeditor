@@ -15,7 +15,9 @@ test('parseSitemap：只取指定分類、新到舊、解實體', async () => {
   const { parseSitemap } = await import('../../server/fb/newsbatch.js');
   const r = parseSitemap(XML, 'world');
   assert.deepEqual(r.map((x) => x.aid), ['4000002', '4000001']);
-  assert.deepEqual(r[0], { aid: '4000002', url: 'https://news.tvbs.com.tw/world/4000002', title: '新的 & 好的', at: Date.parse('2026-12-30T11:00:00+08:00') });
+  assert.deepEqual(parseSitemap(XML, ['world', 'local']).map((x) => [x.aid, x.cat]), [['4000009', 'local'], ['4000002', 'world'], ['4000001', 'world']]);
+  assert.deepEqual(parseSitemap(XML, ['不存在']), []);
+  assert.deepEqual(r[0], { aid: '4000002', cat: 'world', url: 'https://news.tvbs.com.tw/world/4000002', title: '新的 & 好的', at: Date.parse('2026-12-30T11:00:00+08:00') });
   assert.deepEqual(parseSitemap('<html>改版了</html>', 'world'), []);
 });
 
@@ -39,26 +41,57 @@ async function setup(t, pages = [{ id: '444', name: 'P', short: '國際＋', rd:
   return { env, req, nb, f };
 }
 
-test('GET /fb/news：回粉專與清單；沒登入 401；國際粉專 0 或多個時給原因', async (t) => {
+test('GET /fb/news：沒存過設定時＝國際 RD 的粉專抓國際；沒登入 401；沒有可用帳號給原因且不能認領', async (t) => {
   const { req } = await setup(t);
   assert.equal((await req(null, 'GET', '/fb/news')).status, 401);
   const r = await req('SYS1', 'GET', '/fb/news');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.data.page, { id: '444', short: '國際＋' });
+  assert.equal(r.body.data.account, '444');
+  assert.deepEqual(r.body.data.accounts.map((a) => [a.id, a.platform, a.short, a.cfg.cats]), [['444', 'fb', '國際＋', ['world']]]);
   assert.deepEqual(r.body.data.items.map((x) => [x.aid, x.record]), [['4000002', null], ['4000001', null]]);
-  for (const pages of [[], [{ id: '1', rd: 'intl' }, { id: '2', rd: 'intl' }]]) {
+  for (const pages of [[], [{ id: '1', short: 'a', rd: 'intl' }, { id: '2', short: 'b', rd: 'intl' }]]) {
     const b = await setup(t, pages);
     const d = (await b.req('SYS1', 'GET', '/fb/news')).body.data;
-    assert.equal(d.page, null);
-    assert.ok(d.pageError);
+    assert.equal(d.account, null);
+    assert.ok(d.accountError);
     assert.equal((await b.req('SYS1', 'POST', '/fb/news/claim', { aid: '4000001', page: '1' })).status, 400);
   }
 });
 
-test('sitemap 抓到 0 則＝錯誤，不回空清單', async (t) => {
+test('管理頁設定：各帳號各自的分類；停用的帳號抓不到也不能認領；壞格式拒收', async (t) => {
+  const { env, req, nb } = await setup(t, [{ id: '444', short: '國際＋', rd: 'intl' }, { id: '555', short: '主粉', rd: 'news' }]);
+  const cfg = { on: true, cats: ['local', 'world'], open: '09:00', close: '18:00', gap: 15, count: 3 };
+  for (const bad of [{ ...cfg, cats: ['x'] }, { ...cfg, cats: [] }, { ...cfg, open: '18:00' }, { ...cfg, gap: 7 }]) assert.equal(nb.validConfig({ accounts: { 555: bad } }), null);
+  await nb.saveNewsConfig(env, nb.validConfig({ accounts: { 555: cfg, 444: { ...cfg, on: false } } }));
+  const state = await nb.newsAdminState(env);
+  assert.deepEqual(state.accounts.map((a) => [a.id, a.cfg.on]), [['444', false], ['555', true]]);
+  const d = (await req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(d.account, '555');
+  assert.deepEqual(d.items.map((x) => x.cat), ['local', 'world', 'world']);
+  assert.equal((await req('SYS1', 'GET', '/fb/news?account=444')).body.data.account, null);
+  assert.equal((await req('SYS1', 'POST', '/fb/news/claim', { aid: '4000001', page: '444' })).status, 400);
+  assert.equal((await req('SYS1', 'POST', '/fb/news/claim', { aid: '4000001', page: '555' })).body.data.claimed, true);
+});
+
+test('Threads 帳號：sendId 合法、取消排程工作後紀錄變 deleted', async (t) => {
+  const { env, req, nb } = await setup(t);
+  const { listAccounts } = await import('../../server/fb/threads.js');
+  await listAccounts(env);   // 建表
+  env.DB.raw.prepare("INSERT INTO threads_accounts (id, username, token, short) VALUES ('111', 'n', 'x', '新聞')").run();
+  await nb.saveNewsConfig(env, { 'th:111': { on: true, cats: ['world'], open: '08:00', close: '16:00', gap: 30, count: 5 } });
+  const c = (await req('SYS1', 'POST', '/fb/news/claim', { aid: '4000001', page: 'th:111' })).body.data;
+  assert.match(c.sendId, /^[A-Za-z0-9-]{8,64}$/);
+  const jobId = 'th-111-0123456789ab';
+  await req('SYS1', 'POST', '/fb/news/result', { aid: '4000001', page: 'th:111', status: 'scheduled', postId: jobId, at: nowSec() + 3600 });
+  await nb.markNewsDeleted(env, jobId);
+  const d = (await req('SYS1', 'GET', '/fb/news?account=th:111')).body.data;
+  assert.equal(d.items.find((x) => x.aid === '4000001').record.status, 'deleted');
+});
+
+test('sitemap 讀不到＝錯誤', async (t) => {
   const { req, f } = await setup(t);
   f.restore();
-  const g = installFetch({ [SITEMAP]: () => new Response('<html/>') });
+  const g = installFetch({ [SITEMAP]: () => new Response('', { status: 500 }) });
   t.after(g.restore);
   const r = await req('SYS1', 'GET', '/fb/news?fresh=1');
   assert.equal(r.body.ok, false);
@@ -117,4 +150,18 @@ test('回報只收認領中的自己那筆；unknown 只能解除成 deleted', a
   assert.equal(await report('deleted'), true);
   assert.equal(await report('scheduled'), false);
   assert.equal(status(), 'deleted');
+});
+
+test('合併儲存不清掉沒列到的帳號；隱藏的 Threads 帳號不列', async (t) => {
+  const { env, nb } = await setup(t);
+  const { listAccounts } = await import('../../server/fb/threads.js');
+  await listAccounts(env);
+  env.DB.raw.prepare("INSERT INTO threads_accounts (id, username, token, short, show) VALUES ('111', 'n', 'x', '新聞', 0)").run();
+  const cfg = { on: true, cats: ['world'], open: '08:00', close: '16:00', gap: 30, count: 5 };
+  await nb.saveNewsConfig(env, { 999: cfg });
+  await nb.saveNewsConfig(env, { 444: cfg });
+  const v = JSON.parse(env.DB.raw.prepare("SELECT v FROM fb_settings WHERE k = 'newsbatch'").get().v);
+  assert.deepEqual(Object.keys(v.accounts).sort(), ['444', '999']);
+  assert.deepEqual((await nb.newsAdminState(env)).accounts.map((a) => a.id), ['444']);
+  assert.equal(nb.validConfig({ accounts: { 444: { ...cfg, open: '08:03' } } }), null);
 });

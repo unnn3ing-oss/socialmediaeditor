@@ -1,4 +1,4 @@
-// 送出一則：認領（去重）→ /fb/post → 回寫結果 → RD → 發文紀錄。一次一則、不自動重送結果不明的
+// 送出一則：認領（去重）→ /fb/post 或 /fb/threads/post → 回寫結果 → RD → 發文紀錄。一次一則、不自動重送結果不明的
 import { slugOf, rdText } from '../fbpost/slug.js';
 import { writePostlog } from '../fbpost/postlog.js';
 import { dateStr, timeStr } from '../fbpost/time.js';
@@ -8,6 +8,7 @@ const errText = (e) => String((e && e.message) || e || '失敗');
 
 // job：{ aid, url, title（單行）, slugTitle（保留換行，RD SLUG 和排程發布同規則）, message, at（毫秒）, image（File）, kind（template｜textimg） }
 // 回 { status:'scheduled'|'failed'|'unknown'|'taken', note }
+// page：帳號 { id（臉書 id 或 th:id）, platform, short, rd }
 export async function sendOne(tb, job, { page, writeRd }) {
   if (job.at - Date.now() < MIN_LEAD_MS) return { status: 'failed', note: '排定時間太近，請重新排' };
   let claim;
@@ -22,17 +23,23 @@ export async function sendOne(tb, job, { page, writeRd }) {
     }
     return false;
   };
+  const th = page.platform === 'th';
   const fd = new FormData();
-  fd.append('message', job.message);
+  if (th) { fd.append('account', page.id.slice(3)); fd.append('text', job.message); }
+  else fd.append('message', job.message);
   fd.append('sendId', claim.sendId);
   fd.append('link', job.url);
   fd.append('image', job.image, job.image.name);
   fd.append('kind', job.kind);
-  fd.append('targets', JSON.stringify([{ page: page.id, at }]));
+  if (th) fd.append('at', String(at));
+  else fd.append('targets', JSON.stringify([{ page: page.id, at }]));
   const sentAt = Date.now();
   let r;
-  try { r = ((await tb.api.call('/fb/post', { method: 'POST', body: fd, timeout: 300000 })).results || [])[0]; }
-  catch (e) {
+  try {
+    const d = await tb.api.call(th ? '/fb/threads/post' : '/fb/post', { method: 'POST', body: fd, timeout: 300000 });
+    // Threads 回單一結果（工作 ID；網址要到發布後才有）
+    r = th ? (d && { ...d, page: page.id, threads: true, scheduled: true, at: d.at || at, postId: d.jobId }) : ((d.results || [])[0]);
+  } catch (e) {
     const unsure = tb.api.isUnknownState(e);
     await report(unsure ? 'unknown' : 'failed');
     return unsure ? { status: 'unknown', note: '沒有收到結果，可能已排上，請到排程發布「已排程」確認' } : { status: 'failed', note: errText(e) };
@@ -46,14 +53,14 @@ export async function sendOne(tb, job, { page, writeRd }) {
   if (r.dup) return { status: 'scheduled', note: '先前已排上，未重送' };
   const lines = saved ? [] : ['本工具紀錄回寫失敗，重排前請先到已排程確認'];
   if (r.comment === 'failed') lines.push('第 1 則留言排定失敗：' + (r.commentError || ''));
-  const pageOf = () => ({ rd: 'intl', short: page.short });
+  const pageOf = () => ({ rd: page.rd, short: th ? `${page.short} Threads` : page.short });
   const cells = {};
-  if (writeRd) {
+  if (writeRd && page.rd) {
     const slug = slugOf('', job.slugTitle);
     try {
-      const d = await tb.api.call('/rundown', { method: 'POST', body: { entries: [{ page: 'intl', date: dateStr(job.at), time: timeStr(job.at), text: rdText(job.aid, slug, 'image') }] } });
+      const d = await tb.api.call('/rundown', { method: 'POST', body: { entries: [{ page: page.rd, date: dateStr(job.at), time: timeStr(job.at), text: rdText(job.aid, slug, 'image') }] } });
       const x = (d.results || [])[0];
-      if (x && x.ok) { if (x.cell) cells.intl = String(x.cell); }
+      if (x && x.ok) { if (x.cell) cells[page.rd] = String(x.cell); }
       else lines.push('RD 寫入失敗，請手動填：' + rdText(job.aid, slug, 'image'));
     } catch (e) { lines.push('RD 寫入失敗（' + errText(e) + '），請手動填：' + rdText(job.aid, slug, 'image')); }
   }
