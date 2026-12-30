@@ -6,13 +6,16 @@ export function initVideoModes() {
   const post = $('tab-new'), frame = $('postVideoFrame');
   const modes = $('videoModes'), buttons = [...modes.querySelectorAll('[data-video]')];
   const mobile = matchMedia('(max-width: 820px)');
-  const box = $('postModes'), logBtn = $('videoLogBtn');   // 桌面：送出紀錄放在頁首最左邊（手機仍用影片工具裡那顆）
+  const box = $('postModes'), logBtn = $('videoLogBtn');   // 桌面：送出紀錄放在切換鈕同一列最右邊（手機仍用影片工具裡那顆）
   let active = false, lastVideo = 'youtube', inLog = false;
 
   // 兩組放不下時，沒在用的那組收成一顆鈕（手機維持整列橫滑）
   function fit() {
-    box.classList.remove('is-compact');
-    if (!mobile.matches && box.clientWidth) box.classList.toggle('is-compact', box.scrollWidth > box.clientWidth + 1);
+    box.classList.remove('is-compact', 'is-tight');
+    const over = () => box.scrollWidth > box.clientWidth + 1;
+    if (mobile.matches || !box.clientWidth || !over()) return;
+    if (active) box.classList.add('is-tight');   // 影片模式多一顆「送出紀錄」：先收窄內距，放不下才收合另一組
+    if (!active || over()) box.classList.add('is-compact');
   }
 
   function paint(mode) {
@@ -20,7 +23,7 @@ export function initVideoModes() {
     frame.hidden = !active;
     if (active && mode && mode !== 'log') lastVideo = mode;
     logBtn.hidden = !active || mobile.matches;
-    logBtn.textContent = inLog ? '返回發布列表' : '送出紀錄';
+    logBtn.textContent = inLog ? '返回列表' : '送出紀錄';
     fit();
     for (const button of $('modeSeg').querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(!active && button.classList.contains('is-on')));

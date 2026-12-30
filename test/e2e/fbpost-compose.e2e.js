@@ -1163,12 +1163,12 @@ test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單�
     };
     // 桌面：送出紀錄在頁首最左邊，影片工具裡那顆收起
     assert.equal(await video.locator('#videoTabLog').isVisible(), false);
-    const lb = await frame.locator('#videoLogBtn').boundingBox(), title = await frame.locator('#postTitle').boundingBox();
-    assert.ok(lb.x < title.x && Math.abs((lb.y + lb.height / 2) - (title.y + title.height / 2)) < 6, '和切換鈕同一列、最左邊');
+    const lb = await frame.locator('#videoLogBtn').boundingBox(), seg = await frame.locator('#videoModes').boundingBox();
+    assert.ok(lb.x >= seg.x + seg.width && Math.abs((lb.y + lb.height / 2) - (seg.y + seg.height / 2)) < 6, '和切換鈕同一列、最右邊');
     if (SHOT) await frame.locator('#tab-new').screenshot({ path: SHOT + '/log-desktop.png' });
     await frame.click('#videoLogBtn');
     await video.locator('#tab-log').waitFor();
-    assert.equal(await frame.textContent('#videoLogBtn'), '返回發布列表');
+    assert.equal(await frame.textContent('#videoLogBtn'), '返回列表');
     await frame.click('#modeSeg [data-mode=text]');
     assert.equal(await frame.inputValue('#link'), '保留草稿');
     assert.equal(await frame.isVisible('#videoLogBtn'), false, '貼文模式不顯示');
