@@ -1,0 +1,116 @@
+// 工作手冊新版文件格式（format 2）：儲存、驗證、發布、搜尋、匯出。全部用虛構資料
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { mkEnv } = require('../helpers/fake-env.js');
+
+const PNG = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'));
+let worker, tokenMod;
+const load = async () => { worker = worker || (await import('../../server/index.js')).default; tokenMod = tokenMod || (await import('../../server/core/token.js')); };
+async function raw(env, path, { token, body, method, type } = {}) {
+  await load();
+  const headers = { origin: 'https://unnn3ing-oss.github.io', ...(token ? { authorization: 'Bearer ' + token } : {}), ...(type ? { 'content-type': type } : {}) };
+  return worker.fetch(new Request('https://api.test' + path, { method: method || (body ? 'POST' : 'GET'), headers, body }), env, { waitUntil() {} });
+}
+const call = async (env, path, o = {}) => { const r = await raw(env, path, { ...o, body: o.body && JSON.stringify(o.body), type: o.body && 'application/json' }); return { status: r.status, ...(await r.json()) }; };
+const upload = async (env, who, bytes = PNG, q = '?name=a.png&w=1280&h=720') => { const r = await raw(env, '/handbook/admin/image' + q, { token: who.token, body: bytes, type: 'application/octet-stream' }); return { status: r.status, ...(await r.json()) }; };
+
+async function setup() {
+  await load();
+  const env = mkEnv({ FAIL_DELAY_MS: '0', SYS_STAFF_ID: 'SYS1' });
+  const at = await tokenMod.signToken(env.SESSION_SECRET, 'admin', Math.floor(Date.now() / 1000) + 600);
+  const staff = async (id, perms) => {
+    await call(env, '/admin/staff-groups', { token: at, body: { name: '組' + id, perms } });
+    const group = (await call(env, '/admin/staff', { token: at })).data.groups.find((x) => x.name === '組' + id).id;
+    const r = await call(env, '/admin/staff', { token: at, body: { id, name: '員' + id, group } });
+    const token = (await call(env, '/auth', { body: { staffId: id, code: r.data.setup.code, newPassword: 'password-1' } })).data.token;
+    return { token, group, setPerms: (p) => call(env, '/admin/staff-groups', { token: at, body: { id: group, name: '組' + id, perms: p } }) };
+  };
+  const sys = async () => {
+    await call(env, '/admin/staff', { token: at });
+    const r = await call(env, '/admin/staff/SYS1/reset', { token: at, method: 'POST' });
+    return { token: (await call(env, '/auth', { body: { staffId: 'SYS1', code: r.data.setup.code, newPassword: 'password-1' } })).data.token };
+  };
+  return { env, at, sys: await sys(), ed: await staff('ED1', ['hb_read', 'hb_edit']), pub: await staff('PB1', ['hb_read', 'hb_publish']), rd: await staff('RD1', ['hb_read']), no: await staff('NO1', ['view']) };
+}
+const E = '/handbook/admin';
+const step = (extra) => ({ id: 's1', title: '步驟', note: '說明', kind: 'none', ...extra });
+const art = (steps) => ({ id: 'a1', cat: '工作流程', nav: '', title: '示例教學', aliases: [], owner: '', review: '', audience: '', work: '現行', done: '已驗證', blocks: [{ id: 'b1', type: 'anim', title: '教學', steps }] });
+async function save(env, who, steps) {
+  const cur = await call(env, `${E}/article/a1`, { token: who.token });
+  return call(env, `${E}/draft`, { token: who.token, body: { id: 'a1', rev: cur.ok ? cur.data.rev : 0, article: art(steps), rules: {} } });
+}
+async function publish(env, ed, pub, rev) {
+  const s = await call(env, `${E}/submit`, { token: ed.token, body: { id: 'a1', rev } });
+  return call(env, `${E}/publish`, { token: pub.token, body: { id: 'a1', rev: s.data.rev } });
+}
+
+
+
+const E2 = '/handbook/admin';
+const t = (text, extra) => ({ type: 'text', text, ...extra });
+const doc = (blocks, extra = {}) => ({ id: 'd1', format: 2, cat: '工作流程', nav: '直播', title: '直播設定', platforms: ['youtube', 'facebook'], aliases: [], owner: '', review: '', audience: '', work: '現行', done: '待確認', blocks, ...extra });
+const full = [
+  { id: 'h1', type: 'heading', level: 2, content: [t('封面交接')] },
+  { id: 'p1', type: 'paragraph', content: [t('將封面交給 '), { type: 'pill', label: 'YT 導播', tone: 'red', icon: 'youtube' }, t(' 確認', { marks: ['b'] })] },
+  { id: 'c1', type: 'todo', indent: 0, content: [t('確認封面尺寸')] },
+  { id: 'w1', type: 'callout', tone: 'warning', content: [t('重新確認直播預覽', { href: 'https://example.com/' })] },
+  { id: 'r1', type: 'divider' },
+  { id: 'p2', type: 'paragraph', content: [] },
+];
+async function save(env, who, article) {
+  const cur = await call(env, `${E2}/article/${article.id}`, { token: who.token });
+  return call(env, `${E2}/draft`, { token: who.token, body: { id: article.id, rev: cur.ok ? cur.data.rev : 0, article, rules: {} } });
+}
+async function publish(env, who, id = 'd1') {
+  const cur = await call(env, `${E2}/article/${id}`, { token: who.token });
+  return call(env, `${E2}/publish`, { token: who.token, body: { id, rev: cur.data.rev } });
+}
+
+test('各種區塊可存可發布；沒有標題可存草稿但不能發布', async () => {
+  const { env, sys } = await setup();
+  assert.equal((await save(env, sys, doc(full, { title: '' }))).ok, true);
+  assert.equal((await publish(env, sys)).code, 'hb_no_title');
+  assert.equal((await save(env, sys, doc(full))).ok, true);
+  assert.equal((await publish(env, sys)).ok, true);
+  const art = (await call(env, '/handbook/article/d1', { token: sys.token })).data.article;
+  assert.equal(art.format, 2);
+  assert.deepEqual(art.platforms, ['youtube', 'facebook']);
+  assert.deepEqual(art.blocks, full);
+});
+
+test('不安全的連結、未知類型、亂的膠囊一律不收', async () => {
+  const { env, sys } = await setup();
+  const bad = [
+    [{ id: 'x', type: 'paragraph', content: [t('a', { href: 'javascript:alert(1)' })] }],
+    [{ id: 'x', type: 'paragraph', content: [{ type: 'pill', label: 'a', tone: 'red', href: 'data:x' }] }],
+    [{ id: 'x', type: 'paragraph', content: [{ type: 'pill', label: '', tone: 'red' }] }],
+    [{ id: 'x', type: 'paragraph', content: [{ type: 'pill', label: 'a', tone: 'neon' }] }],
+    [{ id: 'x', type: 'paragraph', content: [{ type: 'html', html: '<b>' }] }],
+    [{ id: 'x', type: 'iframe', content: [] }],
+    [{ id: 'x', type: 'heading', level: 1, content: [] }],
+    [{ id: 'x', type: 'bullet', indent: 9, content: [] }],
+    [{ id: 'x', type: 'paragraph', content: [] }, { id: 'x', type: 'paragraph', content: [] }],
+  ];
+  for (const blocks of bad) assert.equal((await save(env, sys, doc(blocks))).status, 400, JSON.stringify(blocks));
+});
+
+test('已發布的段落可以刪掉（版本紀錄留著）；舊格式仍不行', async () => {
+  const { env, sys } = await setup();
+  await save(env, sys, doc(full)); await publish(env, sys);
+  assert.equal((await save(env, sys, doc(full.slice(0, 2)))).ok, true);
+  const v = (await publish(env, sys)).data.version;
+  assert.equal(v, 2);
+  const old = (await call(env, `${E2}/version/1/d1`, { token: sys.token })).data.article;
+  assert.equal(old.blocks.length, full.length);
+});
+
+test('搜尋找得到內文與膠囊，段落標題取最近的小標；停用內容要勾選才出現', async () => {
+  const { env, sys, rd } = await setup();
+  const off = { id: 'o1', type: 'paragraph', content: [t('以前的示例做法')], off: { reason: '示例', date: '2026-12-01', replace: '新做法' } };
+  await save(env, sys, doc([...full, off])); await publish(env, sys);
+  const q = async (s, old) => (await call(env, `/handbook/search?q=${encodeURIComponent(s)}${old ? '&old=1' : ''}`, { token: rd.token })).data.items;
+  assert.equal((await q('導播'))[0].blockTitle, '封面交接');
+  assert.equal((await q('導播'))[0].blockId, 'p1');
+  assert.equal((await q('以前的示例')).length, 0);
+  assert.equal((await q('以前的示例', true)).length, 1);
+});

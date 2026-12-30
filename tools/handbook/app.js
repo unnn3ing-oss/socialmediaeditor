@@ -5,6 +5,7 @@ import { toast } from '../../ui/toast.js';
 import { onShownChange, isShown } from '../../ui/paneactive.js';
 import { createPlayer } from './player.js';
 import { createDrill } from './drill.js';
+import { renderDoc, platformPills, plainRuns } from './doc.js';
 
 tb.init('handbook');
 
@@ -268,8 +269,9 @@ async function openArticle(id, blockId, from) {
 function renderArticle(blockId) {
   const { article: a, rules, version } = view.res;
   stopPlayers();
+  const rich = a.format === 2;   // 新版文件：整篇連續排版，目錄取小標
   const active = a.blocks.filter((b) => !b.off), old = a.blocks.filter((b) => b.off);
-  const shown = active.filter((b) => view.mode === 'full' || b.quick);
+  const shown = rich ? active.filter((b) => b.type === 'heading').map((b) => ({ ...b, title: plainRuns(b.content) })) : active.filter((b) => view.mode === 'full' || b.quick);
   const stopped = a.work === '已停用' || a.work === '已取代';   // 整篇停用：只能看，不能勾選、複製、開工具
   const section = (b, disabled) => el('section', { class: 'hb-block', id: b.id },
     el('h3', {}, b.title, disabled ? ' ' : null, disabled ? el('span', { class: 'chip bad' }, '已停用') : null),
@@ -305,14 +307,15 @@ function renderArticle(blockId) {
       el('div', { class: 'stack' },
         view.back ? el('div', {}, btn('link', '← 返回搜尋結果', () => showHome(view.back), { id: 'back' })) : null,
         el('div', { class: 'row between' }, el('h1', {}, a.title), btn('btn btn-secondary btn-sm', '☆ 收藏', () => savePref({ fav: { id: a.id, on: !data.prefs.fav.includes(a.id) } }), { id: 'fav', 'aria-pressed': 'false' })),
+        rich ? platformPills(a.platforms) : null,
         demoNote(),
         stopped ? el('div', { class: 'note warn' }, `這篇${a.work}，內容只供查閱，不要照做。`) : null,
         el('div', { class: 'row small muted' }, el('span', { class: 'chip' }, a.cat), el('span', { class: 'chip ' + (a.work === '現行' ? 'ok' : 'warn') }, a.work), el('span', { class: 'chip ' + (a.done === '已驗證' ? 'ok' : 'warn') }, a.done),
           el('span', {}, '適用：' + a.audience), el('span', {}, '負責：' + a.owner), el('span', {}, '覆核：' + a.review), el('span', {}, '版本 v' + version)),
-        el('div', { class: 'row' }, el('div', { class: 'seg', role: 'group', 'aria-label': '閱讀深度' },
+        el('div', { class: 'row' }, rich ? null : el('div', { class: 'seg', role: 'group', 'aria-label': '閱讀深度' },
           [['quick', '速查'], ['full', '完整教學']].map(([m, t]) => btn('', t, () => setMode(m), { 'data-mode': m, 'aria-pressed': String(view.mode === m) }))), tocBtn)),
-      shown.map((b) => section(b, false)),
-      old.length ? el('details', { id: 'history' }, el('summary', {}, `已停用的做法（${old.length}）`, el('span', { class: 'small muted' }, '不能執行或套用')), old.map((b) => section(b, true))) : null),
+      rich ? renderDoc(a) : shown.map((b) => section(b, false)),
+      !rich && old.length ? el('details', { id: 'history' }, el('summary', {}, `已停用的做法（${old.length}）`, el('span', { class: 'small muted' }, '不能執行或套用')), old.map((b) => section(b, true))) : null),
     toc);
   swap(wrap);
   paintFav();

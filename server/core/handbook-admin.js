@@ -91,10 +91,13 @@ async function save(env, me, name, b) {
     if (r && JSON.stringify(r) !== JSON.stringify(data.rules[id] || null)) rules[id] = { name: r.name, text: r.text };
   }
   const next = merged(data, bare(article), rules);
-  if (!validContent(next)) return 'bad_request';
+  // 新版文件可以先沒有標題存草稿，發布時才要求
+  const untitled = article.format === 2 && !String(article.title || '').trim();
+  if (!validContent(untitled ? merged(data, bare({ ...article, title: '未命名' }), rules) : next)) return 'bad_request';
   const live = data.articles.find((a) => a.id === b.id);
   const ids = new Set(article.blocks.map((x) => x.id));
-  if (live && live.blocks.some((x) => !ids.has(x.id))) return 'bad_request';
+  // 新版文件的段落可以刪（舊版本留在版本紀錄）；舊格式的區塊只能停用
+  if (live && live.format !== 2 && live.blocks.some((x) => !ids.has(x.id))) return 'bad_request';
   if (navTaken(next, article)) return 'hb_nav_taken';
   for (const ref of new Set(imagesOf(article))) if (ref.startsWith('img:') && !(await imageExists(env, ref.slice(4)))) return 'bad_request';
   const who = { id: me.id, name };
@@ -112,6 +115,7 @@ async function save(env, me, name, b) {
 }
 
 async function publish(env, me, name, d) {
+  if (!String(d.article.title || '').trim()) return 'hb_no_title';
   if (d.article.blocks.some((b) => (b.steps || []).some((s) => s.stale))) return 'hb_stale';   // 換過圖的步驟要先複核
   for (let tries = 0; tries < 3; tries++) {
     const { v, data } = await published(env);

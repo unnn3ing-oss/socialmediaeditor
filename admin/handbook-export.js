@@ -41,7 +41,7 @@ function paper(doc, shots, num) {
     if (n.t === 'h2') return el('h3', {}, n.text);
     if (n.t === 'h3') return el('h4', {}, n.text);
     if (n.t === 'p') return el('p', {}, n.text);
-    if (n.t === 'list') return el(n.kind === 'check' ? 'ul' : 'ol', { class: n.kind === 'check' ? 'hb-checks' : null }, n.items.map((t) => el('li', {}, t)));
+    if (n.t === 'list') return el(n.kind === 'ordered' ? 'ol' : 'ul', { class: n.kind === 'check' ? 'hb-checks' : null }, n.items.map((t) => el('li', {}, t)));
     if (n.t === 'table') {
       const [head = [], ...rows] = n.rows;
       return el('table', {}, el('thead', {}, el('tr', {}, head.map((c) => el('th', {}, String(c))))), el('tbody', {}, rows.map((r) => el('tr', {}, r.map((c) => el('td', {}, String(c)))))));

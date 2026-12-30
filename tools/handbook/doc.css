@@ -1,0 +1,44 @@
+/* 工作手冊新版文件的內容樣式：編輯器、預覽與前台共用 */
+.hbd, .hbe-blocks { color: #202124; font-size: 17px; line-height: 1.75; max-width: 900px; overflow-wrap: anywhere; }
+.hbd h2, .hbe-blocks .hbe-heading2 { font-size: 26px; line-height: 1.4; margin: 32px 0 12px; }
+.hbd h3, .hbe-blocks .hbe-heading3 { font-size: 21px; line-height: 1.5; margin: 24px 0 8px; }
+.hbd p { margin: 0 0 12px; white-space: pre-wrap; min-height: 1em; }
+.hbd-list { margin: 0 0 12px; padding-left: 26px; white-space: pre-wrap; }
+.hbd-in1 { margin-left: 24px; }
+.hbd-in2 { margin-left: 48px; }
+.hbd-in3 { margin-left: 72px; }
+.hbd-todo { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 6px; white-space: pre-wrap; }
+.hbd-todo input { width: 18px; height: 18px; margin: 6px 0 0; flex: none; }
+.hbd hr { border: 0; border-top: 1px solid #e2e6eb; margin: 24px 0; }
+.hbd-callout { display: flex; gap: 14px; padding: 12px 18px; margin: 0 0 12px; border-radius: 10px; background: #fef7e0; white-space: pre-wrap; }
+.hbd-callout.hbd-info { background: #e8f0fe; }
+.hbd-callout.hbd-danger { background: #fce8e6; }
+.hbd-callout-label { flex: none; }
+.hbd a, .hbe-blocks a { color: #155bd7; }
+.hbd-pill { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; margin: 0 2px; border-radius: 8px; font-size: .92em; font-weight: 500; line-height: 1.7; white-space: nowrap; vertical-align: baseline; text-decoration: none; }
+.hbd .hbd-pill { color: inherit; }
+.hbd-tone-gray { background: #eceff3; }
+.hbd-tone-blue { background: #dbe9fd; }
+.hbd-tone-red { background: #fbe0de; }
+.hbd-tone-green { background: #dcf0e1; }
+.hbd-tone-yellow { background: #fdf0c2; }
+.hbd-ico { width: 16px; height: 16px; border-radius: 4px; flex: none; display: inline-grid; place-items: center; font: 700 11px/1 sans-serif; color: #fff; }
+.hbd-ico-youtube { background: #e00; height: 12px; }
+.hbd-ico-youtube::after { content: ''; border-left: 6px solid #fff; border-block: 3.5px solid transparent; }
+.hbd-ico-facebook { background: #1877f2; border-radius: 50%; }
+.hbd-ico-facebook::after { content: 'f'; }
+.hbd-ico-instagram { background: #c13584; }
+.hbd-ico-instagram::after { content: 'ig'; font-size: 9px; }
+.hbd-ico-threads { background: #111; }
+.hbd-ico-threads::after { content: '@'; }
+.hbd-ico-line { background: #06c755; }
+.hbd-ico-line::after { content: 'L'; }
+.hbd-ico-tiktok { background: #111; }
+.hbd-ico-tiktok::after { content: '♪'; }
+.hbd-ico-person { background: #667085; border-radius: 50%; }
+.hbd-ico-person::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+.hbd-platforms { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.hbd-retired { margin-top: 32px; border-top: 1px solid #e2e6eb; padding-top: 12px; }
+.hbd-retired summary { cursor: pointer; font-weight: 700; min-height: 32px; }
+.hbd-old { opacity: .75; margin-top: 12px; }
+.hbd-why { font-size: 14px; color: #5f6368; }
