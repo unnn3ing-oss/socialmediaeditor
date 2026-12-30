@@ -176,8 +176,8 @@ async function loadHints(acct) {
       for (const r of d.rows || []) if (isFilled(r.text)) { busy.add(Math.floor(new Date(`${date}T${r.t.padStart(5, '0')}`).getTime() / (5 * MIN)) * 5 * MIN); const a = cellId(r.text) || r.aid; if (a) aids.add(a); }
     } catch { rdFail = true; }
   }));
-  if (acct.platform === 'fb') try {
-    const d = await tb.api.call('/fb/scheduled?v=2&page=' + encodeURIComponent(acct.id));
+  try {
+    const d = await tb.api.call(acct.platform === 'fb' ? '/fb/scheduled?v=2&page=' + encodeURIComponent(acct.id) : '/fb/threads/scheduled?account=' + acct.id.slice(3));
     for (const x of d.items || []) if (x.aid) aids.add(x.aid);
   } catch { /* 沒檢視權限等：只少一個提示 */ }
   return { busy, aids, note: !acct.rd ? '這個帳號沒設 RD 區段：不避讓、不寫入' : rdFail ? 'RD 讀不到：避讓與重複提示不完整' : '' };
@@ -191,11 +191,12 @@ async function refresh(fresh, id = page?.id) {
   if (next?.id !== page?.id) { items = []; picked = []; cur = null; queue.length = 0; shown = PAGE_SIZE; busyRd = new Set(); }
   const switched = next?.id !== page?.id;
   page = next;
+  if (switched) { $('list').textContent = ''; $('drawer').hidden = true; watcher.disconnect(); }
   $('account').textContent = '';
   for (const a of accounts) $('account').add(new Option(accountName(a), a.id));
   if (page) $('account').value = page.id;
-  $('account').hidden = !page;
-  $('target').textContent = page ? '抓取分類：' + page.cfg.cats.map((c) => cats[c] || c).join('、') : d.accountError;
+  $('account').hidden = !accounts.length;
+  $('target').textContent = page ? '抓取分類：' + page.cfg.cats.map((c) => cats[c] || c).join('、') + (d.warning ? `（${d.warning}）` : '') : d.accountError;
   $('target').className = 'chip ' + (page ? 'ok' : 'bad');
   $('window').textContent = `發布時段 ${win().open}–${win().close}`;
   if (page && switched) {
@@ -213,6 +214,7 @@ async function refresh(fresh, id = page?.id) {
     return Object.assign(prev, { record: x.record, inRd: aids.has(x.aid) && prev.state !== 'scheduled' });
   });
   picked = picked.filter((x) => items.includes(x));
+  picked.forEach(need);   // 重新抓取清掉的文字圖要重抓
   drawList();
   draw();
   return switched;
@@ -266,13 +268,14 @@ async function run(list, times) {
 }
 
 async function retry(it) {
-  if (sending) return;
+  if (sending || loadingList) return;
   if (assetProblem || !page || problems(it).length) { $('why').textContent = assetProblem || problems(it).join('、') || '沒有可用的社群帳號'; return; }
   const list = [it], times = new Map([[it, schedule(1, { start: round5(Math.max(startMs() || 0, Date.now() + LEAD_MIN * MIN)), gap: Number($('gap').value), window: win(), busy: new Set([...($('avoid').checked ? busyRd : []), ...items.filter((x) => x.state === 'scheduled').map((x) => x.at)]) })[0]]]);
   if (await askConfirm({ title: `重新排到 ${accountName(page)}？`, message: `${hm(times.get(it).at)}　${titleRows(heading(it)).lines.join(' ')}`, okText: '確認排程' })) run(list, times);
 }
 // 結果不明的稿：人確認臉書上沒有，才解除鎖定（下次送出用新的 sendId）
 async function release(it) {
+  if (sending || loadingList) return;
   if (!(await askConfirm({ title: '確定沒有發出去？', message: '請先到排程發布「已排程」和粉專確認。解除後可以重排，若其實已排上會變成重複貼文。', okText: '確定沒發出', danger: true }))) return;
   try { await tb.api.call('/fb/news/result', { method: 'POST', body: { aid: it.aid, page: page.id, status: 'deleted' } }); }
   catch (e) { $('why').textContent = '解除失敗：' + errText(e); return; }
@@ -286,7 +289,7 @@ $('lead').oninput = (e) => {
   cur.lead = e.target.value; draw();
 };
 $('title').oninput = (e) => { cur.heading = e.target.value; if (cur.msg != null) cur.msg = syncTitleLine(cur.msg, cur.heading); cur.ack = false; paintCard(cur); draw(); };
-$('msg').oninput = (e) => { cur.msg = e.target.value; };
+$('msg').oninput = (e) => { cur.msg = e.target.value; draw(); };
 $('ack').onchange = (e) => { cur.ack = e.target.checked; draw(); };
 $('zoom').oninput = (e) => { if (!cur?.art) return; cur.art.view.zoom = Number(e.target.value); clampView(cur.art.image, cur.art.view); paintPreview(); };
 $('zoom').onchange = () => paintCard(cur);

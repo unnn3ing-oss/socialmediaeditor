@@ -151,3 +151,17 @@ test('回報只收認領中的自己那筆；unknown 只能解除成 deleted', a
   assert.equal(await report('scheduled'), false);
   assert.equal(status(), 'deleted');
 });
+
+test('合併儲存不清掉沒列到的帳號；隱藏的 Threads 帳號不列', async (t) => {
+  const { env, nb } = await setup(t);
+  const { listAccounts } = await import('../../server/fb/threads.js');
+  await listAccounts(env);
+  env.DB.raw.prepare("INSERT INTO threads_accounts (id, username, token, short, show) VALUES ('111', 'n', 'x', '新聞', 0)").run();
+  const cfg = { on: true, cats: ['world'], open: '08:00', close: '16:00', gap: 30, count: 5 };
+  await nb.saveNewsConfig(env, { 999: cfg });
+  await nb.saveNewsConfig(env, { 444: cfg });
+  const v = JSON.parse(env.DB.raw.prepare("SELECT v FROM fb_settings WHERE k = 'newsbatch'").get().v);
+  assert.deepEqual(Object.keys(v.accounts).sort(), ['444', '999']);
+  assert.deepEqual((await nb.newsAdminState(env)).accounts.map((a) => a.id), ['444']);
+  assert.equal(nb.validConfig({ accounts: { 444: { ...cfg, open: '08:03' } } }), null);
+});
