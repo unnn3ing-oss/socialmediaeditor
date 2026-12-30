@@ -1218,8 +1218,9 @@ html:not(.is-side) .post:not(.step2) #postModes {
   html:not(.is-side) .post.video-open .post-head #postModes { flex-grow: 1; max-width: none; gap: var(--space-tight); }
   .post.video-open .post-head #postBuddy { display: none; }
 }
-.mode-pill b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--accent); box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
-.mode-pill svg { width: 16px; height: 16px; }
+.mode-pill b { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: #fff; color: var(--accent); box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
+.mode-pill svg { width: 14px; height: 14px; }
+html.wide .post-head .mode-pill { height: 44px; } /* 寬版分段鈕是 34px，外框 44px */
 @keyframes mode-in { from { opacity: 0; transform: translateX(-12px); } }
 #postModes > .mode-in { animation: mode-in .25s cubic-bezier(.2, .8, .2, 1); }
 @media (prefers-reduced-motion: reduce) { #postModes > .mode-in { animation: none; } }
@@ -1272,7 +1273,8 @@ html.wide #listCard .list .acts .btn { padding-inline: 6px; }   /* 8px 會差 1p
   html.wide:not(.is-side) #postModes { flex: 1 1 576px; gap: var(--space-tight); }
   html:not(.is-side) .post-head #postModes :is(#modeSeg, #videoModes) { box-sizing: border-box; height: 38px; min-height: 0; margin: 0; padding: var(--space-micro); gap: 2px; border-radius: 14px; }
   html:not(.is-side) .post-head #postModes .seg button { height: 30px; min-height: 30px; padding-inline: var(--space-tight); border-radius: 10px; }
-  html:not(.is-side) .post-head #postModes .mode-pill { height: 38px; }
+  html:not(.is-side) .post-head #postModes .mode-pill { height: 38px; padding-right: 7px; border-radius: 14px; }
+  html:not(.is-side) .post-head #postModes .mode-pill b { width: 24px; height: 24px; }
   html:not(.is-side) .compose > .left #frameRow { margin-top: var(--space-micro); }
   html:not(.is-side) .compose > .left #frameRow .seg { padding: 2px; border-radius: 10px; }
   html:not(.is-side) .compose > .left #frameRow .seg button { height: 30px; min-height: 30px; border-radius: 8px; }

@@ -2734,6 +2734,17 @@ test('模式列一次只展開一組，另一組收成鈕；點了展開並切�
   assert.deepEqual(await shown(), { modeSeg: true, videoModes: false, postPill: false, videoPill: true });
   assert.equal(await fits(), true);
   assert.equal(await a.page.evaluate(() => document.getElementById('videoPill').offsetHeight === document.getElementById('modeSeg').offsetHeight), true, '收合鈕和分段鈕同高');
+  const sizes = () => a.page.evaluate(() => ['#videoPill', '#videoPill b', '#modeSeg', '#modeSeg button.is-on'].map((q) => document.querySelector(q).offsetHeight));
+  for (const [width, height] of [[1440, 660], [1280, 900], [1920, 1000]]) {
+    await a.page.setViewportSize({ width, height });
+    await a.page.waitForTimeout(400);
+    const [pill, dot, seg, on] = await sizes();
+    assert.equal(pill, seg, `${width}×${height} 收合鈕和分段鈕外框同高`);
+    assert.ok(dot < on, `${width}×${height} 圓鈕 ${dot} 要小於選中格 ${on}`);
+    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `pill-${width}.png`), clip: await a.page.$eval('.post-head', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }) });
+  }
+  await a.page.setViewportSize({ width: 1158, height: 700 });
+  await a.page.waitForTimeout(400);
   if (SHOT) await a.page.screenshot({ path: path.join(SHOT, 'pill-post.png') });
   await a.page.click('#videoPill');
   await a.page.waitForSelector('#postPill', { state: 'visible' });
