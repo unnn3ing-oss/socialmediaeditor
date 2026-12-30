@@ -19,7 +19,7 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers
 const NOW = new Date('2026-12-30T10:00:00+08:00');
 const TITLES = ['川普跨年派對門票破8萬', '影音／美軍空襲引爆反美潮', 'Gucci母公司CEO失言', '比薩斜塔定點跳傘落跑', '聯合航空起飛前起火冒煙', '星巴克要賣披薩了', '美男為一台遊戲機喪命'];
 const NEWS = TITLES.map((title, i) => ({ aid: String(4000100 - i), url: 'https://news.tvbs.com.tw/world/' + (4000100 - i), title, at: NOW.getTime() - (i + 1) * 600000, record: null }));
-const article = (title) => `<html><head><meta property="og:image" content="https://news-images.tvbs.com.tw/a.png"><meta property="article:tag" content="美國"></head><body><h1>${title}</h1><article><figure><img src="https://news-images.tvbs.com.tw/a.png"><figcaption>（圖／路透社）</figcaption></figure></article></body></html>`;
+const article = (title, img) => `<html><head><meta property="og:image" content="${img}"><meta property="article:tag" content="美國"></head><body><h1>${title}</h1><article><figure><img src="${img}"><figcaption>（圖／路透社）</figcaption></figure></article></body></html>`;
 
 async function open(opts = {}) {
   const api = { claims: [], posts: [], results: [], rundown: [] };
@@ -30,7 +30,8 @@ async function open(opts = {}) {
     if (req.method() === 'OPTIONS') { route.fulfill({ status: 204, headers: CORS }); return true; }
     if (p === '/auth/status') return json({ company: true });
     if (p === '/fb/news') return json(opts.news || { page: { id: '444', short: '國際＋' }, pageError: '', items: NEWS });
-    if (p === '/fetch/article') { const t = NEWS.find((x) => x.url === u.searchParams.get('url')).title; return json({ url: u.searchParams.get('url'), html: article(t) }); }
+    if (p === '/fetch/article') { const t = NEWS.find((x) => x.url === u.searchParams.get('url')).title; return json({ url: u.searchParams.get('url'), html: article(t, 'https://news-images.tvbs.com.tw/' + u.searchParams.get('url').split('/').pop() + '.png') }); }
+    if (p === '/fetch/image' && opts.noImage && u.searchParams.get('url').includes(opts.noImage)) { route.fulfill({ status: 404, headers: CORS, json: { ok: false, error: { code: 'not_found' } } }); return true; }
     if (p === '/fetch/image') { route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'image/png' }, body: fakeAsset([40, 120, 90]) }); return true; }
     if (p === '/rundown/day') return json({ rows: req.postDataJSON().date === '2026-12-30' ? [{ t: '11:00', text: '4000096/圖文/聯合航空' }] : [] });
     if (p === '/fb/scheduled') return json({ items: [] });
@@ -152,5 +153,24 @@ test('結果不明不卡整批，確認沒發出後可再勾；手改的貼文�
   await frame.locator('.chip', { hasText: '排過但已取消' }).waitFor();
   assert.equal(api.results.at(-1).status, 'deleted');
   assert.equal(await frame.locator('#list li input').first().isDisabled(), false);
+  await ctx.close();
+});
+
+test('主圖抓不到：改出文字圖、卡片有標註、不帶圖說，照樣送得出去', async () => {
+  const { page, frame, api, ctx, errors } = await open({ noImage: '4000100' });
+  await ready(frame);
+  const card = frame.locator('#list li[data-aid="4000100"]');
+  await card.locator('.chip', { hasText: '文字圖（主圖抓不到）' }).waitFor();
+  assert.equal(await frame.locator('.chip', { hasText: '文字圖' }).count(), 1);
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'newsbatch-textcard.png') });
+  await card.locator('.card-head').click();
+  assert.equal(await frame.locator('.zoom').isHidden(), true);
+  assert.doesNotMatch(await frame.inputValue('#msg'), /路透社/);
+  await frame.click('#close');
+  await frame.click('#send'); await frame.click('#tbxCfYes');
+  await frame.waitForFunction(() => document.getElementById('sum').textContent === '5 則已排程');
+  assert.match(api.posts[0], /name="kind"\r\n\r\ntextimg/);
+  assert.match(api.posts[1], /name="kind"\r\n\r\ntemplate/);
+  assert.deepEqual(errors, []);
   await ctx.close();
 });

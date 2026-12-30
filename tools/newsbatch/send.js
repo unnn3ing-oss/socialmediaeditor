@@ -6,7 +6,7 @@ import { dateStr, timeStr } from '../fbpost/time.js';
 const MIN_LEAD_MS = 10 * 60000 + 30000;   // 後端下限 10 分鐘，留 30 秒給上傳
 const errText = (e) => String((e && e.message) || e || '失敗');
 
-// job：{ aid, url, title（單行）, slugTitle（保留換行，RD SLUG 和排程發布同規則）, message, at（毫秒）, image（File） }
+// job：{ aid, url, title（單行）, slugTitle（保留換行，RD SLUG 和排程發布同規則）, message, at（毫秒）, image（File）, kind（template｜textimg） }
 // 回 { status:'scheduled'|'failed'|'unknown'|'taken', note }
 export async function sendOne(tb, job, { page, writeRd }) {
   if (job.at - Date.now() < MIN_LEAD_MS) return { status: 'failed', note: '排定時間太近，請重新排' };
@@ -27,7 +27,7 @@ export async function sendOne(tb, job, { page, writeRd }) {
   fd.append('sendId', claim.sendId);
   fd.append('link', job.url);
   fd.append('image', job.image, job.image.name);
-  fd.append('kind', 'template');
+  fd.append('kind', job.kind);
   fd.append('targets', JSON.stringify([{ page: page.id, at }]));
   const sentAt = Date.now();
   let r;

@@ -33,6 +33,7 @@ input[type=checkbox] { min-height: 0; width: 18px; height: 18px; accent-color: v
 .d-body { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(280px, 1fr); gap: var(--space-default); padding: var(--space-snug); }
 .pv { display: flex; flex-direction: column; gap: var(--space-tight); min-height: 0; }
 #cv { width: min(36vw, 380px, calc(100vh - 140px)); aspect-ratio: 1; border-radius: var(--radius-control); background: var(--fill); cursor: grab; touch-action: none; }
+.zoom[hidden] { display: none; }
 .zoom { display: flex; align-items: center; gap: var(--space-tight); font-size: var(--fs-xs); color: var(--muted); }
 .zoom input { flex: 1; padding: 0; border: 0; }
 .fields { display: flex; flex-direction: column; gap: var(--space-tight); overflow: auto; min-width: 0; }

@@ -20,7 +20,7 @@ const inputValue = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-
 const round5 = (ms) => Math.ceil(ms / (5 * MIN)) * 5 * MIN;
 const errText = (e) => String((e && e.message) || e || '失敗');
 
-let page = null, renderer = null, assetProblem = '';
+let page = null, renderer = null, assetProblem = '', logoOk = false;
 let items = [], picked = [], cur = null, shown = PAGE_SIZE, sending = false, busyRd = new Set();
 const work = document.createElement('canvas'); work.width = work.height = SIZE;
 
@@ -41,8 +41,8 @@ function pump() {
 const watcher = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { const it = e.target.item; if (it && !it.error) need(it); watcher.unobserve(e.target); } }, { rootMargin: '200px' });
 
 const heading = (it) => it.heading ?? it.title;
-const message = (it) => it.msg ?? composeMessage({ lead: it.lead, title: heading(it), caption: it.art?.caption, tags: it.art?.tags });
-const problems = (it) => (it.error ? ['文章讀取失敗'] : !it.art ? ['讀取中'] : titleProblems(heading(it), it.ack));
+const message = (it) => it.msg ?? composeMessage({ lead: it.lead, title: heading(it), caption: it.art?.textCard ? '' : it.art?.caption, tags: it.art?.tags });   // 文字圖沒有照片，不帶圖說
+const problems = (it) => (it.error ? ['文章讀取失敗'] : !it.art ? ['讀取中'] : [...titleProblems(heading(it), it.ack), ...(it.art.textCard && !logoOk ? ['公司 Logo 沒載入'] : [])]);
 const pending = () => picked.filter((x) => x.state !== 'scheduled' && !locked(x));
 const startMs = () => new Date($('start').value).getTime();
 const startOk = () => startMs() >= Date.now() + LEAD_MIN * MIN - 5 * MIN && startMs() <= Date.now() + MAX_AHEAD;
@@ -81,6 +81,7 @@ function drawStatus(it, times = plan()) {
   if (rec === 'deleted') chip(meta, '排過但已取消', 'warn');
   if (it.inRd) chip(meta, 'RD／已排程查到，可能重複', 'warn');
   if (it.error) chip(meta, it.error, 'bad');
+  if (it.art?.textCard) chip(meta, '文字圖（主圖抓不到）', 'warn');
   const t = times.get(it);
   if (t) { chip(meta, '排 ' + hm(t.at)); if (t.skipped) chip(meta, '已避開占用時段', 'warn'); if (t.moved) chip(meta, '移到發布時段內', 'warn'); if (!it.error && it.art) for (const p of problems(it)) chip(meta, p, p === '字數待確認' ? 'warn' : 'bad'); }
   if (it.state === 'scheduled') chip(meta, '已排程 ' + hm(it.at), 'ok');
@@ -136,7 +137,8 @@ function drawEdit() {
   const lines = titleRows(heading(cur)).lines, widths = lines.map(charWidth), over = widths.some((w) => w > LINE_MAX);
   $('titleHint').className = 'hint ' + (lines.length > 4 ? 'bad' : over ? 'warn' : '');
   $('titleHint').textContent = cur.error ? cur.error : !ready ? '文章讀取中…' : `每行 15 字、最多 4 行・目前 ${widths.join('／')}` + (lines.length > 4 ? '（第 5 行起不會畫出）' : '');
-  $('ackRow').hidden = !over || !ready; $('ack').checked = cur.ack; $('zoom').value = cur.art?.view.zoom || 1; $('zoom').disabled = lock || !ready;
+  $('ackRow').hidden = !over || !ready; $('ack').checked = cur.ack; $('zoom').value = cur.art?.view.zoom || 1; $('zoom').disabled = lock || !ready || cur.art.textCard;
+  document.querySelector('.zoom').hidden = !!cur.art?.textCard;
   $('cmt').textContent = '第 1 則留言：看更多新聞內容 ' + cur.url + '（送出時加 UTM）';
   $('source').href = cur.url;
   paintPreview();
@@ -186,6 +188,7 @@ async function refresh(fresh) {
   const old = new Map(items.map((x) => [x.aid, x]));
   items = d.items.map((x) => {
     const prev = old.get(x.aid) || { aid: x.aid, url: x.url, title: x.title, publishedAt: x.at, lead: '', msg: null, ack: false };
+    if (prev.art?.textCard && prev.state !== 'scheduled') prev.art = null;   // 重新抓取時主圖再試一次
     return Object.assign(prev, { record: x.record, inRd: aids.has(x.aid) && prev.state !== 'scheduled' });
   });
   picked = picked.filter((x) => items.includes(x));
@@ -214,7 +217,7 @@ async function run(list, times) {
       let out;
       try {
         const image = await composeFile(renderer, it.art, heading(it));
-        out = await sendOne(tb, { aid: it.aid, url: it.url, title: titleRows(heading(it)).lines.join(' ').trim(), slugTitle: heading(it), message: message(it), at: it.at, image }, { page, writeRd: $('rd').checked });
+        out = await sendOne(tb, { aid: it.aid, url: it.url, title: titleRows(heading(it)).lines.join(' ').trim(), slugTitle: heading(it), kind: it.art.textCard ? 'textimg' : 'template', message: message(it), at: it.at, image }, { page, writeRd: $('rd').checked });
       } catch (e) { out = { status: 'failed', note: errText(e) }; }
       Object.assign(it, { state: out.status, note: out.note });
       if (out.status === 'scheduled') it.record = { status: 'scheduled' };
@@ -280,7 +283,7 @@ $('reload').onclick = async () => {
 };
 $('send').onclick = async () => {
   const list = pending(), times = plan();
-  const lines = list.map((it) => `${hm(times.get(it).at)}　${titleRows(heading(it)).lines.join(' ')}${it.inRd ? '（可能重複）' : ''}`);
+  const lines = list.map((it) => `${hm(times.get(it).at)}　${titleRows(heading(it)).lines.join(' ')}${it.inRd ? '（可能重複）' : ''}${it.art.textCard ? '（文字圖）' : ''}`);
   if (await askConfirm({ title: `排程 ${list.length} 則到${page.short}？`, message: lines.join('\n'), okText: '確認排程' })) run(list, times);
 };
 
@@ -300,6 +303,7 @@ function off(title, text, btn, onClick) {
   renderer = createRenderer(assets);
   await renderer.ready;
   const ribbonOk = !!(await loadImg(assets.ribbonNews));
+  logoOk = !!(await loadImg(assets.logo));
   assetProblem = !ribbonOk ? '公司藍框素材沒載入，不能送出' : !assets.fontLoaded ? '公司標題字型沒載入，不能送出：' + (assets.fontError || '') : '';
   $('app').hidden = false;
   try { await refresh(false); } catch (e) {
