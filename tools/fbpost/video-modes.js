@@ -9,13 +9,9 @@ export function initVideoModes() {
   const box = $('postModes'), logBtn = $('videoLogBtn');   // 桌面：送出紀錄放在切換鈕同一列最右邊（手機仍用影片工具裡那顆）
   let active = false, lastVideo = 'youtube', inLog = false;
 
-  // 兩組放不下時，沒在用的那組收成一顆鈕（手機維持整列橫滑）
+  // 一次只展開一組：另一組收成一顆鈕（手機維持整列橫滑、兩組都展開）
   function fit() {
-    box.classList.remove('is-compact', 'is-tight');
-    const over = () => box.scrollWidth > box.clientWidth + 1;
-    if (mobile.matches || !box.clientWidth || !over()) return;
-    if (active) box.classList.add('is-tight');   // 影片模式多一顆「送出紀錄」：先收窄內距，放不下才收合另一組
-    if (!active || over()) box.classList.add('is-compact');
+    box.classList.toggle('is-compact', !mobile.matches);
   }
 
   function paint(mode) {

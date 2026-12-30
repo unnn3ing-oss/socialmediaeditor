@@ -1217,8 +1217,6 @@ html:not(.is-side) .post:not(.step2) #postModes {
 @media (min-width: 821px) {
   html:not(.is-side) .post.video-open .post-head #postModes { flex-grow: 1; max-width: none; gap: var(--space-tight); }
   .post.video-open .post-head #postBuddy { display: none; }
-  html:not(.is-side) .post.video-open .post-head #postModes.is-tight .seg button { padding-inline: 4px; }
-  html:not(.is-side) .post.video-open .post-head #postModes.is-tight :is(#modeSeg, #videoModes) { padding-inline: 2px; gap: 0; }
 }
 .mode-pill b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; color: var(--accent); box-shadow: 0 0 0 1px #cfd6e0, 0 1px 3px rgba(16, 24, 40, .14); }
 .mode-pill svg { width: 16px; height: 16px; }
