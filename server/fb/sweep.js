@@ -15,6 +15,12 @@ export const LINK_CAP = 8;       // 每輪最多查幾篇網址（計時器＋�
 export const LINK_TRIES = 3;     // 每篇最多查幾輪
 export const INS_MAX = 6;        // 每粉專每輪最多讀幾篇瀏覽（每篇都算臉書用量）
 export const SWEEP_BUSY_PCT = 70; // 用量 ≥70% 巡檢就讓路（發文用的 90% 門檻留給發文）
+export const VIEWS_HOLD = 30 * MIN; // 讀瀏覽被限流後，暫停讀瀏覽多久（貼文與互動照讀）
+// 臉書最常在這些時候擋下瀏覽讀取（2026-12-14～30 紀錄）：台灣時間 07:56–08:15，以及每個整點那一輪
+export const viewsQuiet = (now) => { const tw = Math.floor((now + 8 * 3600000) / MIN) % 1440; return tw % 60 < 4 || (tw >= 7 * 60 + 56 && tw < 8 * 60 + 16); };
+// 限流紀錄若是讀瀏覽造成的（逐篇 /…/insights，或整批 ids 查詢的 /），巡檢不因此整輪跳過
+const viewsThrottle = (t) => !!t && (t.path === '/' || /\/insights$/.test(t.path || ''));
+const sweepBusy = (u, page, now, pct) => busyFrom(viewsThrottle(u.throttle) ? { ...u, throttle: null } : u, page, now, pct);
 const YOUNG_MS = 3 * 60 * MIN;
 const LAG_KEEP = 30;
 const POST_FIELDS = 'id,created_time,message,permalink_url,status_type,full_picture,attachments{type,unshimmed_url},'
@@ -61,7 +67,7 @@ export async function readSnaps(env) {
   for (const r of rows) { try { m.set(r.page, JSON.parse(r.v)); } catch { /* 壞掉的列當沒有 */ } }
   return m;
 }
-const EMPTY_STATE = { at: 0, ms: 0, skipped: '', calls: 0, pages: 0, posts: 0, links: 0, overflow: 0, viewLag: [], error: '', guard: null };
+const EMPTY_STATE = { at: 0, ms: 0, skipped: '', calls: 0, pages: 0, posts: 0, links: 0, overflow: 0, viewLag: [], error: '', guard: null, viewsHold: 0 };
 export async function readSweepState(env) { return { ...EMPTY_STATE, ...((await readRow(env, 'sweep_state')) || {}) }; }
 
 // 留言巡檢掛點（Task 5 的 guard.js 設定）：{ enabled(env) → boolean, run(env, ctx) → 統計 }
@@ -94,7 +100,7 @@ async function resolveLinks(env, page, posts, budget, cap) {
 }
 
 // 整批回 100 時逐篇讀；單篇也回 100＝這篇不支援瀏覽數（標記，之後不再讀）
-async function insightsOneByOne(env, page, ids, budget, noIns, st) {
+async function insightsOneByOne(env, page, ids, budget, noIns, st, now) {
   const m = new Map();
   for (const id of ids) {
     if (!budget.take()) break;
@@ -102,7 +108,7 @@ async function insightsOneByOne(env, page, ids, budget, noIns, st) {
       const d = await graph(env, 'GET', '/' + id + '/insights', { metric: 'post_media_view,post_clicks' }, page.token);
       for (const [k, v] of insightsOf({ [id]: { insights: d } })) m.set(k, v);
     } catch (e) {
-      if (e instanceof GraphError && isRateLimit(e)) { st.error = 'throttled'; break; }
+      if (e instanceof GraphError && isRateLimit(e)) { st.viewsHold = now + VIEWS_HOLD; break; }
       if (e instanceof GraphError && e.code === 100) noIns.add(id);
       else st.error = st.error || 'insights:' + page.id + ':' + errTag(e, 40);
     }
@@ -121,7 +127,7 @@ function insightsOf(d) {
 }
 
 // 一輪；回寫進 sweep_state 的內容（沒開＝不寫）
-export async function sweep(env, now = Date.now(), { force = false } = {}) {
+export async function sweep(env, now = Date.now(), { force = false, noViews = false } = {}) {
   const budget = new Budget(45);
   budget.take(5);   // 2＝讀設定；3＝建表（每個執行個體第一次才真的打，保守先預留）
   const [cfg, prev] = await Promise.all([readTrendCfg(env), readSweepState(env)]);
@@ -129,7 +135,7 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
   if (guardHook) { try { hookOn = !!(await guardHook.enabled(env)); budget.take(); } catch { hookOn = false; } }
   if (!cfg.on && !hookOn) return { ...EMPTY_STATE, skipped: 'off' };
   if (!force && prev.at && now - prev.at < RECENT) return { ...prev, skipped: 'recent' };
-  const st = { ...EMPTY_STATE, at: now, viewLag: prev.viewLag || [] };
+  const st = { ...EMPTY_STATE, at: now, viewLag: prev.viewLag || [], viewsHold: prev.viewsHold > now ? prev.viewsHold : 0 };
   const done = async () => {
     st.ms = Date.now() - now;
     st.calls = budget.used + 1;
@@ -138,7 +144,7 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
   };
   budget.take();
   const usage = await readUsage(env);
-  const b0 = busyFrom(usage, '', now);
+  const b0 = sweepBusy(usage, '', now);
   if (b0) { st.skipped = b0; return done(); }
 
   let pages;
@@ -159,7 +165,7 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
     await env.DB.batch(ids.filter((k) => out.has(k)).map((k) => env.DB.prepare('INSERT INTO fb_trend_snap (page, at, v) VALUES (?, ?, ?) ON CONFLICT(page) DO UPDATE SET at = excluded.at, v = excluded.v').bind(k, now, JSON.stringify(out.get(k)))));
   };
   for (const page of pages) {
-    if (busyFrom(liveUsage(env, usage), page.id, now, SWEEP_BUSY_PCT)) continue;
+    if (sweepBusy(liveUsage(env, usage), page.id, now, SWEEP_BUSY_PCT)) continue;
     if (budget.left < 5) { st.overflow++; continue; }
     try {
       const prevPosts = snaps.get(page.id) || [];
@@ -173,13 +179,13 @@ export async function sweep(env, now = Date.now(), { force = false } = {}) {
         throw e;
       }
       let posts = mergeSnap(prevPosts, list, new Map(), now);
-      const ids = pickInsightIds(posts, now, INS_MAX);
+      const ids = !force && (noViews || st.viewsHold > now) ? [] : pickInsightIds(posts, now, INS_MAX);
       let ins = new Map();
       const noIns = new Set();
       if (ids.length && budget.take()) {
         try { ins = insightsOf(await graph(env, 'GET', '/', { ids: ids.join(','), fields: 'insights.metric(post_media_view,post_clicks)' }, page.token)); } catch (e) {
-          if (e instanceof GraphError && isRateLimit(e)) st.error = 'throttled';
-          else if (e instanceof GraphError && e.code === 100) ins = await insightsOneByOne(env, page, ids, budget, noIns, st);   // 有一篇不支援就整批失敗 → 逐篇
+          if (e instanceof GraphError && isRateLimit(e)) st.viewsHold = now + VIEWS_HOLD;
+          else if (e instanceof GraphError && e.code === 100) ins = await insightsOneByOne(env, page, ids, budget, noIns, st, now);   // 有一篇不支援就整批失敗 → 逐篇
           else st.error = st.error || 'insights:' + page.id + ':' + errTag(e, 40);
         }
       }

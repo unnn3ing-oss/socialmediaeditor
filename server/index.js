@@ -21,7 +21,7 @@ import { handlePublic, cleanupPublic } from './core/pubimg.js';
 import { handlePubVideo, cleanupVideo } from './core/pubvideo.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
 import { adminIgLogin, iglCron, handleIgLoginCallback } from './fb/iglogin.js';
-import { sweep, SWEEP_CRON } from './fb/sweep.js';
+import { sweep, SWEEP_CRON, viewsQuiet } from './fb/sweep.js';
 import { dutyTick, threadsTick, threadsEarlyDue } from './fb/duty.js';
 import { warmGa4, pollGa4 } from './fb/trends.js';
 import { ensureSettings } from './core/once.js';
@@ -146,7 +146,7 @@ export default {
       const now = Number(event.scheduledTime) || Date.now();
       ctx.waitUntil(Promise.all([
         pollGa4(env, now).then((polled) => (polled || !warmDue(event) ? null : warmGa4(env, now))).catch(() => {}),
-        sweepDue(event) ? sweep(env, now).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
+        sweepDue(event) ? sweep(env, now, { noViews: viewsQuiet(now) }).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
         sweepDue(event) ? dutyTick(env, now).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
         sweepDue(event) || threadsEarlyDue(now) ? threadsTick(env, now).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})) : null,
         dailyDue(event) ? runDaily(env, ctx).catch(() => {}) : null
@@ -157,7 +157,7 @@ export default {
     if (cron === SWEEP_CRON) {
       // 值班流量：時段到了就記（與背景巡檢開關無關）；兩件事各自失敗各自記
       ctx.waitUntil(Promise.all([
-        sweep(env, Date.now()).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
+        sweep(env, Date.now(), { noViews: viewsQuiet(Date.now()) }).catch((e) => logEvent(env, 'sweep', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
         dutyTick(env, Date.now()).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
         threadsTick(env, Date.now()).catch((e) => logEvent(env, 'duty', 'crash', '', String(e && e.message || e).slice(0, 300)).catch(() => {})),
         // 每 20 分鐘暖一次 GA4 快取（這個 cron 每 4 分鐘一次，取分鐘數能被 20 整除的那次）
