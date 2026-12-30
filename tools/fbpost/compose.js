@@ -711,7 +711,7 @@ export function createComposer({ tb, assets, onState = () => {} }) {   // onStat
       const done = [];
       if (assets.company && st.frame !== 'photo') { st.frame = frameForUrl(url); setFrame(st.frame); done.push(st.frame === 'entertainment' ? '娛樂粉框' : '新聞藍框'); }
       if (article.title) { $('title').value = autoLines(article.title).join('\n'); titleChanged(); done.push('標題'); }
-      importedCaption = st.mode === 'text' ? '' : mainCaption(article);
+      importedCaption = mainCaption(article);
       captionRemoved = hideCaption();
       $('msg').value = '\n' + formatCopy({ title: article.title, caption: captionRemoved ? '' : importedCaption, tags: article.tags });
       if (st.mode !== 'text' && article.title) $('msg').value = syncTitleLine($('msg').value, $('title').value);   // 【標題】照預覽的分行補空格

@@ -3,6 +3,7 @@
 按任務搜尋相關版本或主題。下方保留原有進度與待辦，交接路徑以專案根目錄為準。
 
 ## 目前進度
+- **2026-12-30：排程發布「純文字」模式帶入網址，切回照片套版不再遺失圖說（分支 `claude/trusting-newton-ca6rt9`，尚未併入 main；併入後需部署 `toolbox-site`；外掛不動不升版）**：`fbpost-compose` 38 通過（模擬資料），`npm test` 1565 通過，實機未驗。
 - **2026-12-30：排程發布模式列一次只展開一組、「送出紀錄」移到同一行最右（已併入 main，待部署 `toolbox-site`；分支 `claude/gracious-hamilton-yla7wi`；只改網頁，外掛不動不升版）**：桌面上發文與影片發布只展開目前那組，另一組收成鈕（寬螢幕也一樣）；影片模式的「送出紀錄／返回列表」在頁首最右，手機版不變。`fbpost` 107、`fbpost-compose` 37、`fbvideo` 70、`fbpost-mobile` 4、`fbpost-wide` 10 通過（模擬資料），實機未驗。
 - **2026-12-30：工作手冊新版文件編輯器（已併入 main，待部署 `toolbox-site`；分支 `claude/determined-bell-fewz4h`；外掛不動不升版；無新資料表）**：自行開發的連續編輯器（膠囊、圖片、收合區、複製文字、按鈕、左側分類樹與排序、預覽、發布、閱讀與匯出）；舊區塊格式與舊編輯器並存。Phase 7（排程發布「欄位說明」）仍只在分支、未併入。未驗：Safari、觸控實機、正式部署。交接：[2026-12-28-handbook-phase0-1.md](2026-12-28-handbook-phase0-1.md)。
 - **2026-12-30：新聞批次排程可依社群帳號設定抓取分類（含 Threads）、後台首頁 GA4 授權到期倒數（已併入 main，待部署 `toolbox-site`；分支 `claude/gracious-hamilton-yla7wi`；外掛不動不升版；無新資料表）**：管理頁「工具設定 → 新聞批次排程」每帳號設啟用、分類、時段、間隔、則數（沒存過＝RD「國際」粉專抓國際）；娛樂、體育套粉框。首頁新增「GA4 授權」：Google 有回到期秒數或 GA4 授權卡勾「外部＋測試中」才倒數；以前存過「後台首頁項目」要手動勾上。`npm test` 1547、`admin.e2e` 67、`newsbatch.e2e` 8 通過（模擬資料）；真實 Threads、臉書、RD、粉框套版、GA4 回傳值未驗證。交接 `docs/handoff/2026-12-30-newsbatch.md`。

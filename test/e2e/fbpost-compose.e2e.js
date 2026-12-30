@@ -71,6 +71,17 @@ const canvasHash = (frame, sel) => frame.evaluate(async (s) => {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', d))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }, sel);
 
+test('停在純文字時帶入網址：切回照片套版仍有圖說', async () => {
+  const { page, frame, errors } = await openFb();
+  await frame.click('#modeSeg [data-mode=text]');
+  await frame.fill('#link', 'https://news.tvbs.com.tw/life/4051394');
+  await frame.waitForFunction(() => /已帶入/.test(document.getElementById('pullHint').textContent));
+  await frame.click('#modeSeg [data-mode=image]');
+  assert.match(await frame.inputValue('#msg'), /】\n（圖／TVBS）\n#/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('貼網址帶入：sports 切娛樂框、標題自動換行、主圖、貼文內容與 hashtag', async () => {
   const { page, frame, posts, errors } = await openFb();
   assert.equal(await frame.isVisible('#frameSeg'), true, '公司模式有新聞／娛樂框');
