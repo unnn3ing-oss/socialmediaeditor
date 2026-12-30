@@ -1161,13 +1161,17 @@ test('影片模式：中欄讀取 Shorts、返回貼文保留草稿、手機單�
           && box.left >= 0 && box.right <= innerWidth && button.scrollWidth <= button.clientWidth;
       }));
     };
-    await checkAction();
+    // 桌面：送出紀錄在頁首最左邊，影片工具裡那顆收起
+    assert.equal(await video.locator('#videoTabLog').isVisible(), false);
+    const lb = await frame.locator('#videoLogBtn').boundingBox(), title = await frame.locator('#postTitle').boundingBox();
+    assert.ok(lb.x < title.x && Math.abs((lb.y + lb.height / 2) - (title.y + title.height / 2)) < 6, '和切換鈕同一列、最左邊');
     if (SHOT) await frame.locator('#tab-new').screenshot({ path: SHOT + '/log-desktop.png' });
-    await video.locator('#videoTabLog').click();
+    await frame.click('#videoLogBtn');
     await video.locator('#tab-log').waitFor();
-    await checkAction();
+    assert.equal(await frame.textContent('#videoLogBtn'), '返回發布列表');
     await frame.click('#modeSeg [data-mode=text]');
     assert.equal(await frame.inputValue('#link'), '保留草稿');
+    assert.equal(await frame.isVisible('#videoLogBtn'), false, '貼文模式不顯示');
     await page.setViewportSize({ width: 390, height: 844 });
     await frame.click('[data-video=shorts]');
     await video.locator('.yt-title').first().waitFor();
@@ -1252,7 +1256,7 @@ test('影片模式（桌面）：上傳狀態收成頁首膠囊，移上去才�
     await page.setViewportSize({ width: 1440, height: 800 });
     await frame.click('[data-video=new]');
     const video = frame.frameLocator('#postVideoFrame');
-    await video.locator('#videoTabLog').waitFor();
+    await video.locator('#foot').waitFor();
     assert.equal(await video.locator('#connPill').isVisible(), false, '已連線不顯示');
     assert.equal(await video.locator('#upPill').isVisible(), false, '沒有上傳就沒有膠囊');
     await video.locator('#fileIn').setInputFiles({ name: '新片.mp4', mimeType: 'video/mp4', buffer: fs.readFileSync(path.join(__dirname, '../fixtures/fbvideo/wide.mp4')) });
@@ -1262,9 +1266,7 @@ test('影片模式（桌面）：上傳狀態收成頁首膠囊，移上去才�
     await video.locator('#upPill').waitFor();
     assert.equal(await video.locator('#upPill').innerText(), '上傳完成');
     assert.equal(await video.locator('.up-box').first().isVisible(), false);
-    const pill = await video.locator('#upPill').boundingBox(), log = await video.locator('#videoTabLog').boundingBox();
-    assert.ok(pill.x + pill.width <= log.x, '膠囊在送出紀錄左邊');
-    assert.deepEqual([Math.round(pill.width), Math.round(pill.height)], [Math.round(log.width), Math.round(log.height)], '兩顆同尺寸');
+    const pill = await video.locator('#upPill').boundingBox();
     await video.locator('#upPill').hover();
     await video.locator('.up-box').first().waitFor();
     const box = await video.locator('.up-box').first().boundingBox();
@@ -1272,7 +1274,7 @@ test('影片模式（桌面）：上傳狀態收成頁首膠囊，移上去才�
     if (SHOT) await page.screenshot({ path: SHOT + '/up-pill-open.png' });
     await video.locator('.up-box').first().hover();
     assert.equal(await video.locator('.up-box').first().isVisible(), true, '移到明細上不收');
-    await video.locator('#videoTabLog').hover();
+    await video.locator('#tab-new .main').hover({ position: { x: 5, y: 300 } });
     await video.locator('.up-box').first().waitFor({ state: 'hidden' });
     await video.locator('.up-box').first().evaluate((el) => { el.querySelector('.up-msg').textContent = '上傳失敗：x'; el.querySelector('.up-msg').classList.add('bad'); });
     await video.locator('.up-box').first().waitFor();   // 出問題自動打開
