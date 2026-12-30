@@ -61,3 +61,23 @@ test('匯出：圖片區塊帶圖說；不含圖時只留圖說', async () => {
   assert.equal(shotsOf(plain).length, 0);
   assert.ok(JSON.stringify(plain).includes('交接畫面'));
 });
+
+test('收合區：標題加上後面標了 fold 的區塊是一組；沒有標題可掛的 fold 會拿掉', async () => {
+  const { units, normalizeFold } = await import('../tools/handbook/doc.js');
+  const b = (id, type = 'paragraph', fold) => ({ id, type, ...(fold ? { fold: true } : {}) });
+  const list = [b('a', 'paragraph', true), b('t', 'toggle'), b('c1', 'paragraph', true), b('c2', 'bullet', true), b('d'), b('e', 'paragraph', true)];
+  normalizeFold(list);
+  assert.deepEqual(list.map((x) => !!x.fold), [false, false, true, true, false, false]);
+  assert.deepEqual(units(list).map((u) => u.map((x) => x.id)), [['a'], ['t', 'c1', 'c2'], ['d'], ['e']]);
+});
+
+test('匯出：收合區展開成小標＋內容，複製文字照行輸出', async () => {
+  const { buildDoc } = await import('../admin/handbook-doc.js');
+  const data = { cats: [], rules: {}, quick: [], articles: [{ id: 'd1', format: 2, cat: '工作流程', nav: '', title: '直播設定', aliases: [], blocks: [
+    { id: 't', type: 'toggle', content: [t('完整步驟')] }, { id: 'c', type: 'paragraph', fold: true, content: [t('裡面的內容')] },
+    { id: 'k', type: 'copy', content: [t('【直播】示例標題\n第二行')] },
+  ] }] };
+  const doc = buildDoc(data, {});
+  const at = doc.findIndex((n) => n.t === 'h3' && n.text === '完整步驟');
+  assert.deepEqual(doc.slice(at + 1, at + 4).map((n) => n.text), ['裡面的內容', '【直播】示例標題', '第二行']);
+});

@@ -145,3 +145,13 @@ dialog.hb-dlg .hb-scene { max-width: max(320px, calc((85vh - 300px) * 16 / 9)); 
 #hbCard .hbe-imgtools button { min-height: 32px; font-size: var(--fs-sm); }
 #hbCard .hbe-uploading { margin: 0 0 var(--space-micro); color: var(--muted); }
 #hbCard .hbe-upload-error { margin: 0 0 var(--space-micro); color: var(--danger-strong); }
+
+/* 收合區與複製文字 */
+#hbCard .hbe-folded .hbe-body { margin-left: var(--space-comfortable); padding-left: var(--space-snug); border-left: 3px solid var(--line); }
+#hbCard .hbe-toggle { display: flex; align-items: flex-start; gap: var(--space-micro); }
+#hbCard .hbe-toggle .hbe-text { font-weight: 700; }
+#hbCard .hbe-fold { min-width: 32px; min-height: 30px; padding: 0; border: 0; background: transparent; }
+#hbCard .hbe-copy { padding: var(--space-micro) var(--space-snug); margin-bottom: var(--space-micro); background: #f5f7fa; border: 1px solid var(--line); border-radius: var(--radius-control); }
+#hbCard .hbe-copy .hbe-text { margin-bottom: 0; min-width: 0; }
+#hbCard .hbe-folded .hbe-copy { padding-left: var(--space-snug); }
+#hbCard .hbe-tag { display: block; color: var(--muted); font-size: var(--fs-xs); }

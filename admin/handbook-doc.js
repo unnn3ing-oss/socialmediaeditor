@@ -18,6 +18,8 @@ function richContent(blocks, o) {
       else out.push({ t: 'p', text: `（圖：${caption}）` });
       continue;
     }
+    if (b.type === 'toggle') { out.push({ t: 'h3', text: plainRuns(b.content) }); continue; }   // 匯出一律展開
+    if (b.type === 'copy') { out.push(...plainRuns(b.content).split('\n').filter(Boolean).map((text) => ({ t: 'p', text }))); continue; }
     const kind = { bullet: 'bullet', ordered: 'ordered', todo: 'check' }[b.type];
     if (kind) {
       const last = out[out.length - 1];
