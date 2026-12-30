@@ -10,15 +10,15 @@ export async function loadArticle(tb, url) {
   const d = await tb.api.call('/fetch/article?url=' + encodeURIComponent(url));
   const a = parseArticle((d && d.html) || '', (d && d.url) || url);
   if (!a.title) throw new Error('文章裡找不到標題');
+  // 只用主圖（第 1 張）：第 2 張起常是站方的宣傳按鈕圖，寧可擋下也不要靜默換圖
   let image = null;
-  for (const im of a.images.slice(0, 3)) {
-    if (!im || !im.url) continue;
+  const main = a.images[0];
+  if (main && main.url && !/\/outreaches\//.test(main.url)) {
     try {
-      const blob = await (await tb.api.call('/fetch/image?url=' + encodeURIComponent(im.url), { raw: true })).blob();
+      const blob = await (await tb.api.call('/fetch/image?url=' + encodeURIComponent(main.url), { raw: true })).blob();
       const u = URL.createObjectURL(blob);
       try { image = await loadImg(u); } finally { URL.revokeObjectURL(u); }
-      if (image) break;
-    } catch { /* 換下一張 */ }
+    } catch { /* 下面統一報錯 */ }
   }
   if (!image) throw new Error('主圖讀取失敗');
   await loadTitleGlyphs(a.title);
@@ -30,6 +30,7 @@ export function compose(renderer, ctx, art, title) {
 }
 
 export async function composeFile(renderer, art, title) {
+  await loadTitleGlyphs(title);   // 改過的標題可能有新字
   const c = document.createElement('canvas'); c.width = c.height = SIZE;
   compose(renderer, c.getContext('2d'), art, title);
   const blob = (type, q) => new Promise((r) => c.toBlob(r, type, q));

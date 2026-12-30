@@ -1,18 +1,19 @@
 // 新聞批次排程：卡片牆＋右側編輯面板。規則在 plan.js，抓稿套版在 article.js，送出在 send.js
 import { tb } from '../../sdk/toolbox.js';
 import { loadComposeAssets } from '../../ui/compose/assets.js';
-import { createRenderer, clampView, titleRows, SIZE } from '../../ui/compose/render.js';
+import { createRenderer, clampView, titleRows, loadImg, SIZE } from '../../ui/compose/render.js';
 import { charWidth } from '../../sdk/news-rules.js';
 import { askConfirm } from '../../ui/confirm.js';
 import { isFilled, articleId as cellId } from '../fbpost/rdgrid.js';
 import { dateStr } from '../fbpost/time.js';
-import { schedule, autoPick, composeMessage, titleProblems, isVideoTitle, inWindow, LINE_MAX } from './plan.js';
+import { schedule, autoPick, composeMessage, titleProblems, isVideoTitle, inWindow, LINE_MAX, DEF_LEAD } from './plan.js';
+import { syncTitleLine } from '../fbpost/title.js';
 import { loadArticle, compose, composeFile } from './article.js';
 import { sendOne } from './send.js';
 
 tb.init('newsbatch');
 const $ = (id) => document.getElementById(id);
-const PAGE_SIZE = 30, MIN = 60000, LEAD_MIN = 15;
+const PAGE_SIZE = 30, MIN = 60000, LEAD_MIN = 15, MAX_AHEAD = 29 * 86400000;   // 後端上限 30 天
 const pad = (n) => String(n).padStart(2, '0');
 const hm = (ms) => { const d = new Date(ms); return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const inputValue = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -42,16 +43,16 @@ const watcher = new IntersectionObserver((list) => { for (const e of list) if (e
 const heading = (it) => it.heading ?? it.title;
 const message = (it) => it.msg ?? composeMessage({ lead: it.lead, title: heading(it), caption: it.art?.caption, tags: it.art?.tags });
 const problems = (it) => (it.error ? ['文章讀取失敗'] : !it.art ? ['讀取中'] : titleProblems(heading(it), it.ack));
-const pending = () => picked.filter((x) => x.state !== 'scheduled');
+const pending = () => picked.filter((x) => x.state !== 'scheduled' && !locked(x));
 const startMs = () => new Date($('start').value).getTime();
-const startOk = () => startMs() >= Date.now() + LEAD_MIN * MIN - 5 * MIN;
+const startOk = () => startMs() >= Date.now() + LEAD_MIN * MIN - 5 * MIN && startMs() <= Date.now() + MAX_AHEAD;
 
 // 還沒排上的才重新算時間；已排上的時間也算占用
 function plan() {
   const busy = new Set($('avoid').checked ? busyRd : []);
-  for (const it of picked) if (it.state === 'scheduled' && it.at) busy.add(it.at);
+  for (const it of items) if ((it.state === 'scheduled' || it.state === 'unknown') && it.at) busy.add(it.at);
   const list = pending();
-  const times = schedule(list.length, { start: Math.max(startMs() || 0, round5(Date.now() + LEAD_MIN * MIN)), gap: Number($('gap').value), busy });
+  const times = schedule(list.length, { start: round5(Math.max(startMs() || 0, Date.now() + LEAD_MIN * MIN)), gap: Number($('gap').value), busy });
   return new Map(list.map((it, i) => [it, times[i]]));
 }
 
@@ -62,6 +63,7 @@ function paintCard(it) {
   it.canvas.getContext('2d').drawImage(work, 0, 0, it.canvas.width, it.canvas.height);
 }
 
+function mini(box, text, fn) { const b = document.createElement('button'); b.type = 'button'; b.className = 'mini'; b.textContent = text; b.onclick = (e) => { e.stopPropagation(); fn(); }; box.append(b); }
 function chip(box, text, cls = '') { const s = document.createElement('span'); s.className = 'chip ' + cls; s.textContent = text; box.append(s); }
 function drawStatus(it, times = plan()) {
   const li = it.li;
@@ -85,7 +87,8 @@ function drawStatus(it, times = plan()) {
   else if (it.state === 'sending') chip(meta, '送出中', 'warn');
   else if (it.state) chip(meta, { failed: '失敗', unknown: '結果不明', taken: '未送出' }[it.state], 'bad');
   if (it.note) chip(meta, it.note, it.state === 'scheduled' ? 'warn' : 'bad');
-  if (it.state === 'failed' && !sending) { const b = document.createElement('button'); b.type = 'button'; b.className = 'mini'; b.textContent = '重試'; b.onclick = (e) => { e.stopPropagation(); run([it]); }; meta.append(b); }
+  if ((rec === 'unknown' || it.state === 'unknown') && !sending) mini(meta, '確認沒發出', () => release(it));
+  if (it.state === 'failed' && !sending) { mini(meta, '重試', () => retry(it)); }
 }
 // 排過、結果不明、別人送出中的不能勾；取消過與失敗的可以手動勾
 const locked = (it) => ['scheduled', 'unknown', 'claimed'].includes(it.record?.status) || it.state === 'unknown';
@@ -145,9 +148,9 @@ function paintPreview() {
 
 function drawFoot() {
   const list = pending(), times = plan(), done = picked.length - list.length;
-  const bad = list.filter((x) => problems(x).length || locked(x)).length;
+  const bad = list.filter((x) => problems(x).length).length;
   $('sum').textContent = list.length ? `已選 ${list.length} 則・${hm(times.get(list[0]).at)} → ${hm(times.get(list.at(-1)).at)}` : done ? `${done} 則已排程` : '尚未勾選新聞';
-  $('why').textContent = assetProblem || (!page ? '沒有可用的國際粉專' : !list.length ? '' : !startOk() ? `起始時間至少要在 ${LEAD_MIN} 分鐘後` : bad ? `還有 ${bad} 則要確認` : '');
+  $('why').textContent = assetProblem || (!page ? '沒有可用的國際粉專' : !list.length ? '' : !startOk() ? `起始時間要在 ${LEAD_MIN} 分鐘後、29 天內` : bad ? `還有 ${bad} 則要確認` : '');
   $('send').textContent = sending ? '排程中…' : `排程 ${list.length} 則`;
   $('send').disabled = sending || !list.length || bad > 0 || !startOk() || !page || !!assetProblem;
 }
@@ -157,11 +160,12 @@ function draw() { const times = plan(); for (const it of items) drawStatus(it, t
 async function loadHints() {
   const busy = new Set(), aids = new Set();
   let rdFail = false;
-  const days = [0, 1, 2].map((d) => dateStr(Date.now() + d * 86400000));
+  const days = [-3, -2, -1, 0, 1, 2].map(   // 往前查 3 天：前幾天手動發過的不要再挑
+    (d) => dateStr(Date.now() + d * 86400000));
   await Promise.all(days.map(async (date) => {
     try {
       const d = await tb.api.call('/rundown/day', { method: 'POST', body: { date, page: 'intl' } });
-      for (const r of d.rows || []) if (isFilled(r.text)) { busy.add(new Date(`${date}T${r.t.padStart(5, '0')}`).getTime()); const a = cellId(r.text) || r.aid; if (a) aids.add(a); }
+      for (const r of d.rows || []) if (isFilled(r.text)) { busy.add(Math.floor(new Date(`${date}T${r.t.padStart(5, '0')}`).getTime() / (5 * MIN)) * 5 * MIN); const a = cellId(r.text) || r.aid; if (a) aids.add(a); }
     } catch { rdFail = true; }
   }));
   if (page) try {
@@ -198,24 +202,25 @@ function pickAuto() {
   draw();
 }
 
-async function run(list) {
-  if (sending) return;
+async function run(list, times) {
+  if (sending || !list.length) return;
+  if (list.some((it) => !(times.get(it).at >= Date.now() + 11 * MIN))) { draw(); $('why').textContent = '排定時間太近了，請再按一次確認新時間'; return; }
   sending = true;
   tb.busy('新聞排程送出中，請不要關閉頁面');
-  const times = plan();
-  for (const it of list) Object.assign(it, { state: 'sending', note: '', at: times.get(it)?.at ?? plan().get(it)?.at });
+  for (const it of list) Object.assign(it, { state: 'sending', note: '', at: times.get(it).at });
   draw();
   try {
     for (const it of list) {
       let out;
       try {
         const image = await composeFile(renderer, it.art, heading(it));
-        out = await sendOne(tb, { aid: it.aid, url: it.url, title: titleRows(heading(it)).lines.join(' ').trim(), message: message(it), at: it.at, image }, { page, writeRd: $('rd').checked });
+        out = await sendOne(tb, { aid: it.aid, url: it.url, title: titleRows(heading(it)).lines.join(' ').trim(), slugTitle: heading(it), message: message(it), at: it.at, image }, { page, writeRd: $('rd').checked });
       } catch (e) { out = { status: 'failed', note: errText(e) }; }
       Object.assign(it, { state: out.status, note: out.note });
       if (out.status === 'scheduled') it.record = { status: 'scheduled' };
       if (out.status === 'unknown') it.record = { status: 'unknown' };
-      if (out.status === 'taken') { it.record = { status: 'scheduled' }; picked = picked.filter((x) => x !== it); }   // 別人排了：移出勾選，不擋其他則
+      if (out.status === 'taken') it.record = { status: out.record };
+      if (out.status === 'taken' || out.status === 'unknown') picked = picked.filter((x) => x !== it);   // 移出勾選，不擋其他則
       draw();
     }
   } finally {
@@ -225,9 +230,27 @@ async function run(list) {
   }
 }
 
+async function retry(it) {
+  if (sending) return;
+  if (assetProblem || !page || problems(it).length) { $('why').textContent = assetProblem || problems(it).join('、') || '沒有可用的國際粉專'; return; }
+  const list = [it], times = new Map([[it, schedule(1, { start: round5(Math.max(startMs() || 0, Date.now() + LEAD_MIN * MIN)), gap: Number($('gap').value), busy: new Set([...($('avoid').checked ? busyRd : []), ...items.filter((x) => x.state === 'scheduled').map((x) => x.at)]) })[0]]]);
+  if (await askConfirm({ title: `重新排到${page.short}？`, message: `${hm(times.get(it).at)}　${titleRows(heading(it)).lines.join(' ')}`, okText: '確認排程' })) run(list, times);
+}
+// 結果不明的稿：人確認臉書上沒有，才解除鎖定（下次送出用新的 sendId）
+async function release(it) {
+  if (!(await askConfirm({ title: '確定沒有發出去？', message: '請先到排程發布「已排程」和粉專確認。解除後可以重排，若其實已排上會變成重複貼文。', okText: '確定沒發出', danger: true }))) return;
+  try { await tb.api.call('/fb/news/result', { method: 'POST', body: { aid: it.aid, page: page.id, status: 'deleted' } }); }
+  catch (e) { $('why').textContent = '解除失敗：' + errText(e); return; }
+  Object.assign(it, { record: { status: 'deleted' }, state: '', note: '', at: 0 });
+  draw();
+}
+
 // ---- 事件 ----
-$('lead').oninput = (e) => { cur.lead = e.target.value; cur.msg = null; draw(); };
-$('title').oninput = (e) => { cur.heading = e.target.value; cur.msg = null; cur.ack = false; paintCard(cur); draw(); };
+$('lead').oninput = (e) => {
+  if (cur.msg != null) { const lines = cur.msg.split('\n'); if (lines[0] === (cur.lead.trim() || DEF_LEAD)) { lines[0] = e.target.value.trim() || DEF_LEAD; cur.msg = lines.join('\n'); } }
+  cur.lead = e.target.value; draw();
+};
+$('title').oninput = (e) => { cur.heading = e.target.value; if (cur.msg != null) cur.msg = syncTitleLine(cur.msg, cur.heading); cur.ack = false; paintCard(cur); draw(); };
 $('msg').oninput = (e) => { cur.msg = e.target.value; };
 $('ack').onchange = (e) => { cur.ack = e.target.checked; draw(); };
 $('zoom').oninput = (e) => { if (!cur?.art) return; cur.art.view.zoom = Number(e.target.value); clampView(cur.art.image, cur.art.view); paintPreview(); };
@@ -258,7 +281,7 @@ $('reload').onclick = async () => {
 $('send').onclick = async () => {
   const list = pending(), times = plan();
   const lines = list.map((it) => `${hm(times.get(it).at)}　${titleRows(heading(it)).lines.join(' ')}${it.inRd ? '（可能重複）' : ''}`);
-  if (await askConfirm({ title: `排程 ${list.length} 則到${page.short}？`, message: lines.join('\n'), okText: '確認排程' })) run(list);
+  if (await askConfirm({ title: `排程 ${list.length} 則到${page.short}？`, message: lines.join('\n'), okText: '確認排程' })) run(list, times);
 };
 
 // ---- 啟動 ----
@@ -271,10 +294,13 @@ function off(title, text, btn, onClick) {
   let st = null;
   try { st = await tb.api.call('/auth/status'); } catch (e) { if (!e?.code || /^http_5/.test(e.code)) { off('連不上伺服器', '請稍後再試。', '重新檢查', () => location.reload()); return; } }
   if (!st?.company) { off('需要登入', '用員工編號登入後就能使用。', '登入', () => tb.company.login()); try { window.parent.tbxShell?.onCompany((c) => { if (c?.unlocked) location.reload(); }); } catch { /* 單獨開啟 */ } return; }
+  $('start').max = inputValue(Date.now() + MAX_AHEAD);
   $('start').value = inputValue(inWindow(round5(Date.now() + 30 * MIN)));
   const assets = await loadComposeAssets(tb);
   renderer = createRenderer(assets);
-  assetProblem = !assets.ribbonNews ? '公司藍框素材沒載入，不能送出' : !assets.fontLoaded ? '公司標題字型沒載入，不能送出：' + (assets.fontError || '') : '';
+  await renderer.ready;
+  const ribbonOk = !!(await loadImg(assets.ribbonNews));
+  assetProblem = !ribbonOk ? '公司藍框素材沒載入，不能送出' : !assets.fontLoaded ? '公司標題字型沒載入，不能送出：' + (assets.fontError || '') : '';
   $('app').hidden = false;
   try { await refresh(false); } catch (e) {
     off('新聞批次排程 無法使用', errText(e) + (e?.detail?.reason ? `（${e.detail.reason}）` : ''), '重新檢查', () => location.reload());

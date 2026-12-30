@@ -107,14 +107,15 @@ async function claim(request, env, me) {
   return ok(request, env, { claimed, status: row.status, ...(claimed ? { sendId: `ap-${b.aid}-${b.page}-${row.gen}` } : {}) });
 }
 
-async function result(request, env) {
+async function result(request, env, me) {
   const b = await body(request);
   if (!(await validIds(env, b)) || !RESULTS.includes(b.status)) return fail(request, env, 'bad_request');
   const postId = /^\d{1,30}(_\d{1,30})?$/.test(b.postId || '') ? b.postId : '';
   await ensure(env);
-  await env.DB.prepare('UPDATE autopost_items SET status = ?, post_id = ?, at = ?, updated = ? WHERE aid = ? AND page = ?')
-    .bind(b.status, postId, Number.isInteger(b.at) ? b.at : null, Date.now(), b.aid, b.page).run();
-  return ok(request, env, { ok: true });
+  // 只收認領者對自己那筆的回報；另外只允許把「結果不明」解除成 deleted（人確認沒發出）。過期分頁的回報不會蓋掉新狀態
+  const r = await env.DB.prepare("UPDATE autopost_items SET status = ?, post_id = ?, at = ?, updated = ? WHERE aid = ? AND page = ? AND ((status = 'claimed' AND by = ?) OR (status = 'unknown' AND ? = 'deleted'))")
+    .bind(b.status, postId, Number.isInteger(b.at) ? b.at : null, Date.now(), b.aid, b.page, me.who.uid, b.status).run();
+  return ok(request, env, { ok: !!(r.meta && r.meta.changes) });
 }
 
 // 排程發布取消／刪除貼文時呼叫：紀錄改 deleted（系統不再自動挑這篇，人可以手動重排）
@@ -126,5 +127,5 @@ export async function markNewsDeleted(env, postId) {
 export function registerNewsBatch(route) {
   route('GET', /^\/fb\/news$/, (request, env) => listNews(request, env), 'post');
   route('POST', /^\/fb\/news\/claim$/, (request, env, ctx, m, me) => claim(request, env, me), 'post');
-  route('POST', /^\/fb\/news\/result$/, (request, env) => result(request, env), 'post');
+  route('POST', /^\/fb\/news\/result$/, (request, env, ctx, m, me) => result(request, env, me), 'post');
 }

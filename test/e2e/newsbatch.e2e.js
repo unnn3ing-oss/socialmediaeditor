@@ -39,6 +39,7 @@ async function open(opts = {}) {
       const body = req.postDataBuffer().toString('utf8'); api.posts.push(body);
       const t = JSON.parse(/name="targets"\r\n\r\n([^\r]*)/.exec(body)[1]);
       const fail = opts.failSecond && api.posts.length === 2 && !failed++;
+      if (opts.unknownFirst && api.posts.length === 1) return json({ results: t.map((x) => ({ page: x.page, ok: false, unknown: true, error: '結果不明' })) });
       return json({ results: t.map((x) => (fail ? { page: x.page, ok: false, error: '臉書暫時無法服務' } : { page: x.page, ok: true, postId: x.page + '_' + api.posts.length, scheduled: true, at: x.at, comment: 'armed' })) });
     }
     if (p === '/fb/news/result') { api.results.push(req.postDataJSON()); return json({ ok: true }); }
@@ -88,6 +89,7 @@ test('失敗可重試（同一個 sendId）；別人排過的不送', async () =
   assert.equal(api.posts.length, 4, '別人排過的那則沒有送');
   assert.equal(await frame.locator('.chip', { hasText: '未送出' }).count(), 1);
   await frame.getByRole('button', { name: '重試' }).click();
+  await frame.click('#tbxCfYes');
   await frame.waitForFunction(() => document.querySelectorAll('#list .chip.ok').length === 4 && !document.getElementById('send').textContent.includes('排程中'));
   assert.equal(api.posts.length, 5);
   const ids = api.posts.map((b) => /name="sendId"\r\n\r\n([^\r]*)/.exec(b)[1]);
@@ -132,4 +134,23 @@ test('390 寬與 1280×700 沒有整頁橫向溢位', async () => {
     assert.equal(await frame.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
     await ctx.close();
   }
+});
+
+test('結果不明不卡整批，確認沒發出後可再勾；手改的貼文內容不會被標題蓋掉', async () => {
+  const { frame, api, ctx } = await open({ unknownFirst: true });
+  await ready(frame);
+  await frame.locator('#list li.on .card-head').first().click();
+  await frame.fill('#msg', '【看更多新聞內容】\n【川普跨年派對門票破8萬】\n手改的圖說');
+  await frame.fill('#title', '新的標題');
+  await frame.fill('#lead', '先看這個');
+  assert.equal(await frame.inputValue('#msg'), '先看這個\n【新的標題】\n手改的圖說');
+  await frame.click('#close');
+  await frame.click('#send'); await frame.click('#tbxCfYes');
+  await frame.waitForFunction(() => document.getElementById('sum').textContent === '4 則已排程');
+  await frame.getByRole('button', { name: '確認沒發出' }).click();
+  await frame.click('#tbxCfYes');
+  await frame.locator('.chip', { hasText: '排過但已取消' }).waitFor();
+  assert.equal(api.results.at(-1).status, 'deleted');
+  assert.equal(await frame.locator('#list li input').first().isDisabled(), false);
+  await ctx.close();
 });

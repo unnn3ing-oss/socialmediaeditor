@@ -104,3 +104,17 @@ test('認領中斷超過 10 分鐘：清單顯示 failed，可再認領且 sendI
   assert.equal(d.items.find((x) => x.aid === '4000001').record.status, 'failed');
   assert.deepEqual(await claim(), { claimed: true, sendId: first.sendId, status: 'claimed' });
 });
+
+test('回報只收認領中的自己那筆；unknown 只能解除成 deleted', async (t) => {
+  const { env, req } = await setup(t);
+  const item = { aid: '4000001', page: '444' };
+  const report = async (status) => (await req('SYS1', 'POST', '/fb/news/result', { ...item, status })).body.data.ok;
+  const status = () => env.DB.raw.prepare('SELECT status FROM autopost_items').get().status;
+  await req('SYS1', 'POST', '/fb/news/claim', item);
+  assert.equal(await report('unknown'), true);
+  assert.equal(await report('failed'), false);
+  assert.equal(status(), 'unknown');
+  assert.equal(await report('deleted'), true);
+  assert.equal(await report('scheduled'), false);
+  assert.equal(status(), 'deleted');
+});

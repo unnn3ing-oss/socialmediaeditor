@@ -6,16 +6,22 @@ import { dateStr, timeStr } from '../fbpost/time.js';
 const MIN_LEAD_MS = 10 * 60000 + 30000;   // 後端下限 10 分鐘，留 30 秒給上傳
 const errText = (e) => String((e && e.message) || e || '失敗');
 
-// job：{ aid, url, title（單行）, message, at（毫秒）, image（File） }
+// job：{ aid, url, title（單行）, slugTitle（保留換行，RD SLUG 和排程發布同規則）, message, at（毫秒）, image（File） }
 // 回 { status:'scheduled'|'failed'|'unknown'|'taken', note }
 export async function sendOne(tb, job, { page, writeRd }) {
   if (job.at - Date.now() < MIN_LEAD_MS) return { status: 'failed', note: '排定時間太近，請重新排' };
   let claim;
   try { claim = await tb.api.call('/fb/news/claim', { method: 'POST', body: { aid: job.aid, page: page.id } }); }
   catch (e) { return { status: 'failed', note: '無法登記，未送出：' + errText(e) }; }
-  if (!claim.claimed) return { status: 'taken', note: '這篇已經排過或正在由別人送出' };
+  if (!claim.claimed) return { status: 'taken', record: claim.status, note: { claimed: '有人正在送出（或上次沒收到回應），10 分鐘後可重試', unknown: '上次送出結果不明，請到已排程確認' }[claim.status] || '這篇已經排過' };
   const at = Math.floor(job.at / 1000);
-  const report = (status, postId = '') => tb.api.call('/fb/news/result', { method: 'POST', body: { aid: job.aid, page: page.id, status, postId, at } }).catch(() => {});
+  const report = async (status, postId = '', when = at) => {
+    for (let i = 0; i < 3; i++) {
+      try { await tb.api.call('/fb/news/result', { method: 'POST', body: { aid: job.aid, page: page.id, status, postId, at: when } }); return true; }
+      catch { await new Promise((r) => setTimeout(r, 1000)); }
+    }
+    return false;
+  };
   const fd = new FormData();
   fd.append('message', job.message);
   fd.append('sendId', claim.sendId);
@@ -36,14 +42,14 @@ export async function sendOne(tb, job, { page, writeRd }) {
     await report(unsure ? 'unknown' : 'failed');
     return { status: unsure ? 'unknown' : 'failed', note: (r && r.error) || '沒有收到結果' };
   }
-  await report('scheduled', r.postId);
+  const saved = await report('scheduled', r.postId, r.at || at);
   if (r.dup) return { status: 'scheduled', note: '先前已排上，未重送' };
-  const lines = [];
+  const lines = saved ? [] : ['本工具紀錄回寫失敗，重排前請先到已排程確認'];
   if (r.comment === 'failed') lines.push('第 1 則留言排定失敗：' + (r.commentError || ''));
   const pageOf = () => ({ rd: 'intl', short: page.short });
   const cells = {};
   if (writeRd) {
-    const slug = slugOf('', job.title);
+    const slug = slugOf('', job.slugTitle);
     try {
       const d = await tb.api.call('/rundown', { method: 'POST', body: { entries: [{ page: 'intl', date: dateStr(job.at), time: timeStr(job.at), text: rdText(job.aid, slug, 'image') }] } });
       const x = (d.results || [])[0];
