@@ -1,0 +1,488 @@
+// 工作手冊新版編輯器（format 2）：每個區塊各自是一個可編輯區，像文件一樣連續打字。自行開發，不用第三方函式庫。
+//   打字時只讀 DOM 回模型、不重畫正在打的那一段（中文選字才不會被打斷）；結構變動才重畫。
+//   存檔、復原紀錄、版本衝突沿用 handbook.js（commit＝改模型前記一步復原並排程儲存）。
+import { MARKS, TONES, ICONS, CALLOUTS, LISTS, safeHref, runsLength, plainRuns, joinRuns, sliceRuns, toggleMark, setLink, clearRuns, inlineNodes, pillNode } from '../tools/handbook/doc.js';
+
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k === 'class') n.className = v;
+    else if (k === 'on') for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn);
+    else n.setAttribute(k, v === true ? '' : v);
+  }
+  n.append(...kids.flat().filter((x) => x != null && x !== false));
+  return n;
+};
+const btn = (text, onClick, attrs = {}) => el('button', { type: 'button', ...attrs, on: { click: onClick } }, text);
+const rid = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const today = () => { const d = new Date(); const p = (v) => String(v).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+
+// 版型＝區塊類型＋屬性
+const STYLES = [
+  ['paragraph', '內文', { type: 'paragraph' }], ['h2', '大標', { type: 'heading', level: 2 }], ['h3', '小標', { type: 'heading', level: 3 }],
+  ['bullet', '項目清單', { type: 'bullet' }], ['ordered', '編號清單', { type: 'ordered' }], ['todo', '核取清單', { type: 'todo' }],
+  ['info', CALLOUTS.info, { type: 'callout', tone: 'info' }], ['warning', CALLOUTS.warning, { type: 'callout', tone: 'warning' }], ['danger', CALLOUTS.danger, { type: 'callout', tone: 'danger' }],
+];
+const styleOf = (b) => (b.type === 'heading' ? 'h' + b.level : b.type === 'callout' ? b.tone : b.type);
+const restyle = (b, key) => {
+  const [, , patch] = STYLES.find((s) => s[0] === key);
+  delete b.level; delete b.tone;
+  if (!LISTS.includes(patch.type)) delete b.indent;
+  Object.assign(b, patch);
+  b.content = b.content || [];
+};
+const blank = (key = 'paragraph') => { const b = { id: rid(), type: 'paragraph', content: [] }; restyle(b, key); return b; };
+
+/* ---------- DOM ↔ 行內內容 ---------- */
+const TAGS = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's' };
+function readRuns(root) {
+  const out = [];
+  const walk = (node, marks, href) => {
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) { const text = c.nodeValue.replace(/\u200b/g, ''); if (text) out.push({ type: 'text', text, ...(marks.length ? { marks: MARKS.filter((m) => marks.includes(m)) } : {}), ...(href ? { href } : {}) }); continue; }
+      if (c.nodeType !== 1) continue;
+      if (c.dataset.pill) out.push(JSON.parse(c.dataset.pill));
+      else if (c.localName === 'br') { if (!c.dataset.trail && c.nextSibling) out.push({ type: 'text', text: '\n' }); }
+      else walk(c, TAGS[c.tagName] ? [...marks, TAGS[c.tagName]] : marks, c.localName === 'a' ? safeHref(c.getAttribute('href')) || href : href);
+    }
+  };
+  walk(root, [], '');
+  return joinRuns(out);
+}
+const pillEl = (p) => {
+  const n = pillNode(p, false);
+  n.contentEditable = 'false';
+  n.dataset.pill = JSON.stringify(p);
+  return n;
+};
+function paintRuns(node, runs) {
+  node.replaceChildren(...inlineNodes(runs, { link: false, pill: pillEl }));
+  if (plainRuns(runs).endsWith('\n')) node.append(el('br', { 'data-trail': true }));
+}
+// 游標位置 ↔ 字元數（膠囊算一格）
+function offsetIn(root, node, offset) {
+  const range = document.createRange();
+  range.selectNodeContents(root);
+  range.setEnd(node, offset);
+  const holder = document.createElement('div');
+  holder.append(range.cloneContents());
+  holder.querySelectorAll('br').forEach((b) => { if (!b.dataset.trail) b.replaceWith('\n'); });
+  return runsLength(readRuns(holder));
+}
+function pointAt(root, at) {
+  let left = at;
+  const find = (node) => {
+    for (let i = 0; i < node.childNodes.length; i++) {
+      const c = node.childNodes[i];
+      if (c.nodeType === 3) { if (left <= c.nodeValue.length) return [c, left]; left -= c.nodeValue.length; }
+      else if (c.dataset?.pill) { if (left === 0) return [node, i]; left -= 1; if (left === 0) return [node, i + 1]; }
+      else if (c.localName !== 'br') { const hit = find(c); if (hit) return hit; }
+    }
+    return null;
+  };
+  return find(root) || [root, root.childNodes.length];
+}
+function selectionIn(node) {
+  const s = getSelection();
+  if (!s.rangeCount) return null;
+  const r = s.getRangeAt(0);
+  if (!node.contains(r.startContainer) || !node.contains(r.endContainer)) return null;
+  return { from: offsetIn(node, r.startContainer, r.startOffset), to: offsetIn(node, r.endContainer, r.endOffset) };
+}
+function select(node, from, to = from) {
+  node.focus({ preventScroll: true });
+  const r = document.createRange();
+  r.setStart(...pointAt(node, from));
+  r.setEnd(...pointAt(node, to));
+  const s = getSelection();
+  s.removeAllRanges();
+  s.addRange(r);
+}
+
+/* ---------- 貼上 ---------- */
+function blocksFromHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');   // 不執行腳本、不載入資源
+  const out = [];
+  let runs = [], key = 'paragraph';
+  const flush = () => { const content = joinRuns(runs); if (plainRuns(content).trim()) out.push({ ...blank(key), content }); runs = []; key = 'paragraph'; };
+  const walk = (node, marks, href) => {
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) { const text = c.nodeValue.replace(/\s+/g, ' '); if (text.trim() || runs.length) runs.push({ type: 'text', text, ...(marks.length ? { marks } : {}), ...(href ? { href } : {}) }); continue; }
+      if (c.nodeType !== 1 || ['SCRIPT', 'STYLE', 'META', 'TEMPLATE'].includes(c.tagName)) continue;
+      const tag = c.localName;
+      if (tag === 'br') { flush(); continue; }
+      const block = /^(p|div|li|h[1-6]|tr|blockquote|pre|ul|ol|table)$/.test(tag);
+      if (block) flush();
+      if (tag === 'li') key = c.parentElement?.localName === 'ol' ? 'ordered' : 'bullet';
+      else if (/^h[12]$/.test(tag)) key = 'h2';
+      else if (/^h[3-6]$/.test(tag)) key = 'h3';
+      const mark = TAGS[c.tagName] || (/^(bold|[6-9]00)$/.test(c.style?.fontWeight) ? 'b' : null);
+      walk(c, mark && !marks.includes(mark) && !/^h[1-6]$/.test(tag) ? [...marks, mark] : marks, tag === 'a' ? safeHref(c.getAttribute('href')) || href : href);
+      if (block) flush();
+    }
+  };
+  walk(doc.body, [], '');
+  flush();
+  return out;
+}
+
+export function createDocEditor({ article, canEdit, commit, undo, redo, save, dialog, state }) {
+  const blocks = article.blocks;
+  const rows = el('div', { class: 'hbe-blocks', 'aria-label': '文章內容' });
+  const retired = el('details', { class: 'hbd-retired' });
+  const line = el('div', { class: 'hbe-line', hidden: true });
+  let composing = false, burst = 0, lastInput = 0, seq = 0, pickedPill = null, plainNext = false, menu = null;
+
+  const index = (id) => blocks.findIndex((b) => b.id === id);
+  const active = () => blocks.filter((b) => !b.off);
+  const textEl = (id) => rows.querySelector(`[data-id="${id}"] .hbe-text`);
+  if (canEdit && !active().length) blocks.push(blank());
+
+  // 結構性的改動：記一步、改、重畫、放游標
+  function op(fn, focus, from = 0, to = from) {
+    commit('op' + (++seq) + Date.now(), fn);
+    render();
+    if (focus) focusBlock(focus, from, to);
+  }
+  function focusBlock(id, from = 0, to = from) {
+    const node = textEl(id) || rows.querySelector(`[data-id="${id}"] .hbe-body`);
+    if (!node) return;
+    if (node.classList.contains('hbe-text')) select(node, from, to); else node.focus({ preventScroll: true });
+    state.focus = { id, from, to };
+  }
+  function typed(b, node) {
+    const now = Date.now();
+    if (now - lastInput > 1000) burst++;
+    lastInput = now;
+    commit(`type:${b.id}:${burst}`, () => { b.content = readRuns(node); });
+    node.classList.toggle('hbe-empty', !b.content.length);
+  }
+
+  /* ---------- 結構操作 ---------- */
+  function split(b, at) {
+    if (!runsLength(b.content) && LISTS.includes(b.type)) return op(() => restyle(b, 'paragraph'), b.id);   // 空清單項再按 Enter：離開清單
+    const next = blank(LISTS.includes(b.type) ? b.type : 'paragraph');
+    if (b.indent) next.indent = b.indent;
+    op(() => { next.content = sliceRuns(b.content, at); b.content = sliceRuns(b.content, 0, at); blocks.splice(index(b.id) + 1, 0, next); }, next.id);
+  }
+  const prevOf = (b) => { const a = active(); return a[a.indexOf(b) - 1]; };
+  const nextOf = (b) => { const a = active(); return a[a.indexOf(b) + 1]; };
+  function merge(a, b) {   // b 併進 a
+    const at = runsLength(a.content);
+    op(() => { a.content = joinRuns(a.content, b.content); blocks.splice(index(b.id), 1); }, a.id, at);
+  }
+  function backspaceAtStart(b) {
+    if (b.type !== 'paragraph') return op(() => restyle(b, 'paragraph'), b.id);
+    const prev = prevOf(b);
+    if (!prev) return undefined;
+    if (prev.type === 'divider') return op(() => blocks.splice(index(prev.id), 1), b.id);
+    return merge(prev, b);
+  }
+  function move(id, delta) {
+    const a = active(), i = a.findIndex((b) => b.id === id), j = i + delta;
+    if (j < 0 || j >= a.length) return;
+    moveTo(id, delta > 0 ? j + 1 : j);
+  }
+  // at＝放到第幾個現行區塊前面
+  function moveTo(id, at) {
+    const a = active(), from = a.findIndex((b) => b.id === id);
+    if (at === from || at === from + 1) return;
+    const block = a[from], before = a[at];
+    op(() => { blocks.splice(index(id), 1); blocks.splice(before ? index(before.id) : blocks.length, 0, block); }, id, 0);
+  }
+  function insertAfter(id, key) {
+    const i = id ? index(id) : blocks.length - 1;
+    if (key === 'divider') {
+      const rule = { id: rid(), type: 'divider' }, next = blank();
+      return op(() => blocks.splice(i + 1, 0, rule, next), next.id);
+    }
+    const here = blocks[i];
+    if (here && here.type === 'paragraph' && !here.off && !here.content.length) return op(() => restyle(here, key), here.id);   // 空白行直接換版型，不多留一行
+    const b = blank(key);
+    return op(() => blocks.splice(i + 1, 0, b), b.id);
+  }
+  const remove = (b) => { const near = prevOf(b) || nextOf(b); op(() => { blocks.splice(index(b.id), 1); if (!active().length) blocks.push(blank()); }, near?.id, near?.content ? runsLength(near.content) : 0); };
+  const duplicate = (b) => { const copy = { ...JSON.parse(JSON.stringify(b)), id: rid() }; op(() => blocks.splice(index(b.id) + 1, 0, copy), copy.id); };
+  async function retire(b) {
+    const r = await dialog('停用這個區塊', [{ name: 'reason', label: '停用原因', required: true }, { name: 'replace', label: '替代做法', required: true, placeholder: '沒有就填「未確認」' }], '停用');
+    if (r) op(() => { b.off = { reason: r.reason, date: today(), replace: r.replace }; if (!active().length) blocks.push(blank()); });
+  }
+
+  /* ---------- 格式、連結、膠囊 ---------- */
+  const current = () => {
+    const f = state.focus, b = f && blocks[index(f.id)];
+    return b && !b.off ? { b, f } : null;
+  };
+  function format(change) {
+    const c = current();
+    if (!c || !c.b.content || c.f.from === c.f.to) return;
+    op(() => { c.b.content = change(c.b.content, c.f.from, c.f.to); }, c.b.id, c.f.from, c.f.to);
+  }
+  const mark = (m) => format((runs, a, z) => toggleMark(runs, a, z, m));
+  async function linkDialog() {
+    const c = current();
+    if (!c || !c.b.content) return;
+    const { b, f } = c, from = f.from, to = f.to;
+    const old = sliceRuns(b.content, from, Math.max(to, from + 1))[0]?.href || '';
+    const r = await dialog('連結', [{ name: 'url', label: '網址（http、https 或 mailto）', value: old }], '套用');
+    if (!r) return focusBlock(b.id, from, to);
+    if (r.url && !safeHref(r.url)) { await dialog('網址格式不對', [], '', el('p', {}, '只接受 http、https 或 mailto 開頭的網址。')); return focusBlock(b.id, from, to); }
+    if (from === to) {
+      if (!r.url) return focusBlock(b.id, from);
+      return op(() => { b.content = joinRuns(sliceRuns(b.content, 0, from), [{ type: 'text', text: r.url, href: r.url }], sliceRuns(b.content, from)); }, b.id, from + r.url.length);
+    }
+    return op(() => { b.content = setLink(b.content, from, to, r.url); }, b.id, from, to);
+  }
+  async function pillDialog(b, at, old) {
+    const pick = (name, label, items, value) => {
+      const s = el('select', { name }, items.map(([v, t]) => el('option', { value: v }, t)));
+      s.value = value;
+      return el('label', {}, label, s);
+    };
+    const tone = pick('tone', '顏色', Object.entries(TONES), old?.tone || 'gray');
+    const icon = pick('icon', '圖示', Object.entries(ICONS), old?.icon || '');
+    let extra = '';
+    const extras = el('div', {}, tone, icon, old ? el('div', { class: 'row' },
+      btn('轉回純文字', (e) => { extra = 'text'; e.target.closest('dialog').querySelector('[data-cancel]').click(); }),
+      btn('刪除膠囊', (e) => { extra = 'delete'; e.target.closest('dialog').querySelector('[data-cancel]').click(); }, { class: 'danger' })) : null);
+    const r = await dialog(old ? '編輯膠囊' : '插入膠囊', [{ name: 'label', label: '名稱', value: old?.label || '', required: true }, { name: 'href', label: '連結（選填）', value: old?.href || '' }], '確定', extras);
+    const end = at + (old ? 1 : 0);
+    const put = (items, caret) => op(() => { b.content = joinRuns(sliceRuns(b.content, 0, at), items, sliceRuns(b.content, end)); }, b.id, caret);
+    if (extra === 'text') return put([{ type: 'text', text: old.label }], at + old.label.length);
+    if (extra === 'delete') return put([], at);
+    if (!r) return focusBlock(b.id, end);
+    const pill = { type: 'pill', label: r.label.slice(0, 40), tone: tone.querySelector('select').value, ...(icon.querySelector('select').value ? { icon: icon.querySelector('select').value } : {}), ...(safeHref(r.href) ? { href: r.href } : {}) };
+    return put([pill], at + 1);
+  }
+  const insertPill = () => { const c = current(); if (c?.b.content) pillDialog(c.b, c.f.to); };
+
+  /* ---------- 選單 ---------- */
+  function closeMenu(restore) {
+    if (!menu) return;
+    const back = menu.back;
+    menu.node.remove();
+    menu = null;
+    if (restore) back?.();
+  }
+  function openMenu(anchor, items, back) {
+    closeMenu();
+    const node = el('div', { class: 'hbe-menu', role: 'menu' }, items.map(([text, fn]) => (fn
+      ? btn(text, () => { closeMenu(); fn(); }, { role: 'menuitem' })
+      : el('span', { class: 'hbe-menu-head' }, text))));
+    node.addEventListener('keydown', (e) => {
+      const all = [...node.querySelectorAll('button')], i = all.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); closeMenu(true); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length].focus(); }
+    });
+    wrap.append(node);
+    const a = anchor.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+    node.style.left = `${Math.max(0, a.left - w.left)}px`;
+    node.style.top = `${a.bottom - w.top + 4}px`;
+    if (a.bottom + node.offsetHeight > innerHeight) node.style.top = `${Math.max(0, a.top - w.top - node.offsetHeight - 4)}px`;
+    menu = { node, back };
+    node.querySelector('button').focus({ preventScroll: true });
+  }
+  const insertItems = (id) => [...STYLES.map(([k, t]) => [t, () => insertAfter(id, k)]), ['分隔線', () => insertAfter(id, 'divider')]];
+  function blockMenu(b, anchor) {
+    const published = state.publishedIds.has(b.id);
+    openMenu(anchor, [
+      ['上移', () => move(b.id, -1)], ['下移', () => move(b.id, 1)], ['複製', () => duplicate(b)],
+      ['停用（收到底部）', () => retire(b)], ['刪除', () => remove(b)],
+      ...(published ? [['刪除後，已發布的版本仍保留在版本紀錄', null]] : []),
+      ...(b.content ? [['轉成', null], ...STYLES.filter(([k]) => k !== styleOf(b)).map(([k, t]) => [t, () => op(() => restyle(b, k), b.id)])] : []),
+    ], () => anchor.focus());
+  }
+
+  /* ---------- 拖曳 ---------- */
+  function drag(e, b, handle) {
+    if (e.button !== 0) return;
+    const startY = e.clientY;
+    let moved = false, at = -1;
+    const list = () => [...rows.children];
+    const onMove = (ev) => {
+      if (!moved && Math.abs(ev.clientY - startY) < 5) return;
+      moved = true;
+      rows.querySelector(`[data-id="${b.id}"]`).classList.add('hbe-dragging');
+      const items = list();
+      at = items.findIndex((r) => { const x = r.getBoundingClientRect(); return ev.clientY < x.top + x.height / 2; });
+      if (at < 0) at = items.length;
+      const ref = items[at] || items[items.length - 1], box = ref.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+      line.hidden = false;
+      line.style.top = `${(items[at] ? box.top : box.bottom) - w.top}px`;
+      if (ev.clientY < 90) scrollBy(0, -14); else if (ev.clientY > innerHeight - 70) scrollBy(0, 14);
+    };
+    const end = (cancel) => {
+      removeEventListener('pointermove', onMove);
+      removeEventListener('pointerup', onUp);
+      removeEventListener('keydown', onKey, true);
+      line.hidden = true;
+      rows.querySelector('.hbe-dragging')?.classList.remove('hbe-dragging');
+      if (moved) { handle.dataset.dragged = '1'; setTimeout(() => delete handle.dataset.dragged, 0); }
+      if (!cancel && moved && at >= 0) moveTo(b.id, at);
+    };
+    const onUp = () => end(false);
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); end(true); } };
+    addEventListener('pointermove', onMove);
+    addEventListener('pointerup', onUp);
+    addEventListener('keydown', onKey, true);
+  }
+
+  /* ---------- 鍵盤與貼上 ---------- */
+  const pillBeside = (node, at, dir) => {
+    const run = sliceRuns(readRuns(node), dir < 0 ? at - 1 : at, dir < 0 ? at : at + 1)[0];
+    return run?.type === 'pill' ? (dir < 0 ? at - 1 : at) : -1;
+  };
+  function keydown(e, b, node) {
+    if (e.isComposing || composing || e.keyCode === 229) return;   // 中文選字中：Enter、方向鍵都交給輸入法
+    const mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
+    const sel = selectionIn(node) || { from: 0, to: 0 };
+    state.focus = { id: b.id, ...sel };
+    if (mod && key === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); return; }
+    if (mod && key === 's') { e.preventDefault(); save(); return; }
+    if (mod && key === 'v' && e.shiftKey) { plainNext = true; return; }
+    if (mod && 'biu'.includes(key) && key.length === 1) { e.preventDefault(); mark(key); return; }
+    if (mod && key === 'k') { e.preventDefault(); linkDialog(); return; }
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); move(b.id, e.key === 'ArrowUp' ? -1 : 1); return; }
+    const collapsed = sel.from === sel.to;
+    const length = runsLength(b.content);
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.shiftKey) op(() => { b.content = joinRuns(sliceRuns(b.content, 0, sel.from), [{ type: 'text', text: '\n' }], sliceRuns(b.content, sel.to)); }, b.id, sel.from + 1);
+      else if (collapsed) split(b, sel.from);
+      else { b.content = joinRuns(sliceRuns(b.content, 0, sel.from), sliceRuns(b.content, sel.to)); split(b, sel.from); }
+    } else if (e.key === 'Backspace' || e.key === 'Delete') {
+      const dir = e.key === 'Backspace' ? -1 : 1;
+      const at = collapsed ? pillBeside(node, sel.from, dir) : -1;
+      if (at >= 0) {
+        e.preventDefault();   // 膠囊：第一次按先選起來，再按一次才刪
+        if (pickedPill === `${b.id}:${at}`) op(() => { b.content = joinRuns(sliceRuns(b.content, 0, at), sliceRuns(b.content, at + 1)); }, b.id, at);
+        else { pickedPill = `${b.id}:${at}`; node.querySelectorAll('.hbd-pill').forEach((p) => p.classList.toggle('hbe-picked', offsetIn(node, p.parentNode, [...p.parentNode.childNodes].indexOf(p)) === at)); }
+        return;
+      }
+      if (collapsed && dir < 0 && sel.from === 0) { e.preventDefault(); backspaceAtStart(b); }
+      else if (collapsed && dir > 0 && sel.from === length && nextOf(b)) {
+        e.preventDefault();
+        const next = nextOf(b);
+        if (next.type === 'divider') op(() => blocks.splice(index(next.id), 1), b.id, sel.from); else merge(b, next);
+      }
+    } else if (e.key === 'Tab' && LISTS.includes(b.type)) {
+      e.preventDefault();
+      op(() => { b.indent = Math.max(0, Math.min(3, (b.indent || 0) + (e.shiftKey ? -1 : 1))); }, b.id, sel.from);
+    } else if ((e.key === 'ArrowUp' && sel.from === 0 && collapsed) || (e.key === 'ArrowDown' && sel.to === length && collapsed)) {
+      const other = e.key === 'ArrowUp' ? prevOf(b) : nextOf(b);
+      if (other) { e.preventDefault(); focusBlock(other.id, e.key === 'ArrowUp' ? runsLength(other.content || []) : 0); }
+    }
+    if (!['Backspace', 'Delete', 'Shift'].includes(e.key)) { pickedPill = null; node.querySelector('.hbe-picked')?.classList.remove('hbe-picked'); }
+  }
+  function paste(e, b, node) {
+    e.preventDefault();
+    const text = (e.clipboardData.getData('text/plain') || '').replace(/\r\n?/g, '\n');
+    const html = plainNext ? '' : e.clipboardData.getData('text/html');
+    const sel = selectionIn(node) || { from: 0, to: 0 };
+    const url = safeHref(text.trim());
+    if (!plainNext && url && sel.from !== sel.to) { op(() => { b.content = setLink(b.content, sel.from, sel.to, url); }, b.id, sel.to); return; }
+    plainNext = false;
+    let parts = html ? blocksFromHtml(html) : [];
+    if (!parts.length) {
+      if (url) parts = [{ ...blank(), content: [{ type: 'text', text: url, href: url }] }];
+      else parts = text.split('\n').filter((x, i, all) => x || all.length === 1).map((x) => ({ ...blank(), content: x ? [{ type: 'text', text: x }] : [] }));
+    }
+    if (!parts.length) return;
+    const head = sliceRuns(b.content, 0, sel.from), tail = sliceRuns(b.content, sel.to);
+    if (parts.length === 1) {
+      const add = parts[0].content;
+      op(() => { b.content = joinRuns(head, add, tail); }, b.id, sel.from + runsLength(add));
+      return;
+    }
+    const first = parts.shift(), last = parts[parts.length - 1], caret = runsLength(last.content);
+    op(() => {
+      if (!head.length && first.type !== 'paragraph') { const { id, content, ...style } = first; Object.assign(b, style); }
+      b.content = joinRuns(head, first.content);
+      last.content = joinRuns(last.content, tail);
+      blocks.splice(index(b.id) + 1, 0, ...parts);
+    }, last.id, caret);
+  }
+
+  /* ---------- 畫面 ---------- */
+  function textBox(b, label) {
+    const node = el('div', { class: 'hbe-text' + (b.content.length ? '' : ' hbe-empty'), role: 'textbox', 'aria-label': label, 'aria-multiline': 'true', spellcheck: 'false' });
+    paintRuns(node, b.content);
+    if (!canEdit) return node;
+    node.contentEditable = 'true';
+    node.dataset.placeholder = b.type === 'heading' ? '小標題' : '輸入內容，或按左側 ＋ 插入區塊';
+    node.addEventListener('compositionstart', () => { composing = true; node.classList.remove('hbe-empty'); });
+    node.addEventListener('compositionend', () => { composing = false; typed(b, node); });
+    node.addEventListener('input', (e) => { if (!e.isComposing && !composing) typed(b, node); });
+    node.addEventListener('beforeinput', (e) => {
+      if (e.inputType === 'historyUndo') { e.preventDefault(); undo(); }
+      else if (e.inputType === 'historyRedo') { e.preventDefault(); redo(); }
+      else if (e.inputType.startsWith('format')) e.preventDefault();
+    });
+    node.addEventListener('keydown', (e) => keydown(e, b, node));
+    node.addEventListener('keyup', () => { plainNext = false; });
+    node.addEventListener('paste', (e) => paste(e, b, node));
+    node.addEventListener('drop', (e) => e.preventDefault());
+    node.addEventListener('click', (e) => {
+      const p = e.target.closest('[data-pill]');
+      if (p) pillDialog(b, offsetIn(node, p.parentNode, [...p.parentNode.childNodes].indexOf(p)), JSON.parse(p.dataset.pill));
+      else if (e.target.closest('a')) e.preventDefault();
+    });
+    return node;
+  }
+  function row(b, n) {
+    const name = b.type === 'divider' ? '分隔線' : STYLES.find((s) => s[0] === styleOf(b))[1];
+    const label = `${name}：${plainRuns(b.content).slice(0, 20) || '空白'}`;
+    let body;
+    if (b.type === 'divider') body = el('div', { class: 'hbe-body', tabindex: '0', 'aria-label': '分隔線', on: { keydown: (e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b); } } } }, el('hr'));
+    else if (b.type === 'callout') body = el('div', { class: `hbe-body hbd-callout hbd-${b.tone}` }, el('strong', { class: 'hbd-callout-label' }, CALLOUTS[b.tone]), textBox(b, label));
+    else if (b.type === 'todo') body = el('div', { class: `hbe-body hbd-todo hbd-in${b.indent || 0}` }, el('input', { type: 'checkbox', disabled: true, 'aria-label': '閱讀時可勾選' }), textBox(b, label));
+    else if (LISTS.includes(b.type)) body = el('div', { class: `hbe-body hbe-li hbd-in${b.indent || 0}` }, el('span', { class: 'hbe-marker', 'aria-hidden': 'true' }, b.type === 'ordered' ? `${n}.` : '•'), textBox(b, label));
+    else body = el('div', { class: 'hbe-body' + (b.type === 'heading' ? ` hbe-heading${b.level}` : '') }, textBox(b, label));
+    const handle = canEdit ? el('button', { type: 'button', class: 'hbe-handle', 'aria-label': `移動或轉換「${label}」`, title: '拖曳移動，點一下開選單' }, '⠿') : null;
+    if (handle) {
+      handle.addEventListener('pointerdown', (e) => drag(e, b, handle));
+      handle.addEventListener('click', () => { if (!handle.dataset.dragged) blockMenu(b, handle); });
+    }
+    return el('div', { class: 'hbe-row', 'data-id': b.id },
+      canEdit ? el('div', { class: 'hbe-gutter' }, handle, btn('＋', (e) => openMenu(e.target, insertItems(b.id), () => focusBlock(b.id)), { class: 'hbe-add', 'aria-label': `在「${label}」下方新增`, title: '在下方新增' })) : null,
+      body);
+  }
+  function render() {
+    closeMenu();
+    let n = 0;
+    rows.replaceChildren(...active().map((b) => { n = b.type === 'ordered' ? n + 1 : 0; return row(b, n); }));
+    const old = blocks.filter((b) => b.off);
+    retired.hidden = !old.length;
+    retired.replaceChildren(el('summary', {}, `已停用項目（${old.length}）`), ...old.map((b) => el('div', { class: 'hbd-old' },
+      el('p', { class: 'hbd-why' }, `原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}`),
+      el('p', {}, plainRuns(b.content) || '（分隔線）'),
+      canEdit ? el('div', { class: 'row' }, btn('重新啟用', () => op(() => { b.off = null; }, b.id)), btn('刪除', () => op(() => blocks.splice(index(b.id), 1)), { class: 'danger' })) : null)));
+  }
+
+  /* ---------- 工具列 ---------- */
+  const tool = (text, label, fn) => el('button', { type: 'button', 'aria-label': label, title: label, on: { mousedown: (e) => e.preventDefault(), click: fn } }, text);
+  const styleSel = el('select', { 'aria-label': '段落樣式', on: { change: (e) => { const c = current(); if (c?.b.content) op(() => restyle(c.b, e.target.value), c.b.id, c.f.from, c.f.to); } } }, STYLES.map(([k, t]) => el('option', { value: k }, t)));
+  const bar = canEdit ? el('div', { class: 'hbe-bar', role: 'toolbar', 'aria-label': '格式' },
+    tool('↶', '復原（⌘Z）', undo), tool('↷', '重做（⌘⇧Z）', redo), styleSel,
+    tool(el('b', {}, 'B'), '粗體（⌘B）', () => mark('b')), tool(el('i', {}, 'I'), '斜體（⌘I）', () => mark('i')), tool(el('u', {}, 'U'), '底線（⌘U）', () => mark('u')), tool(el('s', {}, 'S'), '刪除線', () => mark('s')),
+    tool('清除格式', '清除格式', () => format(clearRuns)), tool('連結', '連結（⌘K）', linkDialog), tool('膠囊', '插入膠囊', insertPill),
+    el('button', { type: 'button', on: { mousedown: (e) => e.preventDefault(), click: (e) => openMenu(e.currentTarget, insertItems(current()?.b.id), () => current() && focusBlock(current().b.id, current().f.from)) } }, '插入 ▾')) : null;
+
+  const wrap = el('div', { class: 'hbe' }, bar, rows, line, retired);
+  // 記住最後的游標位置：工具列的下拉與對話框會把焦點帶走
+  const track = () => {
+    if (!wrap.isConnected) { document.removeEventListener('selectionchange', track); return; }
+    const node = document.activeElement?.closest?.('.hbe-text');
+    if (!node || !wrap.contains(node)) return;
+    const sel = selectionIn(node), id = node.closest('.hbe-row').dataset.id;
+    if (!sel) return;
+    state.focus = { id, ...sel };
+    styleSel.value = styleOf(blocks[index(id)]);
+  };
+  document.addEventListener('selectionchange', track);
+  wrap.addEventListener('focusout', (e) => { if (menu && !menu.node.contains(e.relatedTarget)) setTimeout(() => { if (menu && !menu.node.contains(document.activeElement)) closeMenu(); }, 0); });
+  render();
+
+  return { node: wrap, focus: focusBlock, first: () => active()[0]?.id };
+}

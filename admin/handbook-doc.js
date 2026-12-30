@@ -2,9 +2,26 @@
 //   模型是一串節點：meta／toc／h1／h2／h3／p／list（ordered、check）／table／shot。
 //   動畫 → 編號步驟＋關鍵圖；互動檢查表 → 靜態清單；模板 → 純文字；工具連結只留名稱；停用的做法放章末並標明。
 import { buildZip } from './handbook-zip.js';
+import { plainRuns } from '../tools/handbook/doc.js';
 
 const TOOLS = { livereq: '直播需求單', fbpost: '排程發布' };
 const pad = (v) => String(v).padStart(2, '0');
+// 新版文件：連結保留成「文字（網址）」，清單連續的併在一起
+const lineOf = (runs = []) => runs.map((r) => (r.type === 'pill' ? r.label : r.text) + (r.href && r.href !== r.text ? `（${r.href}）` : '')).join('');
+function richContent(blocks) {
+  const out = [];
+  const LABEL = { info: '提示：', warning: '注意：', danger: '警告：' };
+  for (const b of blocks) {
+    const kind = { bullet: 'bullet', ordered: 'ordered', todo: 'check' }[b.type];
+    if (kind) {
+      const last = out[out.length - 1];
+      if (last?.t === 'list' && last.kind === kind) last.items.push(lineOf(b.content));
+      else out.push({ t: 'list', kind, items: [lineOf(b.content)] });
+    } else if (b.type === 'heading') out.push({ t: b.level === 3 ? 'h3' : 'h2', text: plainRuns(b.content) });
+    else if (b.type !== 'divider' && b.content.length) out.push({ t: 'p', text: (b.type === 'callout' ? LABEL[b.tone] : '') + lineOf(b.content) });
+  }
+  return out;
+}
 const day = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const stopped = (a) => a.work === '已停用' || a.work === '已取代';
 
@@ -47,6 +64,12 @@ export function buildDoc(data, o = {}) {
   for (const a of data.articles) {
     doc.push({ t: 'h1', text: (stopped(a) ? '［已停用］' : '') + a.title });
     if (o.meta) doc.push({ t: 'meta', text: [a.cat, a.work, a.done, a.owner && '負責人 ' + a.owner, a.review && '覆核日 ' + a.review].filter(Boolean).join('・') });
+    if (a.format === 2) {
+      doc.push(...richContent(a.blocks.filter((x) => !x.off)));
+      const gone = a.blocks.filter((x) => x.off);
+      if (gone.length) doc.push({ t: 'h2', text: '本章已停用的做法' }, ...gone.flatMap((b) => [{ t: 'p', text: `［已停用］原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}` }, ...richContent([b])]));
+      continue;
+    }
     for (const b of a.blocks.filter((x) => !x.off)) doc.push({ t: 'h2', text: b.title }, ...content(b, data.rules, o));
     const old = a.blocks.filter((x) => x.off);
     if (old.length) {
@@ -105,7 +128,7 @@ const STYLES = `${HEAD}<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:
 
 const level = (fmt, text) => `<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="567" w:hanging="425"/></w:pPr></w:lvl>`;
 // 每個編號清單各自從 1 開始
-const numbering = (ordered) => `${HEAD}<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0">${level('decimal', '%1.')}</w:abstractNum><w:abstractNum w:abstractNumId="1">${level('bullet', '☐')}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>`
+const numbering = (ordered) => `${HEAD}<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0">${level('decimal', '%1.')}</w:abstractNum><w:abstractNum w:abstractNumId="1">${level('bullet', '☐')}</w:abstractNum><w:abstractNum w:abstractNumId="2">${level('bullet', '•')}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="1000"><w:abstractNumId w:val="2"/></w:num>`
   + Array.from({ length: ordered }, (_, i) => `<w:num w:numId="${i + 2}"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`).join('') + '</w:numbering>';
 
 // images：Map(shot.key → { bytes（PNG）, w, h }）
@@ -121,7 +144,7 @@ export function buildDocx(doc, images, o = {}) {
     if (n.t === 'p') return para(n.text);
     if (n.t === 'table') return n.rows.length ? table(n.rows) : '';
     if (n.t === 'list') {
-      const num = n.kind === 'check' ? 1 : 2 + ordered++;
+      const num = n.kind === 'check' ? 1 : n.kind === 'bullet' ? 1000 : 2 + ordered++;
       return n.items.map((text) => para(text, '', `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${num}"/></w:numPr>`)).join('');
     }
     const image = images.get(n.key);

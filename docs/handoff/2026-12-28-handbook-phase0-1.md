@@ -208,3 +208,12 @@
 驗證：`test/e2e/fbpost-help.e2e.js`、`test/e2e/handbook.e2e.js`、`test/handbook-links.test.js`；`npm test` 1528 過；`node build.js --check`、`node build-dist.js --check` 通過。全站 `npm run e2e -- --trace off` 636 過 636。前一次全套有 2 項失敗：`collage.e2e.js`「兩張照片放進等分格子」（與主目錄測試同時跑時偶發，單獨 3 次皆過，拼圖未改）與新測試的時序斷言（已修，單獨連跑 12 次皆過）。未驗：實機、Safari、螢幕閱讀器、正式部署。
 
 回復：還原本次 commit（沒有資料表或權限變更）。
+
+## 2026-12-30 新版文件編輯器（第一版，只在分支 `claude/determined-bell-fewz4h`，未併 `main`）
+- 使用者提供 Handbook-Editor 規格，決定**自行開發、不引入第三方函式庫**。
+- 新格式 `format: 2`：區塊 `paragraph/heading/bullet/ordered/todo/callout/divider`，行內 `text`（b/i/u/s、href）與 `pill`。舊區塊格式與舊編輯器不動；清單頁多「＋ 新增文件（新版編輯器）」。
+- 檔案：`admin/handbook-editor.js`（編輯）、`tools/handbook/doc.js`＋`doc.css`（模型與排版，後台預覽、前台、匯出共用）、`server/core/handbook.js`／`handbook-admin.js`（驗證、發布、搜尋）、`admin/handbook-doc.js`（匯出）。
+- 與舊格式不同：已發布的段落可刪（版本紀錄保留）；草稿可無標題，發布必填。
+- 資料遷移：無。回復：還原 commit 即可；已建立的 `format: 2` 文章在舊程式下無法開啟，回復前先備份。
+- 已知限制：每段各自編輯，不能跨段反白；尚未做圖片、收合區塊、按鈕、複製文字、本機救援草稿、左側分類樹與拖曳排序、大綱。
+- 待使用者確認：Mac 注音輸入與手感；確認後再把 22 篇匯入草稿轉成新格式。
