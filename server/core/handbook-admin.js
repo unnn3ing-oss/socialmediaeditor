@@ -116,6 +116,7 @@ async function save(env, me, name, b) {
 
 async function publish(env, me, name, d) {
   if (!String(d.article.title || '').trim()) return 'hb_no_title';
+  if (d.article.blocks.some((b) => b.type === 'image' && !b.image)) return 'hb_image_pending';
   if (d.article.blocks.some((b) => (b.steps || []).some((s) => s.stale))) return 'hb_stale';   // 換過圖的步驟要先複核
   for (let tries = 0; tries < 3; tries++) {
     const { v, data } = await published(env);

@@ -52,3 +52,12 @@ test('匯出：新版文件照順序輸出，清單併在一起、連結帶網�
   const docx = Buffer.from(await (new Blob([buildDocx(doc, new Map(), {})])).arrayBuffer()).toString('utf8');
   assert.ok(docx.includes('w:numId w:val="1000"'));
 });
+
+test('匯出：圖片區塊帶圖說；不含圖時只留圖說', async () => {
+  const { buildDoc, shotsOf } = await import('../admin/handbook-doc.js');
+  const data = { cats: [], rules: {}, quick: [], articles: [{ id: 'd1', format: 2, cat: '工作流程', nav: '', title: '直播設定', aliases: [], blocks: [{ id: 'i1', type: 'image', image: 'img:abcdefgh12345678', caption: '交接畫面' }] }] };
+  assert.deepEqual(shotsOf(buildDoc(data, { img: true })), [{ t: 'shot', key: 'img-i1', ref: 'img:abcdefgh12345678', box: null, caption: '交接畫面' }]);
+  const plain = buildDoc(data, { img: false });
+  assert.equal(shotsOf(plain).length, 0);
+  assert.ok(JSON.stringify(plain).includes('交接畫面'));
+});

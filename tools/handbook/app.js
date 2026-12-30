@@ -314,7 +314,7 @@ function renderArticle(blockId) {
           el('span', {}, '適用：' + a.audience), el('span', {}, '負責：' + a.owner), el('span', {}, '覆核：' + a.review), el('span', {}, '版本 v' + version)),
         el('div', { class: 'row' }, rich ? null : el('div', { class: 'seg', role: 'group', 'aria-label': '閱讀深度' },
           [['quick', '速查'], ['full', '完整教學']].map(([m, t]) => btn('', t, () => setMode(m), { 'data-mode': m, 'aria-pressed': String(view.mode === m) }))), tocBtn)),
-      rich ? renderDoc(a) : shown.map((b) => section(b, false)),
+      rich ? renderDoc(a, { load: loadShot }) : shown.map((b) => section(b, false)),
       !rich && old.length ? el('details', { id: 'history' }, el('summary', {}, `已停用的做法（${old.length}）`, el('span', { class: 'small muted' }, '不能執行或套用')), old.map((b) => section(b, true))) : null),
     toc);
   swap(wrap);

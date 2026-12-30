@@ -19,7 +19,7 @@ const IMAGE_RE = /^(demo:[a-z0-9-]{1,40}|img:[a-z0-9]{8,40})$/;   // 內建示�
 const FX = ['cursor', 'click', 'highlight', 'spotlight', 'zoom'];
 const fxOk = (f) => f === undefined || (!!f && typeof f === 'object' && !Array.isArray(f) && Object.entries(f).every(([k, v]) => FX.includes(k) && typeof v === 'boolean'));
 // 一篇文章引用到的圖片代號
-export const imagesOf = (a) => (a.blocks || []).flatMap((b) => (b.steps || []).map((s) => s.image).filter(Boolean));
+export const imagesOf = (a) => (a.blocks || []).flatMap((b) => [...(b.steps || []).map((s) => s.image), b.image].filter(Boolean));
 const PUB = ['草稿', '待審', '已發布'];
 const WORK = ['現行', '暫行', '已停用', '已取代'];
 const DONE = ['待確認', '待補充', '已驗證'];
@@ -47,14 +47,18 @@ const drillOk = (b) => Array.isArray(b.fields) && b.fields.length > 0 && b.field
   && Array.isArray(b.hand) && b.hand.every((h) => h && str(h.label) && typeof h.who === 'string') && (b.next === undefined || typeof b.next === 'string');
 
 // 新版文件格式（format 2）：區塊沒有各自的標題，內容是行內文字與膠囊
-const DOC_TYPES = ['paragraph', 'heading', 'bullet', 'ordered', 'todo', 'callout', 'divider'];
+const DOC_TYPES = ['paragraph', 'heading', 'bullet', 'ordered', 'todo', 'callout', 'divider', 'image'];
+const shortText = (v) => v === undefined || (typeof v === 'string' && v.length <= 500);
+// image 空字串＝還沒上傳完（可存草稿，不能發布）
+const imageBlockOk = (b) => (b.image === '' || (typeof b.image === 'string' && IMAGE_RE.test(b.image))) && shortText(b.caption) && shortText(b.alt)
+  && (b.width === undefined || (Number.isInteger(b.width) && b.width >= 20 && b.width <= 100));
 const safeHref = (v) => v === undefined || (typeof v === 'string' && v.length <= 2000 && /^(https?:\/\/|mailto:)[^\s"<>]+$/i.test(v));
 const runOk = (r) => !!r && safeHref(r.href) && (r.type === 'text'
   ? typeof r.text === 'string' && (r.marks === undefined || (Array.isArray(r.marks) && r.marks.every((m) => ['b', 'i', 'u', 's'].includes(m))))
   : r.type === 'pill' && str(r.label) && r.label.length <= 40 && ['gray', 'blue', 'red', 'green', 'yellow'].includes(r.tone)
     && [undefined, '', 'youtube', 'facebook', 'instagram', 'threads', 'line', 'tiktok', 'person'].includes(r.icon));
 const docBlockOk = (b) => DOC_TYPES.includes(b.type)
-  && (b.type === 'divider' || (Array.isArray(b.content) && b.content.every(runOk)))
+  && (b.type === 'image' ? imageBlockOk(b) : b.type === 'divider' || (Array.isArray(b.content) && b.content.every(runOk)))
   && (b.type !== 'heading' || b.level === 2 || b.level === 3)
   && (b.type !== 'callout' || ['info', 'warning', 'danger'].includes(b.tone))
   && (b.indent === undefined || [0, 1, 2, 3].includes(b.indent))
@@ -155,7 +159,7 @@ export function searchContent(data, q, includeOld) {
     let heading = a.title;
     const all = a.format !== 2 ? a.blocks : a.blocks.map((b) => {
       if (b.type === 'heading') heading = plainRuns(b.content) || heading;
-      return { ...b, title: heading, text: plainRuns(b.content), isHeading: b.type === 'heading' };
+      return { ...b, title: heading, text: b.type === 'image' ? [b.caption, b.alt].filter(Boolean).join(' ') : plainRuns(b.content), isHeading: b.type === 'heading' };
     });
     const blocks = all.filter((b) => (includeOld || !b.off) && b.type !== 'divider');
     const found = [];

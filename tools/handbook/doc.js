@@ -72,11 +72,41 @@ export function inlineNodes(runs = [], { link = true, pill = (p) => pillNode(p, 
     return node;
   });
 }
-function blockNode(b, inert) {
+// 放大看原圖
+export function zoom(src, alt) {
+  const img = el('img', '');
+  img.src = src;
+  img.alt = alt || '';
+  const close = el('button', 'hbd-zoom-close', '關閉');
+  close.type = 'button';
+  const d = el('dialog', 'hbd-zoom', close, img);
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', () => d.close());
+  document.body.append(d);
+  d.showModal();
+}
+// load(代號) → 圖片網址（可以是 Promise）
+function figureNode(b, { inert, load }) {
+  const img = el('img', '');
+  img.alt = b.alt || b.caption || '';
+  const view = el('button', 'hbd-shot', img);
+  view.type = 'button';
+  view.setAttribute('aria-label', `放大：${img.alt || '圖片'}`);
+  view.addEventListener('click', () => { if (img.src) zoom(img.src, img.alt); });
+  const missing = (text) => view.replaceWith(el('p', 'hbd-missing', text));
+  const n = el('figure', 'hbd-figure', view, b.caption ? el('figcaption', '', b.caption) : null);
+  n.style.width = `${b.width || 100}%`;
+  if (!b.image || !load) missing(b.image ? '（圖片）' : '（圖片尚未上傳）');
+  else Promise.resolve(load(b.image)).then((src) => { img.src = src; }, () => missing('圖片載入失敗'));
+  return n;
+}
+function blockNode(b, opts) {
+  const { inert } = opts;
   const inline = () => inlineNodes(b.content, { link: !inert });
   let n;
   if (b.type === 'heading') n = el(b.level === 3 ? 'h3' : 'h2', '', inline());
   else if (b.type === 'divider') n = el('hr', '');
+  else if (b.type === 'image') n = figureNode(b, opts);
   else if (b.type === 'callout') n = el('div', `hbd-callout hbd-${b.tone || 'info'}`, el('strong', 'hbd-callout-label', CALLOUTS[b.tone] || CALLOUTS.info), el('div', '', inline()));
   else if (b.type === 'todo') {
     const box = el('input', '');
@@ -88,7 +118,7 @@ function blockNode(b, inert) {
   return n;
 }
 // 連續的清單項目併成同一個 ul／ol；停用的另外收在最下面
-export function renderBlocks(blocks, { inert = false } = {}) {
+export function renderBlocks(blocks, { inert = false, load } = {}) {
   const out = [];
   let list = null;
   for (const b of blocks) {
@@ -98,15 +128,15 @@ export function renderBlocks(blocks, { inert = false } = {}) {
       const li = el('li', `hbd-in${b.indent || 0}`, inlineNodes(b.content, { link: !inert }));
       li.id = b.id;
       list.append(li);
-    } else { list = null; out.push(blockNode(b, inert)); }
+    } else { list = null; out.push(blockNode(b, { inert, load })); }
   }
   return out;
 }
-export function renderDoc(article) {
+export function renderDoc(article, { load } = {}) {
   const active = article.blocks.filter((b) => !b.off), old = article.blocks.filter((b) => b.off);
   const retired = old.length ? el('details', 'hbd-retired', el('summary', '', `已停用項目（${old.length}）`),
-    old.map((b) => el('div', 'hbd-old', el('p', 'hbd-why', `已停用・原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}`), renderBlocks([b], { inert: true })))) : null;
+    old.map((b) => el('div', 'hbd-old', el('p', 'hbd-why', `已停用・原因：${b.off.reason}・日期：${b.off.date}・替代：${b.off.replace}`), renderBlocks([b], { inert: true, load })))) : null;
   if (retired) retired.id = 'history';
-  return el('div', 'hbd', renderBlocks(active), retired);
+  return el('div', 'hbd', renderBlocks(active, { load }), retired);
 }
 export const platformPills = (list = []) => el('div', 'hbd-platforms', list.map((p) => pillNode({ label: { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram', threads: 'Threads', line: 'LINE', tiktok: 'TikTok' }[p] || p, tone: PLATFORMS[p], icon: p })));

@@ -6,7 +6,7 @@ import { askConfirm } from '../ui/confirm.js';
 import { createSteps, createShots } from './handbook-steps.js';
 import { createExport } from './handbook-export.js';
 import { createDocEditor } from './handbook-editor.js';
-import { renderDoc, platformPills, plainRuns, PLATFORMS, pillNode } from '../tools/handbook/doc.js';
+import { renderDoc, platformPills, plainRuns, PLATFORMS } from '../tools/handbook/doc.js';
 import { createPlayer } from '../tools/handbook/player.js';
 
 const TYPES = { text: '段落', steps: '步驟', checklist: '清單', anim: '教學步驟', drill: '直播檢查表', warning: '警告', tip: '提醒', table: '表格', template: '複製模板', link: '工具連結', rule: '規則引用' };
@@ -32,7 +32,7 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const pad = (v) => String(v).padStart(2, '0');
 const when = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 // 區塊的純文字（差異比較、看舊版用）
-const plain = (b) => [b.content && plainRuns(b.content), b.when, b.tool && TOOLS[b.tool], b.text, ...(b.items || []), ...(b.steps || []).map((s) => `${s.title}：${s.note}${s.image ? `〔圖 ${s.image.slice(-6)}〕` : ''}${s.box ? `〔框 ${['x', 'y', 'w', 'h'].map((k) => Math.round(s.box[k] * 100)).join(',')}〕` : ''}`),
+const plain = (b) => [b.content && plainRuns(b.content), b.type === 'image' && `圖 ${String(b.image).slice(-6)}（寬 ${b.width || 100}%）${b.caption || ''}／${b.alt || ''}`, b.when, b.tool && TOOLS[b.tool], b.text, ...(b.items || []), ...(b.steps || []).map((s) => `${s.title}：${s.note}${s.image ? `〔圖 ${s.image.slice(-6)}〕` : ''}${s.box ? `〔框 ${['x', 'y', 'w', 'h'].map((k) => Math.round(s.box[k] * 100)).join(',')}〕` : ''}`),
   ...(b.fields || []), ...(b.hand || []).map((h) => `${h.label}（${h.who}）`), b.next].filter(Boolean).join('、');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
@@ -403,14 +403,17 @@ export function createHandbookAdmin(root) {
       el('div', { id: 'hbActions', class: 'hb-row' }));
     let body;
     if (edit.preview) {
-      body = el('div', { class: 'hbe-preview' }, el('h1', {}, a.title || '（未命名）'), platformPills(a.platforms), renderDoc(a));
+      body = el('div', { class: 'hbe-preview' }, el('h1', {}, a.title || '（未命名）'), platformPills(a.platforms), renderDoc(a, { load: shots.load }));
     } else {
       const title = el('input', { type: 'text', id: 'hbTitle', class: 'hbe-title', 'aria-label': '文章標題', placeholder: '未命名', value: a.title, disabled: !can, on: {
         input: (e) => { mutate('title', () => { a.title = e.target.value; }); root.querySelector('.hbe-crumbs').textContent = crumbs(); },
         keydown: (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); current.focus(current.first()); } },
       } });
+      const session = edit;
       current = createDocEditor({
-        article: a, canEdit: can, state,
+        article: a, canEdit: can, state, images: shots,
+        // 背景完成的改動（圖片上傳好了）：存檔但不記復原；已離開這篇就不動
+        touch: (fn) => { if (edit !== session) return; fn(); changed(); paintActions(); },
         commit: (key, fn) => { mutate(key, fn); paintActions(); },
         undo: () => history('undo', 'redo'), redo: () => history('redo', 'undo'),
         save: () => flush().catch(failed),
@@ -507,6 +510,12 @@ export function createHandbookAdmin(root) {
     if (r) act('/reject', r, '已退回給編輯者。');
   }
   async function publish() {
+    const waiting = edit.a.format === 2 && edit.a.blocks.find((b) => b.type === 'image' && !b.image);
+    if (waiting) {
+      note('還有圖片沒上傳完成，請重試或移除後再發布。', true);
+      root.querySelector(`.hbe-row[data-id="${waiting.id}"]`)?.scrollIntoView({ block: 'center' });
+      return;
+    }
     if (await askConfirm({ title: '發布這篇？', message: `「${edit.a.title}」會立即讓有閱讀權限的人看到。${list.version ? '' : '這是第一次發布，虛構示例會一併從前台消失。'}`, okText: '發布' })) act('/publish', {}, '已發布。');
   }
   async function discard() {
