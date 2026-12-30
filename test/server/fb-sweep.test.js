@@ -261,10 +261,10 @@ test('診斷：限流紀錄帶路徑與權杖種類、錯誤日誌最多每 5 �
 
 const twAt = (hhmm) => Date.parse('2026-12-20T' + hhmm + ':00+08:00');
 
-test('讀瀏覽的避開時段：07:56–08:15 與每個整點那一輪', async () => {
+test('讀瀏覽的避開時段：只有每個整點那一輪', async () => {
   const { viewsQuiet } = await sw();
-  for (const t of ['07:56', '08:00', '08:12', '08:15', '07:00', '13:00', '00:00']) assert.equal(viewsQuiet(twAt(t)), true, t);
-  for (const t of ['07:52', '08:16', '07:04', '13:04', '12:56', '23:56']) assert.equal(viewsQuiet(twAt(t)), false, t);
+  for (const t of ['07:00', '08:00', '13:00', '00:00']) assert.equal(viewsQuiet(twAt(t)), true, t);
+  for (const t of ['07:52', '07:56', '08:04', '08:12', '13:04', '23:56']) assert.equal(viewsQuiet(twAt(t)), false, t);
 });
 
 test('避開時段：貼文照讀、不讀瀏覽；管理頁立即巡檢仍會讀', async (t) => {

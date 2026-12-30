@@ -16,8 +16,8 @@ export const LINK_TRIES = 3;     // 每篇最多查幾輪
 export const INS_MAX = 6;        // 每粉專每輪最多讀幾篇瀏覽（每篇都算臉書用量）
 export const SWEEP_BUSY_PCT = 70; // 用量 ≥70% 巡檢就讓路（發文用的 90% 門檻留給發文）
 export const VIEWS_HOLD = 30 * MIN; // 讀瀏覽被限流後，暫停讀瀏覽多久（貼文與互動照讀）
-// 臉書最常在這些時候擋下瀏覽讀取（2026-12-14～30 紀錄）：台灣時間 07:56–08:15，以及每個整點那一輪
-export const viewsQuiet = (now) => { const tw = Math.floor((now + 8 * 3600000) / MIN) % 1440; return tw % 60 < 4 || (tw >= 7 * 60 + 56 && tw < 8 * 60 + 16); };
+// 臉書最常在整點擋下瀏覽讀取（2026-12-14～30 紀錄 51 筆有 27 筆）：整點那一輪不讀，下一輪（:04）恢復
+export const viewsQuiet = (now) => Math.floor(now / MIN) % 60 < 4;
 // 限流紀錄若是讀瀏覽造成的（逐篇 /…/insights，或整批 ids 查詢的 /），巡檢不因此整輪跳過
 const viewsThrottle = (t) => !!t && (t.path === '/' || /\/insights$/.test(t.path || ''));
 const sweepBusy = (u, page, now, pct) => busyFrom(viewsThrottle(u.throttle) ? { ...u, throttle: null } : u, page, now, pct);
