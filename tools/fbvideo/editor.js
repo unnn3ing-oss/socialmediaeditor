@@ -1,11 +1,10 @@
 // 每支影片一個內容區（從 <template> 複製；切換影片只隱藏，內容保留）
 // 由上而下：上傳狀態、類型、影片標題、影片內文、標籤（按鈕＋自訂）、授權、發布粉專（各自立即／排程）、留言、RD SLUG
-import { isNewsPage } from '../../sdk/rdnames.js';
 import * as fx from '../../ui/fx.js';
 import { threadsPicker } from './threads.js';
 import { createDateTime } from '../../ui/datetime.js';
 import { createWarnPicker } from '../../ui/warnings.js';
-import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, relayout, stripLead, stripEmptyLead, slugOf, q2359At, routeOf, routeText } from './rules.js';
+import { titleFromName, isReelsName, defaultText, setTitle, toggleTag, tagsIn, setLicense, relayout, stripLead, stripEmptyLead, slugOf, q2359At, q2359Within, q2359Label, routeOf, routeText } from './rules.js';
 import { igWhy, IG_MIN_LEAD, IG_MAX_LEAD, igRangeText, isIg, igUsernames, igCollaborators, igJobs } from './ig.js';
 import { segmented, sizeText, fmt, failureTime, toLocalInput, MIN_S, MAX_S, rangeText } from './util.js';
 import { timingText, uploadMode, dur, speed } from './timing.js';
@@ -33,7 +32,6 @@ export const CROSS_TEXT = { pending: '等待多文', posting: '多文中', done:
 export const MODES = [['now', '立即'], ['sched', '排程'], ['draft', '草稿'], ['q2359', '排2359']];
 const MODE_NAMES = new Map(MODES);
 const MAX_CROSS = 10; // 和 server/fb/video.js 的上限一致。
-const Q_TEXT = '排2359';
 const COVER_MAX = 10 * 1024 * 1024;
 // 自訂 hashtag：去空白、補 #
 export const normTag = (s) => { const t = String(s || '').replace(/\s+/g, '').replace(/^#+/, ''); return t ? '#' + t : ''; };
@@ -151,7 +149,7 @@ export function createEditor(v, ctx) {
   let activePage = '';
   const igMerge = q('.ig-merge'), igMain = q('.ig-main'), igInput = q('.ig-collab-input');
   const igShortcuts = q('.ig-collab-shortcuts'), igAuto = q('.ig-collab-auto');
-  const th = threadsPicker(el, v, { thAccounts: () => ctx.thAccounts(), changed: () => summary() });
+  const th = threadsPicker(el, v, { thAccounts: () => ctx.thAccounts(), changed: () => summary(), isTall: () => isTall() });
   // 已送出的社群（粉專 id、'ig:…'、'th:帳號'）：反灰鎖住，補送出時不再帶
   const sent = new Set();
   const pickedIg = () => ctx.pages().filter((p) => p.ig && !sent.has(p.id) && rows.get(p.id)?.cb.checked);
@@ -189,10 +187,11 @@ export function createEditor(v, ctx) {
     return active ? main : '';
   }
 
-  // 新聞：Reels_／Shorts_ 直式預設排2359（過了 23:49 改草稿）；公司頻道影片與其他影片預設草稿
-  const isNews = (p) => !p.ig && isNewsPage(p, ctx.pages());
-  const defaultMode = (p) => !isNews(p) ? 'now'
-    : !v.fromChannel && /^(reels|shorts)_/i.test(v.name) && isTall() && q2359At(Date.now(), MIN_S) !== null ? 'q2359' : 'draft';
+  // 預設發布方式（2026-12-30）：直式（高大於寬）一律排2359，橫式＝草稿；IG 沒有草稿，橫式＝排程但時間留空。
+  //   過了 23:49 排不了 2359：臉書改草稿、IG 改排程留空。任何社群都不預設立即
+  const igQAt = () => q2359Within(Date.now(), MIN_S, IG_MAX_LEAD);
+  const canQ = (ig) => isTall() && (ig ? igQAt() : q2359At(Date.now(), MIN_S)) !== null;
+  const defaultMode = (ig) => canQ(ig) ? 'q2359' : ig ? 'sched' : 'draft';
   // 點選單外面就收起（選單內、同一顆按鈕、日期欄的彈出層都不算外面）
   document.addEventListener('pointerdown', (event) => {
     if (!el.isConnected) return;
@@ -236,11 +235,10 @@ export function createEditor(v, ctx) {
       const when = document.createElement('label'); when.className = 'pg-choice'; when.textContent = '發佈方式';
       const mode = document.createElement('select'); mode.className = 'pg-mode'; mode.setAttribute('aria-label', p.short + '發佈方式');
       for (const [value, label] of MODES) {
-        if (p.ig && !['now', 'sched'].includes(value)) continue;
+        if (p.ig && value === 'draft') continue;
         mode.append(new Option(label, value));
       }
-      const initialMode = defaultMode(p);
-      mode.value = initialMode;
+      mode.value = defaultMode(!!p.ig);
       when.append(mode);
       const schedule = document.createElement('div'); schedule.setAttribute('role', 'group'); schedule.setAttribute('aria-label', p.short + '排程時間');
       schedule.className = 'pg-choice'; schedule.textContent = '排程時間'; schedule.hidden = true;
@@ -258,7 +256,7 @@ export function createEditor(v, ctx) {
       crossPanel.append(crossLabel, crossChoices, crossNote);
       if (!p.ig) panel.append(crossPanel);
 
-      const r = { li, cb, open, panel, mode, dt, schedule, crossPanel, crossChoices, crossNote, cross: [], initialMode, ig: !!p.ig, fallback: isNews(p) ? 'draft' : 'now' };   // fallback：不能用原方式時改成什麼（新聞不可變立即）
+      const r = { li, cb, open, panel, mode, dt, schedule, crossPanel, crossChoices, crossNote, cross: [], auto: true, ig: !!p.ig, fallback: p.ig ? 'sched' : 'draft' };   // fallback：不能用原方式時改成什麼（不可變立即）；auto：使用者還沒自己選過
       rows.set(p.id, r);
       cb.addEventListener('change', async () => {
         if (sent.has(p.id) || !ctx.canChangePages(v)) { cb.checked = !cb.checked; return; }
@@ -295,10 +293,11 @@ export function createEditor(v, ctx) {
       mode.addEventListener('focus', syncQ);
       mode.addEventListener('pointerdown', syncQ);
       mode.addEventListener('change', () => {
+        r.auto = false;
         if (mode.value === 'sched' && !dt.value) dt.value = toLocalInput(Math.ceil((Date.now() + 30 * 60000) / 600000) * 600000);
         summary();
       });
-      dt.addEventListener('input', summary);
+      dt.addEventListener('input', () => { r.auto = false; summary(); });
       li.append(lab, open, panel);   // 設定選單是按鈕的一部分：點右半展開，浮在按鈕下方，不佔版面
       (p.ig ? igList : pgList).append(li);
     }
@@ -388,23 +387,25 @@ export function createEditor(v, ctx) {
 
   function syncKind() {
     const reel = v.kind === 'reel', tall = isTall();
-    for (const r of rows.values()) {
-      if (r.ig) continue;
+    for (const [id, r] of rows) {
       if (reel) r.cross = [];
-      if (!tall && r.mode.value === 'q2359') r.mode.value = r.fallback;
+      if (sent.has(id)) continue;
+      if (r.auto) r.mode.value = defaultMode(r.ig);   // 長寬可能晚一點才讀到：使用者沒選過的跟著重算
+      else if (!tall && r.mode.value === 'q2359') r.mode.value = r.fallback;
     }
+    th.syncKind();
     syncQ();
   }
   // 排2359 只給直式：讀到長寬就看長寬（高＞寬），不看檔名；讀不到長寬才退回類型
   function isTall() { return v.width > 0 && v.height > 0 ? v.height > v.width : v.kind === 'reel'; }
   function syncQ() {
-    const tall = isTall(), late = q2359At(Date.now(), MIN_S) === null;
+    const tall = isTall(), late = q2359At(Date.now(), MIN_S) === null, early = !late && igQAt() === null;
     for (const r of rows.values()) {
-      if (r.ig) continue;
       const option = r.mode.querySelector('option[value="q2359"]');
+      const why = late ? 'late' : r.ig && early ? 'early' : '';
       option.hidden = !tall;
-      option.disabled = !tall || late;
-      option.textContent = tall && late ? Q_TEXT + '（已過 23:49）' : Q_TEXT;
+      option.disabled = !tall || !!why;
+      option.textContent = q2359Label(tall ? why : '');
     }
   }
   const modeText = (r) => r.mode.value === 'sched' && r.dt.value ? '排程 ' + fmt(Date.parse(r.dt.value))
@@ -665,13 +666,15 @@ export function createEditor(v, ctx) {
       const used = new Set();
       for (const [id, r] of rows) {
         let x = settings.get(id);
-        if (x && r.ig && x.mode && !['now', 'sched'].includes(x.mode)) x = undefined;
+        if (x && r.ig && x.mode === 'draft') x = undefined;
         r.cb.checked = !!x;
         r.cross = [];
         if (!x) continue;
-        const wanted = x.mode ?? r.mode.value ?? r.initialMode;
-        r.mode.value = MODE_NAMES.has(wanted) && (wanted !== 'q2359' || isTall()) ? wanted : r.fallback;
-        if (x.dt !== undefined) r.dt.value = x.dt;
+        const wanted = x.mode ?? r.mode.value;
+        const usable = MODE_NAMES.has(wanted) && (wanted !== 'q2359' || canQ(r.ig));
+        r.mode.value = usable ? wanted : defaultMode(r.ig);
+        if (x.mode !== undefined) r.auto = !usable;
+        if (x.dt !== undefined) r.dt.value = usable ? x.dt : '';
         if (!r.ig && v.kind !== 'reel') {
           for (const c of x.cross || []) {
             if (r.cross.length >= MAX_CROSS) break;
@@ -701,6 +704,13 @@ export function createEditor(v, ctx) {
         if (!r.cb.checked || sent.has(page)) continue;
         if (r.ig) {
           if (host && page !== host.id) continue;
+          if (r.mode.value === 'q2359') {
+            if (!isTall()) return { page, error: `${ctx.pageName(page)}：排2359 只能用在直式（高大於寬）影片` };
+            const at = igQAt();
+            if (at === null) return { page, error: `${ctx.pageName(page)}：現在不能排2359（Instagram 要在 5 分鐘後、23 小時內，且 23:49 前）` };
+            out.push({ page, at, ...collab });
+            continue;
+          }
           if (r.mode.value !== 'sched') { out.push({ page, at: null, ...collab }); continue; }
           const ms = Date.parse(r.dt.value);
           if (!Number.isFinite(ms)) return { page, error: `${ctx.pageName(page)} 請選排程時間` };

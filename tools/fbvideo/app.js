@@ -1230,7 +1230,7 @@ async function maybeRd(v) {
   }
   await writeRd(entries, title);
 }
-// Threads 的 RD：帳號在管理頁設了「RD 區段」才寫；排程寫排程時間，立即寫按送出當下。maybeRd 只管臉書粉專
+// Threads 的 RD：帳號在管理頁設了「RD 區段」才寫；排程寫排程時間，立即寫按送出當下，排2359 同臉書（送出當下、slot q2359）。maybeRd 只管臉書粉專
 async function rdThreads(v, items, sentAt) {
   const sent = (v.th || []).filter((j) => ['scheduled', 'processing', 'published'].includes(j.state)
     && items.some((x) => x.account === j.account));
@@ -1243,8 +1243,10 @@ async function rdThreads(v, items, sentAt) {
     const slug = v.ed.slugText();
     if (!slug) { if (!v.jobs.length) rdProblem(`「${title}」沒有 SLUG，RD 未寫入`); return; }
     const ms = j.at ? j.at * 1000 : sentAt;
-    const e = { page: code, date: dateStr(ms), time: timeStr(ms), ...rdFields({ kind: v.kind, slug, ad: v.ed.rdAd() }) };
-    const key = `${e.page}:${e.date}:${e.time}:`;
+    const e = j.q2359
+      ? { page: code, date: dateStr(sentAt), time: timeStr(sentAt), ...rdFields({ kind: v.kind, slug, ad: v.ed.rdAd(), q2359: v.name }) }
+      : { page: code, date: dateStr(ms), time: timeStr(ms), ...rdFields({ kind: v.kind, slug, ad: v.ed.rdAd() }) };
+    const key = `${e.page}:${e.date}:${e.time}:${e.slot || ''}`;
     if (attempted.has(key)) continue;
     attempted.add(key);
     entries.push(e);
