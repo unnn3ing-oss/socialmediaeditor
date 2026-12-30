@@ -200,17 +200,18 @@ class Host:
             self._error(msg, "engine_missing", "找不到下載引擎，請重新執行安裝檔")
             return
 
-        def upload_times() -> dict:
-            # 引擎只看得懂英文的相對時間（「3 hours ago」），所以時間另外用預設（英文）清單取，再依影片 ID 併回。取不到就不顯示時間。
+        def english_extras() -> dict:
+            # 引擎只看得懂英文的相對時間（「3 hours ago」）和數量（「1.2K views」），所以時間與觀看次數另外用預設（英文）清單取，
+            # 再依影片 ID 併回。取不到就不顯示。
             try:
-                return {r.id: r.uploaded for r in resolve(self.engine, [url], limit, log=self.log, approximate_date=True) if r.uploaded}
+                return {r.id: r for r in resolve(self.engine, [url], limit, log=self.log, approximate_date=True)}
             except Exception:
                 self.log.exception("company upload times failed")
                 return {}
 
         def work() -> None:
-            times: dict = {}
-            timer = threading.Thread(target=lambda: times.update(upload_times()), daemon=True)
+            extras: dict = {}
+            timer = threading.Thread(target=lambda: extras.update(english_extras()), daemon=True)
             timer.start()  # 兩份清單同時讀，不讓等待時間加倍
             try:
                 refs = resolve(self.engine, [url], limit, log=self.log, youtube_lang="zh-TW")
@@ -218,7 +219,8 @@ class Host:
                 self._error(msg, exc.code, exc.message)
                 return
             timer.join()
-            items = [{"id": r.id, "title": r.title[:500], "url": r.url, "duration": r.duration, "uploaded": times.get(r.id)}
+            items = [{"id": r.id, "title": r.title[:500], "url": r.url, "duration": r.duration, "uploaded": getattr(extras.get(r.id), "uploaded", None),
+                      "views": getattr(extras.get(r.id), "views", None)}
                      for r in refs if isinstance(r.id, str) and VIDEO_ID.fullmatch(r.id) and video_id(r.url) == r.id
                      and isinstance(r.title, str) and r.title.strip().lower() not in PLACEHOLDER_TITLES]
             self._reply(msg, {"type": "company_list_result", "items": items})

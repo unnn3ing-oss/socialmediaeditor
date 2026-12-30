@@ -138,3 +138,13 @@ test('YouTube 上傳時間：一天內顯示約幾小時前，其餘顯示月／
   assert.equal(uploadedText(undefined, now), '');
   assert.equal(uploadedText(sec('2027-01-01T00:00:00+08:00'), now), '');
 });
+
+test('觀看次數：整數、萬、億與缺值', async () => {
+  const { viewsText } = await import('../tools/fbvideo/util.js');
+  assert.equal(viewsText(0), '觀看 0 次');
+  assert.equal(viewsText(9999), '觀看 9,999 次');
+  assert.equal(viewsText(12345), '觀看 1.2 萬次');
+  assert.equal(viewsText(230000000), '觀看 2.3 億次');
+  assert.equal(viewsText(null), '');
+  assert.equal(viewsText(undefined), '');
+});

@@ -186,6 +186,8 @@ def test_resolve_company_list_asks_for_approximate_upload_time():
     cmd = calls[0]
     assert "youtubetab:approximate_date" in cmd
     assert [(r.id, r.uploaded) for r in got] == [("a1", 1766000000), ("a2", None)]
+    run, _ = fake_run([{"id": "a1", "title": "片", "view_count": 0}, {"id": "a2", "title": "片", "view_count": None}])
+    assert [r.views for r in resolve(Engine(Path("yt-dlp")), [url], run=run)] == [0, None]
     run, calls = fake_run([{"id": "a1", "title": "片"}])
     resolve(Engine(Path("yt-dlp")), [url], run=run)
     assert "youtubetab:approximate_date" not in calls[0]

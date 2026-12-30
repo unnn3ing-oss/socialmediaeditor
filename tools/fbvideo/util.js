@@ -51,6 +51,14 @@ export function segmented(root, key, onPick) {
 }
 
 // YouTube 清單的上傳時間（epoch 秒，只有近似值）：一天內顯示「約 N 小時前」，其餘顯示月／日（今年以外加年）
+// 重新整理當下的觀看次數；沒有就回空字串（舊下載助手、直播、YouTube 沒提供）。
+export function viewsText(count) {
+  if (!Number.isInteger(count) || count < 0) return '';
+  const short = (n) => String(Math.floor(n * 10) / 10);
+  const value = count >= 1e8 ? short(count / 1e8) + ' 億次' : count >= 1e4 ? short(count / 1e4) + ' 萬次' : count.toLocaleString('en-US') + ' 次';
+  return '觀看 ' + value;
+}
+
 export function uploadedText(seconds, now = Date.now()) {
   if (!Number.isFinite(seconds) || seconds <= 0) return '';
   const diff = now - seconds * 1000;

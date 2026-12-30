@@ -136,7 +136,7 @@ def test_company_list_canonicalizes_channel_and_ignores_unavailable_entries(tmp_
         assert urls == [channel] and limit in (12, 100)
         if approximate_date:  # 時間另外用英文清單取：引擎只看得懂英文的相對時間
             assert youtube_lang is None
-            return [VideoRef("v1", "Sample", URL, 222, 1766000000)]
+            return [VideoRef("v1", "Sample", URL, 222, 1766000000, 12000)]
         assert youtube_lang == "zh-TW"
         return [VideoRef("v1", "範例影片", URL, 222),
                 VideoRef("v2", "[Private video]", "https://www.youtube.com/watch?v=v2"),
@@ -146,7 +146,7 @@ def test_company_list_canonicalizes_channel_and_ignores_unavailable_entries(tmp_
     h.handle({"type": "company_list", "url": "https://www.youtube.com/@channel?feature=shared", "limit": 12, "reqId": 4})
     h.wait(10)
     assert events == [{"type": "company_list_result", "reqId": 4,
-                       "items": [{"id": "v1", "title": "範例影片", "url": URL, "duration": 222, "uploaded": 1766000000}]}]
+                       "items": [{"id": "v1", "title": "範例影片", "url": URL, "duration": 222, "uploaded": 1766000000, "views": 12000}]}]
     h.handle({"type": "company_list", "url": channel, "limit": 100, "reqId": 5})
     h.wait(10)
     assert events[-1]["type"] == "company_list_result"
