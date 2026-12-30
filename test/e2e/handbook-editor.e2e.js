@@ -563,3 +563,123 @@ test('收合區：拖進去、整組拖曳、整組停用與重新啟用；復�
   assert.equal(errors.length, 0, errors.join('\n'));
   await page.close();
 });
+
+async function addButton(page, label, url) {
+  const d = page.locator('dialog');
+  await d.locator('input[name="label"]').fill(label);
+  await d.locator('input[name="url"]').fill(url);
+  await d.locator('[data-ok]').click();
+}
+const tree = (page) => page.locator('#hbCard .hbt');
+const treeNames = (page, cat) => tree(page).locator(`[data-cat="${cat}"] [data-slot]`).evaluateAll((l) => l.map((x) => x.dataset.slot));
+
+test('按鈕區塊：網址不對會擋、可改可移除；閱讀端是另開分頁的連結', async () => {
+  errors.length = 0;
+  const be = await backend();
+  const page = await newDoc(be, be.sys);
+  await insert(page, '按鈕');
+  await addButton(page, '開啟示例後台', 'javascript:alert(1)');
+  await page.locator('dialog', { hasText: 'http' }).waitFor();
+  await addButton(page, '開啟示例後台', 'https://example.com/admin');
+  const blockEl = rows(page).locator('.hbe-btnblock');
+  await blockEl.locator('button', { hasText: '編輯' }).click();
+  assert.equal(await page.locator('dialog input[name="url"]').inputValue(), 'https://example.com/admin');
+  await addButton(page, '開啟示例系統', 'https://example.com/system');
+  await page.locator('#hbCard .hbe-settings summary').click();
+  await page.locator('#hbCard .hbe-settings select').nth(1).selectOption('直播');
+  await saved(page);
+  const a = await draft(page, be);
+  assert.deepEqual(a.blocks.filter((b) => b.type === 'button').map((b) => [b.label, b.href]), [['開啟示例系統', 'https://example.com/system']]);
+  await shot(page, 'hbe-button-edit');
+  await click(page, '發布');
+  await page.click('#tbxCfYes');
+  await page.locator('#hbRoot tbody tr', { hasText: '已發布' }).waitFor();
+  const reader = await read(be, be.ed, a.id);
+  const link = reader.frame.locator('.hbd a.hbd-button');
+  assert.deepEqual([await link.textContent(), await link.getAttribute('href'), await link.getAttribute('target'), await link.getAttribute('rel')], ['開啟示例系統', 'https://example.com/system', '_blank', 'noopener noreferrer']);
+  await reader.page.close();
+  assert.equal(errors.length, 0, errors.join('\n'));
+  await page.close();
+});
+
+test('分類樹：搜尋、切換文章、排序要確認且讀者跟著變、收起與窄版抽屜', async () => {
+  errors.length = 0;
+  const be = await backend();
+  const page = await newDoc(be, be.sys, { width: 1280, height: 700 });
+  await page.keyboard.type('第一篇的示例內文');
+  await page.locator('#hbCard .hbe-settings summary').click();
+  await page.locator('#hbCard .hbe-settings select').nth(1).selectOption('直播');
+  await saved(page);
+  await click(page, '發布');
+  await page.click('#tbxCfYes');
+  await page.locator('#hbRoot tbody tr', { hasText: '已發布' }).waitFor();
+  await click(page, '＋ 新增文件（新版編輯器）');
+  await page.locator('#hbTitle').fill('示例第二篇');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('第二篇只在草稿的字');
+  await saved(page);
+  assert.equal(await tree(page).locator('[data-cat="工作流程"] [aria-current="page"]').textContent(), '示例第二篇', '新文章出現在目前分類');
+
+  // 搜尋內文（含草稿），點結果開啟
+  await tree(page).locator('input[type="search"]').fill('第一篇的示例');
+  await tree(page).locator('.hbt-hit', { hasText: '直播設定' }).click();
+  await page.locator('#hbCard .hbe-crumbs', { hasText: '直播設定' }).waitFor();
+  await tree(page).locator('input[type="search"]').fill('');
+  await tree(page).locator('.hbt-item', { hasText: '示例第二篇' }).click();
+  await page.locator('#hbCard .hbe-crumbs', { hasText: '示例第二篇' }).waitFor();
+  await shot(page, 'hbe-tree');
+
+  // 拖曳排序：先問；取消就不動
+  const before = await treeNames(page, '工作流程');
+  const dragTop = async () => {
+    const from = await tree(page).locator('[data-slot="直播"]').boundingBox();
+    const to = await tree(page).locator(`[data-slot="${before[0]}"]`).boundingBox();
+    await page.mouse.move(from.x + 20, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 20, to.y + 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  await dragTop();
+  await page.click('#tbxCfNo');
+  assert.deepEqual(await treeNames(page, '工作流程'), before);
+  await dragTop();
+  await page.click('#tbxCfYes');
+  await page.waitForFunction(() => document.querySelector('#hbCard .hbt [data-cat="工作流程"] [data-slot]').dataset.slot === '直播');
+  // 鍵盤排序
+  await tree(page).locator('[data-slot="直播"]').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.click('#tbxCfYes');
+  await page.waitForFunction(() => document.querySelector('#hbCard .hbt [data-cat="工作流程"] [data-slot]').dataset.slot !== '直播');
+  assert.equal((await treeNames(page, '工作流程'))[1], '直播');
+  const reader = await openTool(browser, srv.url, 'handbook', {
+    company: true, staff: 'ED1', viewport: { width: 1440, height: 660 },
+    api: (route) => {
+      (async () => {
+        const req = route.request();
+        const res = await worker.fetch(new Request(req.url().replace(API, 'https://api.test'), { headers: { authorization: 'Bearer ' + be.ed.token, origin: 'https://unnn3ing-oss.github.io' } }), be.env, { waitUntil() {} });
+        await route.fulfill({ status: res.status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: Buffer.from(await res.arrayBuffer()) });
+      })();
+      return true;
+    },
+  });
+  const flow = reader.frame.locator('#nav details', { has: reader.frame.locator('summary', { hasText: '工作流程' }) });
+  await flow.locator('button.n').first().waitFor({ state: 'attached' });
+  assert.equal((await flow.locator('button.n').allInnerTexts()).findIndex((x) => x.startsWith('直播')), 1, '讀者選單跟著變');
+  await reader.page.close();
+
+  // 收起與窄版抽屜
+  await tree(page).locator('button[aria-label="收起目錄"]').click();
+  assert.equal(await tree(page).isVisible(), false);
+  await page.locator('#hbCard .hbe-tree-btn').click();
+  assert.equal(await tree(page).isVisible(), true);
+  await page.setViewportSize({ width: 390, height: 780 });
+  assert.equal(await tree(page).isVisible(), false, '窄版預設收成抽屜');
+  await page.locator('#hbCard .hbe-tree-btn').click();
+  assert.equal(await tree(page).isVisible(), true);
+  await shot(page, 'hbe-tree-narrow');
+  await page.keyboard.press('Escape');
+  assert.equal(await tree(page).isVisible(), false);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+  assert.equal(errors.length, 0, errors.join('\n'));
+  await page.close();
+});

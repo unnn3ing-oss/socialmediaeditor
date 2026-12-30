@@ -6,6 +6,7 @@ import { askConfirm } from '../ui/confirm.js';
 import { createSteps, createShots } from './handbook-steps.js';
 import { createExport } from './handbook-export.js';
 import { createDocEditor } from './handbook-editor.js';
+import { createTree } from './handbook-tree.js';
 import { renderDoc, platformPills, plainRuns, PLATFORMS } from '../tools/handbook/doc.js';
 import { createPlayer } from '../tools/handbook/player.js';
 import { TOOL_LINKS as TOOLS } from '../tools/handbook/links.js';
@@ -39,6 +40,8 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.g
 export function createHandbookAdmin(root) {
   const api = createApi({ log: false });
   const shots = createShots(api);
+  const treeState = { q: '', open: new Set(), hidden: false };   // 分類樹的搜尋與展開狀態，換文章也保留
+  const narrow = matchMedia('(max-width: 768px)');
   const exporter = createExport({ api, call: (path, body) => call(path, body), note: (t, bad) => note(t, bad) });
   let epoch = 0, list = null, view = 'content', edit = null, timer = 0, chain = Promise.resolve(), pending = false;
 
@@ -99,7 +102,10 @@ export function createHandbookAdmin(root) {
         [['content', '內容管理'], ['assets', '教學素材'], ['versions', '版本紀錄'], ...(list.me.publish ? [['export', '文件匯出']] : [])].map(([k, t]) => btn(t, () => go(k), { role: 'tab', 'data-view': k, 'aria-selected': String(view === k) }))),
       el('p', { class: 'msg', id: 'hbMsg', role: 'status' }), ...body.filter(Boolean));
   }
+  // 圖片還在上傳時離開，檔案就沒了
+  const leaveOk = async () => !edit?.doc?.uploads?.size || askConfirm({ title: '圖片還沒上傳完成', message: '離開後這張圖要重新選檔。', okText: '仍要離開' });
   async function go(next) {
+    if (!await leaveOk()) return;
     try {
       await flush();
       view = next; edit = null;
@@ -370,6 +376,43 @@ export function createHandbookAdmin(root) {
     document.scrollingElement.scrollTop = scroll;
   }
 
+  // 左側分類樹：目前這篇用畫面上的值（新文章、剛改的標題都看得到）
+  function docTree(layout) {
+    const a = edit.a;
+    const here = { id: a.id, title: a.title, cat: a.cat, nav: a.nav };
+    const articles = list.articles.some((x) => x.id === a.id) ? list.articles.map((x) => (x.id === a.id ? here : x)) : [...list.articles, here];
+    treeState.open.add(a.cat);
+    return createTree({
+      cats: list.cats, articles, currentId: a.id, state: treeState,
+      canSort: list.me.publish && list.version > 0, sortHint: list.me.publish ? '發布第一篇後才能拖曳排序。' : '',
+      onOpen: openFromTree,
+      onSearch: async (q) => (await call('/search?q=' + encodeURIComponent(q))).items,
+      onOrder: saveOrder,
+      onClose: () => toggleTree(layout),
+    });
+  }
+  function toggleTree(layout) {
+    if (narrow.matches) layout.classList.toggle('drawer');
+    else { treeState.hidden = !treeState.hidden; layout.classList.toggle('no-tree', treeState.hidden); }
+  }
+  async function openFromTree(id) {
+    if (!await leaveOk()) return;
+    try { await flush(); list = await call('/list'); await open(id); document.scrollingElement.scrollTop = 0; } catch (e) { failed(e); }
+  }
+  async function saveOrder(cats) {
+    if (!await askConfirm({ title: '調整選單順序？', message: '讀者的左側選單會立即照新順序顯示，版本紀錄會多一版。', okText: '調整' })) return;
+    try {
+      await flush();
+      await call('/order', { v: list.version, cats });
+      list = await call('/list');
+      renderDocPage();
+      note('選單順序已更新。');
+    } catch (e) {
+      if (e.code === 'hb_conflict') { list = await call('/list'); renderDocPage(); }
+      failed(e);
+    }
+  }
+
   function renderDocPage() {
     const a = edit.a, d = edit.d, can = list.me.edit;
     const scroll = document.scrollingElement.scrollTop;
@@ -391,6 +434,7 @@ export function createHandbookAdmin(root) {
     };
     let current = null;
     const top = el('div', { class: 'hbe-top' },
+      btn('目錄', () => toggleTree(layout), { class: 'hbe-tree-btn' }),
       btn('← 文章清單', () => go('content')),
       el('span', { class: 'hbe-crumbs' }, crumbs()),
       el('span', { id: 'hbState', class: 'tag' }), el('span', { id: 'hbSaveState', class: 'msg', role: 'status' }), btn('重試儲存', () => flush().catch(failed), { id: 'hbRetry', hidden: true }),
@@ -406,7 +450,12 @@ export function createHandbookAdmin(root) {
       body = el('div', { class: 'hbe-preview' }, el('h1', {}, a.title || '（未命名）'), platformPills(a.platforms), renderDoc(a, { load: shots.load }));
     } else {
       const title = el('input', { type: 'text', id: 'hbTitle', class: 'hbe-title', 'aria-label': '文章標題', placeholder: '未命名', value: a.title, disabled: !can, on: {
-        input: (e) => { mutate('title', () => { a.title = e.target.value; }); root.querySelector('.hbe-crumbs').textContent = crumbs(); },
+        input: (e) => {
+          mutate('title', () => { a.title = e.target.value; });
+          root.querySelector('.hbe-crumbs').textContent = crumbs();
+          const mine = root.querySelector('.hbt [aria-current="page"]');
+          if (mine) mine.textContent = a.title || '（未命名）';
+        },
         keydown: (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); current.focus(current.first()); } },
       } });
       const session = edit;
@@ -428,7 +477,7 @@ export function createHandbookAdmin(root) {
       const settings = el('details', { class: 'hbe-settings', ...(edit.settings ? { open: true } : {}), on: { toggle: (e) => { edit.settings = e.target.open; } } }, el('summary', {}, '文章設定（分類、狀態、負責人…）'),
         el('fieldset', { class: 'hb-grid', disabled: !can },
           select('分類', a.cat, list.cats.map((c) => [c.name, c.name]), (v) => { a.cat = v; a.nav = ''; }, true),
-          select('選單位置', a.nav, [['', '不放進左側選單'], ...cat.items.map((x) => [x, x])], (v) => { a.nav = v; }),
+          select('選單位置', a.nav, [['', '不放進左側選單'], ...cat.items.map((x) => [x, x])], (v) => { a.nav = v; layout.querySelector('.hbt').replaceWith(docTree(layout)); }),
           field('搜尋別名（用逗號分開）', a.aliases.join('、'), (v) => { a.aliases = v.split(/[,，、]/).map((x) => x.trim()).filter(Boolean); }, { name: 'aliases' }),
           field('負責人', a.owner, (v) => { a.owner = v; }, { name: 'owner' }),
           field('覆核日期', a.review, (v) => { a.review = v; }, { name: 'review' }),
@@ -437,13 +486,15 @@ export function createHandbookAdmin(root) {
           select('完整性', a.done, ['待確認', '待補充', '已驗證'].map((x) => [x, x]), (v) => { a.done = v; })));
       body = el('div', {}, title, el('div', { class: 'hbe-head' }, plat, settings), current.node);
     }
-    shell(el('div', { class: 'hbe-page' }, top,
+    const layout = el('div', { class: 'hbe-layout' + (treeState.hidden ? ' no-tree' : ''), on: { keydown: (e) => { if (e.key === 'Escape' && layout.classList.contains('drawer')) { e.preventDefault(); layout.classList.remove('drawer'); layout.querySelector('.hbe-tree-btn').focus(); } } } });
+    layout.append(docTree(layout), el('div', { class: 'hbt-shade', on: { click: () => layout.classList.remove('drawer') } }), el('div', { class: 'hbe-page' }, top,
       d?.conflict ? el('div', { class: 'hb-note bad' }, el('p', {}, '這篇在你的草稿開始之後又發布過新版本。兩份都保留，不會自動覆蓋；請先看「差異比較」。'),
         can ? el('div', { class: 'row' }, btn('看過差異，保留我的草稿', rebase), btn('放棄草稿，改用發布版', discard)) : null) : null,
       d?.reason ? el('p', { class: 'hb-note bad' }, '退回原因：' + d.reason) : null,
       d?.note && d.state === '待審' ? el('p', { class: 'hb-note' }, `送審說明（${d.authors.join('、')}）：${d.note}`) : null,
       el('p', { id: 'hbWhy', class: 'hb-sub' }),
       body));
+    shell(layout);
     root.querySelector('h2').hidden = true;
     root.querySelector('.sub-tabs').hidden = true;
     paintActions();

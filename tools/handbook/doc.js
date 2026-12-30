@@ -125,6 +125,12 @@ function copyNode(b, inert) {
   });
   return el('div', 'hbd-copy', body, button);
 }
+function buttonNode(b, inert) {
+  const href = !inert && safeHref(b.href);
+  const n = el(href ? 'a' : 'span', `hbd-button${href ? '' : ' hbd-off'}`, b.label);
+  if (href) { n.href = href; n.target = '_blank'; n.rel = 'noopener noreferrer'; }
+  return el('p', 'hbd-button-row', n);
+}
 // load(代號) → 圖片網址（可以是 Promise）
 function figureNode(b, { inert, load }) {
   const img = el('img', '');
@@ -148,6 +154,7 @@ function blockNode(b, opts) {
   else if (b.type === 'divider') n = el('hr', '');
   else if (b.type === 'image') n = figureNode(b, opts);
   else if (b.type === 'copy') n = copyNode(b, inert);
+  else if (b.type === 'button') n = buttonNode(b, inert);
   else if (b.type === 'callout') n = el('div', `hbd-callout hbd-${b.tone || 'info'}`, el('strong', 'hbd-callout-label', CALLOUTS[b.tone] || CALLOUTS.info), el('div', '', inline()));
   else if (b.type === 'todo') {
     const box = el('input', '');

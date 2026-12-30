@@ -152,3 +152,49 @@ test('收合區與複製文字：可存可發布、搜尋得到；複製文字�
     { id: 'x', type: 'copy', content: [{ type: 'pill', label: 'a', tone: 'red' }] }, { id: 'x', type: 'paragraph', fold: 'yes', content: [] }, { id: 'x', type: 'toggle', fold: true, content: [] },
   ]) assert.equal((await save(env, sys, doc([bad]))).status, 400, JSON.stringify(bad));
 });
+
+const btnBlock = (extra) => ({ id: 'b1', type: 'button', label: '開啟示例後台', href: 'https://example.com/admin', ...extra });
+
+test('按鈕區塊：只收 http／https／mailto 與 1～40 字的名稱；搜尋得到', async () => {
+  const { env, sys, rd } = await setup();
+  for (const bad of [{ href: 'javascript:alert(1)' }, { href: '' }, { href: 'example.com' }, { label: '' }, { label: 'a'.repeat(41) }]) {
+    assert.equal((await save(env, sys, doc([btnBlock(bad)]))).status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await save(env, sys, doc([btnBlock()]))).ok, true);
+  assert.equal((await publish(env, sys)).ok, true);
+  assert.equal((await call(env, '/handbook/search?q=' + encodeURIComponent('示例後台'), { token: rd.token })).data.items[0].blockId, 'b1');
+});
+
+const cats = async (env, who) => (await call(env, `${E2}/list`, { token: who.token })).data;
+const order = async (env, who, v, list) => call(env, `${E2}/order`, { token: who.token, body: { v, cats: list } });
+const swapped = (list) => { const [a, b, ...rest] = list; return [b, a, ...rest].map((c) => ({ name: c.name, items: [...c.items].reverse() })); };
+
+test('選單排序：只能重排、要有發布權限、版本要對；讀者看到新順序，草稿不算衝突', async () => {
+  const { env, sys, rd, ed } = await setup();
+  let before = await cats(env, sys);
+  assert.equal((await order(env, sys, 0, swapped(before.cats))).code, 'hb_order_first', '還沒發布過');
+  await save(env, sys, doc(full)); await publish(env, sys);
+  await save(env, sys, doc(full.slice(0, 2)));   // 手上另有草稿
+  before = await cats(env, sys);
+  assert.equal((await order(env, ed, before.version, swapped(before.cats))).code, 'fb_no_perm');
+  assert.equal((await order(env, sys, before.version - 1, swapped(before.cats))).code, 'hb_conflict');
+  for (const bad of [before.cats.slice(1), [...before.cats.slice(1), before.cats[1]], before.cats.map((c, i) => (i ? c : { ...c, items: [...c.items, '新的'] })), 'x']) {
+    assert.equal((await order(env, sys, before.version, bad)).status, 400, JSON.stringify(bad).slice(0, 80));
+  }
+  const r = await order(env, sys, before.version, swapped(before.cats));
+  assert.equal(r.data.version, before.version + 1);
+  const home = (await call(env, '/handbook/index', { token: rd.token })).data;
+  assert.deepEqual(home.cats, swapped(before.cats));
+  assert.equal(home.articles[0].ver, before.version, '文章本身沒變，版本號不動');
+  assert.equal((await cats(env, sys)).articles[0].draft.conflict, false);
+});
+
+test('後台搜尋：草稿與發布版的標題、內文都找得到；沒有編輯或發布權限不行', async () => {
+  const { env, sys, rd } = await setup();
+  await save(env, sys, doc(full)); await publish(env, sys);
+  await save(env, sys, doc([{ id: 'p9', type: 'paragraph', content: [t('只在草稿裡的示例句')] }]));
+  const q = async (who, s) => call(env, `${E2}/search?q=${encodeURIComponent(s)}`, { token: who.token });
+  assert.equal((await q(sys, '只在草稿')).data.items[0].id, 'd1');
+  assert.equal((await q(sys, '直播設定')).data.items[0].id, 'd1');
+  assert.equal((await q(rd, '直播')).status, 403);
+});

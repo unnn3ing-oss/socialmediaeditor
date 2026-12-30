@@ -213,7 +213,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
   }
   const prevOf = (b) => { const a = shown(); return a[a.indexOf(b) - 1]; };
   const nextOf = (b) => { const a = shown(); return a[a.indexOf(b) + 1]; };
-  const solid = (b) => b.type === 'image' || b.type === 'copy';   // 不能把別的段落併進去
+  const solid = (b) => b.type === 'image' || b.type === 'copy' || b.type === 'button';   // 不能把別的段落併進去
   function merge(a, b) {   // b 併進 a
     const at = runsLength(a.content);
     op(() => { a.content = joinRuns(a.content, b.content); blocks.splice(index(b.id), 1); }, a.id, at);
@@ -267,7 +267,50 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
       blocks.splice(index(last.id) + 1, 0, b);
     }, b.id, at);
   }
+  /* ---------- 按鈕 ---------- */
+  async function buttonDialog(old) {
+    let label = old?.label || '', url = old?.href || '', error = '';
+    for (;;) {
+      const r = await dialog(old ? '編輯按鈕' : '插入按鈕', [{ name: 'label', label: '按鈕文字', value: label, required: true }, { name: 'url', label: '網址（http、https 或 mailto）', value: url, required: true }], '確定', error ? el('p', { class: 'msg err' }, error) : null);
+      if (!r) return null;
+      label = r.label.slice(0, 40); url = r.url;
+      if (safeHref(url)) return { label, href: url };
+      error = '網址要以 http://、https:// 或 mailto: 開頭。';
+    }
+  }
+  async function insertButton(id) {
+    const r = await buttonDialog();
+    if (!r) return;
+    const here = blocks[id ? index(id) : blocks.length - 1];
+    const b = { id: rid(), type: 'button', ...r };
+    const reuse = here && !here.off && here.type === 'paragraph' && !here.content.length;
+    const at = reuse ? index(here.id) : here && !here.off ? after(here) : blocks.length;
+    const inside = reuse ? !!here.fold : inFold(at);
+    op(() => blocks.splice(at, reuse ? 1 : 0, folded(b, inside)), b.id);
+  }
+  async function editButton(b) {
+    const r = await buttonDialog(b);
+    if (r) op(() => Object.assign(b, r), b.id);
+  }
+  // 沒有文字可打的區塊（圖片、按鈕）共用的鍵盤操作
+  function objectKeys(b) {
+    return (e) => {
+      if (e.target !== e.currentTarget) return;   // 裡面的輸入框與按鈕照常
+      const up = e.key === 'ArrowUp', near = up ? prevOf(b) : e.key === 'ArrowDown' ? nextOf(b) : null;
+      if (e.altKey && (up || e.key === 'ArrowDown')) { e.preventDefault(); move(b.id, up ? -1 : 1); }
+      else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b); }
+      else if (e.key === 'Enter') { e.preventDefault(); const p = folded(blank(), b.fold); op(() => blocks.splice(index(b.id) + 1, 0, p), p.id); }
+      else if (near) { e.preventDefault(); focusBlock(near.id, up ? runsLength(near.content || []) : 0); }
+    };
+  }
+  function buttonBody(b) {
+    return el('div', { class: 'hbe-body hbe-btnblock', tabindex: '0', 'aria-label': `按鈕：${b.label}`, on: { keydown: objectKeys(b) } },
+      el('span', { class: 'hbd-button' }, b.label), el('span', { class: 'hbe-url' }, b.href),
+      canEdit ? [btn('編輯', () => editButton(b)), btn('移除', () => remove(b), { class: 'danger' })] : null);
+  }
+
   function insertAfter(id, key) {
+    if (key === 'button') return insertButton(id);
     if (key === 'image') return pickFiles((files) => addImages(files, id && blocks[index(id)] ? after(blocks[index(id)]) : blocks.length), true);
     let here = blocks[id ? index(id) : blocks.length - 1];
     const nested = key === 'toggle' && here && (here.fold || here.type === 'toggle');
@@ -394,14 +437,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
       el('div', { class: 'hbe-shot' }, img.src || u || b.image ? img : null, canEdit ? resizer(b, figure) : null),
       caption,
       canEdit ? el('div', { class: 'hbe-imgtools' }, act(b.image || u ? '換圖' : '選檔', replace), act('替代文字', () => altDialog(b)), act('放大', () => img.src && zoom(img.src, img.alt)), act('移除', () => remove(b), 'danger')) : null);
-    return el('div', { class: 'hbe-body hbe-image', tabindex: '0', 'aria-label': `圖片：${b.caption || b.alt || '未命名'}`, on: { keydown: (e) => {
-      if (e.target !== e.currentTarget) return;   // 圖說與按鈕照常打字
-      const near = e.key === 'ArrowUp' ? prevOf(b) : e.key === 'ArrowDown' ? nextOf(b) : null;
-      if (e.altKey && near !== null) { e.preventDefault(); move(b.id, e.key === 'ArrowUp' ? -1 : 1); }
-      else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b); }
-      else if (e.key === 'Enter') { e.preventDefault(); const p = blank(); op(() => blocks.splice(index(b.id) + 1, 0, p), p.id); }
-      else if (near) { e.preventDefault(); focusBlock(near.id, e.key === 'ArrowUp' ? runsLength(near.content || []) : 0); }
-    } } }, figure);
+    return el('div', { class: 'hbe-body hbe-image', tabindex: '0', 'aria-label': `圖片：${b.caption || b.alt || '未命名'}`, on: { keydown: objectKeys(b) } }, figure);
   }
   function refresh(id) {
     const node = rows.querySelector(`[data-id="${id}"]`), b = blocks[index(id)];
@@ -483,7 +519,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     menu = { node, back };
     node.querySelector('button').focus({ preventScroll: true });
   }
-  const insertItems = (id) => [['圖片', () => insertAfter(id, 'image')], ...STYLES.map(([k, t]) => [t, () => insertAfter(id, k)]), ['分隔線', () => insertAfter(id, 'divider')]];
+  const insertItems = (id) => [['圖片', () => insertAfter(id, 'image')], ['按鈕', () => insertAfter(id, 'button')], ...STYLES.map(([k, t]) => [t, () => insertAfter(id, k)]), ['分隔線', () => insertAfter(id, 'divider')]];
   function blockMenu(b, anchor) {
     const published = state.publishedIds.has(b.id);
     openMenu(anchor, [
@@ -652,10 +688,11 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
   }
   function row(b, n) {
     if (b.type === 'image' && !b.image && done.has(b.id)) b.image = done.get(b.id);
-    const name = b.type === 'divider' ? '分隔線' : b.type === 'image' ? '圖片' : STYLES.find((s) => s[0] === styleOf(b))[1];
-    const label = `${name}：${(b.type === 'image' ? b.caption || '' : plainRuns(b.content)).slice(0, 20) || '空白'}`;
+    const name = { divider: '分隔線', image: '圖片', button: '按鈕' }[b.type] || STYLES.find((s) => s[0] === styleOf(b))[1];
+    const label = `${name}：${(b.type === 'image' ? b.caption || '' : b.label || plainRuns(b.content)).slice(0, 20) || '空白'}`;
     let body;
     if (b.type === 'image') body = imageBody(b);
+    else if (b.type === 'button') body = buttonBody(b);
     else if (b.type === 'divider') body = el('div', { class: 'hbe-body', tabindex: '0', 'aria-label': '分隔線', on: { keydown: (e) => { if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); remove(b); } } } }, el('hr'));
     else if (b.type === 'toggle') {
       const open = !closed.has(b.id);
@@ -680,7 +717,7 @@ export function createDocEditor({ article, canEdit, commit, touch, undo, redo, s
     rows.replaceChildren(...shown().map((b) => { n = b.type === 'ordered' ? (!!b.fold === inside ? n : 0) + 1 : 0; inside = !!b.fold; return row(b, n); }));
     const old = blocks.filter((b) => b.off);
     retired.hidden = !old.length;
-    const summary = (b) => (b.type === 'image' ? `（圖片）${b.caption || ''}` : plainRuns(b.content) || '（分隔線）');
+    const summary = (b) => (b.type === 'image' ? `（圖片）${b.caption || ''}` : b.type === 'button' ? `（按鈕）${b.label}` : plainRuns(b.content) || '（分隔線）');
     retired.replaceChildren(el('summary', {}, `已停用項目（${units(old).length}）`), ...units(old).map((unit) => el('div', { class: 'hbd-old' },
       el('p', { class: 'hbd-why' }, `原因：${unit[0].off.reason}・日期：${unit[0].off.date}・替代：${unit[0].off.replace}`),
       ...unit.map((b) => el('p', {}, summary(b))),

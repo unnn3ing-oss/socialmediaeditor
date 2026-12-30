@@ -81,3 +81,9 @@ test('匯出：收合區展開成小標＋內容，複製文字照行輸出', as
   const at = doc.findIndex((n) => n.t === 'h3' && n.text === '完整步驟');
   assert.deepEqual(doc.slice(at + 1, at + 4).map((n) => n.text), ['裡面的內容', '【直播】示例標題', '第二行']);
 });
+
+test('匯出：按鈕寫成「名稱（網址）」', async () => {
+  const { buildDoc } = await import('../admin/handbook-doc.js');
+  const data = { cats: [], rules: {}, quick: [], articles: [{ id: 'd1', format: 2, cat: '工作流程', nav: '', title: '直播設定', aliases: [], blocks: [{ id: 'b', type: 'button', label: '開啟示例後台', href: 'https://example.com/' }] }] };
+  assert.ok(buildDoc(data, {}).some((n) => n.text === '開啟示例後台（https://example.com/）'));
+});
