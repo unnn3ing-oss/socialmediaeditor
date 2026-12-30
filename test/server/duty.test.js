@@ -143,3 +143,75 @@ test('預設停用 FB 招攬（GA4 即時 API 不支援 firstUserSource）：只
   assert.deepEqual(append.body.values.at(-1).slice(5), [24460, '', ''], '試算表臉書欄與占比留空');
   assert.equal(calls.sheet.filter((c) => decodeURIComponent(c.path).includes('前六排行')).length, 0);
 });
+
+test('Threads 時段：臉書時段加 16:30、23:30；這兩筆前一分鐘就可查，其他時段不提早', async () => {
+  const { SLOTS, THREADS_SLOTS, threadsDueSlots, threadsEarlyDue } = await mod();
+  assert.deepEqual(THREADS_SLOTS, ['08:00', '10:00', '12:00', '14:00', '15:00', '16:00', '16:30', '18:00', '20:00', '22:00', '23:00', '23:30', '23:59']);
+  assert.equal(SLOTS.length, 11, '臉書時段不變');
+  assert.deepEqual(threadsDueSlots(at('2026-12-08T16:29:00')), [{ day: '2026-12-08', slot: '16:00' }, { day: '2026-12-08', slot: '16:30' }]);
+  assert.deepEqual(threadsDueSlots(at('2026-12-08T23:29:00')).at(-1), { day: '2026-12-08', slot: '23:30' });
+  assert.deepEqual(threadsDueSlots(at('2026-12-08T17:59:00')), [], '18:00 不提早');
+  assert.equal(threadsEarlyDue(at('2026-12-08T16:29:00')), true);
+  assert.equal(threadsEarlyDue(at('2026-12-08T23:29:40')), true);
+  assert.equal(threadsEarlyDue(at('2026-12-08T16:28:00')), false);
+});
+
+async function setupThreads(t, { tabs = ['工作表1'], reportFail = false } = {}) {
+  const calls = { report: [], sheet: [] };
+  let views = 812;
+  const f = installFetch({
+    'https://oauth2.googleapis.com/token': () => ({ access_token: 'AT', expires_in: 3600 }),
+    'https://analyticsdata.googleapis.com/v1beta/properties/123456789:runReport': ({ body }) => {
+      calls.report.push(body);
+      if (reportFail) return Response.json({ error: { message: 'boom' } }, { status: 500 });
+      const v = views; views += 933;
+      return { rows: [{ metricValues: [{ value: String(v) }] }] };
+    },
+    '*': (call) => {
+      calls.sheet.push(call);
+      const p = decodeURIComponent(call.path);
+      if (p.endsWith(SHEET)) return { sheets: tabs.map((title) => ({ properties: { title } })) };
+      if (p.endsWith(':batchUpdate')) { tabs.push(call.body.requests[0].addSheet.properties.title); return {}; }
+      return call.method === 'GET' ? { values: [] } : { updates: {} };
+    }
+  });
+  t.after(f.restore);
+  const env = mkEnv();
+  const { encryptToken } = await import('../../server/fb/tokenstore.js');
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS fb_settings (k TEXT PRIMARY KEY, v TEXT NOT NULL, updated INTEGER NOT NULL)').run();
+  const conf = { property: '123456789', clientId: 'test.apps.googleusercontent.com', secret: await encryptToken(env, 'S'), refresh: await encryptToken(env, 'R'), lastOk: Date.now() };
+  await env.DB.prepare("INSERT INTO fb_settings (k, v, updated) VALUES ('ga4', ?, 0)").bind(JSON.stringify(conf)).run();
+  await env.DB.prepare("INSERT INTO fb_settings (k, v, updated) VALUES ('duty', ?, 0)").bind(JSON.stringify({ sheet: SHEET })).run();
+  return { env, calls, tabs };
+}
+
+test('Threads：來源/媒介包含 threads 的累計瀏覽；16:29 記 16:30 且只記一次；寫到自動建立的「Threads流量」工作表', async (t) => {
+  const { threadsTick, dutyDay } = await mod();
+  const { env, calls, tabs } = await setupThreads(t);
+  await threadsTick(env, at('2026-12-08T16:00:00'));
+  await threadsTick(env, at('2026-12-08T16:29:00'));
+  await threadsTick(env, at('2026-12-08T16:32:00'));
+  assert.equal(calls.report.length, 2, '16:00 與 16:30 各一次');
+  assert.deepEqual(calls.report[0].dimensionFilter.filter, { fieldName: 'sessionSourceMedium', stringFilter: { matchType: 'CONTAINS', value: 'threads', caseSensitive: false } });
+  assert.deepEqual(calls.report[0].dateRanges, [{ startDate: '2026-12-08', endDate: '2026-12-08' }]);
+  const d = await dutyDay(env, '2026-12-08', at('2026-12-08T16:35:00'));
+  assert.deepEqual(d.threads.rows.map(({ slot, views, error, sheet }) => ({ slot, views, error, sheet })),
+    [{ slot: '16:00', views: 812, error: '', sheet: 'ok' }, { slot: '16:30', views: 1745, error: '', sheet: 'ok' }]);
+  assert.equal(d.threads.next, '18:00');
+  assert.deepEqual(tabs, ['工作表1', 'Threads流量'], '工作表只建一次');
+  const posts = calls.sheet.filter((c) => decodeURIComponent(c.path).includes("'Threads流量'!A1:append"));
+  assert.deepEqual(posts[0].body.values, [['日期', '時段', '記錄時間', 'Threads 工作階段瀏覽（今天累計）', '比上一筆'], ['2026-12-08', '16:00', '16:00', 812, '']]);
+  assert.deepEqual(posts[1].body.values.at(-1), ['2026-12-08', '16:30', '16:29', 1745, 933]);
+});
+
+test('Threads 查詢失敗：留空記原因、不寫試算表，下一輪重試', async (t) => {
+  const { threadsTick, dutyDay } = await mod();
+  const { env, calls } = await setupThreads(t, { reportFail: true });
+  await threadsTick(env, at('2026-12-08T10:00:00'));
+  const d = await dutyDay(env, '2026-12-08', at('2026-12-08T10:05:00'));
+  assert.equal(d.threads.rows[0].views, null);
+  assert.match(d.threads.rows[0].error, /HTTP 500/);
+  assert.equal(calls.sheet.length, 0);
+  await threadsTick(env, at('2026-12-08T10:04:00'));
+  assert.equal(calls.report.length, 2);
+});

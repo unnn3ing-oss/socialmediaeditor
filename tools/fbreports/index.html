@@ -153,10 +153,14 @@
     </section>
     <section id="tp-duty" class="tr-col" role="tabpanel" aria-labelledby="tv-duty" hidden>
       <p class="tr-msg" id="dtMsg" role="status" hidden></p>
-      <div class="tr-col" id="dtBody" hidden>
+      <div class="seg seg-sm dt-tabs" role="tablist" aria-label="值班流量來源" id="dtTabs">
+        <button type="button" role="tab" data-dt="fb" id="dt-tab-fb" aria-controls="dtBody" aria-selected="true" class="is-on">臉書流量</button>
+        <button type="button" role="tab" data-dt="threads" id="dt-tab-threads" aria-controls="dtBody" aria-selected="false" tabindex="-1">Threads流量</button>
+      </div>
+      <div class="tr-col" id="dtBody" role="tabpanel" aria-labelledby="dt-tab-fb" hidden>
         <div class="box st-box">
           <div class="c-head">
-            <h2 id="dtTitle">值班流量</h2><span class="hint" id="dtLatest"></span><span class="grow"></span>
+            <h2 id="dtTitle">臉書流量</h2><span class="hint" id="dtLatest"></span><span class="grow"></span>
             <div class="dt-nav">
               <button type="button" class="btn btn-secondary btn-sm" id="dtPrev">‹ 前一天</button>
               <label for="dtDate" class="sr">日期</label><input type="date" id="dtDate">
@@ -167,7 +171,7 @@
           <div class="st-src st-src-rt dt-src" id="dtCards"></div>
         </div>
         <div class="box">
-          <div class="c-head"><h2>紀錄</h2><span class="hint">08:00 起每 2 小時；另記 15:00、23:00、23:59</span><span class="grow"></span>
+          <div class="c-head"><h2>紀錄</h2><span class="hint" id="dtSlotHint">08:00 起每 2 小時；另記 15:00、23:00、23:59</span><span class="grow"></span>
             <a class="btn btn-secondary btn-sm" id="dtSheetLink" target="_blank" rel="noopener noreferrer" hidden>開啟試算表</a>
             <button type="button" class="btn btn-secondary btn-sm" id="dtSheetSet" hidden>設定試算表</button>
           </div>
@@ -178,11 +182,11 @@
           </form>
           <p class="hint" id="dtSheetNone" hidden>尚未設定寫入的試算表（請系統管理者設定）。</p>
           <div class="tbl-wrap dt-desk"><table class="tbl tr-tbl">
-            <thead><tr><th class="l">時間</th><th><b class="dt-k">累計瀏覽</b>FB 工作階段瀏覽<small>今天累計</small></th><th>比上一筆</th><th><b class="dt-k">GA4整體</b>近 30 分活躍使用者</th><th><b class="dt-k">臉書</b>FB 招攬活躍使用者</th><th>FB 招攬占比</th><th><span class="sr">複製數據</span></th></tr></thead>
+            <thead id="dtHead"><tr><th class="l">時間</th><th><b class="dt-k">累計瀏覽</b>FB 工作階段瀏覽<small>今天累計</small></th><th>比上一筆</th><th><b class="dt-k">GA4整體</b>近 30 分活躍使用者</th><th><b class="dt-k">臉書</b>FB 招攬活躍使用者</th><th>FB 招攬占比</th><th><span class="sr">複製數據</span></th></tr></thead>
             <tbody id="dtRows"></tbody>
           </table></div>
           <ol class="dt-list" id="dtList"></ol>
-          <p class="hint">FB 工作階段瀏覽：GA4 標準報表，「工作階段來源/媒介」包含 facebook（不分大小寫，同 GA4 報表搜尋框），當天 00:00 到記錄當下累計；標準報表有處理延遲，數字會比稍後查的少一些。活躍使用者：GA4 即時報表過去 30 分鐘；FB 招攬＝最初招攬到使用者的來源完全符合 <span id="dtSources"></span>。23:59 那筆在跨午夜後第一次背景執行時記錄。</p>
+          <p class="hint" id="dtNote">FB 工作階段瀏覽：GA4 標準報表，「工作階段來源/媒介」包含 facebook（不分大小寫，同 GA4 報表搜尋框），當天 00:00 到記錄當下累計；標準報表有處理延遲，數字會比稍後查的少一些。活躍使用者：GA4 即時報表過去 30 分鐘；FB 招攬＝最初招攬到使用者的來源完全符合 <span id="dtSources"></span>。23:59 那筆在跨午夜後第一次背景執行時記錄。</p>
         </div>
       </div>
     </section>
