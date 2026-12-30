@@ -15,14 +15,14 @@
 .hbd-callout.hbd-danger { background: #fce8e6; }
 .hbd-callout-label { flex: none; }
 .hbd a, .hbe-blocks a { color: #155bd7; }
-.hbd-pill { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; margin: 0 2px; border-radius: 8px; font-size: .92em; font-weight: 500; line-height: 1.7; white-space: nowrap; vertical-align: baseline; text-decoration: none; }
+.hbd-pill { display: inline-block; padding: 0 10px; margin: 0 2px; border-radius: 8px; font-size: .92em; font-weight: 500; line-height: 1.7; white-space: nowrap; vertical-align: baseline; text-decoration: none; }
 .hbd .hbd-pill { color: inherit; }
 .hbd-tone-gray { background: #eceff3; }
 .hbd-tone-blue { background: #dbe9fd; }
 .hbd-tone-red { background: #fbe0de; }
 .hbd-tone-green { background: #dcf0e1; }
 .hbd-tone-yellow { background: #fdf0c2; }
-.hbd-ico { width: 16px; height: 16px; border-radius: 4px; flex: none; display: inline-grid; place-items: center; font: 700 11px/1 sans-serif; color: #fff; }
+.hbd-ico { width: 16px; height: 16px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; display: inline-grid; place-items: center; font: 700 11px/1 sans-serif; color: #fff; }
 .hbd-ico-youtube { background: #e00; height: 12px; }
 .hbd-ico-youtube::after { content: ''; border-left: 6px solid #fff; border-block: 3.5px solid transparent; }
 .hbd-ico-facebook { background: #1877f2; border-radius: 50%; }
