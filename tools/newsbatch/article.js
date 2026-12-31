@@ -4,8 +4,8 @@ import { autoLines } from '../../sdk/news-rules.js';
 import { frameForUrl } from '../fbpost/rules.js';
 import { loadImg, newView, loadTitleGlyphs, SIZE } from '../../ui/compose/render.js';
 
-const TITLE_PX = 66;                  // 同 tools/fbpost/compose.js TITLE_PX.image
-const TEXT_PX = 76;                   // 同 TITLE_PX.color（純文字圖）
+export const TITLE_PX = 66;                  // 同 tools/fbpost/compose.js TITLE_PX.image
+export const TEXT_PX = 76;                   // 同 TITLE_PX.color（純文字圖）
 const TEXT_BG = { news: '#004aad', entertainment: '#D13885' };   // 文字圖底色：和框同色系（ui/compose PRESET_COLORS）
 const MAX_UPLOAD = 8 * 1024 * 1024;   // 同 server/fb/post.js MAX_IMAGE
 

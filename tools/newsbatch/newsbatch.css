@@ -93,19 +93,14 @@ input[type=checkbox] { min-height: 0; width: 16px; height: 16px; accent-color: v
 .pv { display: flex; flex-direction: column; gap: var(--space-tight); }
 #cv { width: 100%; max-width: min(100%, max(230px, calc(100vh - 440px))); aspect-ratio: 1; align-self: center; border-radius: var(--radius-control); background: var(--fill); cursor: grab; touch-action: none; }
 #cv:active { cursor: grabbing; }
-.zoom[hidden] { display: none; }
-.zoom { display: flex; align-items: center; gap: var(--space-tight); font-size: var(--fs-xs); color: var(--muted); }
-.zoom input { flex: 1; min-width: 0; padding: 0; border: 0; }
-.fields { display: flex; flex-direction: column; gap: var(--space-snug); min-width: 0; margin-top: var(--space-snug); }
-.fields label { display: flex; flex-direction: column; gap: var(--space-micro); font-weight: 600; font-size: var(--fs-sm); }
-.fields label.ack { flex-direction: row; align-items: center; font-weight: 400; }
-.fields textarea { resize: vertical; font-weight: 400; }
+.fields { display: flex; flex-direction: column; gap: var(--space-tight); min-width: 0; margin-top: var(--space-snug); }
+.fields label.ack { display: flex; align-items: center; gap: var(--space-micro); font-size: var(--fs-sm); }
+.fields textarea { width: 100%; }
+#title, #msg { resize: none; overflow-y: hidden; line-height: 1.6; flex: none; }
 .slot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); padding: var(--space-tight) var(--space-snug); border: 1px solid var(--line); border-radius: var(--radius-control); font-size: var(--fs-sm); }
 .slot em { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
 .slot b { white-space: nowrap; }
 .slot .mini { height: 28px; min-height: 28px; }
-.cmt-box { display: flex; flex-direction: column; gap: var(--space-micro); font-size: var(--fs-sm); }
-.cmt { background: var(--stage); border-radius: var(--radius-control); padding: var(--space-tight); font-size: var(--fs-xs); color: var(--muted); word-break: break-all; }
 #destinations { padding: var(--space-tight) var(--space-snug); background: var(--stage); border-radius: var(--radius-control); }
 #destinations b { width: 100%; font-size: var(--fs-sm); }
 .d-foot { border-top: 1px solid var(--line); border-bottom: 0; }

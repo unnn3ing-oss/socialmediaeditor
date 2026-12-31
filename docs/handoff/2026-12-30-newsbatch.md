@@ -31,3 +31,4 @@
 - 行為變更：沒有 RD 的帳號整欄隱藏；RD 每 5 分鐘自動重讀（重讀失敗時沿用原本的擋送出）。
 - `KIND`／`kindOf` 由 `rdboard.js` 移到 `rdgrid.js`，兩個工具共用。
 - `npm test` 1572 項、`node build.js --check` 通過。發布只需更新網站。
+- 同日追加：右欄比照排程發布網頁版。送出多帶 `commentLead`、`comments`、`warn`（後端既有欄位，沒有後端改動）。待使用者看預覽確認。

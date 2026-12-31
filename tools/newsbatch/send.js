@@ -26,7 +26,13 @@ export async function sendOne(tb, job, { page, writeRd }) {
   const th = page.platform === 'th';
   const fd = new FormData();
   if (th) { fd.append('account', page.id.slice(3)); fd.append('text', job.message); }
-  else fd.append('message', job.message);
+  else {
+    fd.append('message', job.message);
+    // 留言欄位同排程發布：沒填的不帶，第 1 則由後端用預設句＋連結
+    if (job.lead) fd.append('commentLead', job.lead);
+    if (job.comments?.length) fd.append('comments', JSON.stringify(job.comments));
+    if (job.warn) fd.append('warn', job.warn);
+  }
   fd.append('sendId', claim.sendId);
   fd.append('link', job.url);
   fd.append('image', job.image, job.image.name);
@@ -53,6 +59,7 @@ export async function sendOne(tb, job, { page, writeRd }) {
   if (r.dup) return { status: 'scheduled', note: '先前已排上，未重送' };
   const lines = saved ? [] : ['本工具紀錄回寫失敗，重排前請先到已排程確認'];
   if (r.comment === 'failed') lines.push('第 1 則留言排定失敗：' + (r.commentError || ''));
+  if (r.warn === 'failed') lines.push('警語留言失敗：' + (r.warnError || ''));
   const pageOf = () => ({ rd: page.rd, short: th ? `${page.short} Threads` : page.short });
   const cells = {};
   let writtenRow;
