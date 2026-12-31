@@ -1,6 +1,7 @@
-// 影片發布 → Threads：帳號列（膠囊＋立即／排程）、狀態列、送出與追蹤。後端見 server/fb/threadsvideo.js。
+// 影片發布 → Threads：帳號列（膠囊＋排程／排2359／立即）、狀態列、送出與追蹤。後端見 server/fb/threadsvideo.js。
 import { createDateTime } from '../../ui/datetime.js';
-import { toLocalInput, fmt } from './util.js';
+import { toLocalInput, fmt, MIN_S } from './util.js';
+import { q2359At, q2359Within, q2359Label } from './rules.js';
 
 const MIN_LEAD = 300, MAX_LEAD = 23 * 3600;
 
@@ -8,22 +9,42 @@ export async function loadThAccounts(tb) {
   try { const l = await tb.api.call('/fb/threads/video/accounts'); return Array.isArray(l) ? l : []; } catch { return []; }
 }
 
-// 編輯區的 Threads 列。回傳 { render, selected, forSend, drawState }
+// 編輯區的 Threads 列。回傳 { render, syncKind, selected, forSend, drawState, lock }
+//   預設（2026-12-30，和 IG 一樣，沒有草稿可選）：直式排2359；排不了或不是直式＝排程但時間留空。不預設立即
 export function threadsPicker(el, v, ctx) {
   const row = el.querySelector('.pg-row-th'), list = el.querySelector('.pg-list-th');
   const hint = el.querySelector('.pg-th-hint'), state = el.querySelector('.th-state');
   const rows = new Map();
   // 版面與臉書、IG 膠囊一致：左半勾選、右半顯示方式，點開是浮在下面的「發佈設定」
   let active = '';
+  const qAt = () => q2359Within(Date.now(), MIN_S, MAX_LEAD);
+  const defaultMode = () => ctx.isTall() && qAt() !== null ? 'q2359' : 'sched';
+  function paintOption(r) {
+    const tall = ctx.isTall(), why = q2359At(Date.now(), MIN_S) === null ? 'late' : qAt() === null ? 'early' : '';
+    const option = r.mode.querySelector('option[value="q2359"]');
+    option.hidden = !tall;
+    option.disabled = !tall || !!why;
+    option.textContent = q2359Label(tall ? why : '');
+  }
+  // 影片長寬可能晚一點才讀到：使用者沒選過的跟著重算；已送出的不動
+  function syncKind() {
+    for (const [id, r] of rows) {
+      if (isSent(id)) continue;
+      if (r.auto) r.mode.value = defaultMode();
+      else if (!ctx.isTall() && r.mode.value === 'q2359') r.mode.value = 'sched';
+    }
+    paint();
+  }
   function paint() {
     for (const [id, r] of rows) {
+      paintOption(r);
       const on = r.cb.checked, editing = on && active === id && !r.cb.disabled;
       r.li.classList.toggle('on', on);
       r.li.classList.toggle('is-editing', editing);
       r.open.hidden = !on;
       r.panel.hidden = !editing;
       r.schedule.hidden = r.mode.value !== 'sched';
-      const text = r.mode.value === 'sched' && r.dt.value ? '排程 ' + fmt(Date.parse(r.dt.value)) : r.mode.value === 'sched' ? '排程' : '立即';
+      const text = r.mode.value === 'sched' && r.dt.value ? '排程 ' + fmt(Date.parse(r.dt.value)) : r.mode.value === 'sched' ? '排程' : r.mode.value === 'q2359' ? '排2359' : '立即';
       r.open.textContent = text + (editing ? ' ▴' : ' ▾');
       r.open.setAttribute('aria-label', `${r.name}發佈設定（${text}）`);
       r.open.setAttribute('aria-expanded', String(editing));
@@ -52,7 +73,8 @@ export function threadsPicker(el, v, ctx) {
       const controls = document.createElement('div'); controls.className = 'pg-controls';
       const when = document.createElement('label'); when.className = 'pg-choice'; when.textContent = '發佈方式';
       const mode = document.createElement('select'); mode.className = 'pg-mode th-mode'; mode.setAttribute('aria-label', name + '發佈方式');
-      mode.append(new Option('立即', 'now'), new Option('排程', 'sched'));
+      mode.append(new Option('立即', 'now'), new Option('排程', 'sched'), new Option('排2359', 'q2359'));
+      mode.value = defaultMode();
       when.append(mode);
       const schedule = document.createElement('div'); schedule.className = 'pg-choice'; schedule.textContent = '排程時間'; schedule.hidden = true;
       schedule.setAttribute('role', 'group'); schedule.setAttribute('aria-label', name + '排程時間');
@@ -60,18 +82,22 @@ export function threadsPicker(el, v, ctx) {
       schedule.append(dt.el);
       controls.append(when, schedule);
       panel.append(heading, controls);
+      const entry = { name, li, cb, open, panel, mode, schedule, dt, auto: true };
       const sync = () => { paint(); ctx.changed(v); };
       cb.addEventListener('change', () => { if (!cb.checked && active === a.id) active = ''; sync(); });
       open.addEventListener('click', () => { active = active === a.id ? '' : a.id; paint(); });
       li.addEventListener('keydown', (e) => { if (e.key === 'Escape' && active === a.id) { close(); open.focus(); } });
+      mode.addEventListener('focus', paint);
+      mode.addEventListener('pointerdown', paint);
       mode.addEventListener('change', () => {
+        entry.auto = false;
         if (mode.value === 'sched' && !dt.value) dt.value = toLocalInput(Math.ceil((Date.now() + 30 * 60000) / 600000) * 600000);
         sync();
       });
-      dt.addEventListener('input', sync);
+      dt.addEventListener('input', () => { entry.auto = false; sync(); });
       li.append(lab, open, panel);
       list.append(li);
-      rows.set(a.id, { name, li, cb, open, panel, mode, schedule, dt });
+      rows.set(a.id, entry);
     }
     row.hidden = hint.hidden = !rows.size;
     paint();
@@ -93,7 +119,14 @@ export function threadsPicker(el, v, ctx) {
     const items = [];
     for (const account of selected().filter((id) => !isSent(id))) {
       const r = rows.get(account);
+      if (r.mode.value === 'q2359') {
+        const at = qAt();
+        if (!ctx.isTall() || at === null) return { error: `${r.name}：現在不能排2359（只限直式影片，Threads 要在 5 分鐘後、23 小時內，且 23:49 前）` };
+        items.push({ account, name: r.name, at, q2359: true });
+        continue;
+      }
       if (r.mode.value !== 'sched') { items.push({ account, name: r.name, at: null }); continue; }
+      if (!r.dt.value) return { error: `${r.name} 請選排程時間` };
       const at = Math.floor(Date.parse(r.dt.value) / 1000), now = Date.now() / 1000;
       if (!(at >= now + MIN_LEAD && at <= now + MAX_LEAD)) return { error: `${r.name}：排程要在 5 分鐘後、23 小時內` };
       items.push({ account, name: r.name, at });
@@ -123,7 +156,7 @@ export function threadsPicker(el, v, ctx) {
       return li;
     }));
   }
-  return { render, selected, forSend, drawState, lock };
+  return { render, syncKind, selected, forSend, drawState, lock };
 }
 
 export async function sendThreads(tb, v, items, caption, draw) {

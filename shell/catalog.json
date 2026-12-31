@@ -9,7 +9,7 @@
       "requires": [],
       "icon": "tools/pattern/icon.svg",
       "thumb": "tools/pattern/thumb.svg",
-      "entry": "tools/pattern/index.html?v=96382c51e6"
+      "entry": "tools/pattern/index.html?v=2a6bff40b8"
     },
     {
       "id": "linepush",
@@ -20,7 +20,7 @@
       "requires": [],
       "icon": "tools/linepush/icon.svg",
       "thumb": "tools/linepush/thumb.svg",
-      "entry": "tools/linepush/index.html?v=a9243f2334"
+      "entry": "tools/linepush/index.html?v=2d06bd91e9"
     },
     {
       "id": "collage",
@@ -31,7 +31,7 @@
       "requires": [],
       "icon": "tools/collage/icon.svg",
       "thumb": "tools/collage/thumb.svg",
-      "entry": "tools/collage/index.html?v=4327bbb43e"
+      "entry": "tools/collage/index.html?v=0f1bb01c93"
     },
     {
       "id": "watermark",
@@ -42,7 +42,7 @@
       "requires": [],
       "icon": "tools/watermark/icon.svg",
       "thumb": "tools/watermark/thumb.svg",
-      "entry": "tools/watermark/index.html?v=fd1cb4159d"
+      "entry": "tools/watermark/index.html?v=55c09e5b8f"
     },
     {
       "id": "resize",
@@ -53,7 +53,7 @@
       "requires": [],
       "icon": "tools/resize/icon.svg",
       "thumb": "tools/resize/thumb.svg",
-      "entry": "tools/resize/index.html?v=f85f340066"
+      "entry": "tools/resize/index.html?v=1924687409"
     },
     {
       "id": "design",
@@ -64,7 +64,7 @@
       "requires": [],
       "icon": "tools/design/icon.svg",
       "thumb": "tools/design/thumb.svg",
-      "entry": "tools/design/index.html?v=e684456645"
+      "entry": "tools/design/index.html?v=30efbd7fb3"
     },
     {
       "id": "fbpost",
@@ -79,7 +79,7 @@
       },
       "icon": "tools/fbpost/icon.svg",
       "thumb": "tools/fbpost/thumb.svg",
-      "entry": "tools/fbpost/index.html?v=f0f8b88322"
+      "entry": "tools/fbpost/index.html?v=038a5719ac"
     },
     {
       "id": "newsbatch",
@@ -94,7 +94,7 @@
       },
       "icon": "tools/newsbatch/icon.svg",
       "thumb": "tools/newsbatch/thumb.svg",
-      "entry": "tools/newsbatch/index.html?v=e9d26a2d2f"
+      "entry": "tools/newsbatch/index.html?v=becff34786"
     },
     {
       "id": "fbvideo",
@@ -109,7 +109,7 @@
       },
       "icon": "tools/fbvideo/icon.svg",
       "thumb": "tools/fbvideo/thumb.svg",
-      "entry": "tools/fbvideo/index.html?v=93f52a033b"
+      "entry": "tools/fbvideo/index.html?v=ad31b8f54c"
     },
     {
       "id": "fbreports",
@@ -124,7 +124,7 @@
       },
       "icon": "tools/fbreports/icon.svg",
       "thumb": "tools/fbreports/thumb.svg",
-      "entry": "tools/fbreports/index.html?v=d71d1aadba"
+      "entry": "tools/fbreports/index.html?v=d0956250c4"
     },
     {
       "id": "livereq",
@@ -135,7 +135,7 @@
       "requires": [],
       "icon": "tools/livereq/icon.svg",
       "thumb": "tools/livereq/thumb.svg",
-      "entry": "tools/livereq/index.html?v=bc6555079d"
+      "entry": "tools/livereq/index.html?v=a3a9595598"
     },
     {
       "id": "ytdl",
@@ -149,7 +149,7 @@
       ],
       "icon": "tools/ytdl/icon.svg",
       "thumb": "tools/ytdl/thumb.svg",
-      "entry": "tools/ytdl/index.html?v=29b62b891f"
+      "entry": "tools/ytdl/index.html?v=24ce0a74e4"
     },
     {
       "id": "postlog",
@@ -160,7 +160,7 @@
       "requires": [],
       "icon": "tools/postlog/icon.svg",
       "thumb": "tools/postlog/thumb.svg",
-      "entry": "tools/postlog/index.html?v=dfdbe7ff4f"
+      "entry": "tools/postlog/index.html?v=ccb6ff38f8"
     },
     {
       "id": "handbook",
@@ -171,7 +171,7 @@
       "requires": [],
       "icon": "tools/handbook/icon.svg",
       "thumb": "tools/handbook/thumb.svg",
-      "entry": "tools/handbook/index.html?v=b2bcb5cbaa"
+      "entry": "tools/handbook/index.html?v=1976f65456"
     }
   ]
 }

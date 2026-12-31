@@ -199,3 +199,9 @@ export function q2359At(nowMs, minS = 600) {
   const at = Math.floor(d.getTime() / 1000);
   return at - Math.floor(nowMs / 1000) >= minS ? at : null;
 }
+// IG、Threads 的排程有上限（23 小時），凌晨時今天 23:59 還超過上限＝不能排
+export function q2359Within(nowMs, minS, maxS) {
+  const at = q2359At(nowMs, minS);
+  return at !== null && at - Math.floor(nowMs / 1000) <= maxS ? at : null;
+}
+export const q2359Label = (why) => '排2359' + (why === 'late' ? '（已過 23:49）' : why === 'early' ? '（超過 23 小時）' : '');

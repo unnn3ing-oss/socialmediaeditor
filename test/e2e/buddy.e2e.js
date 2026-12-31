@@ -220,3 +220,31 @@ test('節慶／季節裝扮：依台灣日期換造型；點牠說當期台詞�
     await ctx.close();
   }
 });
+
+test('跨年／元旦：台北 101、煙火、黑色漸層夜空；跑道不擋點擊；減少動態時煙火靜止；其他主題沒有', async () => {
+  const at = async (iso, reducedMotion) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion });
+    const page = await ctx.newPage();
+    await page.clock.setFixedTime(new Date(iso));
+    await page.route('**/shell/catalog.json', (r) => r.fulfill({ json: CATALOG }));
+    await page.goto(srv.url + 'index.html');
+    await page.waitForSelector('#buddy-lane .buddy');
+    const info = await page.$eval('#buddy-lane', (l) => ({
+      theme: l.dataset.theme, bg: getComputedStyle(l).backgroundImage, pe: getComputedStyle(l).pointerEvents,
+      bursts: l.querySelectorAll('.bd-fw svg').length, anim: l.querySelector('.bd-fw svg') && getComputedStyle(l.querySelector('.bd-fw svg')).animationName,
+      tower: l.querySelector('.bd-scene').getBoundingClientRect().height, top: l.querySelector('.bd-scene').getBoundingClientRect().top - l.getBoundingClientRect().top,
+    }));
+    await ctx.close();
+    return info;
+  };
+  const ny = await at('2026-12-31T21:00:00+08:00', 'no-preference');
+  assert.equal(ny.theme, 'newyear');
+  assert.match(ny.bg, /linear-gradient/);
+  assert.equal(ny.pe, 'none');
+  assert.ok(ny.bursts >= 3 && ny.anim === 'bd-fw', JSON.stringify(ny));
+  assert.ok(ny.tower > 48 && ny.top >= 0, '101 完整在跑道內：' + JSON.stringify(ny));
+  assert.equal((await at('2027-01-01T12:00:00+08:00', 'reduce')).anim, 'none');
+  const other = await at('2027-01-02T12:00:00+08:00', 'no-preference');
+  assert.equal(other.bursts, 0);
+  assert.equal(other.bg, 'none');
+});

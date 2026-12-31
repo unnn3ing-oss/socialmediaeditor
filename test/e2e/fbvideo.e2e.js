@@ -407,6 +407,8 @@ test('Reels_ 檔名：去前後綴當標題、自動 hashtag、按鈕與自訂�
   await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('now');
   await until(() => new Set(api.start.flatMap((x) => x.pages)).size === 2);
   setHold(null); release();
+  assert.match(await page.textContent(pageMode('222')), /草稿/, '橫式、非新聞粉專也預設草稿');
+  await (await openPageSettings(page, '222')).locator('.pg-mode').selectOption('now');
   assert.match(await page.textContent(pageMode('111')), /立即/);
   assert.match(await page.textContent(pageMode('222')), /立即/);
   await page.waitForSelector('#stText:has-text("上傳完成")');
@@ -488,6 +490,8 @@ test('Threads 寫 RD：排程用排程時間、寫到帳號設定的 RD 區段�
     await page.waitForSelector(ED);
     if (withFb) await pickPage(page, '111');
     await page.locator(ED + ' input[data-th="111"]').check();
+    await page.locator(ED + ' .pg-th .pg-open').click();
+    await page.locator(ED + ' .th-mode').selectOption('now');
     if (!(await page.locator('#rdOn').isChecked())) await page.locator('#rdOn').check({ force: true });
     await page.locator(ED + ' input.slug').fill('測試SLUG');
     await page.locator(ED + ' textarea.msg').fill('內文');
@@ -1130,28 +1134,66 @@ test('排2359：只有直式能選；排到今天 23:59；RD 用送出當下時�
   await page.close();
 });
 
-test('新聞預設發佈方式：Reels_／Shorts_ 直式＝排2359，其他＝草稿（不會變立即）', async () => {
-  const { page, errors } = await newPage('admin', { width: 1280, height: 900 });
+test('預設發佈方式：直式＝排2359（任何粉專、IG、Threads），橫式＝草稿（IG、Threads 排程留空）；23:49 後、IG 超過 23 小時的退路', async () => {
+  const { page, errors } = await newPage('admin', { width: 1280, height: 900 }, { ig: IGA, threads: [{ id: '111', short: '新聞', username: 'tbx' }] });
   await page.waitForSelector('#app:not([hidden])');
-  const mode = () => page.locator(settings('111') + ' .pg-mode').inputValue();
-  const t0 = new Date(); t0.setHours(10, 5, 0, 0);
-  await page.clock.setFixedTime(t0);
+  const ids = ['111', '222', 'ig:111'];
+  const modes = async () => [...await Promise.all(ids.map((id) => page.locator(settings(id) + ' .pg-mode').inputValue())),
+    await page.locator(ED + ' .th-mode').inputValue()];
+  const at = async (h, m) => { const t = new Date(); t.setHours(h, m, 0, 0); await page.clock.setFixedTime(t); };
   const add = async (name, shape) => {
     await page.setInputFiles('#fileIn', [file(name, shape)]);
-    await pickPage(page, '111');
+    await page.waitForSelector(ED + ' .pg input[data-page="ig:111"]', { state: 'attached' });
+    for (const id of ids) await pickPage(page, id);
+    await page.locator(ED + ' input[data-th="111"]').check();
   };
-  for (const [name, shape, want] of [
-    ['Reels_直.mp4', 'tall', 'q2359'], ['shorts_直.mp4', 'tall', 'q2359'],
-    ['頻道影片.mp4', 'wide', 'draft'], ['沒前綴直式.mp4', 'tall', 'draft'], ['Reels_橫.mp4', 'wide', 'draft']
-  ]) {
+  const check = async (name, shape, want) => {
     await add(name, shape);
-    assert.ok(await until(async () => (await mode()) === want), name + ' 應為 ' + want + '，實際 ' + (await mode()));
+    await until(async () => (await modes()).join() === want.join(), 5000);
+    assert.deepEqual(await modes(), want, name);
+    assert.deepEqual(await page.$$eval(ED + ' .pg-dt .dt-time', (l) => l.map((x) => x.value)), ['', '', '', ''], '排程時間留空');
     await page.locator('.vq-item').first().locator('button:has-text("移除")').click();
-  }
-  const late = new Date(t0); late.setHours(23, 50, 0, 0);
-  await page.clock.setFixedTime(late);
-  await add('Reels_晚.mp4', 'tall');
-  assert.equal(await mode(), 'draft', '23:49 之後排不了，改草稿');
+  };
+  const Q = ['q2359', 'q2359', 'q2359', 'q2359'], D = ['draft', 'draft', 'sched', 'sched'];
+  await at(10, 5);
+  // 沒有前綴的直式：長寬晚讀到也要套用
+  for (const name of ['Reels_直.mp4', '沒前綴直式.mp4']) await check(name, 'tall', Q);
+  for (const name of ['頻道影片.mp4', 'Reels_橫.mp4']) await check(name, 'wide', D);
+  await at(23, 50);
+  await check('Reels_晚.mp4', 'tall', D);
+  await at(0, 30);
+  await check('Reels_凌晨.mp4', 'tall', ['q2359', 'q2359', 'sched', 'sched']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('直式預設排2359 直接送出：非新聞粉專、IG、Threads 都排到今天 23:59；自己選過的不被蓋掉；橫式 IG 沒填時間不能送', async () => {
+  const { page, errors, api } = await newPage('admin', { width: 1280, height: 900 }, { ig: IGA, threads: [{ id: '111', short: '新聞', username: 'tbx' }] });
+  await page.waitForSelector('#app:not([hidden])');
+  const t0 = new Date(); t0.setHours(10, 5, 0, 0);
+  await page.clock.setFixedTime(t0);
+  await page.setInputFiles('#fileIn', file('Reels_預設.mp4', 'tall'));
+  await page.waitForSelector(ED + ' .pg input[data-page="ig:111"]', { state: 'attached' });
+  for (const id of ['111', '222', 'ig:111']) await pickPage(page, id);
+  await page.locator(ED + ' input[data-th="111"]').check();
+  await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('now');
+  await page.click(ED + ' .kind [data-kind=video]');
+  await page.click(ED + ' .kind [data-kind=reel]');
+  assert.equal(await page.locator(settings('111') + ' .pg-mode').inputValue(), 'now', '自己選的不變');
+  await page.fill(ED + ' .msg', '內文\n【標題】');
+  await page.click('#sendBtn');
+  const at = Math.floor(new Date(t0).setHours(23, 59, 0, 0) / 1000);
+  assert.ok(await until(() => api.publish.length === 1 && api.igStart.length === 1 && (api.thStart || []).length >= 1, 15000));
+  assert.deepEqual(api.publish[0].pages, [{ page: '111', at: null }, { page: '222', at, q2359: true }]);
+  assert.equal(api.igStart[0].at, at);
+  assert.equal(api.thStart[0].at, at);
+  await page.setInputFiles('#fileIn', file('橫式.mp4', 'wide'));
+  await page.click('.vq-item >> nth=1 >> .vq-pick');
+  await pickPage(page, 'ig:111');
+  await page.fill(ED + ' .msg', '內文\n【標題】');
+  await page.click('#sendBtn');
+  assert.ok(await until(async () => /請選排程時間/.test(await page.textContent('#noticeList'))));
+  assert.equal(api.igStart.length, 1);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -1167,6 +1209,7 @@ test('不符 IG 規格的影片：IG 仍可勾選並顯示原因，臉書照常�
   assert.equal(await ig.isDisabled(), false);
   await ig.check();
   assert.equal(await ig.isChecked(), true);
+  await (await openPageSettings(page, 'ig:111')).locator('.pg-mode').selectOption('now');
   assert.match(await page.textContent(ED + ' .pg-ig-hint'), /臉書不受影響.*3 秒到 15 分鐘/);
   await page.waitForSelector('#stText:has-text("上傳完成")', { timeout: 20000 });
   await page.click('#sendBtn');
@@ -1184,7 +1227,7 @@ test('Threads：勾選後送出會傳暫存影片並排程，可取消；只勾 
   await cb.check();
   // 和臉書、IG 同一種膠囊：右半顯示方式，點開是發佈設定
   const open = page.locator(ED + ' .pg-th .pg-open');
-  assert.equal(await open.textContent(), '立即 ▾');
+  assert.notEqual(await open.textContent(), '立即 ▾', '不預設立即');
   await open.click();
   const panel = page.locator(ED + ' .pg-th .pg-settings');
   assert.match(await panel.locator('h3').textContent(), /新聞 Threads的發佈設定/);
@@ -1393,7 +1436,8 @@ test('Instagram：粉專清單多「新聞 IG」（沒連結 IG 的粉專沒有�
   assert.equal((await page.textContent(ED + ' .pg.pg-ig .pg-nm')).trim(), '新聞 IG');
   await pickPage(page, 'ig:111');
   const opts = await page.$$eval(`${ED} .pg-settings[data-page="ig:111"] .pg-mode option`, (options) => options.map((option) => option.value));
-  assert.deepEqual(opts, ['now', 'sched']);
+  assert.deepEqual(opts, ['now', 'sched', 'q2359']);
+  await (await openPageSettings(page, 'ig:111')).locator('.pg-mode').selectOption('now');
   if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-pages.png' });
   assert.notEqual((await page.textContent('#vqList')).includes('未選粉專'), true, '只勾 IG：左側清單不顯示未選粉專');
   await page.fill(ED + ' .msg', '小編文\n【IG 測試】');
@@ -1415,6 +1459,7 @@ test('Instagram：沒有臉書粉專、統一登入連結的帳號（direct）�
   await page.waitForSelector(ED + ` .pg input[data-page="ig:${id}"]`, { state: 'attached' });
   assert.equal((await page.textContent(ED + ' .pg.pg-ig .pg-nm')).trim(), 'tvbs_wealth IG');
   await pickPage(page, 'ig:' + id);
+  await (await openPageSettings(page, 'ig:' + id)).locator('.pg-mode').selectOption('now');
   if (SHOT) await page.locator('#app').screenshot({ path: SHOT + '/ig-direct.png' });
   await page.fill(ED + ' .msg', '小編文\n【財經 IG】');
   await page.click('#sendBtn');
@@ -1493,6 +1538,10 @@ test('Instagram：勾 IG＋臉書送出 → IG 分段上傳、說明帶內文、
   await page.waitForSelector(ED);
   await pickPage(page, '111');
   await pickPage(page, 'ig:111');
+  for (const id of ['111', 'ig:111']) {   // 選完先收起浮層，才點得到下一列
+    const mode = (await openPageSettings(page, id)).locator('.pg-mode');
+    await mode.selectOption('now'); await mode.press('Escape');
+  }
   await page.fill(ED + ' .msg', '小編文\n【IG 測試】\n#tag');
   await until(() => api.start.length >= 1);
   assert.deepEqual(api.start[0].pages, ['111'], 'ig: 不進臉書上傳');
@@ -1528,6 +1577,10 @@ test('Instagram：分段遇到伺服器忙碌自動重試；失敗後「重新�
   await page.waitForSelector(ED);
   await pickPage(page, '111');
   await pickPage(page, 'ig:111');
+  for (const id of ['111', 'ig:111']) {   // 選完先收起浮層，才點得到下一列
+    const mode = (await openPageSettings(page, id)).locator('.pg-mode');
+    await mode.selectOption('now'); await mode.press('Escape');
+  }
   await page.fill(ED + ' .msg', '小編文\n【IG 重試】\n#tag');
   await until(async () => (await page.evaluate(() => document.querySelector('.ed:not([hidden]) .up-list')?.textContent || '')).includes('上傳完成') || api.chunk.length >= 3);
   await page.click('#sendBtn');
@@ -1599,6 +1652,9 @@ test('Instagram：全套用只帶立即／排程（草稿跳過）；排程超�
   await pickPage(page, '111');
   await pickPage(page, 'ig:111');
   await (await openPageSettings(page, '111')).locator('.pg-mode').selectOption('draft');
+  await page.locator(settings('111') + ' .pg-mode').press('Escape');
+  await (await openPageSettings(page, 'ig:111')).locator('.pg-mode').selectOption('now');
+  await page.locator(settings('ig:111') + ' .pg-mode').press('Escape');
   await page.click(ED + ' .apply-all');
   await page.click('.vq-item >> nth=1');
   const on = await page.$$eval(`${ED} .pg input[data-page]`, (c) => c.filter((x) => x.checked).map((x) => x.dataset.page));
@@ -1676,6 +1732,11 @@ test('公司影片：窄版切換頻道、鍵盤加入排序，下載完成後�
     assert.deepEqual(api.igStart.map((job) => [job.page, job.draft]), [['111', true]]);
     assert.equal(api.publish.length, 0);
     assert.equal(api.igRelease.length, 0);
+    for (const [id, mode] of [['111', 'draft'], ['ig:111', 'now']]) {   // 直式預設排2359；這裡改成固定的方式，結果不受執行時間影響
+      await editor.locator(`.pg[data-page="${id}"] .pg-open`).click();
+      const select = editor.locator(`.pg-settings[data-page="${id}"] .pg-mode`);
+      await select.selectOption(mode); await select.press('Escape');
+    }
     await tool.getByRole('button', { name: '全部送出' }).click();
     const okRel = await until(() => api.igRelease.length === 1 && api.publish.length === 1, 12000); if (!okRel) console.log('DBG', api.igRelease.length, api.publish.length, JSON.stringify(api.igStart.map((j) => j.page)), await page.evaluate(() => window.companyCleanups));
     assert.ok(okRel);

@@ -140,3 +140,11 @@ test('RD 欄位：業配寫「業配/名稱」洋紅且不進預留格；純影�
   assert.deepEqual(rdFields({ kind: 'video', slug: 'x', cross: true }), { text: '純影/x', style: 'video', slot: 'cross', kind: 'video' });
   for (const extra of [{}, { draft: true }, { cross: true }, { q2359: 'a.mp4' }]) assert.deepEqual(rdFields({ kind: 'video', slug: '某品牌', ad: true, ...extra }), { text: '業配/某品牌', style: 'ad' });
 });
+
+test('排2359 上限：IG、Threads 凌晨超過 23 小時、23:49 後都不能排', async () => {
+  const { q2359Within } = await import('../tools/fbvideo/rules.js');
+  const at = (h, m) => new Date(2027, 0, 5, h, m).getTime();
+  assert.equal(q2359Within(at(0, 30), 600, 23 * 3600), null);
+  assert.equal(q2359Within(at(23, 50), 600, 23 * 3600), null);
+  assert.equal(q2359Within(at(10, 0), 600, 23 * 3600), Math.floor(at(23, 59) / 1000));
+});
