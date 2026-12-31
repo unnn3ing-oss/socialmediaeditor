@@ -227,7 +227,7 @@ test('工作台：單篇分轉保留目標草稿，切換帳號同步 RD 與構�
   await frame.click('#tbxCfYes');
   await frame.locator('#channels button').last().click();
   await ready(frame);
-  assert.match(await frame.textContent('#rdHead'),/未設定/);
+  assert.equal(await frame.isVisible('#rdBoard'),false,'沒有 RD 的帳號整欄收起');
   assert.equal(await frame.locator('#list .on').count(),1);
   await card.locator('.card-head').click();
   assert.equal(await frame.inputValue('#lead'),'原社群文案');
@@ -264,7 +264,7 @@ test('工作台：RD 空格改起點、衝突、點預排、切換底色與還�
   await frame.locator('#formats button').first().click();
   assert.equal(await frame.isVisible('#zoom'),true);
   await frame.click('#close');
-  await frame.locator('#slots .empty',{hasText:'11:15'}).click();
+  await frame.getByRole('button',{name:'設為起始 11:15'}).click();
   assert.match(await frame.inputValue('#start'),/11:15$/);
   await frame.click('#fold');
   assert.equal(await frame.isVisible('#slots'),false);
@@ -294,15 +294,33 @@ test('工作台：跨分類分轉略過本工具已排紀錄，重新抓取仍�
 test('工作台：RD 失敗不顯示空檔，重讀後恢復，查看其他日不更動發稿起點', async t => {
   const { frame, ctx, errors } = await open({ rdOffline:true });
   t.after(()=>ctx.close());
-  await frame.getByText('重讀',{exact:true}).waitFor();
+  const reread = frame.getByRole('button',{name:'重新讀取 RD'});
+  await reread.waitFor();
   assert.equal(await frame.isDisabled('#send'),true);
   assert.equal(await frame.locator('#slots button').count(),0);
-  await frame.getByText('重讀',{exact:true}).click();
+  await reread.click();
   await ready(frame);
   assert.equal(await frame.locator('#slots .taken').count(),1);
   const start = await frame.inputValue('#start');
-  await frame.getByText('後一天',{exact:true}).click();
-  assert.match(await frame.textContent('#rdHead'),/2026-12-31/);
+  await frame.getByRole('button',{name:'後一天'}).click();
+  assert.match(await frame.textContent('#rdHead'),/12\/31/);
   assert.equal(await frame.inputValue('#start'),start);
+  assert.deepEqual(errors,[]);
+});
+
+test('工作台：RD 每 5 分鐘自動重讀，確認框開著時不讀', async t => {
+  const { frame, ctx, errors } = await open();
+  t.after(()=>ctx.close());
+  await ready(frame);
+  let reads = 0;
+  frame.page().on('request', (r) => { if (r.url().endsWith('/rundown/day') && r.method() === 'POST' && r.postDataJSON().fresh) reads++; });
+  await frame.click('#send');
+  await ctx.clock.fastForward('06:00');
+  await frame.waitForTimeout(1500);
+  assert.equal(reads, 0, '確認框開著');
+  await frame.click('#tbxCfNo');
+  await ctx.clock.runFor(2000);
+  await frame.waitForTimeout(500);
+  assert.equal(reads, 1);
   assert.deepEqual(errors,[]);
 });

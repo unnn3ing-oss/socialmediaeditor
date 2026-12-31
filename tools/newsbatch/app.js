@@ -553,7 +553,7 @@ function renderDesk(times) {
   for (const id of ['start','gap','count','pick','hideVideo','clear','reload']) $(id).disabled = disabled;
   $('avoid').disabled = $('rd').disabled = !page?.rd || disabled;
   const date = boardDate || dateStr(startMs() || Date.now());
-  renderBoard({ page, date, days, times, disabled, open:openItem,
+  renderBoard({ page, date, days, times, disabled, reading: rdReading, open:openItem,
     shift(step) {
       const day = new Date(date + 'T12:00');
       day.setDate(day.getDate() + step);

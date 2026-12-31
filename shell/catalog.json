@@ -79,7 +79,7 @@
       },
       "icon": "tools/fbpost/icon.svg",
       "thumb": "tools/fbpost/thumb.svg",
-      "entry": "tools/fbpost/index.html?v=038a5719ac"
+      "entry": "tools/fbpost/index.html?v=403d9bb8d1"
     },
     {
       "id": "newsbatch",
@@ -94,7 +94,7 @@
       },
       "icon": "tools/newsbatch/icon.svg",
       "thumb": "tools/newsbatch/thumb.svg",
-      "entry": "tools/newsbatch/index.html?v=0020d3256c"
+      "entry": "tools/newsbatch/index.html?v=286b55550b"
     },
     {
       "id": "fbvideo",
