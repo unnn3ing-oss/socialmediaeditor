@@ -24,7 +24,7 @@ test.before(async () => {
     headless: false,
     env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' },
     args: ['--headless=new', '--no-sandbox', `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
-      '--host-resolver-rules=MAP api.github.com 127.0.0.1:9, MAP raw.githubusercontent.com 127.0.0.1:9, MAP i.ytimg.com 127.0.0.1:9'],
+      '--host-resolver-rules=MAP api.github.com 127.0.0.1:9, MAP raw.githubusercontent.com 127.0.0.1:9, MAP i.ytimg.com 127.0.0.1:9, MAP toolbox-site.19jpz-3.workers.dev 127.0.0.1:9'],
   };
   try { ctx = await chromium.launchPersistentContext(userData, opts); }
   catch { ctx = await chromium.launchPersistentContext(userData, { ...opts, executablePath: '/opt/pw-browsers/chromium' }); }

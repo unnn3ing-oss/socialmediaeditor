@@ -4,5 +4,7 @@ export const DEPLOY = {
   site: 'https://unnn3ing-oss.github.io/socialmediaeditor/',
   api: 'https://toolbox-api.19jpz-3.workers.dev',
   // 測試後端（wrangler.toml 的 [env.dev]）；空字串＝沒有，登出視窗不會出現「切到測試後端」
-  apiDev: 'https://toolbox-api-dev.19jpz-3.workers.dev'
+  apiDev: 'https://toolbox-api-dev.19jpz-3.workers.dev',
+  // 安裝外掛用的發布檔（build-dist.js 產生，只有 Cloudflare 站有）
+  release: 'https://toolbox-site.19jpz-3.workers.dev/release'
 };

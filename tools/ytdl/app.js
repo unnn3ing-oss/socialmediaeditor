@@ -454,7 +454,7 @@ function renderUpdate() {
   setText($("up-engine"), connected && status.ready?.ytdlpVersion ? `yt-dlp ${status.ready.ytdlpVersion}` : "尚未連線");
   let latest = "尚未檢查";
   if (updateInfo) {
-    if (updateInfo.hasUpdate) latest = `有新版（${updateInfo.message ?? updateInfo.latestSha?.slice(0, 7) ?? ""}）`;
+    if (updateInfo.hasUpdate) latest = "有新版";
     else latest = updateInfo.hostChecked ? "已是最新版" : "下載助手還沒連線，沒有比對";
   }
   setText($("up-latest"), latest);

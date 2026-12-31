@@ -17,7 +17,7 @@ async function loadUpdater() {
   return globalThis.Updater;
 }
 
-// 假的 GitHub：main 上的 extension/ 有 manifest.json（新版 1.01）、changelog.json、core/a.js
+// 假的更新來源（toolbox-site 的 /release/）：main 上的 extension/ 有 manifest.json（新版 1.01）、changelog.json、core/a.js
 function makeWorld({ localManifestVersion = '1.00', remoteVersion = '1.01', sameSha = false } = {}) {
   const enc = (s) => new TextEncoder().encode(s);
   const remoteFiles = {
@@ -49,8 +49,7 @@ async function installStubs(world, U) {
   });
   // runtime 需要 onMessage 等給 background 用
   Object.assign(chrome.runtime, { id: 'self', onMessage: { addListener() {} }, onConnect: { addListener() {} }, onInstalled: { addListener() {} }, onStartup: { addListener() {} } });
-  const base = 'https://api.github.com/repos/unnn3ing-oss/socialmediaeditor';
-  const raw = 'https://raw.githubusercontent.com/unnn3ing-oss/socialmediaeditor/';
+  const release = 'https://toolbox-site.19jpz-3.workers.dev/release';
   const body = (b, init) => new Response(b, init);
   setGlobal('fetch', async (u) => {
     u = String(u);
@@ -59,29 +58,22 @@ async function installStubs(world, U) {
       const f = localFiles[u.slice(8)];
       return f === undefined ? body('', { status: 404 }) : body(enc(f));
     }
-    if (u === `${base}/commits/main`) {
-      return body(JSON.stringify({ sha: 'c1', commit: { committer: { date: '2026-11-05T00:00:00Z' }, message: 'feat: x\n\ny', tree: { sha: 't1' } } }),
-        { headers: { etag: 'W/"e1"' } });
+    if (u === `${release}/latest.json`) {
+      return body(JSON.stringify({ id: 'a'.repeat(40), extension: Object.keys(remoteFiles).map((p) => ({ path: p, sha: shas[p], size: 1 })), host: [], installers: [] }));
     }
-    if (u.startsWith(`${base}/git/trees/t1`)) {
-      return body(JSON.stringify({ truncated: false, tree: [
-        ...Object.keys(remoteFiles).map((p) => ({ type: 'blob', path: 'extension/' + p, sha: shas[p], size: 1 })),
-        { type: 'blob', path: 'web/other.js', sha: 'zzz', size: 1 },
-      ] }));
-    }
-    if (u.startsWith(raw + 'c1/extension/')) {
-      const p = decodeURIComponent(u.slice((raw + 'c1/extension/').length));
-      return remoteFiles[p] === undefined ? body('', { status: 404 }) : body(enc(remoteFiles[p]));
+    if (u.startsWith(`${release}/blob/`)) {
+      const p = Object.keys(shas).find((k) => shas[k] === u.slice(`${release}/blob/`.length));
+      return p === undefined ? body('', { status: 404 }) : body(enc(remoteFiles[p]));
     }
     return body('', { status: 404 });
   });
 }
 
-test('updater：REPO 與同步範圍指向 socialmediaeditor 的 extension/', async () => {
+test('updater：更新來源是 toolbox-site 的 /release/，不再連 GitHub（repo 之後改私人）', async () => {
   const U = await loadUpdater();
-  assert.deepEqual(U.REPO, { owner: 'unnn3ing-oss', repo: 'socialmediaeditor', branch: 'main' });
+  assert.equal(U.RELEASE, 'https://toolbox-site.19jpz-3.workers.dev/release');
   const src = fs.readFileSync(path.join(ROOT, 'extension/core/updater.js'), 'utf8');
-  assert.match(src, /PREFIX = 'extension\/'/);
+  assert.ok(!/api\.github\.com|githubusercontent/.test(src), '不應再向 GitHub 取檔');
   assert.ok(!/schedulenewnet|snn-/.test(src), '不應殘留舊專案名稱');
 });
 
