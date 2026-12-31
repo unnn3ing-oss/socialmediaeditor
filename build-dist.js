@@ -201,7 +201,8 @@ function inlineScriptHashes(htmls) {
 
 // legacyApi＝true：連 deploy.js 預設值（GitHub Pages 版，API 在另一個 Worker）；預設（dist 用）API 同網域，只有 'self'
 function apiOrigins(root = ROOT, legacyApi = false) {
-  const origins = new Set(["'self'"]);
+  // GitHub 兩個網域：網頁的「安裝外掛」（shell/install.js）直接從 GitHub 取清單與檔案
+  const origins = new Set(["'self'", 'https://api.github.com', 'https://raw.githubusercontent.com']);
   if (legacyApi) {
     const dep = fs.readFileSync(path.join(root, DIST_DEPLOY_PATH), 'utf8');
     const prod = /\bapi:\s*'(https?:[^']+)'/.exec(dep);

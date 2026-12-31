@@ -36,7 +36,7 @@
 - `style-src` 保留 `'unsafe-inline'`：HTML 內有 `<style>` 與大量 `style=""`，腳本比樣式危險得多，先不處理。
 - `img-src` 允許 `https:`：圖片來源有 Facebook、新聞站、YouTube 縮圖等，無法列舉。
 - `font-src` 含 `blob:`：公司字型下載後以 `FontFace` 載入（`ui/compose/assets.js`），e2e 回報時實測發現。
-- `connect-src`：`'self'`、`config.js` 的 `PROD_API_BASE`、`linepush` 的 `IMAGE_PROXY`。**不含測試後端**。
+- `connect-src`：`'self'`、`config.js` 的 `PROD_API_BASE`、`linepush` 的 `IMAGE_PROXY`、`api.github.com` 與 `raw.githubusercontent.com`（網頁「安裝外掛」取檔用，2026-12-31 補上；漏掉時畫面會顯示「連不上 GitHub」）。**不含測試後端**。
 - `frame-ancestors 'self'` 只加在 `/`、`/index.html`、`/admin`、`/admin/*`。工具頁與 `panel.html` 會被外掛側邊欄（`chrome-extension://`）嵌入，不能加。
 - `_headers` 只套用在靜態檔；Worker 程式產生的回應（API）要在程式裡自己設標頭（Cloudflare 文件）。
 

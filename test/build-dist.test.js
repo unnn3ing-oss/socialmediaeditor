@@ -99,6 +99,11 @@ test('CSP：腳本不允許 unsafe-inline／unsafe-eval，行內腳本用 sha256
   assert.ok(bd.buildCsp({ legacyApi: true }).includes('https://toolbox-api.19jpz-3.workers.dev'), 'GitHub 版（e2e 用）仍連獨立後端');
 });
 
+test('CSP：安裝外掛與下載助手更新會從網頁向 GitHub 取檔，connect-src 要放行這兩個網域', () => {
+  const connect = bd.buildCsp().split('; ').find((x) => x.startsWith('connect-src ')).split(' ').slice(1);
+  for (const origin of ['https://api.github.com', 'https://raw.githubusercontent.com']) assert.ok(connect.includes(origin), 'connect-src 缺少 ' + origin);
+});
+
 test('CSP：每個有行內腳本的 HTML，其雜湊都在 script-src', () => {
   const csp = bd.buildCsp();
   for (const f of files.filter((x) => x.endsWith('.html'))) {
