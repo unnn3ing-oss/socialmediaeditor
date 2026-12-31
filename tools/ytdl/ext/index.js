@@ -266,7 +266,7 @@ export async function update_apply({ sha } = {}) {
   updating = true;
   try {
     const info = await currentUpdateInfo();
-    if (typeof sha === "string" && sha !== info.sha) return { ok: false, error: "GitHub 上又有更新的版本了，請再按一次「檢查更新」" };
+    if (typeof sha === "string" && sha !== info.sha) return { ok: false, error: "線上又有更新的版本了，請再按一次「檢查更新」" };
     if (!info.hasUpdate) return { ok: true, data: { count: 0, nothing: true } };
     const result = await applyUpdate({
       info,

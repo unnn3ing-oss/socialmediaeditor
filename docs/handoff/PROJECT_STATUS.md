@@ -3,6 +3,7 @@
 按任務搜尋相關版本或主題。下方保留原有進度與待辦，交接路徑以專案根目錄為準。
 
 ## 目前進度
+- **2026-12-31：安裝與更新改從 `toolbox-site` 取檔，GitHub 改私人第一階段（已併入 main；分支 `claude/beautiful-allen-pxbeax`；外掛 4.31→4.40）**：部署產生 `/release/`，外掛更新、下載助手更新、網頁安裝頁改讀它。`npm test` 1570、sidepanel／ytdl／cloudflare-site e2e 20 通過。**同事全部更新到 4.40 前 GitHub 不可改私人**。未驗證：真 Chrome 4.31→4.40 更新、舊站安裝頁跨網域。後續階段見 `docs/handoff/2026-12-31-release-from-cloudflare.md`。
 - **2026-12-31：網站「安裝外掛」誤報「連不上 GitHub」修正（已併入 main，待部署 `toolbox-site`；分支 `claude/beautiful-allen-pxbeax`；外掛不動不升版）**：CSP `connect-src` 只有 `'self'`，瀏覽器擋下對 GitHub 的請求；`build-dist.js` 放行 `api.github.com`、`raw.githubusercontent.com`。`npm test` 1570 通過；本機 Chromium 以新 CSP 連兩網域回應 200。未驗證：部署後線上實際下載安裝檔。
 - **2026-12-31：臉書「Page Insights 限流」修正（已併入 main，待部署 `toolbox-site`；分支 `claude/gracious-hamilton-yla7wi`；只改後端）**：背景巡檢整點那一輪不讀貼文瀏覽（:04 恢復，管理頁「立即巡檢」不受限）；讀瀏覽被限流只暫停瀏覽 30 分鐘，貼文、互動、留言巡檢照常。依據：正式庫 12/14～30 唯讀查詢 51 筆有 27 筆在整點那一輪；逐篇讀的觸發原因未確認。`npm test` 1569 通過，臉書實際效果未驗，部署後看兩三天 `fb_throttle`。另發現、未處理：6 個粉專每輪因呼叫預算有 2 個輪不到。公司頻道觀看次數（12/30）已部署，使用者回報使用成功。
 - **2026-12-30：公司頻道影片顯示重新整理當下的觀看次數（已併入 main，待部署 `toolbox-site`；分支 `claude/gracious-hamilton-yla7wi`；下載助手 0.12.0→0.13.0，從 main 自動更新；外掛不動不升版）**：頻道影片與 Shorts 卡片在上傳時間後顯示觀看次數（YouTube 清單的縮寫數字，取自原本就在讀的英文清單，不多發請求），沒有就不顯示。下載助手 pytest 774 通過（17 略過）、`npm test` 1566、`fbvideo` 70、`fbpost-compose` 37（連三次通過，先前一次 36/1 未重現）。真實 YouTube 與真機未驗。

@@ -1,22 +1,16 @@
-// 從 GitHub 抓最新版本來更新這個擴充功能。
+// 抓最新版本來更新這個擴充功能。
 //
 // Chrome 的「載入未封裝項目」沒有自動更新機制，所以做法是：
-//   1. 向 GitHub 取得 main 分支最新的檔案清單（每個檔案的 git blob SHA）
+//   1. 向 toolbox-site 取得 /release/latest.json（build-dist.js 產生：每個檔案的 git blob SHA）
 //   2. 把每個檔案和擴充功能「自己現在的檔案」比對，找出有差異的
 //   3. 使用者在側邊欄按「更新」，並（只需一次）選定擴充功能所在的資料夾後，
 //      把有差異的檔案下載、驗證、寫回該資料夾，再呼叫 chrome.runtime.reload() 重新載入
 //
-// 只同步 repo 的 extension/ 資料夾（路徑對應見 PREFIX）。
-// 背景腳本（background.js）會定時只做第 1、2 步，有新版就在圖示上顯示「新」。
+// 只同步 extension/ 資料夾。背景腳本（background.js）會定時只做第 1、2 步，有新版就在圖示上顯示「新」。
 (function (root) {
-  const REPO = { owner: 'unnn3ing-oss', repo: 'socialmediaeditor', branch: 'main' };
-  // 只有 repo 裡 extension/ 底下的檔案屬於擴充功能：repo 路徑 extension/foo.js ＝ 資料夾裡的 foo.js，
-  // extension/ 以外（網頁、文件等）一律忽略。資料夾內若有不需要同步的檔案，可加進 SKIP（比對的是資料夾內路徑）。
-  const PREFIX = 'extension/';
-  const SKIP = [];
+  const RELEASE = 'https://toolbox-site.19jpz-3.workers.dev/release';
+  const SKIP = [];   // 資料夾內不需要同步的檔案（比對的是資料夾內路徑）
   const TEXT_EXT = /\.(js|html|css|json|md|svg|txt)$/i;
-  const API = `https://api.github.com/repos/${REPO.owner}/${REPO.repo}`;
-  const RAW = `https://raw.githubusercontent.com/${REPO.owner}/${REPO.repo}`;
 
   // 檔案路徑必須是「資料夾裡的相對路徑」：不能是空的、絕對路徑，也不能含 .、..、反斜線、冒號。
   // （瀏覽器的檔案 API 本來就會擋 ..，這裡再擋一次，不單靠它。）
@@ -25,20 +19,21 @@
       && p.split('/').every(seg => seg && seg !== '.' && seg !== '..' && !/[\\:\0]/.test(seg));
   }
 
-  async function request(url, headers = {}) {
+  const BAD_LIST = '更新伺服器回應的內容看不懂，請稍後再試';
+  async function getLatest() {
     let res;
-    try { res = await fetch(url, { headers: { Accept: 'application/vnd.github+json', ...headers }, cache: 'no-store' }); }
-    catch (e) { throw new Error('連不上 GitHub，請確認網路連線'); }
-    if (res.status === 403 || res.status === 429) throw new Error('GitHub 暫時限制查詢次數，請稍後再試');
-    if (!res.ok && res.status !== 304) throw new Error(`連不上 GitHub（HTTP ${res.status}）`);
-    return res;
+    try { res = await fetch(`${RELEASE}/latest.json`, { cache: 'no-store' }); }
+    catch (e) { throw new Error('連不上更新伺服器，請確認網路連線'); }
+    if (!res.ok) throw new Error(`連不上更新伺服器（HTTP ${res.status}）`);
+    let json;
+    try { json = await res.json(); } catch (e) { throw new Error(BAD_LIST); }
+    if (!json || !/^[0-9a-f]{40}$/.test(json.id) || !Array.isArray(json.extension)) throw new Error(BAD_LIST);
+    return json;
   }
-  const getJson = async url => (await request(url)).json();
+  const blobUrl = (sha) => `${RELEASE}/blob/${sha}`;
 
-  // 上一次查到的 commit、檔案清單和 ETag 存在 chrome.storage.local：
-  // 下次先帶 ETag 問「有變嗎」，沒變（HTTP 304）就不用再抓檔案清單，每小時的檢查只花 1 次 API，
-  // 而且 304 不計入 GitHub 的次數限制（未登入每個 IP 每小時 60 次，辦公室共用 IP 很容易用完）。
-  const CACHE_KEY = 'tbx-update-cache';
+  // 版本號與版本說明依發布 id 存在 chrome.storage.local，沒有新發布就不重抓
+  const CACHE_KEY = 'tbx-release-cache';
   async function cacheGet() {
     try { return (await chrome.storage.local.get(CACHE_KEY))[CACHE_KEY] || null; } catch (e) { return null; }
   }
@@ -46,7 +41,7 @@
     try { await chrome.storage.local.set({ [CACHE_KEY]: v }); } catch (e) { /* 存不了就下次再查 */ }
   }
 
-  // git 的 blob SHA-1：sha1("blob <位元組數>\0" + 內容)，和 GitHub 檔案清單裡的 sha 同一種算法
+  // git 的 blob SHA-1：sha1("blob <位元組數>\0" + 內容)，和發布清單裡的 sha 同一種算法
   async function gitBlobSha(bytes) {
     const header = new TextEncoder().encode(`blob ${bytes.length}\0`);
     const all = new Uint8Array(header.length + bytes.length);
@@ -80,11 +75,11 @@
 
   // 讀最新版 manifest.json 裡的 version（例如 "1.24"），給畫面顯示「目前 v1.23 → 最新 v1.24」。
   // 只是顯示用：抓不到或格式怪怪的就回傳 null，不影響檢查更新。內容有用 git blob SHA 驗證。
-  async function fetchRemoteVersion(commitSha, files) {
+  async function fetchRemoteVersion(files) {
     const f = files.find(x => x.path === 'manifest.json');
     if (!f) return null;
     try {
-      const res = await fetch(`${RAW}/${commitSha}/${PREFIX}manifest.json`, { cache: 'no-store' });
+      const res = await fetch(blobUrl(f.sha), { cache: 'no-store' });
       if (!res.ok) return null;
       const bytes = new Uint8Array(await res.arrayBuffer());
       if ((await gitBlobSha(bytes)) !== f.sha) return null;
@@ -95,12 +90,12 @@
 
   // 讀最新版的 changelog.json（每個版本的新增功能／更動簡述），更新彈窗用。
   // 格式：{ "4.11": { "summary": "一行簡述", "items": ["…", "…"] }, … }。同樣用 git blob SHA 驗證，
-  // 並限制長度、只留字串；抓不到或格式不對就回傳 {}（彈窗改顯示 commit 說明），不影響檢查更新。
-  async function fetchRemoteChangelog(commitSha, files) {
+  // 並限制長度、只留字串；抓不到或格式不對就回傳 {}（彈窗不列說明），不影響檢查更新。
+  async function fetchRemoteChangelog(files) {
     const f = files.find(x => x.path === 'changelog.json');
     if (!f) return {};
     try {
-      const res = await fetch(`${RAW}/${commitSha}/${PREFIX}changelog.json`, { cache: 'no-store' });
+      const res = await fetch(blobUrl(f.sha), { cache: 'no-store' });
       if (!res.ok) return {};
       const bytes = new Uint8Array(await res.arrayBuffer());
       if ((await gitBlobSha(bytes)) !== f.sha) return {};
@@ -132,40 +127,21 @@
     return v ? [{ version: v, ...changelog[v] }] : [];
   }
 
-  // 取得 main 最新的 commit 和（要同步的）檔案清單；盡量用快取
+  // 取得最新發布的檔案清單、版本號與說明
   async function getRemote() {
+    const latest = await getLatest();
+    const files = latest.extension.filter(f => !SKIP.some(re => re.test(f.path)));
+    if (!files.length) throw new Error(BAD_LIST);
+    if (files.some(f => !isSafePath(f.path))) throw new Error('更新清單含有不安全的路徑，已停止');
     const cache = await cacheGet();
-    const res = await request(`${API}/commits/${REPO.branch}`, cache && cache.etag ? { 'If-None-Match': cache.etag } : {});
-    if (res.status === 304 && cache) {
-      if (cache.version !== undefined && cache.changelog !== undefined) return cache;
-      const upgraded = { ...cache,   // 舊版快取沒有版本號／版本說明
-        version: cache.version !== undefined ? cache.version : await fetchRemoteVersion(cache.sha, cache.files),
-        changelog: cache.changelog !== undefined ? cache.changelog : await fetchRemoteChangelog(cache.sha, cache.files) };
-      await cacheSet(upgraded);
-      return upgraded;
-    }
-    const commit = await res.json();
-    const info = { sha: commit.sha, date: commit.commit.committer.date, message: commit.commit.message.split('\n')[0] };
-    let files = cache && cache.sha === commit.sha ? cache.files : null;
-    if (!files) {
-      const tree = await getJson(`${API}/git/trees/${commit.commit.tree.sha}?recursive=1`);
-      if (tree.truncated) throw new Error('檔案太多，GitHub 沒有回傳完整清單');
-      const blobs = tree.tree.filter(t => t.type === 'blob' && t.path.startsWith(PREFIX))
-        .map(t => ({ path: t.path.slice(PREFIX.length), sha: t.sha, size: t.size }))
-        .filter(f => !SKIP.some(re => re.test(f.path)));
-      if (!blobs.length) throw new Error('GitHub 上找不到 extension/ 資料夾的檔案');
-      if (blobs.some(f => !isSafePath(f.path))) throw new Error('GitHub 上的檔案清單含有不安全的路徑，已停止');
-      files = blobs;   // path 已是資料夾內的相對路徑
-    }
-    const sameCommit = cache && cache.sha === commit.sha && cache.version !== undefined && cache.changelog !== undefined;
-    const version = sameCommit ? cache.version : await fetchRemoteVersion(commit.sha, files);
-    const changelog = sameCommit ? cache.changelog : await fetchRemoteChangelog(commit.sha, files);
-    const out = { ...info, files, version, changelog, etag: res.headers.get('etag') || null };
-    await cacheSet(out);
-    return out;
+    if (cache && cache.id === latest.id) return { sha: latest.id, files, version: cache.version, changelog: cache.changelog };
+    const version = await fetchRemoteVersion(files);
+    const changelog = await fetchRemoteChangelog(files);
+    if (version) await cacheSet({ id: latest.id, version, changelog });
+    return { sha: latest.id, files, version, changelog };
   }
 
-  // 回傳 { sha, date, message, version（GitHub 上最新版的版本號）, localVersion, changed: [{path, sha, size, status}], hasUpdate }
+  // 回傳 { sha（發布 id）, version（最新版的版本號）, localVersion, changed: [{path, sha, size, status}], hasUpdate }
   async function checkLatest() {
     const remote = await getRemote();
     const changed = [];
@@ -174,9 +150,9 @@
       if (status !== 'same') changed.push({ ...f, status });
     }
     const localVersion = verOf(chrome.runtime.getManifest());
-    return { sha: remote.sha, date: remote.date, message: remote.message, version: remote.version || null,
+    return { sha: remote.sha, version: remote.version || null,
       localVersion, notes: notesBetween(remote.changelog, localVersion, remote.version), changed,
-      // 本機比 GitHub 新（例如載入了還沒併入的分支）時不算有更新，免得被引導降級
+      // 本機比線上新（例如載入了還沒併入的分支）時不算有更新，免得被引導降級
       localNewer: !!remote.version && cmpVer(remote.version, localVersion) < 0,
       hasUpdate: changed.length > 0 && !(remote.version && cmpVer(remote.version, localVersion) < 0) };
   }
@@ -291,10 +267,10 @@
       const f = info.changed[i];
       if (!isSafePath(f.path)) throw new Error(`檔案路徑不安全（${f.path}），已取消更新`);
       onProgress(`下載 ${i + 1}/${info.changed.length}：${f.path}`);
-      const res = await fetch(`${RAW}/${info.sha}/${PREFIX}${f.path.split('/').map(encodeURIComponent).join('/')}`, { cache: 'no-store' });
+      const res = await fetch(blobUrl(f.sha), { cache: 'no-store' });
       if (!res.ok) throw new Error(`下載 ${f.path} 失敗（HTTP ${res.status}）`);
       const bytes = new Uint8Array(await res.arrayBuffer());
-      if ((await gitBlobSha(bytes)) !== f.sha) throw new Error(`${f.path} 下載內容和 GitHub 上的不一致，已取消更新`);
+      if ((await gitBlobSha(bytes)) !== f.sha) throw new Error(`${f.path} 下載內容和清單不一致（可能剛好在部署中），請稍後再試`);
       downloads.push({ path: f.path, bytes });
     }
     const manifest = downloads.find(d => d.path === 'manifest.json');
@@ -327,7 +303,7 @@
     [/QuotaExceededError|quota/i, '磁碟空間不足，請清出空間後重試'],
     [/TypeMismatchError/i, '資料夾裡有同名但類型不同的項目（檔案／資料夾），請檢查後重試'],
     [/Failed to fetch|NetworkError|Load failed|network error/i, '網路連線失敗，請確認網路後再試'],
-    [/Unexpected token|JSON/i, 'GitHub 回應格式看不懂，請稍後再試']
+    [/Unexpected token|JSON/i, '更新伺服器回應的內容看不懂，請稍後再試']
   ];
   function zhError(err, lead = '發生未知錯誤') {
     if (err == null || err === '') return lead;
@@ -339,5 +315,5 @@
     return full ? `${lead}（原文：${full.length > 160 ? full.slice(0, 160) + '…' : full}）` : lead;
   }
 
-  root.Updater = { REPO, checkLatest, pickFolder, getFolder, ensurePermission, hasSavedFolder, apply, gitBlobSha, diffManifest, isSafePath, notesBetween, zhError, verOf };
+  root.Updater = { RELEASE, checkLatest, pickFolder, getFolder, ensurePermission, hasSavedFolder, apply, gitBlobSha, diffManifest, isSafePath, notesBetween, zhError, verOf };
 })(self);

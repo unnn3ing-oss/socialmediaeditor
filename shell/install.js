@@ -5,13 +5,10 @@
 //   主要：下載一鍵安裝檔（shell/installer.js）：檔案嵌在安裝檔裡，執行後放到固定資料夾、複製路徑、打開擴充功能頁
 //   備案 A. 寫入資料夾：讓使用者選一個空資料夾，把檔案直接寫進去（File System Access API）
 //   備案 B. 下載 ZIP：不能執行安裝檔、也不能選資料夾時
-// 檔案清單取自 GitHub main 分支 extension/ 資料夾的最新內容，每個檔案都用 git blob SHA 驗證。
+// 檔案清單取自 toolbox-site 的 /release/latest.json（build-dist.js 產生），每個檔案都用 git blob SHA 驗證。
 import Installer from './installer.js';
-import { EXT_NAME, EXT_FOLDER, REPO } from './config.js';
-
-const PREFIX = 'extension/';                // 和 extension/core/updater.js 相同：只取 repo 的 extension/，路徑去掉這段
-const API = `https://api.github.com/repos/${REPO.owner}/${REPO.repo}`;
-const RAW = `https://raw.githubusercontent.com/${REPO.owner}/${REPO.repo}`;
+import { EXT_NAME, EXT_FOLDER } from './config.js';
+import { DEPLOY } from './deploy.js';
 
 function zhError(err, lead) {
   const m = err && typeof err === 'object' && 'message' in err ? String(err.message || '') : String(err || '');
@@ -19,14 +16,17 @@ function zhError(err, lead) {
 }
 
 
-  // ---- 從 GitHub 取得檔案 -------------------------------------------------------
-  async function getJson(url) {
+  // ---- 取得發布檔 -------------------------------------------------------------
+  const BAD_LIST = '伺服器回應的檔案清單看不懂，請稍後再試';
+  async function getLatest() {
     let res;
-    try { res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }); }
-    catch (e) { throw new Error('連不上 GitHub，請確認網路連線'); }
-    if (res.status === 403 || res.status === 429) throw new Error('GitHub 暫時限制查詢次數，請稍後再試');
-    if (!res.ok) throw new Error(`連不上 GitHub（HTTP ${res.status}）`);
-    return res.json();
+    try { res = await fetch(`${DEPLOY.release}/latest.json`, { cache: 'no-store' }); }
+    catch (e) { throw new Error('連不上下載伺服器，請確認網路連線'); }
+    if (!res.ok) throw new Error(`連不上下載伺服器（HTTP ${res.status}）`);
+    let json;
+    try { json = await res.json(); } catch (e) { throw new Error(BAD_LIST); }
+    if (!json || !Array.isArray(json.extension) || !Array.isArray(json.installers)) throw new Error(BAD_LIST);
+    return json;
   }
 
   // 和 updater.js 的 isSafePath 相同：相對路徑，不含 .、..、反斜線、冒號
@@ -49,23 +49,20 @@ function zhError(err, lead) {
     return (await fetchWithExtras(onProgress, [])).files;
   }
 
-  // extraPaths：repo 裡其他要一起取的檔案（完整路徑，例如 YT 下載助手安裝檔）；同一個 commit、同樣用 blob SHA 驗證。
-  // 回傳 { files（外掛檔案）, extras（和 extraPaths 同順序的 bytes） }
-  async function fetchWithExtras(onProgress, extraPaths) {
+  // extraNames：要一起取的安裝檔名（例如 YT 下載助手安裝檔）；同一份清單、同樣用 blob SHA 驗證。
+  // 回傳 { files（外掛檔案）, extras（和 extraNames 同順序的 bytes） }
+  async function fetchWithExtras(onProgress, extraNames) {
     onProgress('取得最新版檔案清單…');
-    const commit = await getJson(`${API}/commits/${REPO.branch}`);
-    const tree = await getJson(`${API}/git/trees/${commit.commit.tree.sha}?recursive=1`);
-    if (tree.truncated) throw new Error('檔案太多，GitHub 沒有回傳完整清單');
-    const list = tree.tree.filter(t => t.type === 'blob' && t.path.startsWith(PREFIX))
-      .map(t => ({ path: t.path.slice(PREFIX.length), repoPath: t.path, sha: t.sha }));
-    if (!list.some(f => f.path === 'manifest.json')) throw new Error('GitHub 上找不到 manifest.json');
-    const extraList = extraPaths.map(path => {
-      const hit = tree.tree.find(t => t.type === 'blob' && t.path === path);
-      if (!hit) throw new Error(`GitHub 上找不到 ${path}`);
-      return { path, repoPath: path, sha: hit.sha, extra: true };
+    const latest = await getLatest();
+    const list = latest.extension.map(f => ({ path: f.path, sha: f.sha }));
+    if (!list.some(f => f.path === 'manifest.json')) throw new Error('清單裡找不到 manifest.json');
+    const extraList = extraNames.map(path => {
+      const hit = latest.installers.find(f => f.path === path);
+      if (!hit) throw new Error(`清單裡找不到 ${path}`);
+      return { path, sha: hit.sha, extra: true };
     });
     list.push(...extraList);
-    if (list.some(f => !isSafePath(f.path))) throw new Error('GitHub 上的檔案清單含有不安全的路徑，已停止');
+    if (list.some(f => !isSafePath(f.path) || !/^[0-9a-f]{40}$/.test(f.sha))) throw new Error('檔案清單含有不安全的內容，已停止');
     // 最多 5 個並發；結果依清單順序放回，進度數字照完成數遞增，任一檔失敗就整批失敗（其餘請求不再開始）
     const files = new Array(list.length);
     let next = 0, done = 0, failure = null;
@@ -76,11 +73,11 @@ function zhError(err, lead) {
         onProgress(`下載 ${done + 1}/${list.length}：${f.path}`);
         try {
           let res;
-          try { res = await fetch(`${RAW}/${commit.sha}/${f.repoPath.split('/').map(encodeURIComponent).join('/')}`, { cache: 'no-store' }); }
+          try { res = await fetch(`${DEPLOY.release}/blob/${f.sha}`, { cache: 'no-store' }); }
           catch (e) { throw new Error('下載檔案失敗，請確認網路連線'); }
           if (!res.ok) throw new Error(`下載 ${f.path} 失敗（HTTP ${res.status}）`);
           const bytes = new Uint8Array(await res.arrayBuffer());
-          if ((await gitBlobSha(bytes)) !== f.sha) throw new Error(`${f.path} 下載內容和 GitHub 上的不一致，已取消`);
+          if ((await gitBlobSha(bytes)) !== f.sha) throw new Error(`${f.path} 下載內容和清單不一致（可能剛好在部署中），請稍後再試`);
           files[i] = { path: f.path, bytes };
           done++;
         } catch (e) { failure = failure || e; }
@@ -191,9 +188,9 @@ function zhError(err, lead) {
   }
 
   // 一鍵安裝檔：ZIP 不含最上層資料夾（安裝檔自己建 toolbox-ext），版本取自 manifest.json
-  // 同時取得 YT 下載助手安裝檔（tools/ytdl/installers，同一個 commit、同樣驗證），嵌進安裝檔一併安裝，使用者不用再跑第二個安裝檔
+  // 同時取得 YT 下載助手安裝檔（tools/ytdl/installers，同一份發布清單、同樣驗證），嵌進安裝檔一併安裝，使用者不用再跑第二個安裝檔
   async function buildInstaller(os, onProgress) {
-    const hostPath = `tools/ytdl/installers/${os === 'mac' ? YT_MAC_INSTALLER_NAME : YT_WIN_INSTALLER_NAME}`;
+    const hostPath = os === 'mac' ? YT_MAC_INSTALLER_NAME : YT_WIN_INSTALLER_NAME;
     const { files, extras } = await fetchWithExtras(onProgress, [hostPath]);
     onProgress('打包安裝檔…');
     const manifest = files.find(f => f.path === 'manifest.json');

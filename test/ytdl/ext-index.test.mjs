@@ -156,14 +156,12 @@ test("update_info 只比對 tools/ytdl/host/ 這層的 *.py", async () => {
   globalThis.fetch = async (url) => {
     urls.push(String(url));
     const json = (body) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => body });
-    if (String(url).endsWith("/commits/main")) return json({ sha: COMMIT, commit: { message: "m\nbody", committer: { date: "2026-11-15T00:00:00Z" } } });
-    if (String(url).includes("/contents/tools/ytdl/host")) {
-      return json([
-        { path: "tools/ytdl/host/host.py", type: "file", sha: "a".repeat(40), size: 10 },
-        { path: "tools/ytdl/host/version.py", type: "file", sha: "b".repeat(40), size: 10 },
-        { path: "tools/ytdl/host/README.md", type: "file", sha: "d".repeat(40), size: 10 },
-        { path: "tools/ytdl/host/tests", type: "dir", sha: "e".repeat(40), size: 0 },
-      ]);
+    if (String(url).endsWith("/release/latest.json")) {
+      return json({ id: COMMIT, host: [
+        { path: "host.py", sha: "a".repeat(40), size: 10 },
+        { path: "version.py", sha: "b".repeat(40), size: 10 },
+        { path: "README.md", sha: "d".repeat(40), size: 10 },
+      ] });
     }
     return { ok: false, status: 404, headers: { get: () => null } };
   };
@@ -181,12 +179,12 @@ test("update_info 只比對 tools/ytdl/host/ 這層的 *.py", async () => {
     const reply = await mod.update_info();
     assert.equal(reply.ok, true);
     assert.deepEqual(reply.data, {
-      current: "1.2.3", hostVersion: "1.2.3", latestSha: COMMIT, date: "2026-11-15T00:00:00Z", message: "m",
+      current: "1.2.3", hostVersion: "1.2.3", latestSha: COMMIT, date: "", message: "",
       hostCount: 1, hostChecked: true, hasUpdate: true,
     });
     const check = port.sent.find((m) => m.type === "update_check");
     assert.deepEqual(check.files.map((f) => f.path), ["host.py", "version.py"]);
-    assert.ok(urls.some((u) => u.includes("/repos/unnn3ing-oss/socialmediaeditor/contents/tools/ytdl/host?ref=" + COMMIT)));
+    assert.ok(urls.length && urls.every((u) => u === "https://toolbox-site.19jpz-3.workers.dev/release/latest.json"), urls.join());
     assert.ok(urls.every((u) => !u.includes("/git/trees/")), "不抓整棵樹");
     assert.equal(env.store["ytdl-update-info"].hostChangedCount, 1, "結果存在 ytdl-update-info");
     assert.deepEqual(env.touched.filter(([k]) => k === "action"), []);

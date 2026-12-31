@@ -12,11 +12,12 @@ async function entry(path, text) {
   return { path, sha: await gitBlobSha(enc(text)), size: enc(text).length };
 }
 
-// 假 GitHub：raw 檔案放在 tools/ytdl/host/<名稱>。
+// 假的發布檔：檔案以 git blob SHA 取（release/blob/<sha>）。files＝{ 原本的檔名: 實際回傳的內容 }。
 function fakeFetch(files) {
   return async (url) => {
-    const m = /\/([0-9a-f]{40})\/tools\/ytdl\/host\/(.+)$/.exec(url);
-    const body = m && files[decodeURIComponent(m[2])];
+    const sha = /\/release\/blob\/([0-9a-f]{40})$/.exec(url)?.[1];
+    const name = Object.keys(FILES).find((key) => SHAS[key] === sha);
+    const body = name === undefined ? undefined : files[name];
     return body === undefined ? { ok: false, status: 404 } : { ok: true, status: 200, arrayBuffer: async () => enc(body).buffer };
   };
 }
@@ -27,6 +28,7 @@ const latest = async (over = {}) => ({
   ...over,
 });
 const FILES = { "version.py": 'VERSION = "2.0.0"\n', "host.py": "# same" };
+const SHAS = Object.fromEntries(await Promise.all(Object.entries(FILES).map(async ([name, text]) => [name, await gitBlobSha(enc(text))])));
 
 function host({ changed = ["version.py"], fail = {} } = {}) {
   const sent = [];
@@ -87,7 +89,7 @@ test("applying: download, stage, commit, in that order", async () => {
   assert.ok(steps.includes("download") && steps.includes("host"));
 });
 
-test("a file that does not match GitHub's hash stops the update before the host is touched", async () => {
+test("a file that does not match the published hash stops the update before the host is touched", async () => {
   const h = host();
   const info = await collect(h);
   h.sent.length = 0;
