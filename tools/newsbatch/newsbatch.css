@@ -91,13 +91,13 @@ input[type=checkbox] { min-height: 0; width: 16px; height: 16px; accent-color: v
 #formats:empty, #destinations:empty { display: none; }
 #formats .mini { flex: 1; }
 .pv { display: flex; flex-direction: column; gap: var(--space-tight); }
-#cv { width: 100%; max-width: min(100%, max(230px, calc(100vh - 440px))); aspect-ratio: 1; align-self: center; border-radius: var(--radius-control); background: var(--fill); cursor: grab; touch-action: none; }
+#cv { width: 100%; max-width: min(100%, max(200px, calc(100vh - 480px))); aspect-ratio: 1; align-self: center; border-radius: var(--radius-control); background: var(--fill); cursor: grab; touch-action: none; }
 #cv:active { cursor: grabbing; }
 .fields { display: flex; flex-direction: column; gap: var(--space-tight); min-width: 0; margin-top: var(--space-snug); }
 .fields label.ack { display: flex; align-items: center; gap: var(--space-micro); font-size: var(--fs-sm); }
 .fields textarea { width: 100%; }
 #title, #msg { resize: none; overflow-y: hidden; line-height: 1.6; flex: none; }
-.slot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight); padding: var(--space-tight) var(--space-snug); border: 1px solid var(--line); border-radius: var(--radius-control); font-size: var(--fs-sm); }
+.slot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-tight); padding: var(--space-tight) var(--space-snug); border-top: 1px solid var(--line); font-size: var(--fs-sm); }
 .slot em { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
 .slot b { white-space: nowrap; }
 .slot .mini { height: 28px; min-height: 28px; }

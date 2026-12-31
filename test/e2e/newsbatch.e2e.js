@@ -120,6 +120,7 @@ test('編輯：貼文內容、超字要確認、時段外順延到隔天', async
   await ready(frame);
   await frame.locator('#list li.on .card-head').first().click();
   assert.equal(await frame.locator('#drawer input[type=range]').count(), 0, '沒有縮放拉條');
+  assert.equal(await frame.evaluate(() => document.querySelector('#drawer .d-foot').previousElementSibling.querySelector('#order') !== null), true, '前後移在底部按鈕列上一行');
   await frame.fill('#title', '一二三四五六七八九十一二三四五六');
   assert.match(await frame.inputValue('#msg'), /【一二三四五六七八九十一二三四五六】/);
   assert.equal(await frame.isDisabled('#send'), true);

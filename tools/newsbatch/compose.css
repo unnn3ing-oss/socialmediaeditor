@@ -5,7 +5,8 @@ small.bad { color: var(--bad-text); font-weight: 600; }
 .lbl-row { display: flex; align-items: center; gap: var(--space-tight); margin: var(--space-snug) 0 var(--space-tight); }
 .lbl-row .lbl { margin: 0; flex: 1; }
 
-.canvas-wrap { position: relative; align-self: center; }
+.canvas-wrap { position: relative; }
+.canvas-wrap #cv { display: block; margin-inline: auto; }
 .canvas-wrap .cv-title { position: absolute; z-index: 5; box-sizing: border-box; min-height: 0; resize: none; overflow: hidden; padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; color: #fff; caret-color: #fff; text-align: center; white-space: pre; outline: 2px dashed rgba(255, 255, 255, .9); outline-offset: -2px; }
 
 #cmtBox { --comment-avatar-width: 32px; --comment-gap: 9px; --comment-indent: calc(var(--comment-avatar-width) + var(--comment-gap)); }

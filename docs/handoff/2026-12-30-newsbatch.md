@@ -32,3 +32,4 @@
 - `KIND`／`kindOf` 由 `rdboard.js` 移到 `rdgrid.js`，兩個工具共用。
 - `npm test` 1572 項、`node build.js --check` 通過。發布只需更新網站。
 - 同日追加：右欄比照排程發布網頁版。送出多帶 `commentLead`、`comments`、`warn`（後端既有欄位，沒有後端改動）。待使用者看預覽確認。
+- 同日追加：排程順位與提前／延後移到右欄底部按鈕列的上一行（固定不捲）；預覽圖置中。
