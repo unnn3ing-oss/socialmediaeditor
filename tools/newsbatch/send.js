@@ -55,15 +55,16 @@ export async function sendOne(tb, job, { page, writeRd }) {
   if (r.comment === 'failed') lines.push('第 1 則留言排定失敗：' + (r.commentError || ''));
   const pageOf = () => ({ rd: page.rd, short: th ? `${page.short} Threads` : page.short });
   const cells = {};
+  let writtenRow;
   if (writeRd && page.rd) {
     const slug = slugOf('', job.slugTitle);
     try {
       const d = await tb.api.call('/rundown', { method: 'POST', body: { entries: [{ page: page.rd, date: dateStr(job.at), time: timeStr(job.at), text: rdText(job.aid, slug, 'image') }] } });
       const x = (d.results || [])[0];
-      if (x && x.ok) { if (x.cell) cells[page.rd] = String(x.cell); }
+      if (x && x.ok) { writtenRow = { t: timeStr(job.at), text: rdText(job.aid, slug, 'image') }; if (x.cell) cells[page.rd] = String(x.cell); }
       else lines.push('RD 寫入失敗，請手動填：' + rdText(job.aid, slug, 'image'));
     } catch (e) { lines.push('RD 寫入失敗（' + errText(e) + '），請手動填：' + rdText(job.aid, slug, 'image')); }
   }
   lines.push(...(await writePostlog(tb, { results: [r], pageOf, link: job.url, title: job.title, msg: job.message, sentAt, cells })).filter((l) => /失敗/.test(l)));
-  return { status: 'scheduled', note: lines.join('；') };
+  return { status: 'scheduled', writtenRow, note: lines.join('；') };
 }

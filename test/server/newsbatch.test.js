@@ -165,3 +165,12 @@ test('合併儲存不清掉沒列到的帳號；隱藏的 Threads 帳號不列',
   assert.deepEqual((await nb.newsAdminState(env)).accounts.map((a) => a.id), ['444']);
   assert.equal(nb.validConfig({ accounts: { 444: { ...cfg, open: '08:03' } } }), null);
 });
+
+test('分轉查重只回傳指定帳號及指定稿號的狀態', async t => {
+  const { req } = await setup(t);
+  await req('SYS1','POST','/fb/news/claim',{page:'444',aid:'4999999'});
+  const result = (await req('SYS1','GET','/fb/news?account=444&include=4999999,4999998,abc')).body.data;
+  assert.equal(result.extraRecords['4999999'].status,'claimed');
+  assert.equal(result.extraRecords['4999998'],null);
+  assert.equal(Object.keys(result.extraRecords).length,2);
+});

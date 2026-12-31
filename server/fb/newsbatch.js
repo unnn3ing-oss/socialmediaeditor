@@ -154,7 +154,10 @@ async function listNews(request, env) {
   const rows = await env.DB.prepare('SELECT aid, status, at, updated, post_id FROM autopost_items WHERE page = ? AND updated > ?').bind(account.id, Date.now() - 30 * 86400000).all();
   if (account.platform === 'th') await dropFailedThreads(env, account.id, rows.results || []);
   for (const r of rows.results || []) records.set(r.aid, { status: r.status === 'claimed' && r.updated < Date.now() - STALE_CLAIM_MS ? 'failed' : r.status, at: r.at });   // 中斷的認領當失敗（重送有 sendId 擋重複）
-  return ok(request, env, { ...head, items: items.map((x) => ({ ...x, record: records.get(x.aid) || null })) }, { 'cache-control': 'no-store' });
+  // 分轉稿可能不在此帳號抓取的分類，只回傳指定稿件在本帳號的狀態。
+  const requested = (q.get('include') || '').split(',').filter(id => /^\d{6,9}$/.test(id));
+  const extraRecords = Object.fromEntries(requested.map(id => [id, records.get(id) || null]));
+  return ok(request, env, { ...head, ...(requested.length ? { extraRecords } : {}), items: items.map((x) => ({ ...x, record: records.get(x.aid) || null })) }, { 'cache-control': 'no-store' });
 }
 
 async function body(request) {

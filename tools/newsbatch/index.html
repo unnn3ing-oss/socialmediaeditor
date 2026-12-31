@@ -11,6 +11,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;800;900&display=swap">
 <link rel="stylesheet" href="../../ui/tokens.css">
+<link rel="stylesheet" href="../../ui/scrollfade.css">
+<script type="module" src="../../ui/scrollfade.js"></script>
 <link rel="stylesheet" href="newsbatch.css">
 </head>
 <body>
@@ -26,7 +28,14 @@
     <span class="grow"></span>
     <button type="button" class="btn btn-secondary btn-sm" id="reload">重新抓取</button>
   </header>
+  <div class="desk">
+    <section id="board" aria-label="RD 狀態">
+      <button type="button" class="mini" id="fold" aria-expanded="true">‹ RD 狀態</button>
+      <div id="rdHead"></div>
+      <div id="slots" class="sf sf-y" tabindex="0"></div>
+    </section>
   <div class="wrap">
+    <nav id="channels" class="sf sf-x" aria-label="切換社群"></nav>
     <div class="bar">
       <label class="inline">系統挑稿 <select id="count"><option value="3">3 則</option><option value="5" selected>5 則</option><option value="8">8 則</option></select></label>
       <button type="button" class="mini" id="pick">重新挑稿</button>
@@ -40,21 +49,24 @@
       <span class="hint warn" id="rdNote"></span>
     </div>
     <div class="scroll">
+      <div id="rail" class="sf sf-x" aria-label="排程順序"></div>
+      <div class="filters">
+        <b>候選新聞</b><div id="filters"></div>
+        <button class="btn btn-secondary btn-sm" id="share">批次分轉</button>
+      </div>
       <ul id="list"></ul>
+      <p class="hint" id="empty" hidden></p>
       <div class="more"><button type="button" class="btn btn-secondary btn-sm" id="more" hidden>載入更多</button></div>
     </div>
   </div>
-  <footer class="foot">
-    <span id="sum" aria-live="polite"></span><span id="why" role="status"></span><span class="grow"></span>
-    <button type="button" class="btn btn-secondary btn-sm" id="clear">清除勾選</button>
-    <button type="button" class="btn btn-primary" id="send" disabled>排程</button>
-  </footer>
   <aside id="drawer" aria-label="預覽與修改" hidden>
-    <div class="d-head"><b>預覽與修改</b><button type="button" class="mini" id="close">關閉</button></div>
-    <div class="d-body">
-      <div class="pv">
+    <div class="d-head"><b id="editName">預覽與修改</b><button class="mini" id="next">下一篇 →</button><button type="button" class="mini" id="close">關閉</button></div>
+    <div class="d-body sf sf-y">
+      <div id="destinations"></div><div class="pv">
         <canvas id="cv" width="1080" height="1080" aria-label="套版預覽，可拖曳調整照片位置"></canvas>
-        <div class="zoom">照片縮放<input type="range" id="zoom" min="1" max="3" step="0.01" value="1" aria-label="照片縮放">可拖曳移動</div>
+        <div class="zoom"><button class="mini" id="minus" aria-label="縮小">−</button><input type="range" id="zoom" min="1" max="3" step="0.01" value="1" aria-label="照片縮放"><button class="mini" id="plus" aria-label="放大">＋</button><output id="percent"></output><button class="mini" id="reset">重設</button></div>
+        <div class="hint" id="panHelp">拖曳移動照片・滾輪縮放</div>
+        <div id="formats"></div>
       </div>
       <div class="fields">
         <div class="meta"><b id="when"></b><span id="order" class="meta"></span></div>
@@ -66,8 +78,17 @@
         <a id="source" target="_blank" rel="noopener noreferrer">看原稿</a>
       </div>
     </div>
+    <div class="d-head"><button class="mini" id="togglePick"></button><button id="accept" class="btn btn-primary btn-sm">確認圖卡</button></div>
   </aside>
+  </div>
+  <footer class="foot">
+    <b id="activeName"></b><span id="sum" aria-live="polite"></span><span id="why" role="status"></span><span class="grow"></span>
+    <button class="mini" id="overview">各社群總覽</button><button type="button" class="btn btn-secondary btn-sm" id="clear">清除勾選</button>
+    <button type="button" class="btn btn-primary" id="send" disabled>排程</button>
+  </footer>
+
 </div>
+<dialog id="picker"></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -36,12 +36,16 @@ async function open(opts = {}) {
       const account = u.searchParams.get('account') || ACCOUNTS[0].id;
       const list = opts.accounts || ACCOUNTS.slice(0, 1);
       const a = list.find((x) => x.id === account) || list[0];
+      if (opts.otherCategory && a.id === 'th:111') {
+        return json({accounts:list,cats:{world:'國際'},account:a.id,items:[],extraRecords:{'4000100':{status:'scheduled'}}});
+      }
       return json({ accounts: list, cats: { world: '國際', local: '社會' }, account: a.id, accountError: '', items: NEWS.map((x, i) => ({ ...x, cat: 'world' })) });
     }
     if (p === '/fb/threads/post') { const body = req.postDataBuffer().toString('utf8'); api.posts.push(body); return json({ ok: true, jobId: 'th-111-0123456789ab', scheduled: true }); }
     if (p === '/fetch/article') { const t = NEWS.find((x) => x.url === u.searchParams.get('url')).title; return json({ url: u.searchParams.get('url'), html: article(t, 'https://news-images.tvbs.com.tw/' + u.searchParams.get('url').split('/').pop() + '.png') }); }
     if (p === '/fetch/image' && opts.noImage && u.searchParams.get('url').includes(opts.noImage)) { route.fulfill({ status: 404, headers: CORS, json: { ok: false, error: { code: 'not_found' } } }); return true; }
     if (p === '/fetch/image') { route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'image/png' }, body: fakeAsset([40, 120, 90]) }); return true; }
+    if (p === '/rundown/day' && opts.rdOffline && !req.postDataJSON().fresh) return json({},503);
     if (p === '/rundown/day') return json({ rows: req.postDataJSON().date === '2026-12-30' ? [{ t: '11:00', text: '4000096/圖文/聯合航空' }] : [] });
     if (p === '/fb/scheduled') return json({ items: [] });
     if (p === '/fb/news/claim') { const b = req.postDataJSON(); api.claims.push(b); return json(opts.taken === b.aid ? { claimed: false, status: 'scheduled' } : { claimed: true, status: 'claimed', sendId: `ap-${b.aid}-444-1` }); }
@@ -78,6 +82,7 @@ test('系統挑 5 則（不含影音與 RD 查到的），避開 RD 時段，送
   await frame.click('#tbxCfYes');
   await frame.waitForFunction(() => document.getElementById('sum').textContent === '5 則已排程');
   assert.equal(api.posts.length, 5);
+  assert.equal(await frame.locator('#slots .taken').count(),6);
   const body = api.posts[0];
   assert.match(body, /name="sendId"\r\n\r\nap-4000100-444-1/);
   assert.match(body, /name="link"\r\n\r\nhttps:\/\/news\.tvbs\.com\.tw\/world\/4000100/);
@@ -206,4 +211,98 @@ test('切到 Threads 帳號：套用該帳號時段間隔則數，走 Threads �
   assert.equal(api.rundown.length, 0);
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('工作台：單篇分轉保留目標草稿，切換帳號同步 RD 與構圖', async t => {
+  const { page, frame, ctx, api, errors } = await open({ accounts: ACCOUNTS, viewport: {width: 1760,height: 1040} });
+  t.after(()=>ctx.close());
+  await ready(frame);
+  const card = frame.locator('#list [data-aid="4000100"]');
+  await card.locator('.card-head').click();
+  await frame.fill('#lead','原社群文案');
+  await frame.click('#plus');
+  assert.equal(await frame.textContent('#percent'),'110%');
+  if (SHOT) await page.screenshot({path:path.join(SHOT,'newsbatch-desk.png')});
+  await frame.click('#destinations button');
+  await frame.click('#tbxCfYes');
+  await frame.locator('#channels button').last().click();
+  await ready(frame);
+  assert.match(await frame.textContent('#rdHead'),/未設定/);
+  assert.equal(await frame.locator('#list .on').count(),1);
+  await card.locator('.card-head').click();
+  assert.equal(await frame.inputValue('#lead'),'原社群文案');
+  await frame.fill('#lead','目標草稿');
+  await frame.click('#reset');
+  await frame.locator('#channels button').first().click();
+  await ready(frame);
+  assert.match(await frame.textContent('#rdHead'),/國際/);
+  await card.locator('.card-head').click();
+  assert.equal(await frame.inputValue('#lead'),'原社群文案');
+  assert.equal(await frame.textContent('#percent'),'110%');
+  await frame.click('#share');
+  await frame.check('#picker input');
+  await frame.getByText('核對分轉').click();
+  await frame.click('#tbxCfYes');
+  await frame.locator('#channels button').last().click();
+  await ready(frame);
+  assert.equal(await frame.locator('#list .on').count(),5);
+  await card.locator('.card-head').click();
+  assert.equal(await frame.inputValue('#lead'),'目標草稿');
+  assert.equal(await frame.textContent('#percent'),'100%');
+  assert.equal(api.posts.length,0);
+  assert.deepEqual(errors,[]);
+});
+
+test('工作台：RD 空格改起點、衝突、點預排、切換底色與還原', async t => {
+  const {frame,ctx,errors} = await open();
+  t.after(()=>ctx.close());
+  await ready(frame);
+  await frame.uncheck('#avoid');
+  await frame.locator('#slots .conflict').click();
+  await frame.locator('#formats button').last().click();
+  assert.equal(await frame.isVisible('#zoom'),false);
+  await frame.locator('#formats button').first().click();
+  assert.equal(await frame.isVisible('#zoom'),true);
+  await frame.click('#close');
+  await frame.locator('#slots .empty',{hasText:'11:15'}).click();
+  assert.match(await frame.inputValue('#start'),/11:15$/);
+  await frame.click('#fold');
+  assert.equal(await frame.isVisible('#slots'),false);
+  assert.deepEqual(errors,[]);
+});
+
+test('工作台：跨分類分轉略過本工具已排紀錄，重新抓取仍保留待排', async t => {
+  const { frame, ctx, api, errors } = await open({ accounts: ACCOUNTS, otherCategory:true });
+  t.after(()=>ctx.close());
+  await ready(frame);
+  await frame.click('#share');
+  await frame.check('#picker input');
+  await frame.getByText('核對分轉').click();
+  await frame.waitForSelector('#tbxCfYes');
+  assert.match(await frame.textContent('#tbxConfirm'),/新增 4 則、略過 1 則/);
+  await frame.click('#tbxCfYes');
+  await frame.locator('#channels button').last().click();
+  await ready(frame);
+  await frame.click('#reload');
+  await ready(frame);
+  assert.equal(await frame.locator('#list li.on').count(),4);
+  assert.equal(await frame.locator('#list [data-aid="4000100"]').count(),0);
+  assert.equal(api.posts.length,0);
+  assert.deepEqual(errors,[]);
+});
+
+test('工作台：RD 失敗不顯示空檔，重讀後恢復，查看其他日不更動發稿起點', async t => {
+  const { frame, ctx, errors } = await open({ rdOffline:true });
+  t.after(()=>ctx.close());
+  await frame.getByText('重讀',{exact:true}).waitFor();
+  assert.equal(await frame.isDisabled('#send'),true);
+  assert.equal(await frame.locator('#slots button').count(),0);
+  await frame.getByText('重讀',{exact:true}).click();
+  await ready(frame);
+  assert.equal(await frame.locator('#slots .taken').count(),1);
+  const start = await frame.inputValue('#start');
+  await frame.getByText('後一天',{exact:true}).click();
+  assert.match(await frame.textContent('#rdHead'),/2026-12-31/);
+  assert.equal(await frame.inputValue('#start'),start);
+  assert.deepEqual(errors,[]);
 });
