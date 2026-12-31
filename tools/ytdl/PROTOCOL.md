@@ -8,7 +8,7 @@
 | 下載助手代號（Native Messaging host name） | `com.tbx.ytdl` |
 | 顯示名稱 | 小編工具箱下載助手 |
 | 唯一允許的外掛 | `chrome-extension://odajlpffjjeiliinefhimmbpdeeggckg/`（由 `extension/core/manifest.base.json` 的 `key` 算出；`extension/core/id.js`） |
-| 下載助手自動更新來源 | `unnn3ing-oss/socialmediaeditor`、分支 `main`、路徑 `tools/ytdl/host/`（只抓這層的 `*.py`） |
+| 下載助手自動更新來源 | `https://toolbox-site.19jpz-3.workers.dev/release/`（`latest.json` 的 `host` 清單＝`tools/ytdl/host/` 這層的 `*.py`；檔案在 `blob/<git blob SHA>`） |
 | 安裝檔（網站上的網址） | `https://unnn3ing-oss.github.io/socialmediaeditor/tools/ytdl/installers/ytdl-install-windows.cmd`、`.../ytdl-install-mac.zip` |
 | Mac 一行指令 | `curl -fsSL https://raw.githubusercontent.com/unnn3ing-oss/socialmediaeditor/main/tools/ytdl/installers/ytdl-install-mac.sh \| bash` |
 
@@ -72,14 +72,14 @@
 ## 下載助手訊息（外掛 ↔ Python，stdio Native Messaging）
 與 videodownload 相同（`host/host.py`），只有這些差異：
 - 拿掉 `update_ext_*`（外掛檔案由工具箱更新）。
-- `update_check`／`update_stage` 的 `files` 名稱是 `tools/ytdl/host/` 底下的檔名（不含路徑），下載位址 `https://raw.githubusercontent.com/unnn3ing-oss/socialmediaeditor/<commit>/tools/ytdl/host/<name>`。
+- `update_check`／`update_stage` 的 `files` 名稱是 `tools/ytdl/host/` 底下的檔名（不含路徑），內容由外掛下載後附在 `contents` 裡；`commit` 欄位放發布 id（40 位十六進位）。下載助手內建的 GitHub 備援位址只在缺內容時使用，repo 改私人後即失效。
 - `doctor` 的 `extensionId` 用來檢查 `allowed_origins`。
 - 公司影片的原生命令為 `company_list`、`company_file_info`、`company_file_read`，回覆類型各以 `_result` 結尾。`download`／`enqueue` 的影片可帶 `companyTransfer:true`，成功完成的 `item_done` 才會提供該檔案的讀取票證。
 
 ## 實作後的補充（2026-11-15，A／B／C 回報）
 - `ext/lib/page.js` 保留（`queue.js` 用到 `classifyTabUrl`）。
 - `queue_add`：合法網址即使下載助手未連線也先排進清單（回 `ok:true`），開始下載才檢查連線；壞網址回 `ok:false`。
-- 下載助手更新比對用 `GET /repos/unnn3ing-oss/socialmediaeditor/contents/tools/ytdl/host?ref=<commit>`（只列這一層 `*.py`）。`update_info.current`＝下載助手版本，`latestSha`＝GitHub 最新 commit（給 `update_apply`）。
+- 下載助手更新比對用 `GET /release/latest.json`（4.40 起；之前用 GitHub API）。`update_info.current`＝下載助手版本，`latestSha`＝最新發布 id（給 `update_apply`）。
 - `update_apply`：`update_stage`→`update_commit` 成功後斷開，約 800ms 後重新 `connectNative`；stage 之後失敗一律 `update_rollback`，rollback 也失敗時提示重新執行安裝檔。
 - storage key：`ytdl-queue`、`ytdl-update-info`；鬧鐘 `ytdl-check-update`；不碰 `chrome.action`。
 - 下載助手：`install_record.py` 改為 `engine_record.py`（只記引擎）；`update_status` 不再有 `extensionFolder`；`installer.py` 參數 `--keep`（拿掉 `--parent`、`--extension-zip`、`--no-open`、`--no-deploy`）。安裝位置 Windows `%LOCALAPPDATA%\TbxYtdl`、Mac `~/Library/Application Support/TbxYtdl`。

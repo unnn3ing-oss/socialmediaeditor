@@ -253,13 +253,13 @@ document.getElementById('extVer2').textContent = VER;
     try {
       latest = await Updater.checkLatest();
       if (latest.hasUpdate) {
-        show(`${updateHeadline(latest)}：${(latest.notes[0] && latest.notes[0].summary) || latest.message}｜${fmtDate(latest.date)}`, true);
+        show(`${updateHeadline(latest)}：${(latest.notes[0] && latest.notes[0].summary) || '有新版本'}`, true);
         document.getElementById('infoDot').hidden = false;
         chrome.action.setBadgeText({ text: '新' }).catch(() => {});
         chrome.action.setBadgeBackgroundColor({ color: '#d92d20' }).catch(() => {});
       } else {
-        show(latest.localNewer ? `本機版本 ${ver(latest.localVersion)} 比 GitHub 上的 ${ver(latest.version)} 新，不需要更新`
-          : `已是最新版本${latest.version ? ' ' + ver(latest.version) : ''}（${fmtDate(latest.date)}）`);
+        show(latest.localNewer ? `本機版本 ${ver(latest.localVersion)} 比線上的 ${ver(latest.version)} 新，不需要更新`
+          : `已是最新版本${latest.version ? ' ' + ver(latest.version) : ''}`);
         document.getElementById('infoDot').hidden = true;
         chrome.action.setBadgeText({ text: '' }).catch(() => {});
       }
@@ -283,7 +283,7 @@ document.getElementById('extVer2').textContent = VER;
     if (seen === latest.sha || dlg.open) return;
     try { localStorage.setItem(OFFER_KEY, latest.sha); } catch (e) { /* 無妨 */ }
     const notes = (latest.notes || []).flatMap((n) => [para(n.summary || '')].concat(n.items.length ? [list(n.items)] : []));
-    const a = await modal({ title: updateHeadline(latest), body: notes.length ? notes : [latest.message || ''],
+    const a = await modal({ title: updateHeadline(latest), body: notes.length ? notes : ['有新版本可以更新'],
       buttons: [{ label: '稍後', value: 'later' }, { label: '立即更新', value: 'go', primary: true }] });
     if (a === 'go') apply(); else if (a) closeModal();
   }

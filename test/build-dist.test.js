@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const crypto = require('node:crypto');
 const path = require('node:path');
 const bd = require('../build-dist.js');
 
@@ -99,9 +101,22 @@ test('CSP：腳本不允許 unsafe-inline／unsafe-eval，行內腳本用 sha256
   assert.ok(bd.buildCsp({ legacyApi: true }).includes('https://toolbox-api.19jpz-3.workers.dev'), 'GitHub 版（e2e 用）仍連獨立後端');
 });
 
-test('CSP：安裝外掛與下載助手更新會從網頁向 GitHub 取檔，connect-src 要放行這兩個網域', () => {
-  const connect = bd.buildCsp().split('; ').find((x) => x.startsWith('connect-src ')).split(' ').slice(1);
-  for (const origin of ['https://api.github.com', 'https://raw.githubusercontent.com']) assert.ok(connect.includes(origin), 'connect-src 缺少 ' + origin);
+test('發布檔：release/latest.json 列出外掛、下載助手、安裝檔，每個檔案在 release/blob/<git blob SHA>', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'tbx-rel-'));
+  try {
+    assert.deepEqual(bd.build({ out }).problems, []);
+    const rel = JSON.parse(fs.readFileSync(path.join(out, 'release/latest.json'), 'utf8'));
+    assert.match(rel.id, /^[0-9a-f]{40}$/);
+    assert.ok(rel.extension.some((f) => f.path === 'manifest.json') && rel.extension.some((f) => f.path === 'core/updater.js'));
+    assert.ok(rel.host.some((f) => f.path === 'host.py') && rel.host.every((f) => /^[A-Za-z0-9_]+\.py$/.test(f.path)));
+    assert.deepEqual(rel.installers.map((f) => f.path).filter((p) => /windows\.cmd$|mac\.sh$/.test(p)).length, 2);
+    for (const f of [...rel.extension, ...rel.host, ...rel.installers]) {
+      const bytes = fs.readFileSync(path.join(out, 'release/blob', f.sha));
+      assert.equal(crypto.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'), f.sha, f.path);
+      assert.equal(f.size, bytes.length, f.path);
+    }
+    assert.match(fs.readFileSync(path.join(out, '_headers'), 'utf8'), /^\/release\/\*\n {2}Access-Control-Allow-Origin: \*$/m);
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
 
 test('CSP：每個有行內腳本的 HTML，其雜湊都在 script-src', () => {

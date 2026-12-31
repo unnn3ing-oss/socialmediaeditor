@@ -41,9 +41,42 @@ const SECRET_PATTERNS = [
 const DIST_DEPLOY_PATH = 'shell/deploy.js';
 const DIST_DEPLOY = [
   '// 由 build-dist.js 產生（Cloudflare 單一 Worker 版），請勿手動修改',
-  "export const DEPLOY = { site: '/', api: '/api', apiDev: '' };",
+  "export const DEPLOY = { site: '/', api: '/api', apiDev: '', release: '/release' };",
   ''
 ].join('\n');
+
+// ---- 安裝與更新用的發布檔（dist/release/）----
+// 外掛、安裝頁與下載助手更新都從這裡取檔，不再連 GitHub。latest.json 列清單，檔案本體以 git blob SHA 命名（blob/<sha>，沒有副檔名，
+// 不會被當成網頁或腳本執行），用戶端下載後用同一個 SHA 驗證。
+const RELEASE_DIR = 'release';
+const RELEASE_TEXT = /\.(js|html|css|json|md|svg|txt|py)$/i;   // 文字檔一律 LF：在 Windows 部署也算出相同的雜湊
+const RELEASE_SETS = {
+  extension: { dir: 'extension', keep: () => true, lf: true },
+  host: { dir: 'tools/ytdl/host', keep: (p) => /^[A-Za-z0-9_]+\.py$/.test(p), lf: true },
+  installers: { dir: 'tools/ytdl/installers', keep: (p) => DOWNLOAD_EXT.has(path.extname(p).toLowerCase()), lf: false }   // .cmd 要保留 CRLF
+};
+const blobSha = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+
+// 回傳 Map：dist 內的路徑 → 內容
+function buildRelease(root = ROOT) {
+  const out = new Map();
+  const lists = {};
+  for (const [name, set] of Object.entries(RELEASE_SETS)) {
+    const found = [];
+    const base = path.join(root, set.dir);
+    if (fs.existsSync(base)) walk(base, (rel) => { if (!rel.split('/').some((p) => p.startsWith('.')) && set.keep(rel)) found.push(rel); });
+    lists[name] = found.sort().map((rel) => {
+      let buf = fs.readFileSync(path.join(base, rel));
+      if (set.lf && RELEASE_TEXT.test(rel)) buf = Buffer.from(buf.toString('utf8').replace(/\r\n/g, '\n'));
+      const sha = blobSha(buf);
+      out.set(`${RELEASE_DIR}/blob/${sha}`, buf);
+      return { path: rel, sha, size: buf.length };
+    });
+  }
+  const id = crypto.createHash('sha1').update(JSON.stringify(lists)).digest('hex');
+  out.set(`${RELEASE_DIR}/latest.json`, Buffer.from(JSON.stringify({ id, ...lists })));
+  return out;
+}
 
 // ---- 長快取副本（dist/_v/<雜湊>/）----
 // 只放「瀏覽器直接載入的靜態資源」；HTML 不放（否則 /_v/…/admin/index.html 會繞過 /admin/* 的 frame-ancestors），下載用安裝檔不放。
@@ -201,12 +234,13 @@ function inlineScriptHashes(htmls) {
 
 // legacyApi＝true：連 deploy.js 預設值（GitHub Pages 版，API 在另一個 Worker）；預設（dist 用）API 同網域，只有 'self'
 function apiOrigins(root = ROOT, legacyApi = false) {
-  // GitHub 兩個網域：網頁的「安裝外掛」（shell/install.js）直接從 GitHub 取清單與檔案
-  const origins = new Set(["'self'", 'https://api.github.com', 'https://raw.githubusercontent.com']);
+  const origins = new Set(["'self'"]);
   if (legacyApi) {
     const dep = fs.readFileSync(path.join(root, DIST_DEPLOY_PATH), 'utf8');
     const prod = /\bapi:\s*'(https?:[^']+)'/.exec(dep);
     if (prod) origins.add(new URL(prod[1]).origin);
+    const release = /\brelease:\s*'(https?:[^']+)'/.exec(dep);   // GitHub 版的安裝頁跨網域向新站取發布檔
+    if (release) origins.add(new URL(release[1]).origin);
   }
   // 目前寫在 tools/linepush/tool.js 的圖片代理
   const lp = fs.readFileSync(path.join(root, 'tools/linepush/tool.js'), 'utf8');
@@ -258,6 +292,10 @@ function buildHeaders(csp) {
     '# 長快取副本：路徑含內容雜湊，內容永遠不變，可以快取一年。其餘檔案（含 HTML）不設 Cache-Control，沿用 Cloudflare 預設的每次驗證（ETag／304）',
     '/' + MIRROR_DIR + '/*',
     '  Cache-Control: ' + MIRROR_CACHE,
+    '',
+    '# 舊站（github.io）的安裝頁跨網域讀取發布檔；這些檔案本來就公開',
+    '/' + RELEASE_DIR + '/*',
+    '  Access-Control-Allow-Origin: *',
     ''
   ].join('\n');
 }
@@ -279,10 +317,14 @@ function build({ root = ROOT, out = null } = {}) {
   }));
   const csp = buildCsp({ root, scriptHashes: inlineScriptHashes([...htmlText.values()]) });
   const headers = buildHeaders(csp);
-  const outFiles = [...files, ...mirror.map(mirrorPath), '_headers', '.assetsignore'];
+  const release = buildRelease(root);
+  const outFiles = [...files, ...mirror.map(mirrorPath), ...release.keys(), '_headers', '.assetsignore'];
   const mirrorOf = new Map(mirror.map((f) => [mirrorPath(f), f]));
-  const content = (f) => (f === '_headers' ? Buffer.from(headers) : f === '.assetsignore' ? Buffer.from(ASSETSIGNORE) : htmlText.has(f) ? Buffer.from(htmlText.get(f)) : raw(mirrorOf.get(f) || f));
+  const content = (f) => (release.has(f) ? release.get(f) : f === '_headers' ? Buffer.from(headers) : f === '.assetsignore' ? Buffer.from(ASSETSIGNORE) : htmlText.has(f) ? Buffer.from(htmlText.get(f)) : raw(mirrorOf.get(f) || f));
   const problems = auditDist(outFiles, (f) => { try { return content(f).toString('utf8'); } catch { return null; } });
+  for (const [f, buf] of release) {   // blob 沒有副檔名，上面的密鑰掃描看不到，這裡另外掃
+    for (const [re, what] of SECRET_PATTERNS) if (re.test(buf.toString('utf8'))) problems.push(`${f} 含${what}`);
+  }
   if (out && !problems.length) {
     fs.rmSync(out, { recursive: true, force: true });
     for (const f of outFiles) {
@@ -294,7 +336,7 @@ function build({ root = ROOT, out = null } = {}) {
   return { files: outFiles, csp, headers, problems, mirrorVersion: version, mirrorFiles: mirror };
 }
 
-module.exports = { DIST_DEPLOY, EXTRA_FILES, MIRROR_DIR, MIRROR_CACHE, build, mirrorList, mirrorVersion, rewriteHtml, addModulePreloads, moduleGraph, deferFonts, FONT_DEFER_PAGES, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
+module.exports = { RELEASE_DIR, buildRelease, DIST_DEPLOY, EXTRA_FILES, MIRROR_DIR, MIRROR_CACHE, build, mirrorList, mirrorVersion, rewriteHtml, addModulePreloads, moduleGraph, deferFonts, FONT_DEFER_PAGES, buildCsp, buildHeaders, listPublished, auditDist, inlineScriptHashes, ASSETSIGNORE };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
