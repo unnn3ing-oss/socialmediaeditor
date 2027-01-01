@@ -289,3 +289,18 @@ test('_headers：只有 /_v/* 設 immutable 長快取，其餘不設 Cache-Contr
   assert.ok(!/^\/(\*|index\.html|)\n(?: {2}[^\n]*\n)*? {2}Cache-Control/m.test(h), '/* 與首頁規則不能有 Cache-Control（會蓋到 /_v/* 或讓 HTML 無法驗證）');
   assert.ok(h.split('\n').filter((l) => l && !l.startsWith('#') && !l.startsWith(' ')).length <= 100);
 });
+
+test('發布包的工具入口寫資料夾網址（…/index.html 在 Cloudflare 會多一次 307 轉址）；來源檔不動', () => {
+  const out = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tbx-entry-'));
+  try {
+    assert.deepEqual(bd.build({ out }).problems, []);
+    const dist = JSON.parse(fs.readFileSync(path.join(out, 'shell/catalog.json'), 'utf8')).tools;
+    const src = JSON.parse(fs.readFileSync(path.join(ROOT, 'shell/catalog.json'), 'utf8')).tools;
+    assert.equal(dist.length, src.length);
+    dist.forEach((t, i) => {
+      assert.match(t.entry, /^tools\/[a-z0-9-]+\/\?v=[0-9a-f]+$/);
+      assert.equal(t.entry, src[i].entry.replace('index.html?', '?'));
+      assert.ok(fs.existsSync(path.join(out, t.entry.split('?')[0], 'index.html')), t.entry);
+    });
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
+});

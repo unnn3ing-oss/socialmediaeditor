@@ -302,10 +302,19 @@ function buildHeaders(csp) {
 
 const ASSETSIGNORE = ['.dev.vars*', '.env*', 'wrangler*.toml', 'wrangler*.json*', '*.pem', '*.key', '_worker.js', '**/node_modules', '**/.git', '**/.DS_Store', ''].join('\n');
 
+// Cloudflare 靜態資源會把 …/index.html 307 轉到資料夾網址，每次開工具白走一趟；發布包的工具入口直接寫資料夾網址。
+//   只改 dist（GitHub Pages 與本機測試仍用 index.html）；相對路徑的解析結果相同。
+const CATALOG_PATH = 'shell/catalog.json';
+const directoryEntries = (json) => json.replace(/("entry": "tools\/[^"?]+\/)index\.html(?=[?"])/g, '$1');
+
 function build({ root = ROOT, out = null } = {}) {
   const files = listPublished(root);
   // dist 實際會輸出的原始內容（deploy.js 用 Cloudflare 版覆蓋）
-  const raw = (f) => (f === DIST_DEPLOY_PATH ? Buffer.from(DIST_DEPLOY) : fs.readFileSync(path.join(root, f)));
+  const raw = (f) => {
+    if (f === DIST_DEPLOY_PATH) return Buffer.from(DIST_DEPLOY);
+    const buf = fs.readFileSync(path.join(root, f));
+    return f === CATALOG_PATH ? Buffer.from(directoryEntries(buf.toString('utf8'))) : buf;
+  };
   const mirror = mirrorList(files);
   const mirrorSet = new Set(mirror);
   const version = mirrorVersion(mirror, raw);

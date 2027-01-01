@@ -264,11 +264,11 @@ async function loadHints(acct, selectedDate) {
   return { busy, aids, dates, note: !acct.rd ? '這個帳號沒設 RD 區段：不避讓、不寫入' : rdFail ? 'RD 讀不到：避讓與重複提示不完整' : '' };
 }
 
-async function refresh(fresh, id = page?.id) {
+async function refresh(fresh, id = page?.id, early = null) {
   remember();
   let saved = sessions.get(id);
   const q = (id ? '&account=' + encodeURIComponent(id) : '') + (fresh ? '&fresh=1' : '') + extraQuery(saved?.picked || []);
-  const d = await tb.api.call('/fb/news?v=2' + q);
+  const d = await (early || tb.api.call('/fb/news?v=2' + q));
   accounts = d.accounts; cats = d.cats;
   const next = accounts.find((a) => a.id === d.account) || null;
   if (!next) saved = null;
@@ -458,6 +458,7 @@ function off(title, text, btn, onClick) {
   try { st = await tb.api.call('/auth/status'); } catch (e) { if (!e?.code || /^http_5/.test(e.code)) { off('連不上伺服器', '請稍後再試。', '重新檢查', () => location.reload()); return; } }
   if (!st?.company) { off('需要登入', '用員工編號登入後就能使用。', '登入', () => tb.company.login()); try { window.parent.tbxShell?.onCompany((c) => { if (c?.unlocked) location.reload(); }); } catch { /* 單獨開啟 */ } return; }
   $('start').max = inputValue(Date.now() + MAX_AHEAD);
+  const early = tb.api.call('/fb/news?v=2'); early.catch(() => {});   // 新聞清單和公司素材同時抓
   const assets = await loadComposeAssets(tb);
   renderer = createRenderer(assets);
   await renderer.ready;
@@ -467,7 +468,7 @@ function off(title, text, btn, onClick) {
   logoOk = !!(await loadImg(assets.logo));
   assetProblem = !assets.fontLoaded ? '公司標題字型沒載入，不能送出：' + (assets.fontError || '') : '';
   $('app').inert = true; $('app').hidden = false;
-  try { await refresh(false); } catch (e) {
+  try { await refresh(false, undefined, early); } catch (e) {
     off('新聞批次排程 無法使用', errText(e) + (e?.detail?.reason ? `（${e.detail.reason}）` : ''), '重新檢查', () => location.reload());
     return;
   }

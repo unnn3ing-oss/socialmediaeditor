@@ -27,6 +27,10 @@
   const stickerSrc = s => (host.stickerUrl && host.stickerUrl(s)) || '';
   // 貼圖列要顯示哪些：預設 7 張；管理員登入時 tool.js 另給通用版（-p）
   const shownStickers = () => (host.shownStickers ? host.shownStickers() : core().STICKERS);
+  let stickersLoading = !!host.stickersReady;
+  // 貼圖按鈕的內容：網址還沒到先放骨架格（用透明圖佔位，沒有 src 的 <img> 會露出破圖圖示）
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const stickerAttrs = s => (stickerSrc(s) || !stickersLoading ? { src: stickerSrc(s) } : { src: BLANK, class: 'sk' });
   const stickerName = s => { const b = s.endsWith('-p') ? s.slice(0, -2) : s; return (STICKER_NAMES[b] || b) + (b !== s ? '（通用）' : ''); };
 
   // ---- 常數 --------------------------------------------------------------------------
@@ -276,7 +280,7 @@
         <span class="dz-tool-label">形狀</span>
         ${SHAPES.map(([k, n]) => `<button type="button" class="dz-tool" data-add="shape:${k}" title="加入${n}">${icon(k)}<span>${n}</span></button>`).join('')}
         <span class="dz-tool-label">貼圖</span>
-        ${shownStickers().map(s => `<button type="button" class="dz-tool dz-sticker" data-add="sticker:${s}" title="加入貼圖：${stickerName(s)}"><img src="${stickerSrc(s)}" alt="${stickerName(s)}" draggable="false"></button>`).join('')}
+        ${shownStickers().map(s => `<button type="button" class="dz-tool dz-sticker" data-add="sticker:${s}" title="加入貼圖：${stickerName(s)}"><img ${stickerSrc(s) || !stickersLoading ? `src="${stickerSrc(s)}"` : `class="sk" src="${BLANK}"`} alt="${stickerName(s)}" data-s="${s}" draggable="false"></button>`).join('')}
         <span class="dz-tool-label">遮蓋</span>
         <button type="button" class="dz-tool" data-add="mosaic" title="加入馬賽克（打格子它底下的所有圖層）">${icon('mosaic')}<span>馬賽克</span></button>
         <input type="file" id="dzImgFile" accept="image/*" multiple hidden>
@@ -618,7 +622,7 @@
   }
   function loadStickers() {
     for (const s of [...core().STICKERS, ...core().PUBLIC_STICKERS]) {
-      if (stickerWait[s]) continue;
+      if (stickerWait[s] || !stickerSrc(s)) continue;   // 網址還沒到的，貼圖到齊後再載
       const im = new Image();
       stickerWait[s] = new Promise(res => {
         im.onload = () => { stickerImgs[s] = im; scheduleRender(); res(true); };
@@ -628,7 +632,8 @@
     }
   }
   // 匯出前等文件用到的影像都解碼好
-  function loadImages(d) {
+  async function loadImages(d) {
+    await host.stickersReady;
     const jobs = [];
     for (const pg of d.pages) {
       if (pg.bg && pg.bg.type === 'image') jobs.push(loadAsset(pg.bg.asset));
@@ -1574,7 +1579,7 @@
         o.kind === 'rect' ? numField('dzF-radius', '圓角', () => cur(id).radius, v => up({ radius: v }), { min: 0, max: 2000, step: 1, unit: 'px' }) : null));
     } else if (o.type === 'sticker') {
       const grid = el('div', { class: 'dz-sticker-pick', id: 'dzF-sticker', role: 'group', 'aria-label': '換貼圖' },
-        shownStickers().map(s => el('button', { type: 'button', 'data-v': s, title: stickerName(s) }, el('img', { src: stickerSrc(s), alt: stickerName(s), draggable: 'false' }))));
+        shownStickers().map(s => el('button', { type: 'button', 'data-v': s, title: stickerName(s) }, el('img', { ...stickerAttrs(s), 'data-s': s, alt: stickerName(s), draggable: 'false' }))));
       grid.addEventListener('click', e => { const b = e.target.closest('button'); if (b) act('換貼圖', () => up({ sticker: b.dataset.v })); });
       bound.push({ el: grid, get: () => cur(id).sticker, kind: 'toggle' });
       kids.push(sec('貼圖', grid));
@@ -2355,6 +2360,18 @@
     refresh();
   }
 
+  // 貼圖網址到齊：補上按鈕圖片、拿掉和公司版重複的通用版、載入畫布要用的圖
+  function fillStickers() {
+    stickersLoading = false;
+    const shownNow = new Set(shownStickers());
+    for (const img of app.querySelectorAll('img[data-s]')) {
+      if (!shownNow.has(img.dataset.s)) { img.closest('button').remove(); continue; }
+      img.classList.remove('sk');
+      img.src = stickerSrc(img.dataset.s);
+    }
+    if (!app.hidden) { loadStickers(); scheduleRender(); }
+  }
+
   // ---- 啟動 ----
   initDoc();
   build();
@@ -2363,6 +2380,7 @@
   setTab(panelTab);
   refresh();
   fonts().load(fonts().defaultId());
+  if (host.stickersReady) host.stickersReady.then(fillStickers);
   setFull(true);   // 設計是整頁工具：一律滿版
   if (!app.hidden) onShow();
 

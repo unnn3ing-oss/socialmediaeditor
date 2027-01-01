@@ -274,3 +274,14 @@ test('仙人掌明體分片：常用字只載核心片（不載 10MB 整檔）�
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('有密碼：貼圖下載慢時介面先能用、貼圖列是骨架格，到齊後補上', async () => {
+  const delays = {};
+  for (const s of ['smile', 'shock', 'cry', 'angry', 'kiss', 'laugh', 'meh']) delays['tbao-' + s] = 3000;
+  const { frame } = await open({ company: true, delays });
+  assert.equal(await frame.locator('#designApp .dz-sticker img.sk').count(), 7);
+  await add(frame, 'text');   // 貼圖還沒到就能操作
+  await add(frame, 'sticker:smile');
+  await frame.waitForFunction(() => !document.querySelector('#designApp .dz-sticker img.sk'), null, { timeout: 8000 });
+  await frame.waitForFunction(() => [...document.querySelectorAll('.dz-sticker img')].every((i) => /^blob:/.test(i.src) && i.complete && i.naturalWidth > 0));
+});

@@ -6,6 +6,7 @@
 // 工具內切換一律用 hidden，不重建畫面。
 import { rdLabel, setRdPages, setRdThreads } from '../../sdk/rdnames.js';
 import { tb } from '../../sdk/toolbox.js';
+import { readCompany } from '../../sdk/api.js';
 import { initConnPill } from '../../ui/connpill.js';
 import { initUpPill } from './up-pill.js';
 import { autoKind, rdFields, routeOf, titleFromSource } from './rules.js';
@@ -100,6 +101,15 @@ function reloadOnLogin() {
 const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden = false; };
 const ready = (async () => {
   let st;
+  // 本機已有登入憑證就先同時送出 /fb/pages 與 /fb/me（同數據報表），不必等前一個回來才送下一個。
+  //   判斷順序不變：仍然先看 /auth/status，再看 /fb/pages，最後 /fb/me；沒憑證（沒登入）時不多送。
+  let earlyPages = null, earlyMe = null;
+  try {
+    if (readCompany(localStorage)) {
+      earlyPages = tb.api.call('/fb/pages'); earlyPages.catch(() => {});
+      earlyMe = tb.api.call('/fb/me'); earlyMe.catch(() => {});
+    }
+  } catch { /* 讀不到 localStorage 就走原本的順序 */ }
   // 連不上後端、沒登入：各自顯示專屬卡片，不顯示「功能停用」（免得以為被關閉）
   //   沒登入或憑證失效時後端回 401（unauthorized）會丟例外，要和連不上（沒有錯誤碼、5xx、回應格式不對）分開
   try { st = await tb.api.call('/auth/status'); } catch (e) {
@@ -108,7 +118,7 @@ const ready = (async () => {
   }
   if (!st || !st.company) { offOnly('needLogin'); $('needLoginBtn').onclick = () => tb.company.login(); reloadOnLogin(); booted(false); return; }
   let pages;
-  try { pages = await tb.api.call('/fb/pages'); } catch (e) {
+  try { pages = await (earlyPages || tb.api.call('/fb/pages')); } catch (e) {
     // 自行註冊、還沒指派權限組：專屬頁面「尚未開通」（不顯示功能停用）
     if (e && e.code === 'fb_self_pending') {
       document.querySelector('#offMain .off-box:not(#selfPend)').hidden = true;
@@ -123,7 +133,7 @@ const ready = (async () => {
   }
   // 權限：影片發布用 vview（檢視）／vpost（上傳發布）；系統管理者（me.admin）＝全部；/fb/me 讀不到先放行，後端仍會擋
   let me0 = null;
-  try { me0 = await tb.api.call('/fb/me'); } catch { me0 = null; }
+  try { me0 = await (earlyMe || tb.api.call('/fb/me')); } catch { me0 = null; }
   const perms0 = me0 ? (me0.admin ? ['vview', 'vpost'] : (me0.perms || [])) : null;
   if (perms0 && !perms0.includes('vview')) {
     $('offTitle').textContent = '影片發布 沒有權限'; $('offDesc').textContent = '你的權限組沒有「檢視影片發布」，請找管理者。';

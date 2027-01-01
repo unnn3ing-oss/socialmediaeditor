@@ -4,6 +4,7 @@
 //   targets.js 粉專膠囊＋timepop.js 排程時間、rd.js 排入 RD、send.js 送出；time.js、slug.js、rules.js 是純規則，util.js 共用小工具
 // 工具內切換一律用 hidden，不重建畫面。
 import { tb } from '../../sdk/toolbox.js';
+import { readCompany } from '../../sdk/api.js';
 import { setRdPages, setRdThreads, isNewsPage } from '../../sdk/rdnames.js';
 import { rovingTabs } from '../../ui/tabs.js';
 import { $, errText, confirmBox, say } from './util.js';
@@ -67,6 +68,15 @@ function reloadOnLogin() {
 const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden = false; };
 (async () => {
   let st;
+  // 本機已有登入憑證就先同時送出 /fb/pages 與 /fb/me（同數據報表），不必等前一個回來才送下一個。
+  //   判斷順序不變：仍然先看 /auth/status，再看 /fb/pages；沒憑證（沒登入）時不多送，免得白打 401。
+  let earlyPages = null, earlyMe = null;
+  try {
+    if (readCompany(localStorage)) {
+      earlyPages = tb.api.call('/fb/pages'); earlyPages.catch(() => {});
+      earlyMe = tb.api.call('/fb/me'); earlyMe.catch(() => {});
+    }
+  } catch { /* 讀不到 localStorage 就走原本的順序 */ }
   // 連不上後端、沒登入：各自顯示專屬卡片，不顯示「功能停用」（免得以為被關閉）
   //   沒登入或憑證失效時後端回 401（unauthorized）會丟例外，要和連不上（沒有錯誤碼、5xx、回應格式不對）分開
   try { st = await tb.api.call('/auth/status'); } catch (e) {
@@ -75,7 +85,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   }
   if (!st || !st.company) { offOnly('needLogin'); $('needLoginBtn').onclick = () => tb.company.login(); reloadOnLogin(); booted(false); return; }
   let pages;
-  try { pages = await tb.api.call('/fb/pages'); } catch (e) {
+  try { pages = await (earlyPages || tb.api.call('/fb/pages')); } catch (e) {
     // 關閉中：有填關閉原因才顯示；其他（token 過期、沒設定、沒有粉專）把錯誤原因顯示出來
     // 自行註冊、還沒指派權限組：專屬頁面「尚未開通」（不顯示功能停用）
     if (e && e.code === 'fb_self_pending') {
@@ -101,7 +111,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   let canPost = true;
   let ticker = null, tickAllow = null;   // null＝/fb/me 還沒回來（先不顯示）；讀不到 /fb/me 視為有權限   // 頁首「社群即時」（建好前先記權限）
   let fbAdmin = false, setAdminHook = null;   // 系統管理者：列表影片多「探測：限台灣」（manage 建好前先記著）
-  tb.api.call('/fb/me').then((me) => {
+  (earlyMe || tb.api.call('/fb/me')).then((me) => {
     if (!me) return;
     const perms = me.admin ? ['view', 'post', 'edit', 'delete'] : (me.perms || []);
     canPost = perms.includes('post');
