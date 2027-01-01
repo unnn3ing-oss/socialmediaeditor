@@ -190,3 +190,21 @@ test('分轉查重只回傳指定帳號及指定稿號的狀態', async t => {
   assert.equal(result.extraRecords['4999998'],null);
   assert.equal(Object.keys(result.extraRecords).length,2);
 });
+
+test('GET /fb/news：Threads 帳號帶頭貼（/v1.0/me 的 threads_profile_picture_url）', async (t) => {
+  const { env, req, nb, f } = await setup(t, []);
+  f.restore();
+  const T = await import('../../server/fb/threads.js');
+  await T.upsertAccount(env, { id: '111', username: 'tbx', token: 'LONGTOKEN', expires: Date.now() + 86400000 });
+  await nb.saveNewsConfig(env, nb.validConfig({ accounts: { 'th:111': { on: true, cats: ['world'], open: '08:00', close: '16:00', gap: 30, count: 5 } } }));
+  const asked = [];
+  const g = installFetch({
+    [SITEMAP]: () => new Response(XML, { headers: { 'content-type': 'application/xml' } }),
+    'GET https://graph.threads.com/v1.0/me': (c) => { asked.push(c); return { threads_profile_picture_url: 'https://scontent.example.cdninstagram.com/t.jpg' }; }
+  });
+  t.after(g.restore);
+  const d = (await req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(d.accounts[0].pic, 'https://scontent.example.cdninstagram.com/t.jpg');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].query.fields, 'threads_profile_picture_url');
+});
