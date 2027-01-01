@@ -1432,3 +1432,8 @@ html.wide .post-sk { padding: 0; gap: 0; overflow: hidden; }
   html.boot-wide .boot .boot-head { padding-block: var(--space-snug); }
   html.boot-wide .boot .bm-head, html.boot-wide .boot .bm-foot { padding-inline: var(--space-comfortable); }
 }
+
+/* 勾選項目的帳號名稱（Threads 帳號前面放平台 icon） */
+.acct { display: inline-flex; align-items: center; gap: 5px; }
+.acct-th { display: inline-flex; flex: none; }
+.acct-th svg { width: 1em; height: 1em; fill: currentColor; }
