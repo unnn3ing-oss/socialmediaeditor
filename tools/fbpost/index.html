@@ -16,12 +16,25 @@
 <link rel="stylesheet" href="../../ui/warnings.css">
 <link rel="stylesheet" href="../../ui/connpill.css">
 <link rel="stylesheet" href="../../ui/buddy.css">
-<link rel="stylesheet" href="fbpost.css?v=wide8">
+<link rel="stylesheet" href="fbpost.css?v=wide9">
 <link rel="stylesheet" href="rdboard.css?v=6">
 <link rel="stylesheet" href="../../ui/compose/fx.css">
 <script>
   // 被外掛側邊欄（chrome-extension://）嵌入：先加 class，第一次畫面就是窄版按鈕，不閃爍
   (function () { var a = location.ancestorOrigins; if (a) for (var i = 0; i < a.length; i++) if (String(a[i]).indexOf('chrome-extension://') === 0) { document.documentElement.classList.add('is-side'); break; } })();
+  // 網頁寬版的骨架（html.boot-wide）：條件與兩側欄寬算法同 wide.js，讓第一個畫面就是三欄
+  (function () {
+    var d = document.documentElement, w = window.innerWidth, off = false, mode = '', cw = {};
+    try { off = !!sessionStorage.getItem('test.noWide'); } catch (e) {}
+    if (off || d.classList.contains('is-side') || w <= 820) return;
+    d.classList.add('boot-wide');
+    try { mode = localStorage.getItem('tbx.fbpost.wideMode'); cw = JSON.parse(localStorage.getItem('tbx.fbpost.colw')) || {}; } catch (e) {}
+    if (mode === 'A') { d.classList.add('boot-a'); return; }
+    var fit = function (v, def, min, max) { return Math.round(Math.min(max, Math.max(min, isFinite(v) && v !== null ? v : def))); };
+    var l = fit(cw.l, 320, 240, 480), r = fit(cw.r, 380, 280, 560), over = l + r - (w - 4 * (w < 1600 ? 12 : 16) - 680), tot = l - 240 + r - 280;
+    if (over > 0 && tot > 0) { var cut = Math.min(over, tot), cl = Math.round(cut * (l - 240) / tot); l -= cl; r -= cut - cl; }
+    d.style.setProperty('--bk-l', l + 'px'); d.style.setProperty('--bk-r', r + 'px');
+  })();
 </script>
 <style>
   main.off { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: var(--space-comfortable) var(--space-default); box-sizing: border-box; }
@@ -37,14 +50,58 @@
 <body>
 <!-- 開啟時先顯示骨架；確定能用換成列表，不能用才顯示停用卡片（app.js） -->
 <main class="fp boot" id="bootSk" aria-busy="true" aria-label="載入中">
-  <div class="boot-head"><span class="sk" style="width:84px;height:22px"></span><span class="sk" style="width:120px;height:28px;border-radius:999px"></span><span class="grow"></span><span class="sk boot-web" style="width:116px;height:40px;border-radius:12px"></span></div>
+  <div class="boot-head"><span class="sk boot-title"></span><span class="sk boot-duty"></span><span class="sk boot-rsv"></span><span class="grow"></span><span class="sk boot-pill"></span><span class="sk boot-seg"></span></div>
+  <!-- 寬版（html.boot-wide）：左 RD 狀態｜中 新增發文｜右 已排程／已發佈 -->
+  <div class="bw bw-rd">
+    <div class="bw-rdhead"><span class="sk" style="width:60px;height:18px"></span><span class="sk bw-reload"></span></div>
+    <div class="bw-date"><span class="sk bw-nav"></span><span class="sk" style="width:112px;height:14px"></span><span class="sk bw-nav"></span></div>
+    <span class="sk bw-rdseg"></span>
+    <div class="bw-rdlist"><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div><div class="bw-rdrow"><span class="sk" style="width:32px;height:12px"></span><span class="sk bw-rdbar"></span></div></div>
+    <div class="bw-q"><span class="sk" style="width:98px;height:14px"></span><span class="sk" style="width:70%;height:14px"></span><span class="sk" style="width:60%;height:14px"></span></div>
+  </div>
+  <div class="bw bw-mid">
+    <div class="bm">
+      <div class="bm-head"><span class="sk bm-title"></span><div class="bm-mwrap"><span class="sk bm-modes"></span><span class="sk bm-video"></span></div></div>
+      <div class="bm-body">
+        <span class="sk bm-rdc"></span>
+        <div class="bm-compose">
+          <div class="bm-left">
+            <div class="bm-bar"><span class="sk" style="width:64px;height:16px"></span><span class="sk" style="width:97px;height:32px"></span><span class="sk" style="width:50px;height:32px"></span></div>
+            <span class="sk bm-canvas"></span><span class="sk bm-rule"></span><span class="sk bm-frames"></span>
+          </div>
+          <div class="bm-right">
+            <span class="sk bm-lbl"></span><span class="sk bm-link"></span>
+            <span class="sk bm-lbl bm-gap" style="width:96px"></span><span class="sk bm-msg"></span>
+            <span class="sk bm-lbl bm-gap" style="width:56px"></span><div class="bm-comment"><span class="sk bm-avatar"></span><span class="sk bm-bubble"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="bm-foot">
+        <div class="bm-chips"><span class="sk bm-chip"></span><span class="sk bm-chip"></span></div>
+        <div class="bm-send"><span class="sk bm-switch"></span><span class="sk bm-slug"></span><span class="sk bm-kind"></span><span class="sk bm-clear"></span><span class="sk bm-go"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="bw bw-list">
+    <span class="sk bw-tabs"></span>
+    <div class="bw-ctl"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk bw-refresh"></span></div>
+    <span class="sk boot-count"></span>
+    <div class="boot-row"><span class="sk boot-thumb"></span><span class="boot-lines"><span class="sk" style="width:92%;height:16px"></span><span class="sk" style="width:56%;height:13px"></span><span class="sk" style="width:46%;height:13px"></span></span></div>
+    <div class="boot-acts"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
+  </div>
+  <div class="bw bw-rail rail-l"><span class="sk"></span></div>
+  <div class="bw bw-rail rail-r"><span class="sk"></span></div>
+  <!-- 窄版（手機、外掛側邊欄）：列表卡片 -->
   <section class="card boot-card">
-    <div class="boot-tabs"><span class="sk" style="width:172px;height:44px;border-radius:16px"></span><span class="grow"></span><span class="sk boot-side" style="width:110px;height:40px;border-radius:12px"></span></div>
-    <div class="boot-bar"><span class="sk" style="width:140px;height:32px"></span><span class="sk" style="width:140px;height:32px"></span><span class="sk" style="width:64px;height:32px"></span></div>
-    <div class="boot-row"><span class="sk boot-thumb"></span><span class="boot-lines"><span class="sk" style="width:78%;height:14px"></span><span class="sk" style="width:42%;height:12px"></span></span></div>
-    <div class="boot-row"><span class="sk boot-thumb"></span><span class="boot-lines"><span class="sk" style="width:70%;height:14px"></span><span class="sk" style="width:36%;height:12px"></span></span></div>
-    <div class="boot-row"><span class="sk boot-thumb"></span><span class="boot-lines"><span class="sk" style="width:82%;height:14px"></span><span class="sk" style="width:48%;height:12px"></span></span></div>
+    <div class="boot-tabs"><span class="sk boot-tab"></span><span class="grow"></span><span class="sk boot-side boot-new"></span></div>
+    <div class="boot-bar boot-web"><span class="sk boot-filter"></span><span class="sk boot-ib"></span><span class="sk boot-view"></span></div>
+    <div class="boot-bar boot-side boot-selects"><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
+    <div class="boot-bar boot-side boot-icons"><span class="sk boot-ib"></span><span class="sk boot-view"></span></div>
+    <span class="sk boot-count"></span>
+    <div class="boot-row"><span class="sk boot-thumb"></span><span class="boot-lines"><span class="sk" style="width:92%;height:16px"></span><span class="sk" style="width:56%;height:13px"></span><span class="sk" style="width:46%;height:13px"></span></span></div>
+    <div class="boot-acts"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
   </section>
+  <span class="sk boot-web boot-fab"></span>
 </main>
 <main class="off" id="offMain" hidden>
   <section class="off-box" id="fbpostOff" role="status" aria-labelledby="offTitle">
@@ -139,7 +196,29 @@
 
 <!-- 新增發文：彈出視窗（隱藏切換，關閉後內容保留）。頂部／中間捲動／底列固定 -->
 <div class="veil" id="postDlg" hidden>
-  <div class="post-sk" id="postSk" aria-hidden="true"><span class="sk" style="width:38%;height:26px"></span><span class="sk" style="width:100%;height:46%"></span><span class="sk" style="width:70%;height:18px"></span><span class="sk" style="width:90%;height:18px"></span></div>
+  <div class="post-sk" id="postSk" aria-hidden="true">
+    <div class="bm">
+      <div class="bm-head"><span class="sk bm-title"></span><div class="bm-mwrap"><span class="sk bm-modes"></span><span class="sk bm-video"></span></div></div>
+      <div class="bm-body">
+        <span class="sk bm-rdc"></span>
+        <div class="bm-compose">
+          <div class="bm-left">
+            <div class="bm-bar"><span class="sk" style="width:64px;height:16px"></span><span class="sk" style="width:97px;height:32px"></span><span class="sk" style="width:50px;height:32px"></span></div>
+            <span class="sk bm-canvas"></span><span class="sk bm-rule"></span><span class="sk bm-frames"></span>
+          </div>
+          <div class="bm-right">
+            <span class="sk bm-lbl"></span><span class="sk bm-link"></span>
+            <span class="sk bm-lbl bm-gap" style="width:96px"></span><span class="sk bm-msg"></span>
+            <span class="sk bm-lbl bm-gap" style="width:56px"></span><div class="bm-comment"><span class="sk bm-avatar"></span><span class="sk bm-bubble"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="bm-foot">
+        <div class="bm-chips"><span class="sk bm-chip"></span><span class="sk bm-chip"></span></div>
+        <div class="bm-send"><span class="sk bm-switch"></span><span class="sk bm-slug"></span><span class="sk bm-kind"></span><span class="sk bm-clear"></span><span class="sk bm-go"></span></div>
+      </div>
+    </div>
+  </div>
   <section class="post" role="dialog" aria-modal="true" aria-labelledby="postTitle" id="tab-new">
     <header class="post-head">
       <h2 id="postTitle">新增發文</h2>

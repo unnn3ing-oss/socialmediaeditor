@@ -20,9 +20,10 @@
 <body>
 <!-- 開啟時先顯示骨架；確定能用換成內容，不能用顯示停用卡片（app.js） -->
 <main class="rp boot" id="bootSk" aria-busy="true" aria-label="載入中">
-  <div class="boot-row"><span class="sk" style="width:84px;height:22px"></span><span class="sk" style="width:76px;height:26px;border-radius:999px"></span><span class="grow"></span><span class="sk" style="width:70px;height:22px"></span></div>
-  <div class="boot-row"><span class="sk" style="width:min(100%,420px);height:36px;border-radius:999px"></span></div>
-  <div class="boot-row"><span class="sk" style="width:120px;height:34px;border-radius:10px"></span><span class="sk" style="width:140px;height:34px;border-radius:10px"></span></div>
+  <!-- 前三列對齊實際頁面：標題列、分頁列（右側資料時間＋重新整理）、時間／來源篩選列；沿用同一組版面 class 才會在相同寬度換行 -->
+  <div class="rp-head"><span class="sk sk-h1"></span><span class="sk sk-pill"></span><span class="sk sk-pill sk-pill-test"></span><span class="grow"></span><span class="sk sk-who"></span><span class="sk sk-btn"></span></div>
+  <div class="tr-bar"><span class="sk sk-tabs"></span><span class="grow"></span><span class="sk sk-at"></span><span class="sk sk-btn"></span></div>
+  <div class="analytics-filters"><span class="sk sk-field"></span><span class="sk sk-field"></span></div>
   <div class="sk-site">
         <div class="box st-box sk-box">
           <span class="sk sk-t"></span>

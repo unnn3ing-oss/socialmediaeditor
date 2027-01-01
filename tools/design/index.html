@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant-TW">
+<html lang="zh-Hant-TW" class="dz-full">
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex, nofollow, noai, noimageai">
@@ -20,7 +20,34 @@
 <!-- 設計：內容由 design-ui.js 建立（畫布、工具列、屬性面板、頁面列）。
      工具內的切換（屬性／圖層、頁面）都只改 hidden／class，不重建畫面，內容不會消失。 -->
 <h1 class="tool-h1">設計</h1>
-<section class="dz" id="designApp" aria-label="平面設計"></section>
+<!-- 載入骨架：腳本到之前先畫出版面；design-ui.js 建畫面時整個換掉（載入失敗由 tool.js 移除） -->
+<section class="dz" id="designApp" aria-label="平面設計">
+  <div class="dz-tools dz-sk" aria-hidden="true"><i class="sk dzsk-tool"></i><i class="sk dzsk-tool"></i><span class="dz-tool-label"><i class="sk"></i></span><i class="sk dzsk-tool"></i><i class="sk dzsk-tool"></i><i class="sk dzsk-tool"></i><i class="sk dzsk-tool"></i><i class="sk dzsk-tool"></i><i class="sk dzsk-tool"></i><span class="dz-tool-label"><i class="sk"></i></span><i class="sk dzsk-tool dzsk-sticker"></i><i class="sk dzsk-tool dzsk-sticker"></i><i class="sk dzsk-tool dzsk-sticker"></i><i class="sk dzsk-tool dzsk-sticker"></i><i class="sk dzsk-tool dzsk-sticker"></i><i class="sk dzsk-tool dzsk-sticker"></i><i class="sk dzsk-tool dzsk-sticker"></i><span class="dz-tool-label"><i class="sk"></i></span><i class="sk dzsk-tool"></i></div>
+  <div class="dz-main dz-sk" aria-hidden="true">
+    <div class="dz-viewbar">
+      <div class="dz-group"><i class="sk dzsk-btn" style="--w:60px"></i><i class="sk dzsk-btn" style="--w:60px"></i></div>
+      <div class="dz-group"><i class="sk dzsk-btn dzsk-sq" style="--w:30px"></i><i class="sk dzsk-btn dzsk-zoom" style="--w:46px"></i><i class="sk dzsk-btn dzsk-sq" style="--w:30px"></i><i class="sk dzsk-btn" style="--w:72px"></i><i class="sk dzsk-btn" style="--w:72px"></i></div>
+      <div class="dz-viewbar-end">
+        <i class="sk dz-more-btn dzsk-btn" style="--w:52px"></i>
+        <div class="dz-group dz-file-group"><i class="sk dzsk-btn" style="--w:72px"></i><i class="sk dzsk-btn" style="--w:59px"></i></div>
+        <i class="sk dzsk-export"></i>
+      </div>
+    </div>
+    <div class="dz-stage"><i class="sk dzsk-canvas"></i></div>
+    <div class="dz-pagebar">
+      <div class="dz-pages"><i class="sk dzsk-thumb"></i></div>
+      <div class="dz-page-btns"><i class="sk dzsk-btn dzsk-pb" style="--w:94px"></i><i class="sk dzsk-btn dzsk-pb" style="--w:68px"></i><i class="sk dzsk-btn dzsk-pb" style="--w:68px"></i><i class="sk dzsk-btn dzsk-pb" style="--w:78px"></i><i class="sk dzsk-btn dzsk-pb" style="--w:78px"></i></div>
+    </div>
+    <div class="dz-status"></div>
+    <div class="dz-hint"><i class="sk dzsk-hint"></i></div>
+  </div>
+  <div class="dz-panel dz-sk" aria-hidden="true">
+    <i class="sk dzsk-tabs"></i>
+    <div class="dz-sec"><i class="sk dzsk-h" style="width:120px;height:14px"></i><div class="dz-row"><span class="dz-lbl"><i class="sk" style="width:32px;height:12px"></i></span><div class="dz-ctl"><i class="sk" style="width:100%;height:44px"></i></div></div><div class="dz-row"><span class="dz-lbl"><i class="sk" style="width:32px;height:12px"></i></span><div class="dz-ctl"><i class="sk" style="width:100%;height:44px"></i></div></div><div class="dz-row"><span class="dz-lbl"><i class="sk" style="width:32px;height:12px"></i></span><div class="dz-ctl"><i class="sk" style="width:100%;height:44px"></i></div></div><div class="dz-row"><span class="dz-lbl"><i class="sk" style="width:32px;height:12px"></i></span><div class="dz-ctl"><i class="sk" style="width:52px;height:44px"></i></div></div></div>
+    <div class="dz-sec"><i class="sk dzsk-h" style="width:40px;height:14px"></i><div class="dz-row"><span class="dz-lbl"><i class="sk" style="width:32px;height:12px"></i></span><div class="dz-ctl"><i class="sk" style="width:100%;height:44px"></i></div></div><div class="dz-row"><span class="dz-lbl"><i class="sk" style="width:32px;height:12px"></i></span><div class="dz-ctl"><i class="sk" style="width:44px;height:44px"></i></div></div></div>
+  </div>
+  <div class="dz-sheetbar dz-sk" aria-hidden="true"><i class="sk dzsk-sheet"></i><i class="sk dzsk-sheet"></i></div>
+</section>
 <script src="design-core.js"></script>
 <script src="design-font-slices.js"></script>
 <script src="design-fonts.js"></script>

@@ -6,6 +6,10 @@ import { tb } from '../../sdk/toolbox.js';
 tb.init('design');
 tb.log.use('open');   // 使用紀錄：進入工具頁（後端同一人 30 分鐘只記一次）
 
+// 畫面沒建起來（某支腳本壞掉）時拿掉 index.html 的載入骨架，不要讓它一直閃
+const dropSkeleton = () => document.querySelectorAll('#designApp > .dz-sk').forEach((e) => e.remove());
+window.addEventListener('error', dropSkeleton);
+
 const Q = window.QPTDesign;
 const stickerIds = Q.core.STICKERS;
 
@@ -39,7 +43,7 @@ await new Promise((resolve, reject) => {
   const s = document.createElement('script');
   s.src = new URL('design-ui.js', import.meta.url).href;   // 相對 tool.js 的網址：dist 下自然落在 /_v/<雜湊>/ 副本（immutable）
   s.onload = resolve;
-  s.onerror = () => { tb.log.error('design-ui-load-failed'); reject(new Error('design-ui')); };
+  s.onerror = () => { dropSkeleton(); tb.log.error('design-ui-load-failed'); reject(new Error('design-ui')); };
   document.body.appendChild(s);
 });
 document.documentElement.dataset.designReady = '1';
