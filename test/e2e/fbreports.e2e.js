@@ -932,6 +932,7 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
   const first = await page.locator('#dtTrack li').nth(0).innerText();
   assert.match(first, /08:00.*41,200.*9,830.*3,120.*32%/s);
   assert.match(await page.locator('#dtTrack li').nth(1).innerText(), /10:00.*86,400.*\+45,200.*37%/s);
+  assert.equal(await page.locator('#dtTrack li').nth(1).locator('.dt-inc').evaluate((e) => getComputedStyle(e).color), 'rgb(180, 35, 24)', '增加＝紅色（同網站其他漲跌配色）');
   assert.match(await page.locator('#dtTrack [data-slot="12:00"]').innerText(), /記錄失敗\s*FB 招攬：GA4 回應錯誤/);
   assert.match(await page.locator('#dtCards').innerText(), /86,400.*比 08:00 \+45,200/s, '最新一筆＝最後一筆成功的');
   assert.equal(await page.isVisible('#dtSheetSet'), true, '系統管理者可設定試算表');

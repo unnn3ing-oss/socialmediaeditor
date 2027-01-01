@@ -145,7 +145,7 @@
 .dt-ch b { font-size:var(--fs-xl); font-variant-numeric:tabular-nums; }
 .dt-tag { font-size:var(--fs-xs); color:var(--muted); white-space:nowrap; }
 .dt-big { display:block; font-size:28px; font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; }
-.dt-inc { font-size:var(--fs-sm); color:var(--ok-text); font-variant-numeric:tabular-nums; } .dt-inc.is-down { color:var(--bad-text); }
+.dt-inc { font-size:var(--fs-sm); color:var(--bad-text); font-variant-numeric:tabular-nums; } .dt-inc.is-down { color:var(--ok-text); }   /* 升＝紅、降＝綠，同 .as-up／.as-down */
 .dt-card dl { display:grid; grid-template-columns:1fr auto; gap:var(--space-micro); margin:0; padding-top:var(--space-tight); border-top:1px solid var(--line); font-size:var(--fs-sm); }
 .dt-card dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
 .dt-card dd small { margin-inline-start:var(--space-tight); color:var(--muted); }
