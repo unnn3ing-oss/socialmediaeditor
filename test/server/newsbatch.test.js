@@ -58,6 +58,22 @@ test('GET /fb/news：沒存過設定時＝國際 RD 的粉專抓國際；沒登�
   }
 });
 
+test('GET /fb/news：帶社群頭貼；Graph 讀不到就不帶 pic，清單照常', async (t) => {
+  const { req, f } = await setup(t, [{ id: '444', short: '國際＋', rd: 'intl', token: 'T' }]);
+  f.restore();
+  const g = installFetch({
+    [SITEMAP]: () => new Response(XML, { headers: { 'content-type': 'application/xml' } }),
+    'GET /444': () => ({ picture: { data: { url: 'https://scontent.example.fbcdn.net/p.jpg' } } })
+  });
+  t.after(g.restore);
+  const d = (await req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(d.accounts[0].pic, 'https://scontent.example.fbcdn.net/p.jpg');
+  const bad = await setup(t, [{ id: '444', short: '國際＋', rd: 'intl', token: 'T' }]);
+  const b = (await bad.req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(b.accounts[0].pic, undefined);
+  assert.equal(b.items.length, 2);
+});
+
 test('管理頁設定：各帳號各自的分類；停用的帳號抓不到也不能認領；壞格式拒收', async (t) => {
   const { env, req, nb } = await setup(t, [{ id: '444', short: '國際＋', rd: 'intl' }, { id: '555', short: '主粉', rd: 'news' }]);
   const cfg = { on: true, cats: ['local', 'world'], open: '09:00', close: '18:00', gap: 15, count: 3 };
@@ -173,4 +189,22 @@ test('分轉查重只回傳指定帳號及指定稿號的狀態', async t => {
   assert.equal(result.extraRecords['4999999'].status,'claimed');
   assert.equal(result.extraRecords['4999998'],null);
   assert.equal(Object.keys(result.extraRecords).length,2);
+});
+
+test('GET /fb/news：Threads 帳號帶頭貼（/v1.0/me 的 threads_profile_picture_url）', async (t) => {
+  const { env, req, nb, f } = await setup(t, []);
+  f.restore();
+  const T = await import('../../server/fb/threads.js');
+  await T.upsertAccount(env, { id: '111', username: 'tbx', token: 'LONGTOKEN', expires: Date.now() + 86400000 });
+  await nb.saveNewsConfig(env, nb.validConfig({ accounts: { 'th:111': { on: true, cats: ['world'], open: '08:00', close: '16:00', gap: 30, count: 5 } } }));
+  const asked = [];
+  const g = installFetch({
+    [SITEMAP]: () => new Response(XML, { headers: { 'content-type': 'application/xml' } }),
+    'GET https://graph.threads.com/v1.0/me': (c) => { asked.push(c); return { threads_profile_picture_url: 'https://scontent.example.cdninstagram.com/t.jpg' }; }
+  });
+  t.after(g.restore);
+  const d = (await req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(d.accounts[0].pic, 'https://scontent.example.cdninstagram.com/t.jpg');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].query.fields, 'threads_profile_picture_url');
 });

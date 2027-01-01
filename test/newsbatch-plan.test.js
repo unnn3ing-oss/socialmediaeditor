@@ -27,10 +27,10 @@ test('autoPick：最新優先，排除影音、已有紀錄、RD 查到', async 
   assert.deepEqual(autoPick(items, 2).map((x) => x.aid), ['4', '6']);
 });
 
-test('composeMessage：小編文留空用預設；【標題】併成一行；圖說與 hashtag', async () => {
+test('composeMessage：小編文留空＝第一行空著；【標題】併成一行；圖說與 hashtag', async () => {
   const { composeMessage } = await load();
   assert.equal(composeMessage({ lead: '  ', title: '第一行\n第二行', caption: '（圖／路透社）', tags: ['美國', '川普', '很長的標籤文字'] }),
-    '【看更多新聞內容】\n【第一行 第二行】\n（圖／路透社）\n#美國 #川普');
+    '\n【第一行 第二行】\n（圖／路透社）\n#美國 #川普');
   assert.equal(composeMessage({ lead: '哇', title: 't', caption: '', tags: [] }), '哇\n【t】');
 });
 
