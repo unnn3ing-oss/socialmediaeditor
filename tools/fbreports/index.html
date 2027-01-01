@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="../../ui/tokens.css">
 <link rel="stylesheet" href="fbreports.css">
 <link rel="stylesheet" href="analytics-live.css">
+<link rel="stylesheet" href="../../ui/scrollfade.css">
+<script type="module" src="../../ui/scrollfade.js"></script>
 <link rel="stylesheet" href="../../ui/fx.css">
 <link rel="stylesheet" href="../../ui/segslide.css">
 <script src="../../ui/segslide.js" defer></script>
@@ -172,6 +174,8 @@
         </div>
         <div class="box">
           <div class="c-head"><h2>紀錄</h2><span class="hint" id="dtSlotHint">08:00 起每 2 小時；另記 15:00、23:00、23:59</span><span class="grow"></span>
+            <span class="dt-arrows"><button type="button" class="btn btn-secondary btn-sm btn-icon" id="dtLeft" aria-label="往前看較早時段">‹</button><button type="button" class="btn btn-secondary btn-sm btn-icon" id="dtRight" aria-label="往後看較晚時段">›</button></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="dtNow">回到現在</button>
             <a class="btn btn-secondary btn-sm" id="dtSheetLink" target="_blank" rel="noopener noreferrer" hidden>開啟試算表</a>
             <button type="button" class="btn btn-secondary btn-sm" id="dtSheetSet" hidden>設定試算表</button>
           </div>
@@ -181,11 +185,7 @@
             <p class="hint" id="dtSheetStatus" role="status"></p>
           </form>
           <p class="hint" id="dtSheetNone" hidden>尚未設定寫入的試算表（請系統管理者設定）。</p>
-          <div class="tbl-wrap dt-desk"><table class="tbl tr-tbl">
-            <thead id="dtHead"><tr><th class="l">時間</th><th><b class="dt-k">累計瀏覽</b>FB 工作階段瀏覽<small>今天累計</small></th><th>比上一筆</th><th><b class="dt-k">GA4整體</b>近 30 分活躍使用者</th><th><b class="dt-k">臉書</b>FB 招攬活躍使用者</th><th>FB 招攬占比</th><th><span class="sr">複製數據</span></th></tr></thead>
-            <tbody id="dtRows"></tbody>
-          </table></div>
-          <ol class="dt-list" id="dtList"></ol>
+          <ol class="dt-track sf sf-x" id="dtTrack" aria-label="各時段流量，左邊是過去、右邊是未來"></ol>
           <p class="hint" id="dtNote">FB 工作階段瀏覽：GA4 標準報表，「工作階段來源/媒介」包含 facebook（不分大小寫，同 GA4 報表搜尋框），當天 00:00 到記錄當下累計；標準報表有處理延遲，數字會比稍後查的少一些。活躍使用者：GA4 即時報表過去 30 分鐘；FB 招攬＝最初招攬到使用者的來源完全符合 <span id="dtSources"></span>。23:59 那筆在跨午夜後第一次背景執行時記錄。</p>
         </div>
       </div>
