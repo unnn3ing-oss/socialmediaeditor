@@ -48,8 +48,8 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .tag{display:inline-block;padding:0 var(--space-snug);border:1px solid var(--line);border-radius:999px;font-size:13px;font-weight:500;line-height:24px;color:var(--muted)}
 .tag.company{border-color:transparent;background:var(--ok-bg);color:var(--ok-text)}
 .scroll{overflow-x:auto}
-.sk{height:20px;border-radius:6px;background:linear-gradient(90deg,#eef2f6 25%,#f5f7fa 50%,#eef2f6 75%);background-size:200% 100%;animation:sk 1.2s linear infinite;margin:var(--space-tight) 0}
-@keyframes sk{to{background-position:-200% 0}}
+.sk{height:20px;border-radius:6px;background:linear-gradient(105deg,#edf1f7 30%,#f8fafd 50%,#edf1f7 70%);background-size:200% 100%;animation:sk 2s linear infinite;margin:var(--space-tight) 0}
+@keyframes sk{from{background-position:100% 0}to{background-position:-100% 0}}
 @media (prefers-reduced-motion:reduce){.sk{animation:none}}
 .sf-code{width:min(440px,calc(100vw - 32px));border:1px solid var(--line);border-radius:var(--radius-dialog,20px);padding:var(--space-comfortable);background:var(--surface);color:var(--text)}
 .sf-code::backdrop{background:rgba(16,24,40,.45)}
