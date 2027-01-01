@@ -1,7 +1,7 @@
 // 值班粉專：只有早班、晚班（以本機時間計）。依「選好的當下」歸班：14:30 前＝早班，選擇有效到當天 16:30；
 // 14:30 起＝晚班，有效到隔天 00:00（晚班最晚 00:00 下班）。每個班段第一次開啟要先選（至少 1 個，不能略過），
 // 選好的粉專在「新增發文」一開始、清空、送出完成後自動勾選。選擇記在這個瀏覽器（localStorage），過期就重選。
-import { $, accountName } from './util.js';
+import { $ } from './util.js';
 
 export const DUTY_KEY = 'tbx.fbpost.duty';
 export const SHIFTS = { am: '早班（到 16:30）', pm: '晚班（到 24:00）' };
@@ -67,7 +67,7 @@ export function createDuty({ pages, threads = () => [], onChange, canAsk = () =>
       const l = document.createElement('label'); l.className = 'duty-item';
       const c = document.createElement('input'); c.type = 'checkbox'; c.value = p.id; c.checked = cur.has(p.id);
       c.addEventListener('change', updateOk);
-      l.append(c, accountName(p));
+      l.append(c, document.createTextNode(p.name || p.short));
       box.append(l);
     }
     updateOk();

@@ -156,7 +156,7 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
   createReserve({ tb, shiftKey: () => duty.shift(), sections: () => [...new Set(duty.ids().map((id) => (currentPages.find((p) => p.id === id) || {}).rd).filter(Boolean))] });
   const syncTicker = () => ticker.setDuty(duty.ids().some((id) => isNewsPage(currentPages.find((p) => p.id === id), currentPages)));
   const thLoad = () => thP || (thP = tb.api.call('/fb/threads/accounts')
-    .then((l) => { thRaw = (Array.isArray(l) ? l : []).filter((x) => !x.broken); setRdThreads(thRaw); thList = thRaw.map((x) => ({ id: 'th:' + x.id, short: `${x.short} Threads`, name: x.short, threads: true })); duty.paint(); manage.setThreads(thRaw); return thRaw; })
+    .then((l) => { thRaw = (Array.isArray(l) ? l : []).filter((x) => !x.broken); setRdThreads(thRaw); thList = thRaw.map((x) => ({ id: 'th:' + x.id, short: `${x.short} Threads`, name: x.short })); duty.paint(); manage.setThreads(thRaw); return thRaw; })
     .catch(() => []));
   const ensureCompose = () => loading || (loading = (async () => {
     const [{ loadComposeAssets }, { createComposer }, { createTargets }, { createSender }, { createTimePop }, { createRd }, { createComments }] =

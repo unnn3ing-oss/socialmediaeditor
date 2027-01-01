@@ -1,5 +1,4 @@
 // 排程發布：各模組共用的小工具（時間格式、錯誤文字、確認對話、留言狀態文字）
-import { platformSvg } from '../../ui/platformicon.js';
 import { askConfirm } from '../../ui/confirm.js';
 export const $ = (id) => document.getElementById(id);
 export const MIN_S = 10 * 60, MAX_S = 30 * 24 * 3600;   // 排程：10 分鐘～30 天
@@ -97,16 +96,4 @@ export function threadsLen(text) {
   let n = 0;
   for (const ch of String(text || '')) n += /\p{Extended_Pictographic}/u.test(ch) ? new TextEncoder().encode(ch).length : 1;
   return n;
-}
-
-// 勾選項目（發布膠囊、值班視窗）的名稱：Threads 帳號只寫管理後台的簡稱，前面放 Threads icon 和同名粉專分開。
-// 其他地方（訊息、發文紀錄）仍用 short「〇〇 Threads」。
-export function accountName(p) {
-  const s = document.createElement('span'); s.className = 'acct';
-  if (!p.threads) { s.textContent = p.short; return s; }
-  const ic = document.createElement('span'); ic.className = 'acct-th'; ic.title = 'Threads';
-  ic.setAttribute('role', 'img'); ic.setAttribute('aria-label', 'Threads');
-  ic.append(platformSvg('th'));
-  s.append(ic, p.name);
-  return s;
 }

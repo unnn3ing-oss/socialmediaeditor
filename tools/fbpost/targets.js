@@ -1,5 +1,5 @@
 // 粉專膠囊：沒勾＝外框；已勾＝藍底，左半勾選、右半「立即▾／排程 HH:MM▾」先跳小選單（立即發布／排程發布…）
-import { $, hscroll, accountName } from './util.js';
+import { $, hscroll } from './util.js';
 import { timeStr, check, plus } from './time.js';
 
 // 預設排程時間：現在＋30 分，進位到下一個 10 分
@@ -38,7 +38,7 @@ export function createTargets({ timePop, onChange, defaults = () => [] }) {
       const chip = document.createElement('span'); chip.className = 'chip'; chip.dataset.page = p.id;
       const left = document.createElement('button'); left.type = 'button'; left.className = 'chip-l';
       const box2 = document.createElement('span'); box2.className = 'box'; box2.setAttribute('aria-hidden', 'true');
-      const nm = accountName(p);
+      const nm = document.createElement('span'); nm.textContent = p.name || p.short;
       const done = document.createElement('span'); done.className = 'chip-done'; done.textContent = '已成功'; done.hidden = true;
       left.append(box2, nm, done);
       const right = document.createElement('button'); right.type = 'button'; right.className = 'chip-r';
@@ -55,7 +55,7 @@ export function createTargets({ timePop, onChange, defaults = () => [] }) {
 
   return {
     setPages(list) { fbPages = list; pages = [...fbPages, ...thPages]; render(); },
-    // Threads 帳號：[{ id, short }] → 膠囊「(Threads icon) 〇〇」，同一個立即／排程選單；預設不勾
+    // Threads 帳號：[{ id, short }] → 膠囊只顯示後台簡稱，同一個立即／排程選單；預設不勾
     setThreads(list) { thPages = (list || []).map((a) => ({ id: 'th:' + a.id, short: `${a.short} Threads`, name: a.short, threads: true, rd: a.rd || '', noTextUtm: false })); pages = [...fbPages, ...thPages]; render(); },
     threadsOn: () => pages.some((p) => p.threads && sel.get(p.id) && sel.get(p.id).on && !locked.has(p.id)),
     pages: () => pages,

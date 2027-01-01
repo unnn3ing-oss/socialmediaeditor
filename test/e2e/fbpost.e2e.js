@@ -1406,7 +1406,6 @@ test('值班粉專：Threads 帳號可單獨選（不選臉書粉專也能確定
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#dutyDlg[open]');
   assert.deepEqual(await page.$$eval('#dutyList .duty-item', (els) => els.map((e) => e.textContent.trim())), ['新聞', '娛樂', '國際', '新聞脆', '娛樂脆']);
-  assert.equal(await page.locator('#dutyList [aria-label=Threads] svg').count(), 2, 'Threads 帳號前面有 icon');
   assert.equal(await page.isDisabled('#dutyOk'), true, '都沒選不能確定');
   await page.check('#dutyList input[value="th:t1"]');
   assert.equal(await page.isDisabled('#dutyOk'), false, '只選 Threads 就能確定');
