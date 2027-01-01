@@ -81,3 +81,8 @@ export function pickQ2359(blocks, nowMin, spanMin = 120) {
   groups.sort((a, b) => a.m - b.m);
   return { groups, count: groups.reduce((n, g) => n + g.items.length, 0) };
 }
+
+// RD 稿子的種類標籤（[顯示字, 顏色 class]）；新聞圖文不標
+const KIND = [[/^\d{5,}\/(?:圖文|文字)\//, '', ''], [/^\d{5,}\/SEO\//i, 'SEO', 'blu'],
+  [/^reels\//i, 'Reels', 'grn'], [/^shorts\//i, 'Shorts', 'grn'], [/純影/, '純影', 'grn'], [/^熱文\//, '熱文', 'yel'], [/^業配\//, '業配', 'yel']];
+export const kindOf = (text) => { for (const [re, label, c] of KIND) if (re.test(text)) return [label, c]; return ['其他', 'gry']; };

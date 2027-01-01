@@ -58,6 +58,8 @@ async function open(opts = {}) {
     }
     if (p === '/fb/news/result') { api.results.push(req.postDataJSON()); return json({ ok: true }); }
     if (p === '/rundown') { const b = req.postDataJSON(); api.rundown.push(...b.entries); return json({ results: b.entries.map((e) => ({ ok: true, page: e.page, time: e.time, cell: '2026.12!A1' })) }); }
+    if (p === '/fb/presets') return json([{ name: '活動', body: '活動留言' }]);
+    if (p === '/fb/warnings') return json([{ group: '分類', items: ['警語內容'] }]);
     if (p === '/fb/postlog') return json({ ok: false, code: 'postlog_off', error: '' }, 503);
     return false;
   };
@@ -113,13 +115,14 @@ test('失敗可重試（同一個 sendId）；別人排過的不送', async () =
   await ctx.close();
 });
 
-test('編輯：小編文、超字要確認、時段外順延到隔天', async () => {
+test('編輯：貼文內容、超字要確認、時段外順延到隔天', async () => {
   const { frame, ctx } = await open();
   await ready(frame);
   await frame.locator('#list li.on .card-head').first().click();
-  await frame.fill('#lead', '跨年這樣過');
-  assert.match(await frame.inputValue('#msg'), /^跨年這樣過\n/);
+  assert.equal(await frame.locator('#drawer input[type=range]').count(), 0, '沒有縮放拉條');
+  assert.equal(await frame.evaluate(() => document.querySelector('#drawer .d-foot').previousElementSibling.querySelector('#order') !== null), true, '前後移在底部按鈕列上一行');
   await frame.fill('#title', '一二三四五六七八九十一二三四五六');
+  assert.match(await frame.inputValue('#msg'), /【一二三四五六七八九十一二三四五六】/);
   assert.equal(await frame.isDisabled('#send'), true);
   await frame.check('#ack');
   assert.equal(await frame.isDisabled('#send'), false);
@@ -127,6 +130,42 @@ test('編輯：小編文、超字要確認、時段外順延到隔天', async ()
   await frame.fill('#start', '2026-12-30T15:45'); await frame.locator('#start').dispatchEvent('change');
   assert.match(await frame.textContent('#sum'), /12\/30 15:45 → 12\/31/);
   await ctx.close();
+});
+
+test('右欄：圖上直接改標題；留言、第 2 則、警語跟著各篇並一起送出', async t => {
+  const { frame, page, api, ctx, errors } = await open();
+  t.after(()=>ctx.close());
+  await ready(frame);
+  await frame.locator('#list [data-aid="4000100"] .card-head').click();
+  const box = await frame.locator('#cv').boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height * 931 / 1080);
+  await frame.locator('.cv-title').fill('圖上改的標題');
+  await frame.locator('.cv-title').press('Escape');
+  assert.equal(await frame.inputValue('#title'), '圖上改的標題');
+  assert.equal(await frame.isVisible('#drawer'), true);
+  await frame.fill('#lead', '點我看更多');
+  await frame.click('#addComment');
+  assert.equal(await frame.isDisabled('#send'), true, '空白留言擋送出');
+  await frame.locator('#extras textarea').fill('第二則內容');
+  assert.equal(await frame.isDisabled('#send'), false);
+  await frame.selectOption('#presetPick', 'warn');
+  await frame.locator('.warn-opt').first().click();
+  await frame.locator('#list [data-aid="4000098"] .card-head').click();
+  assert.equal(await frame.inputValue('#lead'), '');
+  assert.equal(await frame.isVisible('#warnBox'), false);
+  assert.equal(await frame.locator('#extras textarea').count(), 0);
+  await frame.locator('#list [data-aid="4000100"] .card-head').click();
+  assert.equal(await frame.inputValue('#lead'), '點我看更多');
+  assert.equal(await frame.locator('#extras textarea').inputValue(), '第二則內容');
+  await frame.click('#send');
+  assert.match(await frame.textContent('#tbxConfirm'), /另 1 則留言/);
+  await frame.click('#tbxCfYes');
+  await frame.waitForFunction(() => document.getElementById('sum').textContent === '5 則已排程');
+  assert.match(api.posts[0], /name="commentLead"\r\n\r\n點我看更多/);
+  assert.match(api.posts[0], /name="comments"\r\n\r\n\[\{"message":"第二則內容","delay":5\}\]/);
+  assert.match(api.posts[0], /name="warn"\r\n\r\n警語內容/);
+  assert.doesNotMatch(api.posts[1], /name="(comment|warn)/);
+  assert.deepEqual(errors, []);
 });
 
 test('沒有公司素材或可用帳號：擋送出並說明', async () => {
@@ -158,8 +197,7 @@ test('結果不明不卡整批，確認沒發出後可再勾；手改的貼文�
   await frame.locator('#list li.on .card-head').first().click();
   await frame.fill('#msg', '【看更多新聞內容】\n【川普跨年派對門票破8萬】\n手改的圖說');
   await frame.fill('#title', '新的標題');
-  await frame.fill('#lead', '先看這個');
-  assert.equal(await frame.inputValue('#msg'), '先看這個\n【新的標題】\n手改的圖說');
+  assert.equal(await frame.inputValue('#msg'), '【看更多新聞內容】\n【新的標題】\n手改的圖說');
   await frame.click('#close');
   await frame.click('#send'); await frame.click('#tbxCfYes');
   await frame.waitForFunction(() => document.getElementById('sum').textContent === '4 則已排程');
@@ -179,7 +217,7 @@ test('主圖抓不到：改出文字圖、卡片有標註、不帶圖說，照�
   assert.equal(await frame.locator('.chip', { hasText: '文字圖' }).count(), 1);
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'newsbatch-textcard.png') });
   await card.locator('.card-head').click();
-  assert.equal(await frame.locator('.zoom').isHidden(), true);
+  assert.doesNotMatch(await frame.textContent('#panHelp'), /滾輪/);
   assert.doesNotMatch(await frame.inputValue('#msg'), /路透社/);
   await frame.click('#close');
   await frame.click('#send'); await frame.click('#tbxCfYes');
@@ -219,26 +257,24 @@ test('工作台：單篇分轉保留目標草稿，切換帳號同步 RD 與構�
   await ready(frame);
   const card = frame.locator('#list [data-aid="4000100"]');
   await card.locator('.card-head').click();
-  await frame.fill('#lead','原社群文案');
-  await frame.click('#plus');
-  assert.equal(await frame.textContent('#percent'),'110%');
+  await frame.fill('#msg','原社群文案');
+  await frame.locator('#cv').hover({position:{x:150,y:40}});
+  await page.mouse.wheel(0,-200);
   if (SHOT) await page.screenshot({path:path.join(SHOT,'newsbatch-desk.png')});
   await frame.click('#destinations button');
   await frame.click('#tbxCfYes');
   await frame.locator('#channels button').last().click();
   await ready(frame);
-  assert.match(await frame.textContent('#rdHead'),/未設定/);
+  assert.equal(await frame.isVisible('#rdBoard'),false,'沒有 RD 的帳號整欄收起');
   assert.equal(await frame.locator('#list .on').count(),1);
   await card.locator('.card-head').click();
-  assert.equal(await frame.inputValue('#lead'),'原社群文案');
-  await frame.fill('#lead','目標草稿');
-  await frame.click('#reset');
+  assert.equal(await frame.inputValue('#msg'),'原社群文案');
+  await frame.fill('#msg','目標草稿');
   await frame.locator('#channels button').first().click();
   await ready(frame);
   assert.match(await frame.textContent('#rdHead'),/國際/);
   await card.locator('.card-head').click();
-  assert.equal(await frame.inputValue('#lead'),'原社群文案');
-  assert.equal(await frame.textContent('#percent'),'110%');
+  assert.equal(await frame.inputValue('#msg'),'原社群文案');
   await frame.click('#share');
   await frame.check('#picker input');
   await frame.getByText('核對分轉').click();
@@ -247,8 +283,7 @@ test('工作台：單篇分轉保留目標草稿，切換帳號同步 RD 與構�
   await ready(frame);
   assert.equal(await frame.locator('#list .on').count(),5);
   await card.locator('.card-head').click();
-  assert.equal(await frame.inputValue('#lead'),'目標草稿');
-  assert.equal(await frame.textContent('#percent'),'100%');
+  assert.equal(await frame.inputValue('#msg'),'目標草稿');
   assert.equal(api.posts.length,0);
   assert.deepEqual(errors,[]);
 });
@@ -260,11 +295,11 @@ test('工作台：RD 空格改起點、衝突、點預排、切換底色與還�
   await frame.uncheck('#avoid');
   await frame.locator('#slots .conflict').click();
   await frame.locator('#formats button').last().click();
-  assert.equal(await frame.isVisible('#zoom'),false);
+  assert.doesNotMatch(await frame.textContent('#panHelp'),/滾輪/);
   await frame.locator('#formats button').first().click();
-  assert.equal(await frame.isVisible('#zoom'),true);
+  assert.match(await frame.textContent('#panHelp'),/滾輪/);
   await frame.click('#close');
-  await frame.locator('#slots .empty',{hasText:'11:15'}).click();
+  await frame.getByRole('button',{name:'設為起始 11:15'}).click();
   assert.match(await frame.inputValue('#start'),/11:15$/);
   await frame.click('#fold');
   assert.equal(await frame.isVisible('#slots'),false);
@@ -294,15 +329,33 @@ test('工作台：跨分類分轉略過本工具已排紀錄，重新抓取仍�
 test('工作台：RD 失敗不顯示空檔，重讀後恢復，查看其他日不更動發稿起點', async t => {
   const { frame, ctx, errors } = await open({ rdOffline:true });
   t.after(()=>ctx.close());
-  await frame.getByText('重讀',{exact:true}).waitFor();
+  const reread = frame.getByRole('button',{name:'重新讀取 RD'});
+  await reread.waitFor();
   assert.equal(await frame.isDisabled('#send'),true);
   assert.equal(await frame.locator('#slots button').count(),0);
-  await frame.getByText('重讀',{exact:true}).click();
+  await reread.click();
   await ready(frame);
   assert.equal(await frame.locator('#slots .taken').count(),1);
   const start = await frame.inputValue('#start');
-  await frame.getByText('後一天',{exact:true}).click();
-  assert.match(await frame.textContent('#rdHead'),/2026-12-31/);
+  await frame.getByRole('button',{name:'後一天'}).click();
+  assert.match(await frame.textContent('#rdHead'),/12\/31/);
   assert.equal(await frame.inputValue('#start'),start);
+  assert.deepEqual(errors,[]);
+});
+
+test('工作台：RD 每 5 分鐘自動重讀，確認框開著時不讀', async t => {
+  const { frame, ctx, errors } = await open();
+  t.after(()=>ctx.close());
+  await ready(frame);
+  let reads = 0;
+  frame.page().on('request', (r) => { if (r.url().endsWith('/rundown/day') && r.method() === 'POST' && r.postDataJSON().fresh) reads++; });
+  await frame.click('#send');
+  await ctx.clock.fastForward('06:00');
+  await frame.waitForTimeout(1500);
+  assert.equal(reads, 0, '確認框開著');
+  await frame.click('#tbxCfNo');
+  await ctx.clock.runFor(2000);
+  await frame.waitForTimeout(500);
+  assert.equal(reads, 1);
   assert.deepEqual(errors,[]);
 });

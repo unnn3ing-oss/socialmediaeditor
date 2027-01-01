@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant-TW">
+<html lang="zh-Hant-TW" class="comment-bubbles">
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex, nofollow, noai, noimageai">
@@ -13,6 +13,10 @@
 <link rel="stylesheet" href="../../ui/tokens.css">
 <link rel="stylesheet" href="../../ui/scrollfade.css">
 <script type="module" src="../../ui/scrollfade.js"></script>
+<link rel="stylesheet" href="../../ui/fx.css">
+<link rel="stylesheet" href="../fbpost/rdboard.css">
+<link rel="stylesheet" href="../../ui/warnings.css">
+<link rel="stylesheet" href="compose.css">
 <link rel="stylesheet" href="newsbatch.css">
 </head>
 <body>
@@ -26,14 +30,10 @@
     <label class="inline">發到 <select id="account"></select></label>
     <span class="chip" id="target"></span>
     <span class="grow"></span>
-    <button type="button" class="btn btn-secondary btn-sm" id="reload">重新抓取</button>
+    <button type="button" class="btn btn-secondary btn-sm btn-reload" id="reload">↻ 重新抓取</button>
   </header>
   <div class="desk">
-    <section id="board" aria-label="RD 狀態">
-      <button type="button" class="mini" id="fold" aria-expanded="true">‹ RD 狀態</button>
-      <div id="rdHead"></div>
-      <div id="slots" class="sf sf-y" tabindex="0"></div>
-    </section>
+    <section id="rdBoard" aria-label="RD 狀態" hidden></section>
   <div class="wrap">
     <nav id="channels" class="sf sf-x" aria-label="切換社群"></nav>
     <div class="bar">
@@ -60,25 +60,42 @@
     </div>
   </div>
   <aside id="drawer" aria-label="預覽與修改" hidden>
-    <div class="d-head"><b id="editName">預覽與修改</b><button class="mini" id="next">下一篇 →</button><button type="button" class="mini" id="close">關閉</button></div>
+    <div class="d-head"><button type="button" class="mini x" id="close" aria-label="關閉">×</button><b id="editName">預覽與修改</b><span class="grow"></span><a id="source" class="mini url" target="_blank" rel="noopener noreferrer">看原稿 ↗</a><button type="button" class="mini" id="next">下一篇 →</button></div>
     <div class="d-body sf sf-y">
-      <div id="destinations"></div><div class="pv">
-        <canvas id="cv" width="1080" height="1080" aria-label="套版預覽，可拖曳調整照片位置"></canvas>
-        <div class="zoom"><button class="mini" id="minus" aria-label="縮小">−</button><input type="range" id="zoom" min="1" max="3" step="0.01" value="1" aria-label="照片縮放"><button class="mini" id="plus" aria-label="放大">＋</button><output id="percent"></output><button class="mini" id="reset">重設</button></div>
-        <div class="hint" id="panHelp">拖曳移動照片・滾輪縮放</div>
-        <div id="formats"></div>
+      <div id="formats"></div>
+      <div class="pv">
+        <div class="canvas-wrap"><canvas id="cv" width="1080" height="1080" aria-label="套版預覽。點標題可直接改；拖曳移動照片、滾輪縮放"></canvas></div>
+        <div class="hint" id="panHelp">點圖上標題可直接改・拖曳移動照片・滾輪縮放</div>
       </div>
       <div class="fields">
-        <div class="meta"><b id="when"></b><span id="order" class="meta"></span></div>
-        <label>小編文（第一行，可留空）<textarea id="lead" rows="2" placeholder="留空＝【看更多新聞內容】"></textarea></label>
-        <label>圖上標題<textarea id="title" rows="3"></textarea><span class="hint" id="titleHint"></span></label>
+        <label class="lbl" for="title">標題 <small id="titleHint"></small></label>
+        <textarea id="title" rows="3" wrap="off" placeholder="帶入時自動換行"></textarea>
         <label class="ack" id="ackRow" hidden><input type="checkbox" id="ack">超過 15 字會縮小字級，我看過預覽了</label>
-        <label>貼文內容（自動組成，可改）<textarea id="msg" rows="5"></textarea></label>
-        <div class="cmt" id="cmt"></div>
-        <a id="source" target="_blank" rel="noopener noreferrer">看原稿</a>
+        <label class="lbl" for="msg">貼文內容 <small id="msgCount"></small></label>
+        <textarea id="msg" rows="4" placeholder="小編文（第一行）&#10;【標題】&#10;（圖說）&#10;#hashtag"></textarea>
+        <div id="cmtBox">
+          <div class="lbl-row">
+            <label class="lbl" for="lead">留言內容 <small>發布後第一則留言，會自動接文章連結＋各粉專 UTM</small></label>
+          </div>
+          <div class="lead-preview-row">
+            <span id="leadAvatar" aria-hidden="true">粉</span>
+            <div class="lead-preview-content">
+              <div id="leadPreview"><div id="leadBubbleHead">第一則留言</div><input id="lead" type="text" maxlength="200" placeholder="看更多新聞內容"><a id="leadBubbleUrl" target="_blank" rel="noopener noreferrer"></a></div>
+              <p id="leadPreviewMeta" aria-hidden="true">剛剛　讚　回覆</p>
+            </div>
+          </div>
+          <div id="leadPreviewActions" role="group" aria-label="留言操作"><span class="warn-anchor"><button type="button" class="warn-btn" id="warnBtn">警語 ▾</button></span><button type="button" class="add-comment" id="addComment">＋ 新增留言</button></div>
+          <div class="warn-box" id="warnBox" hidden>
+            <div class="warn-head"><strong>警語留言</strong><small>與第 1 則同時發，不佔 3 則名額</small><button type="button" class="warn-del" id="warnDel">移除警語</button></div>
+            <textarea id="warnText" rows="2" aria-label="警語留言內容"></textarea>
+          </div>
+          <div id="extras" class="extras"></div>
+        </div>
+        <div id="destinations"></div>
       </div>
     </div>
-    <div class="d-head"><button class="mini" id="togglePick"></button><button id="accept" class="btn btn-primary btn-sm">確認圖卡</button></div>
+    <div class="slot"><em>排程</em><b id="when"></b><span class="grow"></span><span id="order" class="meta"></span></div>
+    <div class="d-head d-foot"><button type="button" class="mini" id="togglePick"></button><button type="button" id="accept" class="btn btn-primary btn-sm">確認圖卡</button></div>
   </aside>
   </div>
   <footer class="foot">

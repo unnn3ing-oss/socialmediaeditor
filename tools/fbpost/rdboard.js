@@ -6,7 +6,7 @@ import { articleId, slugOf, rdText, rdNeedsId } from './slug.js';
 // 讀取時機：打開、切粉專／日期、按「重新讀取」（fresh）、每 5 分鐘、送出寫 RD 後（fbpost:rd-written）
 import { $ } from './util.js';
 import { dateStr, check } from './time.js';
-import { buildGrid, pickQ2359 } from './rdgrid.js';
+import { buildGrid, pickQ2359, kindOf } from './rdgrid.js';
 import * as fx from '../../ui/fx.js';
 
 const PAGES = ['news', 'shaokang', 'ent', 'intl', 'threads'];
@@ -14,9 +14,6 @@ const PAGES = ['news', 'shaokang', 'ent', 'intl', 'threads'];
 const SHORT = { news: '主粉', shaokang: '少康', ent: '娛樂', intl: '國際', threads: '脆' };
 const tabName = (id) => rdShort(id) || SHORT[id];
 const AUTO_MS = 5 * 60000;
-const KIND = [[/^\d{5,}\/(?:圖文|文字)\//, '', ''], [/^\d{5,}\/SEO\//i, 'SEO', 'blu'],
-  [/^reels\//i, 'Reels', 'grn'], [/^shorts\//i, 'Shorts', 'grn'], [/純影/, '純影', 'grn'], [/^熱文\//, '熱文', 'yel'], [/^業配\//, '業配', 'yel']];
-const kindOf = (text) => { for (const [re, label, c] of KIND) if (re.test(text)) return [label, c]; return ['其他', 'gry']; };
 const pad = (n) => String(n).padStart(2, '0');
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 

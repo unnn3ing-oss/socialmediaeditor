@@ -2,14 +2,16 @@
 import { button, renderBoard } from './board.js';
 import { tb } from '../../sdk/toolbox.js';
 import { loadComposeAssets } from '../../ui/compose/assets.js';
-import { createRenderer, clampView, titleRows, loadImg, SIZE } from '../../ui/compose/render.js';
+import { createRenderer, clampView, coverGeometry, titleRows, loadImg, SIZE, MAX_ZOOM } from '../../ui/compose/render.js';
 import { charWidth } from '../../sdk/news-rules.js';
 import { askConfirm } from '../../ui/confirm.js';
 import { isFilled, articleId as cellId } from '../fbpost/rdgrid.js';
 import { dateStr } from '../fbpost/time.js';
-import { schedule, autoPick, composeMessage, titleProblems, isVideoTitle, inWindow, threadsLen, TH_TEXT_MAX, DEF_WINDOW, LINE_MAX, DEF_LEAD } from './plan.js';
-import { syncTitleLine } from '../fbpost/title.js';
-import { loadArticle, compose, composeFile } from './article.js';
+import { schedule, autoPick, composeMessage, titleProblems, isVideoTitle, inWindow, threadsLen, TH_TEXT_MAX, DEF_WINDOW, LINE_MAX } from './plan.js';
+import { syncTitleLine, titleCheck } from '../fbpost/title.js';
+import { createTitleEditor } from '../fbpost/titleedit.js';
+import { createComments } from '../fbpost/comments.js';
+import { loadArticle, compose, composeFile, TITLE_PX, TEXT_PX } from './article.js';
 import { sendOne } from './send.js';
 
 tb.init('newsbatch');
@@ -21,6 +23,7 @@ const inputValue = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-
 const round5 = (ms) => Math.ceil(ms / (5 * MIN)) * 5 * MIN;
 const errText = (e) => String((e && e.message) || e || '失敗');
 
+let titleEd = null, comments = null, cmFor = null;
 let page = null, renderer = null, assetProblem = '', logoOk = false;
 let accounts = [], cats = {}, ribbonOk = { news: false, entertainment: false }, loadingList = false;
 const win = () => page?.cfg || DEF_WINDOW;
@@ -60,10 +63,17 @@ function pump() {
 const watcher = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { const it = e.target.item; if (it && !it.error) need(it); watcher.unobserve(e.target); } }, { rootMargin: '200px' });
 
 const heading = (it) => it.heading ?? it.title;
-const message = (it) => it.msg ?? composeMessage({ lead: it.lead, title: heading(it), caption: it.art?.textCard ? '' : it.art?.caption, tags: it.art?.tags });   // 文字圖沒有照片，不帶圖說
+const message = (it) => it.msg ?? composeMessage({ title: heading(it), caption: it.art?.textCard ? '' : it.art?.caption, tags: it.art?.tags });   // 文字圖沒有照片，不帶圖說
 const problems = (it) => (it.error ? ['文章讀取失敗'] : !it.art ? ['讀取中'] : [...titleProblems(heading(it), it.ack),
   ...(it.art.textCard ? (logoOk ? [] : ['公司 Logo 沒載入']) : ribbonOk[it.art.frame] ? [] : ['公司框沒載入']),
-  ...(page?.platform === 'th' && threadsLen(message(it)) > TH_TEXT_MAX ? [`超過 Threads ${TH_TEXT_MAX} 字`] : [])]);
+  ...(page?.platform === 'th' && threadsLen(message(it)) > TH_TEXT_MAX ? [`超過 Threads ${TH_TEXT_MAX} 字`] : []),
+  ...(page?.platform === 'fb' && commentsOf(it).comments.some((c) => !c.message) ? ['有空白的留言'] : [])]);
+// 第 2、3 則留言與警語（排程發布同一個元件的 state）→ 送出用的格式；Threads 沒有留言
+const commentsOf = (it) => ({
+  lead: (it.cmtLead || '').trim(),
+  comments: (it.comments?.extras || []).map((x) => ({ message: x.message.trim(), delay: Number(x.delay) || 0 })),
+  warn: (it.comments?.warn || '').trim()
+});
 const pending = () => picked.filter((x) => x.state !== 'scheduled' && !locked(x));
 const startMs = () => new Date($('start').value).getTime();
 const startOk = () => startMs() >= Date.now() + LEAD_MIN * MIN - 5 * MIN && startMs() <= Date.now() + MAX_AHEAD;
@@ -160,9 +170,12 @@ function drawList() {
   $('more').hidden = list.length <= shown;
 }
 
+const canEdit = () => !!cur?.art && !sending && cur.state !== 'scheduled';
+const canCrop = () => canEdit() && !cur.art.textCard && !!cur.art.image;
+const grow = (ta) => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; };
 function drawEdit() {
   $('drawer').hidden = !cur;
-  if (!cur) return;
+  if (!cur) { cmFor = null; titleEd?.end(); return; }
   const n = picked.indexOf(cur), t = plan().get(cur), ready = !!cur.art;
   $('when').textContent = cur.state === 'scheduled' ? '已排程 ' + hm(cur.at) : n < 0 ? '尚未勾選' : `第 ${n + 1} 則・${t ? hm(t.at) : ''}`;
   $('order').textContent = '';
@@ -171,20 +184,32 @@ function drawEdit() {
     b.onclick = () => { [picked[n], picked[n + d]] = [picked[n + d], picked[n]]; draw(); }; $('order').append(b);
   }
   const lock = sending || cur.state === 'scheduled';
-  for (const [id, val] of [['lead', cur.lead], ['title', heading(cur)], ['msg', message(cur)]]) { if (document.activeElement !== $(id)) $(id).value = val; $(id).disabled = lock || !ready; }
-  const lines = titleRows(heading(cur)).lines, widths = lines.map(charWidth), over = widths.some((w) => w > LINE_MAX);
-  $('titleHint').className = 'hint ' + (lines.length > 4 ? 'bad' : over ? 'warn' : '');
-  $('titleHint').textContent = cur.error ? cur.error : !ready ? '文章讀取中…' : `每行 15 字、最多 4 行・目前 ${widths.join('／')}` + (lines.length > 4 ? '（第 5 行起不會畫出）' : '');
-  $('ackRow').hidden = !over || !ready; $('ack').checked = cur.ack; $('zoom').value = cur.art?.view.zoom || 1; $('zoom').disabled = lock || !ready || cur.art.textCard;
-  document.querySelector('.zoom').hidden = !!cur.art?.textCard;
+  if (cmFor !== cur) {   // 換一篇才把那篇的留言放回元件
+    titleEd?.end();
+    cmFor = cur;
+    $('leadBubbleHead').textContent = page.short;
+    $('leadAvatar').textContent = [...page.short][0] || '粉';
+    comments.load(cur.comments);
+  }
+  $('cmtBox').hidden = page.platform === 'th';
+  $('cmtBox').inert = lock || !ready;
+  for (const [id, val] of [['lead', cur.cmtLead || ''], ['title', heading(cur)], ['msg', message(cur)]]) { if (document.activeElement !== $(id)) $(id).value = val; $(id).disabled = lock || !ready; grow($(id)); }
+  $('leadBubbleUrl').textContent = $('leadBubbleUrl').href = cur.url;
+  const check = titleCheck(heading(cur)), over = titleRows(heading(cur)).lines.map(charWidth).some((w) => w > LINE_MAX);
+  $('titleHint').className = cur.error || !check.ok ? 'bad' : '';
+  $('titleHint').textContent = cur.error ? cur.error : !ready ? '文章讀取中…' : check.text.replace('（仍可送出）', '（要勾確認才能送出）');
+  $('ackRow').hidden = !over || !ready; $('ack').checked = cur.ack;
+  const length = page.platform === 'th' ? threadsLen(message(cur)) : [...message(cur)].length;
+  $('msgCount').textContent = page.platform === 'th' ? `${length}／${TH_TEXT_MAX} 字` : `${length} 字`;
+  $('msgCount').className = page.platform === 'th' && length > TH_TEXT_MAX ? 'bad' : '';
   renderEditor(lock, ready);
-  $('cmt').textContent = '第 1 則留言：看更多新聞內容 ' + cur.url + '（送出時加 UTM）';
   $('source').href = cur.url;
   paintPreview();
 }
 function paintPreview() {
   const c = $('cv').getContext('2d');
-  if (cur?.art) compose(renderer, c, cur.art, heading(cur)); else c.clearRect(0, 0, SIZE, SIZE);
+  // 預覽上編輯中：標題由疊上去的輸入框顯示，畫布不畫，避免兩層字
+  if (cur?.art) compose(renderer, c, cur.art, titleEd?.editing() ? '' : heading(cur)); else c.clearRect(0, 0, SIZE, SIZE);
 }
 
 function drawFoot() {
@@ -275,7 +300,7 @@ async function refresh(fresh, id = page?.id) {
   if (page) { const h = await loadHints(page, $('start').value.slice(0,10)); days = h.dates; busyRd = h.busy; aids = h.aids; $('rdNote').textContent = h.note; }
   const old = new Map(items.map((x) => [x.aid, x]));
   items = d.items.map((x) => {
-    const prev = old.get(x.aid) || { aid: x.aid, url: x.url, title: x.title, cat: x.cat, publishedAt: x.at, lead: '', msg: null, ack: false };
+    const prev = old.get(x.aid) || { aid: x.aid, url: x.url, title: x.title, cat: x.cat, publishedAt: x.at, cmtLead: '', comments: null, msg: null, ack: false };
     old.delete(x.aid);
     if (fresh && prev.art?.textCard && !prev.art.image && prev.state !== 'scheduled') prev.art = null;   // 重新抓取時主圖再試一次
     return Object.assign(prev, { record: x.record, inRd: aids.has(x.aid) && prev.state !== 'scheduled' });
@@ -333,7 +358,7 @@ async function run(list, times) {
       let out;
       try {
         const image = await composeFile(renderer, it.art, heading(it));
-        out = await sendOne(tb, { aid: it.aid, url: it.url, title: titleRows(heading(it)).lines.join(' ').trim(), slugTitle: heading(it), kind: it.art.textCard ? 'textimg' : 'template', message: message(it), at: it.at, image }, { page, writeRd: $('rd').checked });
+        out = await sendOne(tb, { aid: it.aid, url: it.url, title: titleRows(heading(it)).lines.join(' ').trim(), slugTitle: heading(it), kind: it.art.textCard ? 'textimg' : 'template', message: message(it), at: it.at, image, ...commentsOf(it) }, { page, writeRd: $('rd').checked });
       } catch (e) { out = { status: 'failed', note: errText(e) }; }
       Object.assign(it, { state: out.status, note: out.note });
       if (out.writtenRow) {
@@ -375,20 +400,21 @@ async function release(it) {
 }
 
 // ---- 事件 ----
-$('lead').oninput = (e) => {
-  cur.edited = true;
-  if (cur.msg != null) { const lines = cur.msg.split('\n'); if (lines[0] === (cur.lead.trim() || DEF_LEAD)) { lines[0] = e.target.value.trim() || DEF_LEAD; cur.msg = lines.join('\n'); } }
-  cur.lead = e.target.value; draw();
-};
+$('lead').oninput = (e) => { cur.edited = true; cur.cmtLead = e.target.value; draw(); };
+// 第 2、3 則與警語：元件自己管畫面，這裡把目前內容記回這一篇
+for (const type of ['input', 'change', 'click']) $('cmtBox').addEventListener(type, (e) => {
+  if (!cur || e.target === $('lead')) return;
+  const next = comments.state();
+  if (JSON.stringify(next) === JSON.stringify(cur.comments || { extras: [], warn: '' })) return;
+  cur.comments = next; cur.edited = true; draw();
+});
 $('title').oninput = (e) => { cur.edited = true; cur.heading = e.target.value; if (cur.msg != null) cur.msg = syncTitleLine(cur.msg, cur.heading); cur.ack = false; paintCard(cur); draw(); };
 $('msg').oninput = (e) => { cur.edited = true; cur.msg = e.target.value; draw(); };
 $('ack').onchange = (e) => { cur.ack = e.target.checked; draw(); };
-$('zoom').oninput = (e) => { if (!cur?.art) return; cur.art.view.zoom = Number(e.target.value); clampView(cur.art.image, cur.art.view); updateCrop(); };
-$('zoom').onchange = () => paintCard(cur);
 let drag = null;
-$('cv').onpointerdown = (e) => { if (!cur?.art || $('zoom').disabled) return; drag = { x: e.clientX, y: e.clientY }; $('cv').setPointerCapture(e.pointerId); };
+$('cv').onpointerdown = (e) => { if (!canCrop() || e.button !== 0) return; drag = { x: e.clientX, y: e.clientY }; $('cv').setPointerCapture(e.pointerId); };
 $('cv').onpointermove = (e) => {
-  if (!drag || !cur?.art || $('zoom').disabled) return;
+  if (!drag || !canCrop()) return;
   const k = SIZE / $('cv').clientWidth, v = cur.art.view;
   v.x += (e.clientX - drag.x) * k; v.y += (e.clientY - drag.y) * k; drag = { x: e.clientX, y: e.clientY };
   clampView(cur.art.image, v); updateCrop();
@@ -407,7 +433,7 @@ $('reload').onclick = () => load(true);
 $('account').onchange = (e) => load(false, e.target.value);
 $('send').onclick = async () => {
   const list = pending(), times = plan();
-  const lines = list.map((it) => `${hm(times.get(it).at)}${busyRd.has(times.get(it).at) ? '（RD 衝突）' : ''}　${titleRows(heading(it)).lines.join(' ')}${it.inRd ? '（可能重複）' : ''}${it.art.textCard ? '（文字圖）' : ''}\n${message(it)}\n`);
+  const lines = list.map((it) => `${hm(times.get(it).at)}${busyRd.has(times.get(it).at) ? '（RD 衝突）' : ''}　${titleRows(heading(it)).lines.join(' ')}${it.inRd ? '（可能重複）' : ''}${it.art.textCard ? '（文字圖）' : ''}${page.platform === 'fb' && commentsOf(it).comments.length ? `（另 ${commentsOf(it).comments.length} 則留言）` : ''}${page.platform === 'fb' && commentsOf(it).warn ? '（警語留言）' : ''}\n${message(it)}\n`);
   if (await askConfirm({ title: `排程 ${list.length} 則到 ${accountName(page)}？`, message: (page.rd && $('rd').checked ? '同步寫入 RD' : '不寫入 RD') + '\n' + lines.join('\n'), okText: '確認排程' })) run(list, times);
 };
 
@@ -425,6 +451,8 @@ function off(title, text, btn, onClick) {
   const assets = await loadComposeAssets(tb);
   renderer = createRenderer(assets);
   await renderer.ready;
+  comments = createComments({ tb });
+  titleEd = createTitleEditor({ canvas: $('cv'), input: $('title'), renderer, mode: () => (cur?.art?.textCard ? 'color' : 'image'), px: () => (cur?.art?.textCard ? TEXT_PX : TITLE_PX), ready: canEdit, redraw: paintPreview, light: () => false });
   ribbonOk = { news: !!(await loadImg(assets.ribbonNews)), entertainment: !!(await loadImg(assets.ribbonEnt)) };
   logoOk = !!(await loadImg(assets.logo));
   assetProblem = !assets.fontLoaded ? '公司標題字型沒載入，不能送出：' + (assets.fontError || '') : '';
@@ -437,27 +465,23 @@ function off(title, text, btn, onClick) {
   $('app').inert = false;
 })();
 
-// 右欄和縮圖共用同一個 view，送出也交給相同的 renderer。
+// 右欄和縮圖共用同一個 view，送出也交給相同的 renderer。縮放手感同排程發布（只用滾輪與拖曳）
 function updateCrop() {
   cur.edited = true;
-  $('percent').textContent = Math.round(cur.art.view.zoom * 100) + '%';
   paintPreview();
   paintCard(cur);
 }
-function zoomBy(delta) {
-  if (!cur?.art || $('zoom').disabled) return;
-  if (delta === 0) Object.assign(cur.art.view, { x: 0, y: 0, zoom: 1 });
-  $('zoom').value = cur.art.view.zoom + delta;
-  $('zoom').oninput({ target: $('zoom') });
-}
-$('cv').onwheel = e => {
-  if ($('zoom').disabled) return;
+$('cv').addEventListener('wheel', (e) => {
+  if (!canCrop()) return;
   e.preventDefault();
-  zoomBy(e.deltaY < 0 ? .1 : -.1);
-};
-$('plus').onclick = () => zoomBy(.1);
-$('minus').onclick = () => zoomBy(-.1);
-$('reset').onclick = () => zoomBy(0);
+  const { image, view } = cur.art;
+  const before = coverGeometry(image, view).s;
+  view.zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.0015)));
+  const f = coverGeometry(image, view).s / before;
+  view.x *= f; view.y *= f;
+  clampView(image, view);
+  updateCrop();
+}, { passive: false });
 $('next').onclick = () => {
   const list = visible();
   if (list.length) openItem(list[(list.indexOf(cur)+1)%list.length]);
@@ -474,8 +498,7 @@ function renderEditor(lock, ready) {
   $('togglePick').disabled = lock || locked(cur);
   $('accept').disabled = !ready || lock || !!problems(cur).length;
   $('accept').title = problems(cur).join('、');
-  $('panHelp').hidden = !cur.art?.image || cur.art.textCard;
-  $('percent').textContent = Math.round((cur.art?.view.zoom || 1)*100) + '%';
+  $('panHelp').textContent = cur.art?.image && !cur.art.textCard ? '點圖上標題可直接改・拖曳移動照片・滾輪縮放' : '點圖上標題可直接改';
   $('formats').replaceChildren();
   $('destinations').replaceChildren();
   if (!ready || lock) return;
@@ -553,7 +576,7 @@ function renderDesk(times) {
   for (const id of ['start','gap','count','pick','hideVideo','clear','reload']) $(id).disabled = disabled;
   $('avoid').disabled = $('rd').disabled = !page?.rd || disabled;
   const date = boardDate || dateStr(startMs() || Date.now());
-  renderBoard({ page, date, days, times, disabled, open:openItem,
+  renderBoard({ page, date, days, times, disabled, reading: rdReading, open:openItem,
     shift(step) {
       const day = new Date(date + 'T12:00');
       day.setDate(day.getDate() + step);
@@ -599,8 +622,8 @@ function extraQuery(list) {
   return list.length ? '&include=' + list.map(it=>it.aid).join(',') : '';
 }
 function copyDraft(it) {
-  const {aid,url,title,cat,publishedAt,lead,msg,heading,ack,art} = it;
-  return {aid,url,title,cat,publishedAt,lead,msg,heading,ack,shared:true,art:{...art,view:{...art.view}}};
+  const {aid,url,title,cat,publishedAt,cmtLead,msg,heading,ack,art} = it;
+  return {aid,url,title,cat,publishedAt,cmtLead,comments:it.comments && structuredClone(it.comments),msg,heading,ack,shared:true,art:{...art,view:{...art.view}}};
 }
 async function transfer(list,targets) {
   if (sending || loadingList || rdReading || !list.length || !targets.length) return;
