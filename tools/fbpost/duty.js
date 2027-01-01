@@ -67,7 +67,7 @@ export function createDuty({ pages, threads = () => [], onChange, canAsk = () =>
       const l = document.createElement('label'); l.className = 'duty-item';
       const c = document.createElement('input'); c.type = 'checkbox'; c.value = p.id; c.checked = cur.has(p.id);
       c.addEventListener('change', updateOk);
-      l.append(c, document.createTextNode(p.short));
+      l.append(c, document.createTextNode(p.name || p.short));
       box.append(l);
     }
     updateOk();

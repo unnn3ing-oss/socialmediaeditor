@@ -61,13 +61,13 @@ const textMode = async (page, text, link = 'https://news.tvbs.com.tw/life/1') =>
   await page.evaluate((l) => { document.getElementById('link').value = l; document.getElementById('link').dispatchEvent(new Event('input', { bubbles: true })); }, link);
 };
 
-test('Threads 膠囊：FB 粉專後面多出「新聞 Threads」，預設不勾，同一個立即／排程選單', async () => {
+test('Threads 膠囊：FB 粉專後面多出 Threads 帳號（只顯示後台簡稱），預設不勾，同一個立即／排程選單', async () => {
   const { page, errors } = await newPage();
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(page);
   await page.waitForSelector(chip('th:999'));
   const names = await page.$$eval('#pages .chip', (l) => l.map((x) => x.querySelector('.chip-l span:not(.box):not(.chip-done)').textContent.trim()));
-  assert.deepEqual(names, ['新聞', '新聞 Threads']);
+  assert.deepEqual(names, ['新聞', '新聞']);
   assert.equal(await page.getAttribute(chip('th:999') + ' .chip-l', 'aria-pressed'), 'false');
   await page.click(chip('th:999') + ' .chip-l');
   assert.equal(await page.getAttribute(chip('th:999') + ' .chip-l', 'aria-pressed'), 'true');
