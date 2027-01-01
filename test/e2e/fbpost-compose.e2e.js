@@ -1118,9 +1118,9 @@ test('拼圖：有照片才可按；按下分成左右兩半、預設同一張�
   }
 });
 
-// 一次只展開一組（桌面）：另一組要先按收合鈕
-// 換尺寸後「收成一顆鈕」要等頁面處理完才切換，先等它跟上再判斷按哪顆
-const settled = (frame) => frame.waitForFunction(() => document.getElementById('postModes').classList.contains('is-compact') === !matchMedia('(max-width: 820px)').matches);
+// 桌面放不下兩組時，另一組要先按收合鈕
+// 換尺寸後是否收合要等頁面處理完，先等兩個影格再判斷按哪顆
+const settled = (frame) => frame.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 const pickVideo = async (frame, mode) => {
   await settled(frame);
   if (await frame.isVisible('#videoPill')) await frame.click('#videoPill');

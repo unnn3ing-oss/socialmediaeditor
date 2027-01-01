@@ -2723,42 +2723,50 @@ test('13 吋 MacBook（1280×700）：左欄預覽、按鈕列、色票不用捲
   await a.page.close();
 });
 
-test('模式列一次只展開一組，另一組收成鈕；點了展開並切過去；寬螢幕也一樣', async () => {
-  const a = await newPage('admin', { width: 1158, height: 700 }, rdOpts());
+test('模式列：放得下兩組都展開；放不下才把另一組收成鈕，字級和展開的一樣', async () => {
+  const a = await newPage('admin', { width: 1440, height: 660 }, rdOpts());
   await a.page.goto(srv.url + 'tools/fbpost/index.html');
   await openPost(a.page);
   await a.page.click('#modeSeg [data-mode=color]');
   const shown = () => a.page.evaluate(() => Object.fromEntries(['modeSeg', 'videoModes', 'postPill', 'videoPill'].map((id) => [id, document.getElementById(id).offsetWidth > 0])));
   const fits = () => a.page.$eval('#postModes', (el) => el.scrollWidth <= el.clientWidth + 1);
-  await a.page.waitForSelector('#videoPill', { state: 'visible' });
+  const size = async (width, height) => { await a.page.setViewportSize({ width, height }); await a.page.waitForTimeout(400); };
+  const BOTH = { modeSeg: true, videoModes: true, postPill: false, videoPill: false };
+  const shot = async (name) => { if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `modes-${name}.png`) }); };
+  for (const [width, height] of [[900, 800], [1280, 700], [1440, 660], [1920, 1000]]) {
+    await size(width, height);
+    assert.deepEqual(await shown(), BOTH, `${width}×${height}`);
+    assert.equal(await fits(), true);
+    await shot(`post-${width}`);
+    await a.page.click('#videoModes [data-video=youtube]');
+    await a.page.waitForTimeout(400);
+    assert.deepEqual(await shown(), BOTH, `${width}×${height} 影片模式也不收合`);
+    assert.equal(await fits(), true);
+    await shot(`video-${width}`);
+    await a.page.click('#modeSeg [data-mode=color]');
+  }
+  await size(1115, 700);
   assert.deepEqual(await shown(), { modeSeg: true, videoModes: false, postPill: false, videoPill: true });
   assert.equal(await fits(), true);
-  assert.equal(await a.page.evaluate(() => document.getElementById('videoPill').offsetHeight === document.getElementById('modeSeg').offsetHeight), true, '收合鈕和分段鈕同高');
-  const sizes = () => a.page.evaluate(() => ['#videoPill', '#videoPill b', '#modeSeg', '#modeSeg button.is-on'].map((q) => document.querySelector(q).offsetHeight));
-  for (const [width, height] of [[1440, 660], [1280, 900], [1920, 1000]]) {
-    await a.page.setViewportSize({ width, height });
-    await a.page.waitForTimeout(400);
-    const [pill, dot, seg, on] = await sizes();
-    assert.equal(pill, seg, `${width}×${height} 收合鈕和分段鈕外框同高`);
-    assert.ok(dot < on, `${width}×${height} 圓鈕 ${dot} 要小於選中格 ${on}`);
-    if (SHOT) await a.page.screenshot({ path: path.join(SHOT, `pill-${width}.png`), clip: await a.page.$eval('.post-head', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }) });
-  }
-  await a.page.setViewportSize({ width: 1158, height: 700 });
-  await a.page.waitForTimeout(400);
-  if (SHOT) await a.page.screenshot({ path: path.join(SHOT, 'pill-post.png') });
+  const look = await a.page.evaluate(() => {
+    const q = (s) => document.querySelector(s);
+    return { pill: getComputedStyle(q('#videoPill')).fontSize, seg: getComputedStyle(q('#modeSeg button')).fontSize, ph: q('#videoPill').offsetHeight, sh: q('#modeSeg').offsetHeight };
+  });
+  assert.equal(look.pill, look.seg, '收合鈕和展開的字級相同');
+  assert.equal(look.ph, look.sh, '收合鈕和分段鈕同高');
+  await shot('post-narrow');
   await a.page.click('#videoPill');
   await a.page.waitForSelector('#postPill', { state: 'visible' });
   assert.deepEqual(await shown(), { modeSeg: false, videoModes: true, postPill: true, videoPill: false });
   assert.equal(await fits(), true);
   assert.equal(await a.page.getAttribute('#videoModes [data-video=youtube]', 'aria-pressed'), 'true');
-  if (SHOT) await a.page.screenshot({ path: path.join(SHOT, 'pill-video.png') });
+  await shot('video-narrow');
   await a.page.click('#postPill');
   await a.page.waitForSelector('#videoPill', { state: 'visible' });
   assert.equal(await a.page.getAttribute('#modeSeg [data-mode=color]', 'aria-pressed'), 'true', '回到原本的發文形式');
   assert.equal(await a.page.isHidden('#postVideoFrame'), true);
-  await a.page.setViewportSize({ width: 1920, height: 850 });
-  await a.page.waitForTimeout(400);
-  assert.deepEqual(await shown(), { modeSeg: true, videoModes: false, postPill: false, videoPill: true });
+  await size(1920, 850);
+  assert.deepEqual(await shown(), BOTH, '變寬後展開回來');
   assert.deepEqual(a.errors, []);
   await a.page.close();
 });
