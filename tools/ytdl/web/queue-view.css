@@ -72,8 +72,8 @@
 .qrow[data-kind="duplicate"] .qtitle, .qrow[data-kind="duplicate"] .qcover { opacity: .6; }
 .qrow[data-kind="duplicate"] .qbar, .qrow[data-kind="fetching"] .qbar, .qrow[data-kind="waiting-host"] .qbar, .qrow[data-kind="failed"] .qbar, .qbar[hidden] { display: block; visibility: hidden; }
 .qrow[data-kind="fetching"] .qtitle, .qrow[data-kind="waiting-host"] .qtitle { border-radius: 6px; background: var(--surface-2); }
-.qrow[data-kind="fetching"] .qtitle { background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 35%) 50%, transparent 70%) 0 0 / 200% 100%, var(--surface-2); animation: shimmer 1.1s linear infinite; }
-@keyframes shimmer { to { background-position: -200% 0; } }
+.qrow[data-kind="fetching"] .qtitle { background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 25%) 50%, transparent 70%) 0 0 / 200% 100%, var(--surface-2); animation: shimmer 2s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
 
 .qacts { display: flex; flex-direction: column; gap: 2px; }
 .qacts button { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
