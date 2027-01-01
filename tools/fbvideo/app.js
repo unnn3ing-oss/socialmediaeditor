@@ -1428,6 +1428,13 @@ if (embedded) {
     button.removeAttribute('aria-selected');
   }
   $('videoTabNew').textContent = '返回發布列表';
+  // 載入骨架跟著外層選的模式換版型
+  const bootMode = () => {
+    const mode = window.frameElement.dataset.mode || 'new';
+    $('bootSk').dataset.mode = mode === 'nas' && mobileLayout.matches ? 'new' : mode;
+  };
+  bootMode();
+  window.frameElement.addEventListener('select-video', bootMode);
   initUpPill({ head: $('tabs').parentElement, before: $('tabs'), panel: $('tab-new'), mobile: mobileLayout });
   ready.then(() => {
     if ($('app').hidden) return;

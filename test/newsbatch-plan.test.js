@@ -50,3 +50,20 @@ test('自訂時段與 Threads 字數', async () => {
   assert.deepEqual(schedule(2, { start: at(30, 20), gap: 30, window: win }).map((x) => x.at), [at(30, 20), at(31, 10, 30)]);
   assert.equal(threadsLen('ab😀'), 6);
 });
+
+test('圖上標題分行：短詞併行、長句在標點拆、最多 4 行', async () => {
+  const { wrapTitle } = await import('../tools/newsbatch/plan.js');
+  assert.equal(wrapTitle('川普 宣布對中國加徵關稅'), '川普 宣布對中國加徵關稅');
+  assert.equal(wrapTitle('快訊！ 台北大停電'), '快訊！ 台北大停電');
+  for (const line of wrapTitle('暴風雪襲美國東岸航班大亂，數千旅客滯留機場過夜').split('\n')) assert.ok(line.length <= 15 && line.length >= 4, line);
+  assert.ok(wrapTitle('一一一一 二二二二 三三三三 四四四四 五五五五 六六六六').split('\n').length <= 4);
+});
+
+test('快訊過 2 小時去掉前綴', async () => {
+  const { dropStaleBreaking } = await import('../tools/newsbatch/plan.js');
+  const now = Date.now();
+  assert.equal(dropStaleBreaking('快訊／台北停電', now - 3 * 3600000, now), '台北停電');
+  assert.equal(dropStaleBreaking('快訊/台北停電', now - 3 * 3600000, now), '台北停電');
+  assert.equal(dropStaleBreaking('快訊／台北停電', now - 3600000, now), '快訊／台北停電');
+  assert.equal(dropStaleBreaking('台北快訊／停電', now - 3 * 3600000, now), '台北快訊／停電');
+});
