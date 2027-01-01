@@ -222,7 +222,7 @@ body.no-desktop #setup-card, body.no-desktop #open-setup, body.no-desktop #conn-
 
 /* 讀取影片資訊中：封面與標題顯示骨架（.sk 與 sk-shimmer 來自 ui/tokens.css） */
 .qtitle .qtitle-sk { display: block; width: 70%; height: 14px; margin: 3px 0; }
-.qrow.is-fetching .qph { background: linear-gradient(90deg, var(--fill) 25%, #fff 50%, var(--fill) 75%); background-size: 200% 100%; animation: sk-shimmer 1.5s infinite; }
+.qrow.is-fetching .qph { background: linear-gradient(105deg, var(--fill) 30%, #f8fafd 50%, var(--fill) 70%); background-size: 200% 100%; animation: sk-shimmer 2s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .qrow.is-fetching .qph { animation: none; } }
 /* 側邊欄：頂部與清單列的按鈕也縮小（放在 820px 規則之後才蓋得過） */
 .is-side .yt-head .btn { height: 32px; min-height: 32px; padding: 0 12px; font-size: 13px; }

@@ -595,15 +595,15 @@ canvas {
 }
 
 /* 載入中骨架（與 ui/tokens.css 的 .sk 相同）：body.is-loading 由 HTML 起始，套版第一次畫完後拿掉 */
-@keyframes sk-shimmer { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
+@keyframes sk-shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
 .sk,
 .is-loading canvas,
 .is-loading .mode-tabs:empty::before,
 .is-loading .mode-tabs:empty::after,
 .is-loading #quickfillText {
-  background: linear-gradient(90deg, var(--track) 25%, #fff 50%, var(--track) 75%);
+  background: linear-gradient(105deg, var(--track) 30%, color-mix(in srgb, var(--track) 35%, #fff) 50%, var(--track) 70%);
   background-size: 200% 100%;
-  animation: sk-shimmer 1.5s infinite;
+  animation: sk-shimmer 2s linear infinite;
 }
 .sk { display: inline-block; border-radius: 4px; }
 .sticker-sk { flex: none; width: 46px; height: 46px; border-radius: 10px; }

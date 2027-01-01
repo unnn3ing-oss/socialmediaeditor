@@ -32,9 +32,9 @@ button.danger.fx-busy[disabled], button.danger.fx-busy[disabled]:hover, .btn-dan
 .fx-gone { overflow: hidden; height: 0 !important; opacity: 0; padding-top: 0 !important; padding-bottom: 0 !important; margin-top: 0 !important; margin-bottom: 0 !important; border-width: 0 !important;
   transition: height .25s ease, opacity .2s ease, padding .25s ease, margin .25s ease; }
 /* 骨架光帶（與 tokens.css .sk 同色） */
-@keyframes fx-shim { to { background-position: -200% 0; } }
+@keyframes fx-shim { from { background-position: 100% 0 } to { background-position: -100% 0 } }
 .fx-skrow { display: grid; gap: 6px; }
-.fx-skrow > span { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, #eef1f5 25%, #f7f9fb 50%, #eef1f5 75%); background-size: 200% 100%; animation: fx-shim 1.2s linear infinite; }
+.fx-skrow > span { display: block; height: 12px; border-radius: 6px; background: linear-gradient(105deg, #edf1f7 30%, #f8fafd 50%, #edf1f7 70%); background-size: 200% 100%; animation: fx-shim 2s linear infinite; }
 .fx-skrow > span:first-child { width: 55%; } .fx-skrow > span:last-child { width: 35%; }
 /* 全站按下縮放：各工具自帶樣式的一般按鈕也縮一下。用獨立的 scale 屬性，不會蓋掉按鈕本來的 transform（置中用的 translate 等）
    不縮：切換鈕的每一格、分頁、色票、縮圖、設計左側工具（這些有自己的選中動畫或是拖放目標） */
