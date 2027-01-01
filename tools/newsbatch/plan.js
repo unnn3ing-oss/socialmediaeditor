@@ -8,7 +8,6 @@ export const TH_TEXT_MAX = 500;
 const mins = (hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); return h * 60 + m; };
 // 和 server/fb/threads.js threadsLen 同算法：emoji 以 UTF-8 位元組計
 export const threadsLen = (text) => [...String(text || '')].reduce((n, ch) => n + (/\p{Extended_Pictographic}/u.test(ch) ? new TextEncoder().encode(ch).length : 1), 0);
-export const DEF_LEAD = '【看更多新聞內容】';
 export const LINE_MAX = 15, LINES_MAX = 4;
 
 export function inWindow(ms, { open, close } = DEF_WINDOW) {
@@ -40,7 +39,8 @@ export const autoPick = (items, n) => items.filter((x) => !isVideoTitle(x.title)
 
 export function composeMessage({ lead, title, caption, tags }) {
   const head = titleRows(String(title || '')).lines.map((l) => l.trim()).filter(Boolean).join(' ');
-  return [String(lead || '').trim() || DEF_LEAD, head ? `【${head}】` : '', caption || '', pickTags(tags).map((t) => '#' + t).join(' ')].filter(Boolean).join('\n');
+  // 第一行留給小編文（沒填就是空行，送出時由 stripLead 拿掉，同排程發布）
+  return [String(lead || '').trim(), ...[head ? `【${head}】` : '', caption || '', pickTags(tags).map((t) => '#' + t).join(' ')].filter(Boolean)].join('\n');
 }
 
 export function titleProblems(title, ack) {

@@ -102,6 +102,26 @@ export async function listAccounts(env) {
   const { results } = await env.DB.prepare('SELECT id, username, expires, refreshed, short, utm, rd, show, ord, broken FROM threads_accounts ORDER BY ord, created').all();
   return (results || []).map((r) => ({ id: r.id, username: r.username, short: r.short || r.username, utm: r.utm, rd: TH_RD_CODES.includes(r.rd) ? r.rd : '', show: !!r.show, order: r.ord, expires: r.expires, broken: !!r.broken || (r.expires > 0 && r.expires < Date.now()) }));
 }
+// 帳號頭貼網址（新聞批次排程的社群卡用）：網址會過期 → KV 快取 6 小時，做法同 pages.js 的 pagePictures
+const PIC_KEY = 'th:accountpic', PIC_TTL = 6 * 3600;
+export async function accountPictures(env) {
+  let pics = null;
+  try { pics = env.CACHE ? await env.CACHE.get(PIC_KEY, 'json') : null; } catch { /* 讀不到快取就重查 */ }
+  pics = pics && typeof pics === 'object' ? { ...pics } : {};
+  await ensureAcc(env);
+  const { results } = await env.DB.prepare('SELECT id, token FROM threads_accounts WHERE show = 1').all();
+  const miss = (results || []).filter((a) => !Object.hasOwn(pics, a.id));
+  if (!miss.length) return pics;
+  await Promise.all(miss.map(async (a) => {
+    try {
+      const d = await th('GET', '/v1.0/me', { fields: 'threads_profile_picture_url' }, await decryptToken(env, a.token));
+      const url = String(d?.threads_profile_picture_url || '');
+      pics[a.id] = /^https:\/\//.test(url) ? url.slice(0, 1000) : '';
+    } catch { pics[a.id] = ''; }   // 讀不到也記下來，6 小時內不重試
+  }));
+  if (env.CACHE) { try { await env.CACHE.put(PIC_KEY, JSON.stringify(pics), { expirationTtl: PIC_TTL }); } catch { /* 寫不進去下次再讀 */ } }
+  return pics;
+}
 async function getAccount(env, id) {
   await ensureAcc(env);
   return env.DB.prepare('SELECT id, username, token, expires, short, utm, broken FROM threads_accounts WHERE id = ?').bind(id).first();

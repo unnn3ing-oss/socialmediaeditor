@@ -58,6 +58,22 @@ test('GET /fb/news：沒存過設定時＝國際 RD 的粉專抓國際；沒登�
   }
 });
 
+test('GET /fb/news：帶社群頭貼；Graph 讀不到就不帶 pic，清單照常', async (t) => {
+  const { req, f } = await setup(t, [{ id: '444', short: '國際＋', rd: 'intl', token: 'T' }]);
+  f.restore();
+  const g = installFetch({
+    [SITEMAP]: () => new Response(XML, { headers: { 'content-type': 'application/xml' } }),
+    'GET /444': () => ({ picture: { data: { url: 'https://scontent.example.fbcdn.net/p.jpg' } } })
+  });
+  t.after(g.restore);
+  const d = (await req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(d.accounts[0].pic, 'https://scontent.example.fbcdn.net/p.jpg');
+  const bad = await setup(t, [{ id: '444', short: '國際＋', rd: 'intl', token: 'T' }]);
+  const b = (await bad.req('SYS1', 'GET', '/fb/news')).body.data;
+  assert.equal(b.accounts[0].pic, undefined);
+  assert.equal(b.items.length, 2);
+});
+
 test('管理頁設定：各帳號各自的分類；停用的帳號抓不到也不能認領；壞格式拒收', async (t) => {
   const { env, req, nb } = await setup(t, [{ id: '444', short: '國際＋', rd: 'intl' }, { id: '555', short: '主粉', rd: 'news' }]);
   const cfg = { on: true, cats: ['local', 'world'], open: '09:00', close: '18:00', gap: 15, count: 3 };

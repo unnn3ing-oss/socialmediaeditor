@@ -2,8 +2,8 @@
 //   D1 autopost_items：一篇文章對一個粉專永久一列。claimed（認領中）／scheduled／failed／unknown（結果不明）／deleted（排程被取消）
 //   failed 可再認領（同一個 sendId，fb_sends 會擋掉重複）；deleted 可再認領（gen+1，換新 sendId）；claimed 超過 10 分鐘視為中斷可再認領
 import { ok, fail, readBody } from '../core/http.js';
-import { listPages } from './pages.js';
-import { listAccounts } from './threads.js';
+import { listPages, pagePictures } from './pages.js';
+import { listAccounts, accountPictures } from './threads.js';
 import { jobStatus } from './jobs.js';
 
 // 公司網站分類（網址第一段 → 中文名）
@@ -95,6 +95,18 @@ async function accountsWithConfig(env) {
 }
 const enabled = (a) => a.cfg.on && a.cfg.cats.length > 0;
 
+// 社群頭貼（各快取 6 小時）。只是裝飾：讀不到就不帶 pic，前端退回首字
+async function withPictures(env, accounts) {
+  const [fb, th] = await Promise.all([
+    accounts.some((a) => a.platform === 'fb') ? pagesImpl(env, { withToken: true }).then((p) => pagePictures(env, p)).catch(() => ({})) : {},
+    accounts.some((a) => a.platform === 'th') ? accountPictures(env).catch(() => ({})) : {}
+  ]);
+  return accounts.map((a) => {
+    const pic = a.platform === 'th' ? th[a.id.slice(3)] : fb[a.id];
+    return pic ? { ...a, pic } : a;
+  });
+}
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function validConfig(body) {
   if (!body || !body.accounts || typeof body.accounts !== 'object') return null;
@@ -143,7 +155,7 @@ async function listNews(request, env) {
   const accounts = list.filter(enabled);
   const want = q.get('account');
   const account = accounts.find((a) => a.id === want) || (want ? null : accounts[0]) || null;
-  const head = { accounts, cats: CATS, warning: error, account: account ? account.id : null, accountError: account ? '' : error || (want ? '這個帳號沒有啟用，請重新整理' : '還沒有啟用的社群帳號，請到管理後台「新聞批次排程」設定') };
+  const head = { accounts: await withPictures(env, accounts), cats: CATS, warning: error, account: account ? account.id : null, accountError: account ? '' : error || (want ? '這個帳號沒有啟用，請重新整理' : '還沒有啟用的社群帳號，請到管理後台「新聞批次排程」設定') };
   if (!account) return ok(request, env, { ...head, items: [] }, { 'cache-control': 'no-store' });
   let items;
   try { items = parseSitemap(await sitemap(q.get('fresh') === '1'), account.cfg.cats); }

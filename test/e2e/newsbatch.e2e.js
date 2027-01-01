@@ -83,7 +83,7 @@ test('進頁面不預先勾選；過時快訊去前綴；重複膠囊縮短', as
   assert.equal(await frame.isDisabled('#send'), true);
   assert.equal(await frame.textContent('#pick'), '開始挑稿');
   assert.equal(await frame.textContent('#list [data-aid="4000100"] .card-head'), TITLES[0]);
-  await frame.locator('#list .chip', { hasText: /^可能重複$/ }).waitFor();
+  await frame.locator('#list .chip', { hasText: /^可能已發佈$/ }).waitFor();
   assert.deepEqual(errors, []);
 });
 
@@ -104,7 +104,7 @@ test('系統挑 5 則（不含影音與 RD 查到的），避開 RD 時段，送
   const body = api.posts[0];
   assert.match(body, /name="sendId"\r\n\r\nap-4000100-444-1/);
   assert.match(body, /name="link"\r\n\r\nhttps:\/\/news\.tvbs\.com\.tw\/world\/4000100/);
-  assert.match(body, /name="message"\r\n\r\n【看更多新聞內容】\r?\n【川普跨年派對門票破8萬】\r?\n（圖／路透社）\r?\n#美國/);
+  assert.match(body, /name="message"\r\n\r\n【川普跨年派對門票破8萬】\r?\n（圖／路透社）\r?\n#美國/);
   assert.equal((body.match(/name="image"; filename=/g) || []).length, 1);
   assert.equal(JSON.parse(/name="targets"\r\n\r\n([^\r]*)/.exec(body)[1])[0].at, Date.parse('2026-12-30T10:30:00+08:00') / 1000);
   assert.deepEqual(api.rundown.map((e) => e.time), ['10:30', '11:30', '12:00', '12:30', '13:00'], '11:00 已占用');
@@ -259,7 +259,7 @@ test('切到 Threads 帳號：套用該帳號時段間隔則數，走 Threads �
   await frame.click('#tbxCfYes');
   await frame.waitForFunction(() => document.getElementById('sum').textContent === '3 則已排程');
   assert.match(api.posts[0], /name="account"\r\n\r\n111\r\n/);
-  assert.match(api.posts[0], /name="text"\r\n\r\n【看更多新聞內容】/);
+  assert.match(api.posts[0], /name="text"\r\n\r\n【川普/);
   assert.match(api.posts[0], /name="sendId"/);
   assert.deepEqual(api.results.map((r) => [r.page, r.postId]), Array(3).fill(['th:111', 'th-111-0123456789ab']));
   assert.equal(api.rundown.length, 0);
