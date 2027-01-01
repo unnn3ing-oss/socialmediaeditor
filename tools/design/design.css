@@ -461,3 +461,6 @@ html.dz-full .dz:has(> .dz-sk) { height: var(--dz-h, max(520px, calc(100vh - 67p
   .sk.dzsk-canvas { height: auto; width: calc(100% - 32px); max-width: calc(100% - 32px); max-height: calc(100% - 32px); }
   .sk.dzsk-thumb { width: 106px; height: 106px; }
 }
+
+/* 貼圖還沒載到：按鈕裡是骨架格，不露出替代文字 */
+.dz-sticker img.sk, .dz-sticker-pick img.sk { color: transparent; }

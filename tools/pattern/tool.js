@@ -18,15 +18,14 @@ import '../../ui/toast.js';   // 提醒 toast 與「復原」：一般腳本（a
 
 tb.init('pattern');
 
-// 先拿素材網址就顯示介面；字型在背景載，載好後切換並重畫（輸出前 app.js 會等 PATTERN.fontReady）
-const { company, ribbonEnt, ribbonNews, logo, fontLoaded, stickers, fontReady } = await loadComposeAssets(tb, { waitFont: false });
+// 先拿緞帶與 Logo 就顯示介面；字型與貼圖在背景載：字型好了切換並重畫（輸出前 app.js 會等 PATTERN.fontReady），貼圖好了才建貼圖列
+const { company, ribbonEnt, ribbonNews, logo, fontLoaded, stickers, fontReady, stickersReady } = await loadComposeAssets(tb, { waitFont: false });
 
 window.PATTERN = {
   company,
   ribbonEnt, ribbonNews, logo, stickers, fontLoaded, tb,
   compose,                                                           // 共用畫圖核心（ui/compose/render.js）
   renderer: compose.createRenderer({ ribbonEnt, ribbonNews, logo, fontLoaded }),
-  fxKit: createFxKit({ stickerUrls: stickers }),                      // 共用貼圖／馬賽克（ui/compose/fx.js）
   parseArticle, autoLines, frameForUrl,   // 快速填入（quickfill.js）用
   fontReady: fontReady.then((f) => {
     window.PATTERN.fontLoaded = f.fontLoaded;
@@ -48,9 +47,11 @@ function loadScript(src) {
 
 try {
   await loadScript('app.js');
-  await loadScript('stickers.js');
   await loadScript('quickfill.js');
   await loadScript('layout.js');
+  await stickersReady;
+  window.PATTERN.fxKit = createFxKit({ stickerUrls: stickers });      // 共用貼圖／馬賽克（ui/compose/fx.js）
+  await loadScript('stickers.js');
 } catch (e) {
   tb.log.error('pattern-load-failed');
   throw e;

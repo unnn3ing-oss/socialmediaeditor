@@ -25,18 +25,29 @@ async function loadTitleFont(url) {
 }
 
 // 回傳 { company, ribbonEnt, ribbonNews, logo, fontLoaded, fontError, stickers: { id: url } }
-// 選填 { waitFont: false }：素材網址拿到就回傳，字型改在背景載入；
-//   多回 fontReady（promise，resolve 成 { fontLoaded, fontError }），此時 fontLoaded 為 false 僅表示「還沒載好」。
+// 選填 { waitFont: false }：只等緞帶與 Logo 就回傳，字型與貼圖改在背景載入；
+//   多回 fontReady（resolve 成 { fontLoaded, fontError }）與 stickersReady（resolve 成 stickers，同一個物件載好才填入），
+//   此時 fontLoaded 為 false 僅表示「還沒載好」。
 export async function loadComposeAssets(tb, { waitFont = true } = {}) {
-  const [ribbonEnt, ribbonNews, logo, fontUrl, ...stickerUrls] = await Promise.all([
+  const fontUrl = urlOf(tb, 'font.title');
+  const stickers = {};
+  const loadStickers = async () => {
+    const urls = await Promise.all(STICKER_IDS.map((id) => urlOf(tb, 'sticker.' + id)));
+    STICKER_IDS.forEach((id, i) => { if (urls[i]) stickers[id] = urls[i]; });
+    if (tb.assets.admin?.()) {
+      const pub = await Promise.all(STICKER_IDS.map((id) => publicUrlOf(tb, 'sticker.' + id)));
+      STICKER_IDS.forEach((id, i) => { if (pub[i] && pub[i] !== stickers[id]) stickers[id + PUBLIC_SUFFIX] = pub[i]; });
+    }
+    return stickers;
+  };
+  const stickersReady = loadStickers();
+  const [ribbonEnt, ribbonNews, logo] = await Promise.all([
     urlOf(tb, 'frame.ent.ribbon'),
     urlOf(tb, 'frame.news.ribbon'),
     urlOf(tb, 'frame.logo'),
-    urlOf(tb, 'font.title'),
-    ...STICKER_IDS.map((id) => urlOf(tb, 'sticker.' + id)),
   ]);
   const loadFonts = async () => {
-    const font = await loadTitleFont(fontUrl);
+    const font = await loadTitleFont(await fontUrl);
     if (!font.ok) {
       // Canvas 畫字不會等字型，先明確載入；離線時最多等 3 秒，之後退回系統字型
       await withTimeout(Promise.all([
@@ -46,14 +57,8 @@ export async function loadComposeAssets(tb, { waitFont = true } = {}) {
     }
     return { fontLoaded: font.ok, fontError: font.error };
   };
-  const stickers = {};
-  STICKER_IDS.forEach((id, i) => { if (stickerUrls[i]) stickers[id] = stickerUrls[i]; });
-  if (tb.assets.admin?.()) {
-    const pub = await Promise.all(STICKER_IDS.map((id) => publicUrlOf(tb, 'sticker.' + id)));
-    STICKER_IDS.forEach((id, i) => { if (pub[i] && pub[i] !== stickers[id]) stickers[id + PUBLIC_SUFFIX] = pub[i]; });
-  }
   const base = { company: Boolean(ribbonEnt || ribbonNews), ribbonEnt, ribbonNews, logo, stickers };
-  if (!waitFont) return { ...base, fontLoaded: false, fontError: '', fontReady: loadFonts() };
-  const f = await loadFonts();
+  if (!waitFont) return { ...base, fontLoaded: false, fontError: '', fontReady: loadFonts(), stickersReady };
+  const [f] = await Promise.all([loadFonts(), stickersReady]);
   return { ...base, ...f };
 }
