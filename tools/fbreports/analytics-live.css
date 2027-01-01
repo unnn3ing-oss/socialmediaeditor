@@ -140,21 +140,24 @@
 .dt-arrows { display:inline-flex; gap:var(--space-micro); }
 /* 時間軸：左過去、右未來；捲軸由 ui/scrollfade 換成左右淡出 */
 .dt-track { position:relative; display:flex; gap:var(--space-snug); list-style:none; margin:0; padding:var(--space-micro) 0 var(--space-snug); scroll-snap-type:x proximity; }
-.dt-card { flex:0 0 208px; min-width:0; min-height:240px; scroll-snap-align:center; display:flex; flex-direction:column; gap:var(--space-tight); padding:var(--space-snug); border:1px solid var(--line); border-radius:var(--radius-card); background:var(--surface); }
-.dt-ch { display:flex; justify-content:space-between; align-items:baseline; gap:var(--space-tight); }
+.dt-card { flex:0 0 208px; min-width:0; min-height:240px; scroll-snap-align:center; display:flex; flex-direction:column; gap:var(--space-tight); padding:var(--space-snug); border:1px solid var(--line); border-radius:var(--radius-card); background:var(--surface); overflow:hidden; }
+/* 時間列做成色帶：最新與載入中藍底，下一筆淡藍 */
+.dt-ch { display:flex; justify-content:space-between; align-items:baseline; gap:var(--space-tight); margin:calc(-1 * var(--space-snug)) calc(-1 * var(--space-snug)) 0; padding:var(--space-tight) var(--space-snug); background:var(--fill); }
 .dt-ch b { font-size:var(--fs-xl); font-variant-numeric:tabular-nums; }
 .dt-tag { font-size:var(--fs-xs); color:var(--muted); white-space:nowrap; }
-.dt-big { display:block; font-size:28px; font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; }
-.dt-inc { font-size:var(--fs-sm); color:var(--bad-text); font-variant-numeric:tabular-nums; } .dt-inc.is-down { color:var(--ok-text); }   /* 升＝紅、降＝綠，同 .as-up／.as-down */
-.dt-card dl { display:grid; grid-template-columns:1fr auto; gap:var(--space-micro); margin:0; padding-top:var(--space-tight); border-top:1px solid var(--line); font-size:var(--fs-sm); }
-.dt-card dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+.dt-big { display:block; font-size:40px; font-weight:800; line-height:1.15; font-variant-numeric:tabular-nums; }
+.dt-inc { font-size:var(--fs-base); font-weight:700; color:var(--bad-text); font-variant-numeric:tabular-nums; } .dt-inc.is-down { color:var(--ok-text); }   /* 升＝紅、降＝綠，同 .as-up／.as-down */
+.dt-card dl { display:grid; grid-template-columns:1fr auto; align-items:baseline; gap:var(--space-micro); margin:0; padding-top:var(--space-tight); border-top:1px solid var(--line); font-size:var(--fs-sm); }
+.dt-card dd { margin:0; text-align:right; font-size:var(--fs-xl); font-weight:700; font-variant-numeric:tabular-nums; }
 .dt-card dd small { margin-inline-start:var(--space-tight); color:var(--muted); }
 .dt-card p { margin:0; overflow-wrap:anywhere; }
 .dt-mid { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-tight); text-align:center; font-size:var(--fs-sm); overflow-wrap:anywhere; }
-.dt-card.dt-last { border:2px solid var(--accent); background:var(--accent-soft); }
-.dt-last .dt-tag { color:var(--accent); font-weight:700; }
+.dt-card.dt-last { border:2px solid var(--accent); box-shadow:var(--shadow-lift); }
+.dt-last .dt-ch, .dt-load .dt-ch { background:var(--accent); color:var(--surface); }
+.dt-last .dt-tag, .dt-load .dt-tag { color:var(--surface); font-weight:700; }
 .dt-card.dt-todo, .dt-card.dt-miss, .dt-card.dt-wait { border-style:dashed; background:var(--stage); color:var(--muted); }
 .dt-card.dt-next { border-color:var(--accent); }
+.dt-next .dt-ch { background:var(--accent-soft); color:var(--accent-strong); }
 .dt-card.dt-load { border:2px solid var(--accent); }
 .dt-card.dt-fail { border-color:var(--bad-line); background:var(--bad-bg); }
 .dt-card .sk { display:block; flex:none; height:16px; } .dt-card .dt-sk-s { width:55%; } .dt-card .dt-sk-b { width:75%; height:32px; }
