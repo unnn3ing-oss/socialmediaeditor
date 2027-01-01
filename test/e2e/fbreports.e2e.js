@@ -932,6 +932,7 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
   const first = await page.locator('#dtTrack li').nth(0).innerText();
   assert.match(first, /08:00.*41,200.*9,830.*3,120.*32%/s);
   assert.match(await page.locator('#dtTrack li').nth(1).innerText(), /10:00.*86,400.*\+45,200.*37%/s);
+  assert.equal(await page.locator('#dtTrack li').nth(1).locator('.dt-inc').evaluate((e) => getComputedStyle(e).color), 'rgb(180, 35, 24)', '增加＝紅色（同網站其他漲跌配色）');
   assert.match(await page.locator('#dtTrack [data-slot="12:00"]').innerText(), /記錄失敗\s*FB 招攬：GA4 回應錯誤/);
   assert.match(await page.locator('#dtCards').innerText(), /86,400.*比 08:00 \+45,200/s, '最新一筆＝最後一筆成功的');
   assert.equal(await page.isVisible('#dtSheetSet'), true, '系統管理者可設定試算表');
@@ -943,7 +944,7 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
   assert.equal(st.dutySheet, 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit');
   const text = await page.evaluate(async () => { const { dutyText, D } = await import('./duty.js'); return dutyText(D.data); });
   assert.match(text, /臉書流量\n08:00｜FB 瀏覽 41,200｜近 30 分活躍 9,830｜FB 招攬 3,120（32%）\n10:00｜FB 瀏覽 86,400（\+45,200）/);
-  assert.deepEqual(await page.locator('#dtTrack li').nth(0).locator('.dt-k').allInnerTexts(), ['累計瀏覽', 'GA4整體', '臉書'], '卡片上的三個口語標籤');
+  assert.deepEqual(await page.locator('#dtTrack li').nth(0).locator('.dt-k').allInnerTexts(), ['累計瀏覽', 'GA4整體', '臉書整體'], '卡片上的三個口語標籤');
   assert.equal(await page.locator('#dtTrack .dt-k').first().evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).fontWeight].join()), 'rgb(0, 0, 0),700', '純黑粗體');
   assert.equal(await page.locator('#dtTrack [data-dt-copy]').count(), 2, '只有記到的時段可複製');
   const rowCopy = await page.evaluate(async () => { const { rowText, D } = await import('./duty.js'); return rowText(D.data.rows[1]); });
@@ -986,11 +987,15 @@ test('值班流量時間軸：左過去右未來、到點顯示載入中並自�
   assert.match(await slot.innerText(), /下一筆[\s\S]*1 分鐘後更新/);
   assert.equal(await page.locator('#dtTrack .dt-spin').count(), 0, '14:00 過了 30 分鐘以上：不轉圈');
   assert.equal(await page.locator('#dtTrack').evaluate((e) => e.offsetHeight - e.clientHeight), 0, '沒有捲軸');
+  const box = await page.locator('#dtTrack').evaluate((t) => { const r = t.getBoundingClientRect(), c = t.querySelector('[data-slot="12:00"]').getBoundingClientRect(); return { off: Math.round(Math.abs((c.left + c.right) / 2 - (r.left + r.right) / 2)), w: Math.round(c.width), h: Math.round(c.height) }; });
+  assert.ok(box.off <= 1, '最新一張（12:00 記錄失敗）在正中間：' + box.off);
+  assert.equal(box.w, box.h, '卡片是正方形');
   const before = st.dutyDays.length;
   await page.clock.runFor(20_000);
   assert.match(await slot.innerText(), /更新中[\s\S]*正在載入流量/);
   assert.equal(await slot.locator('.dt-spin').count(), 1);
   assert.ok(st.dutyDays.length > before, '載入中會自己再查');
+  await page.waitForFunction(() => { const t = document.getElementById('dtTrack'), r = t.getBoundingClientRect(), c = t.querySelector('[data-slot="15:00"]').getBoundingClientRect(); return Math.abs((c.left + c.right) / 2 - (r.left + r.right) / 2) <= 1; }, null, { polling: 100, timeout: 5000 });   // 到點後移到正中間
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'duty-loading.png'), animations: 'disabled' });
   await page.clock.runFor(6 * 60_000);
   assert.match(await slot.innerText(), /還沒取得/);

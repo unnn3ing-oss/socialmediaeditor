@@ -116,7 +116,7 @@ function cardHtml(x, { threads, last, next, now }) {
     const views = threads ? w.views : w.fbViews;
     const inc = x.inc == null ? '' : `<div class="dt-inc${x.inc < 0 ? ' is-down' : ''}">${x.inc < 0 ? '▼ −' : '▲ +'}${num(Math.abs(x.inc))}</div>`;
     body = `<div>${K('累計瀏覽')}<div class="dt-big">${num(views)}</div>${inc}</div>`;
-    if (!threads) body += `<dl><dt>${K('GA4整體')}</dt><dd>${num(w.active)}</dd><dt>${K('臉書')}</dt><dd>${num(w.fbActive)}${w.fbActive == null ? '' : `<small>${share(w)}</small>`}</dd></dl>`;
+    if (!threads) body += `<dl><dt>${K('GA4整體')}</dt><dd>${num(w.active)}</dd><dt>${K('臉書整體')}</dt><dd>${num(w.fbActive)}${w.fbActive == null ? '' : `<small>${share(w)}</small>`}</dd></dl>`;
     if (!threads && w.error) body += `<p class="dt-err">部分沒讀到：${esc(w.error)}</p>`;
     if (w.sheet && w.sheet !== 'ok' && D.data.sheet) body += `<p class="dt-err" title="${esc(w.sheet)}">試算表未寫入</p>`;
     if (!threads) body += copyBtn(x.slot);
@@ -200,7 +200,7 @@ export function setDutyActive(on) {
   $('tp-duty').hidden = !on;
   clearInterval(D.timer);
   if (on) D.timer = setInterval(tick, TICK);
-  if (on) { render(); loadDuty(); }
+  if (on) { D.view = ''; render(); loadDuty(); }   // 每次打開都把目前時段擺回正中間
 }
 
 const goDay = (day) => { if (!day || (D.data && day > D.data.today)) return; D.day = day; loadDuty(); };
