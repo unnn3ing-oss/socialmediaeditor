@@ -69,7 +69,23 @@ async function open(opts = {}) {
   const errors = []; o.page.on('pageerror', (e) => errors.push(String(e)));
   return { ...o, ctx, api, errors };
 }
-const ready = (frame) => frame.waitForFunction(() => { const b = document.getElementById('send'); return b && !b.disabled; });
+const sendable = (frame) => frame.waitForFunction(() => { const b = document.getElementById('send'); return b && !b.disabled; });
+const loaded = (frame) => frame.waitForFunction(() => document.getElementById('boot').hidden && !document.getElementById('app').inert && !document.getElementById('pick').disabled);
+// 進頁面不預先勾選：沒有勾選時按一次「開始挑稿」
+const ready = async (frame) => { await loaded(frame); if (!(await frame.locator('#list li.on').count())) await frame.click('#pick'); await sendable(frame); };
+
+test('進頁面不預先勾選；過時快訊去前綴；重複膠囊縮短', async t => {
+  const items = NEWS.map((x, i) => ({ ...x, cat: 'world', title: i === 0 ? '快訊／' + x.title : x.title, at: i === 0 ? NOW.getTime() - 3 * 3600000 : x.at }));
+  const { frame, ctx, errors } = await open({ news: { accounts: ACCOUNTS.slice(0, 1), cats: { world: '國際' }, account: '444', items } });
+  t.after(()=>ctx.close());
+  await loaded(frame);
+  assert.equal(await frame.locator('#list li.on').count(), 0);
+  assert.equal(await frame.isDisabled('#send'), true);
+  assert.equal(await frame.textContent('#pick'), '開始挑稿');
+  assert.equal(await frame.textContent('#list [data-aid="4000100"] .card-head'), TITLES[0]);
+  await frame.locator('#list .chip', { hasText: /^可能重複$/ }).waitFor();
+  assert.deepEqual(errors, []);
+});
 
 test('系統挑 5 則（不含影音與 RD 查到的），避開 RD 時段，送出內容與 RD 正確', async () => {
   const { page, frame, api, ctx, errors } = await open();

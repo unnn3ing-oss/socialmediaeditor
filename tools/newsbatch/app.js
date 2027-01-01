@@ -7,7 +7,7 @@ import { charWidth } from '../../sdk/news-rules.js';
 import { askConfirm } from '../../ui/confirm.js';
 import { isFilled, articleId as cellId } from '../fbpost/rdgrid.js';
 import { dateStr } from '../fbpost/time.js';
-import { schedule, autoPick, composeMessage, titleProblems, isVideoTitle, inWindow, threadsLen, TH_TEXT_MAX, DEF_WINDOW, LINE_MAX } from './plan.js';
+import { schedule, autoPick, wrapTitle, dropStaleBreaking, composeMessage, titleProblems, isVideoTitle, inWindow, threadsLen, TH_TEXT_MAX, DEF_WINDOW, LINE_MAX } from './plan.js';
 import { syncTitleLine, titleCheck } from '../fbpost/title.js';
 import { createTitleEditor } from '../fbpost/titleedit.js';
 import { createComments } from '../fbpost/comments.js';
@@ -51,7 +51,7 @@ function need(it) {
 function pump() {
   while (running < 3 && queue.length) {
     const { it, done } = queue.shift(); running++;
-    loadArticle(tb, it.url).then((art) => { it.art = art; it.heading ??= art.title; it.error = ''; }, (e) => { it.error = errText(e); })
+    loadArticle(tb, it.url).then((art) => { it.art = art; it.error = ''; }, (e) => { it.error = errText(e); })
       .finally(() => { running--; it.loading = null; done(); if (items.includes(it)) {
           paintCard(it);
           if (filter === 'check') draw();
@@ -62,8 +62,9 @@ function pump() {
 }
 const watcher = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { const it = e.target.item; if (it && !it.error) need(it); watcher.unobserve(e.target); } }, { rootMargin: '200px' });
 
-const heading = (it) => it.heading ?? it.title;
-const message = (it) => it.msg ?? composeMessage({ title: heading(it), caption: it.art?.textCard ? '' : it.art?.caption, tags: it.art?.tags });   // 文字圖沒有照片，不帶圖說
+// 沒手改過標題時，每次依目前時間重算（快訊過 2 小時自動拿掉）
+const heading = (it) => it.heading ?? wrapTitle(dropStaleBreaking(it.art?.title ?? it.rawTitle, it.publishedAt));
+const message = (it) => (it.msg != null ? (it.heading == null && dropStaleBreaking(it.rawTitle, it.publishedAt) !== it.rawTitle ? it.msg.replace(/【快訊[／/]/, '【') : it.msg) : composeMessage({ title: heading(it), caption: it.art?.textCard ? '' : it.art?.caption, tags: it.art?.tags }));   // 文字圖沒有照片，不帶圖說
 const problems = (it) => (it.error ? ['文章讀取失敗'] : !it.art ? ['讀取中'] : [...titleProblems(heading(it), it.ack),
   ...(it.art.textCard ? (logoOk ? [] : ['公司 Logo 沒載入']) : ribbonOk[it.art.frame] ? [] : ['公司框沒載入']),
   ...(page?.platform === 'th' && threadsLen(message(it)) > TH_TEXT_MAX ? [`超過 Threads ${TH_TEXT_MAX} 字`] : []),
@@ -91,14 +92,18 @@ function paintCard(it) {
   if (!it.canvas || !it.art) return;
   const c = work.getContext('2d');
   compose(renderer, c, it.art, heading(it));
+  it.canvas.classList.remove('sk');
   it.canvas.getContext('2d').drawImage(work, 0, 0, it.canvas.width, it.canvas.height);
 }
 
 function mini(box, text, fn) { const b = document.createElement('button'); b.type = 'button'; b.className = 'mini'; b.textContent = text; b.onclick = (e) => { e.stopPropagation(); fn(); }; box.append(b); }
-function chip(box, text, cls = '') { const s = document.createElement('span'); s.className = 'chip ' + cls; s.textContent = text; box.append(s); }
+function chip(box, text, cls = '', tip = '') { const s = document.createElement('span'); s.className = 'chip ' + cls; s.textContent = text; if (tip) s.title = tip; box.append(s); }
 function drawStatus(it, times = plan()) {
+  it.title = dropStaleBreaking(it.rawTitle, it.publishedAt);
   const li = it.li;
   if (!li) return;
+  const head = li.querySelector('.card-head');
+  if (head.textContent !== it.title) { head.textContent = it.title; paintCard(it); }
   const n = picked.indexOf(it);
   li.className = (n >= 0 ? 'on ' : '') + (locked(it) ? 'done' : '');
   const cb = li.querySelector('input'); cb.checked = n >= 0; cb.disabled = locked(it) || sending;
@@ -111,7 +116,7 @@ function drawStatus(it, times = plan()) {
   if (rec === 'unknown') chip(meta, '結果不明，請到已排程確認', 'bad');
   if (rec === 'claimed') chip(meta, '有人正在送出', 'warn');
   if (rec === 'deleted') chip(meta, '排過但已取消', 'warn');
-  if (it.inRd) chip(meta, 'RD／已排程查到，可能重複', 'warn');
+  if (it.inRd) chip(meta, '可能重複', 'warn', 'RD 或已排程清單查到同一篇');
   if (it.error) chip(meta, it.error, 'bad');
   const others = accounts.filter(a => a.id !== page?.id && queued(a.id).some(x=>x.aid === it.aid));
   if (others.length) chip(meta, '另排於 ' + others.map(a=>a.short).join('、'), 'ok');
@@ -149,7 +154,7 @@ function drawList() {
   const list = visible();
   for (const it of list.slice(0, shown)) {
     const li = document.createElement('li'); li.tabIndex = 0; li.item = it; li.setAttribute('aria-label', '預覽與修改：' + it.title); li.dataset.aid = it.aid;
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 540; it.canvas = canvas; it.li = li;
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 540; it.canvas = canvas; it.li = li; canvas.className = 'sk';
     const pick = document.createElement('label'); pick.className = 'pick'; pick.onclick = (e) => e.stopPropagation();
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', '勾選 ' + it.title);
     cb.onchange = () => { if (cb.checked) { picked.push(it); need(it); } else picked = picked.filter((x) => x !== it); draw(); };
@@ -300,7 +305,7 @@ async function refresh(fresh, id = page?.id) {
   if (page) { const h = await loadHints(page, $('start').value.slice(0,10)); days = h.dates; busyRd = h.busy; aids = h.aids; $('rdNote').textContent = h.note; }
   const old = new Map(items.map((x) => [x.aid, x]));
   items = d.items.map((x) => {
-    const prev = old.get(x.aid) || { aid: x.aid, url: x.url, title: x.title, cat: x.cat, publishedAt: x.at, cmtLead: '', comments: null, msg: null, ack: false };
+    const prev = old.get(x.aid) || { aid: x.aid, url: x.url, title: x.title, rawTitle: x.title, cat: x.cat, publishedAt: x.at, cmtLead: '', comments: null, msg: null, ack: false };
     old.delete(x.aid);
     if (fresh && prev.art?.textCard && !prev.art.image && prev.state !== 'scheduled') prev.art = null;   // 重新抓取時主圖再試一次
     return Object.assign(prev, { record: x.record, inRd: aids.has(x.aid) && prev.state !== 'scheduled' });
@@ -333,7 +338,8 @@ async function load(fresh, id) {
     if (page) $('account').value = page.id;
     return;
   } finally { $('app').inert = false; loadingList = false; }
-  if (switched) pickAuto(); else draw();
+  if (switched) cur = null;
+  draw();
 }
 function pickAuto() {
   if (sending || !page) return;
@@ -439,7 +445,7 @@ $('send').onclick = async () => {
 
 // ---- 啟動 ----
 function off(title, text, btn, onClick) {
-  $('app').hidden = true; $('off').hidden = false;
+  $('boot').hidden = true; $('app').hidden = true; $('off').hidden = false;
   $('offTitle').textContent = title; $('offText').textContent = text;
   $('offBtn').hidden = !btn; if (btn) { $('offBtn').textContent = btn; $('offBtn').onclick = onClick; }
 }
@@ -461,7 +467,8 @@ function off(title, text, btn, onClick) {
     off('新聞批次排程 無法使用', errText(e) + (e?.detail?.reason ? `（${e.detail.reason}）` : ''), '重新檢查', () => location.reload());
     return;
   }
-  pickAuto();
+  draw();   // 進頁面不預先勾選，按「開始挑稿」或自己勾
+  $('boot').hidden = true;
   $('app').inert = false;
 })();
 
@@ -570,6 +577,7 @@ function renderDesk(times) {
   for (const [id,label,n] of [['all','全部',items.filter(x=>!$('hideVideo').checked || !isVideoTitle(x.title) || picked.includes(x)).length],['selected','已選',list.length],['check','待確認',list.filter(x=>problems(x).length).length]]) {
     button($('filters'),label+' '+n,()=>{filter=id;shown=PAGE_SIZE;drawList();draw();},filter===id);
   }
+  $('pick').textContent = list.length ? '重新挑稿' : '開始挑稿';
   $('share').disabled = disabled || !list.length || accounts.length<2 || list.some(x=>!x.art);
   $('share').textContent = '批次分轉（' + list.length + '）';
   $('overview').disabled = disabled;
@@ -622,8 +630,8 @@ function extraQuery(list) {
   return list.length ? '&include=' + list.map(it=>it.aid).join(',') : '';
 }
 function copyDraft(it) {
-  const {aid,url,title,cat,publishedAt,cmtLead,msg,heading,ack,art} = it;
-  return {aid,url,title,cat,publishedAt,cmtLead,comments:it.comments && structuredClone(it.comments),msg,heading,ack,shared:true,art:{...art,view:{...art.view}}};
+  const {aid,url,title,rawTitle,cat,publishedAt,cmtLead,msg,heading,ack,art} = it;
+  return {aid,url,title,rawTitle,cat,publishedAt,cmtLead,comments:it.comments && structuredClone(it.comments),msg,heading,ack,shared:true,art:{...art,view:{...art.view}}};
 }
 async function transfer(list,targets) {
   if (sending || loadingList || rdReading || !list.length || !targets.length) return;

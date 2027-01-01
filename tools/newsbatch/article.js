@@ -1,6 +1,5 @@
 // 抓文章、主圖，套版（主圖抓不到改出文字圖；和排程發布同一個 renderer、同樣的字級與標題位置，輸出一致）
 import { parseArticle, mainCaption } from '../../sdk/news-article.js';
-import { autoLines } from '../../sdk/news-rules.js';
 import { frameForUrl } from '../fbpost/rules.js';
 import { loadImg, newView, loadTitleGlyphs, SIZE } from '../../ui/compose/render.js';
 
@@ -24,7 +23,7 @@ export async function loadArticle(tb, url) {
     } catch { /* 下面統一報錯 */ }
   }
   await loadTitleGlyphs(a.title);
-  return { title: autoLines(a.title).join('\n'), caption: mainCaption(a), tags: a.tags, image, view: newView(), textCard: !image, frame: frameForUrl(url) };   // 主圖抓不到：改出文字圖
+  return { title: a.title, caption: mainCaption(a), tags: a.tags, image, view: newView(), textCard: !image, frame: frameForUrl(url) };   // 主圖抓不到：改出文字圖
 }
 
 export function compose(renderer, ctx, art, title) {
