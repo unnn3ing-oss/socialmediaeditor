@@ -987,11 +987,15 @@ test('值班流量時間軸：左過去右未來、到點顯示載入中並自�
   assert.match(await slot.innerText(), /下一筆[\s\S]*1 分鐘後更新/);
   assert.equal(await page.locator('#dtTrack .dt-spin').count(), 0, '14:00 過了 30 分鐘以上：不轉圈');
   assert.equal(await page.locator('#dtTrack').evaluate((e) => e.offsetHeight - e.clientHeight), 0, '沒有捲軸');
+  const box = await page.locator('#dtTrack').evaluate((t) => { const r = t.getBoundingClientRect(), c = t.querySelector('[data-slot="12:00"]').getBoundingClientRect(); return { off: Math.round(Math.abs((c.left + c.right) / 2 - (r.left + r.right) / 2)), w: Math.round(c.width), h: Math.round(c.height) }; });
+  assert.ok(box.off <= 1, '最新一張（12:00 記錄失敗）在正中間：' + box.off);
+  assert.equal(box.w, box.h, '卡片是正方形');
   const before = st.dutyDays.length;
   await page.clock.runFor(20_000);
   assert.match(await slot.innerText(), /更新中[\s\S]*正在載入流量/);
   assert.equal(await slot.locator('.dt-spin').count(), 1);
   assert.ok(st.dutyDays.length > before, '載入中會自己再查');
+  await page.waitForFunction(() => { const t = document.getElementById('dtTrack'), r = t.getBoundingClientRect(), c = t.querySelector('[data-slot="15:00"]').getBoundingClientRect(); return Math.abs((c.left + c.right) / 2 - (r.left + r.right) / 2) <= 1; }, null, { polling: 100, timeout: 5000 });   // 到點後移到正中間
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'duty-loading.png'), animations: 'disabled' });
   await page.clock.runFor(6 * 60_000);
   assert.match(await slot.innerText(), /還沒取得/);

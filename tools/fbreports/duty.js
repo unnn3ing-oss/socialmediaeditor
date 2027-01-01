@@ -200,7 +200,7 @@ export function setDutyActive(on) {
   $('tp-duty').hidden = !on;
   clearInterval(D.timer);
   if (on) D.timer = setInterval(tick, TICK);
-  if (on) { render(); loadDuty(); }
+  if (on) { D.view = ''; render(); loadDuty(); }   // 每次打開都把目前時段擺回正中間
 }
 
 const goDay = (day) => { if (!day || (D.data && day > D.data.today)) return; D.day = day; loadDuty(); };
