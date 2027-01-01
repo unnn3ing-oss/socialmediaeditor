@@ -1,4 +1,4 @@
-// 數據報表「值班流量」（子分頁：臉書流量、Threads流量）：讀後端每天固定時段的紀錄（server/fb/duty.js），表格／手機卡片、複製成文字、系統管理者設定寫入的試算表
+// 數據報表「值班流量」（子分頁：臉書流量、Threads流量）：讀後端每天固定時段的紀錄（server/fb/duty.js），左右滑的時間軸卡片（左過去、右未來，到點顯示載入中）、複製成文字、系統管理者設定寫入的試算表
 import { tb } from '../../sdk/toolbox.js';
 import { enhanceDate } from '../../ui/datetime.js';
 import { rollNumbers } from '../../ui/rollnum.js';
@@ -14,19 +14,25 @@ const WEEK = '日一二三四五六';
 const label = (day) => `${day.slice(5, 7)}/${day.slice(8)}（${WEEK[new Date(day + 'T00:00:00Z').getUTCDay()]}）`;
 const share = (r) => (r && r.active > 0 && r.fbActive != null ? Math.round(r.fbActive / r.active * 100) + '%' : '—');
 
-export const D = { tab: 'fb', day: '', data: null, admin: false, on: false, error: '', pending: null };
+export const D = { tab: 'fb', day: '', data: null, admin: false, on: false, error: '', pending: null, fetchedAt: 0, timer: 0, view: '', cur: '', track: '' };
 
-// 每個時段一列：已記錄／記錄失敗／待記錄（還沒到）／沒記到（時間過了沒有紀錄）；inc＝比上一筆
-function slotRows(day, slots, rows, valueKey, failed, now) {
+const GRACE = 5 * 60_000;    // 到點後轉圈最久多久（後端每 4 分鐘記一次，23:59 那筆要到 00:00）
+const RETRY = 30 * 60_000;   // 後端補記的時限（server/fb/duty.js 的 WINDOW）
+const LOAD_POLL = 15_000;    // 有卡片在載入時多久查一次
+const TICK = 5_000;
+
+// 每個時段一列：ok 已記錄／fail 記錄失敗／todo 還沒到／load 到點正在抓／wait 還沒取得（仍在補記時限內）／miss 沒記到；inc＝比上一筆
+function slotRows(day, slots, rows, valueKey, empty, now) {
   const map = new Map(rows.map((r) => [r.slot, r]));
   let prev = null;
   return slots.map((slot) => {
     const r = map.get(slot);
     const due = Date.parse(day + 'T' + slot + ':00+08:00');
-    const state = r ? (failed(r) ? 'fail' : 'ok') : due > now ? 'todo' : 'miss';
+    // 後端先佔一列再查 GA4：數字全空又沒有錯誤＝還在查，不算失敗
+    const state = r && !empty(r) ? 'ok' : r?.error ? 'fail' : due > now ? 'todo' : now - due < GRACE ? 'load' : now - due < RETRY ? 'wait' : 'miss';
     const inc = r && r[valueKey] != null && prev != null ? r[valueKey] - prev : null;
     if (r && r[valueKey] != null) prev = r[valueKey];
-    return { slot, state, row: r || null, inc };
+    return { slot, state, row: r || null, inc, due };
   });
 }
 export const dutyRows = (data, now = Date.now()) => slotRows(data.day, data.slots, data.rows, 'fbViews', (r) => r.fbViews == null && r.active == null && r.fbActive == null, now);
@@ -37,9 +43,8 @@ const fix = (v, d, n) => (v == null ? '' : (v / d).toFixed(n));
 export function rowText(r) {
   return `GA4整體${fix(r.active, 1000, 0)}K / 臉書${fix(r.fbActive, 1000, 1)}K / 累計瀏覽${fix(r.fbViews, 10000, 1)}萬`;
 }
-const THREADS_HEAD = '<tr><th class="l">時間</th><th><b class="dt-k">累計瀏覽</b>Threads 工作階段瀏覽<small>今天累計</small></th><th>比上一筆</th></tr>';
 const THREADS_NOTE = 'Threads 工作階段瀏覽：GA4 標準報表，「工作階段來源/媒介」包含 threads（不分大小寫，同 GA4 報表搜尋框），當天 00:00 到記錄當下累計；標準報表有處理延遲，數字會比稍後查的少一些。寫入試算表的「Threads流量」工作表。23:59 那筆在跨午夜後第一次背景執行時記錄。';
-const copyBtn = (slot) => `<button type="button" class="btn btn-ghost btn-sm dt-copy" data-dt-copy="${slot}">複製數據</button>`;
+const copyBtn = (slot) => `<button type="button" class="btn btn-secondary btn-sm dt-copy" data-dt-copy="${slot}">複製數據</button>`;
 const K = (t) => `<b class="dt-k">${t}</b>`;
 
 export function dutyText(data, now = Date.now()) {
@@ -85,33 +90,9 @@ function render() {
     + sc('line', 'FB 招攬占比', '', share(r), 'FB 招攬 ÷ 所有活躍使用者')
     + nextCard;
   rollNumbers($('dtCards'), 'dtCards:' + D.tab + ':' + ($('dtDate').value || ''));   // 換日期、換子分頁時不捲（鍵含兩者）
-  const cell = (x) => {
-    if (x.state === 'todo') return '<span class="u">待記錄</span>';
-    if (x.state === 'miss') return '<span class="u">沒記到（當時後端未執行或 GA4 未連結）</span>';
-    if (x.state === 'fail') return `<span class="dt-err">記錄失敗：${esc(x.row.error)}</span>`;
-    return '';
-  };
-  const sheetMark = (x) => (x.row && x.row.sheet && x.row.sheet !== 'ok' && data.sheet ? `<small class="dt-err" title="${esc(x.row.sheet)}">試算表未寫入</small>` : '');
-  const head = threads ? THREADS_HEAD : D.fbHead;
-  if ($('dtHead').innerHTML !== head) $('dtHead').innerHTML = head;
   $('dtSlotHint').textContent = threads ? '08:00 起每 2 小時；另記 15:00、16:30、23:00、23:30、23:59' : D.fbSlotHint;
   if (D.noteTab !== D.tab) { $('dtNote').innerHTML = threads ? THREADS_NOTE : D.fbNote; D.noteTab = D.tab; }
-  const span = threads ? 2 : 6;
-  $('dtRows').innerHTML = rows.map((x) => {
-    const at = x.row ? `<small class="u">${hhmm(x.row.at)} 記錄</small>` : '';
-    if (x.state !== 'ok') return `<tr class="dt-${x.state}"><td class="l"><b>${x.slot}</b>${at}</td><td colspan="${span}" class="l">${cell(x)}</td></tr>`;
-    const w = x.row;
-    if (threads) return `<tr${x === last ? ' class="dt-last"' : ''}><td class="l"><b>${x.slot}</b>${at}${sheetMark(x)}</td><td><span class="big">${num(w.views)}</span></td><td>${x.inc == null ? '—' : '+' + num(x.inc)}</td></tr>`;
-    return `<tr${x === last ? ' class="dt-last"' : ''}><td class="l"><b>${x.slot}</b>${at}${sheetMark(x)}</td><td><span class="big">${num(w.fbViews)}</span></td><td>${x.inc == null ? '—' : '+' + num(x.inc)}</td><td>${num(w.active)}</td><td>${num(w.fbActive)}</td><td>${share(w)}</td><td>${copyBtn(x.slot)}</td></tr>${w.error ? `<tr class="dt-note"><td></td><td colspan="6" class="l"><span class="dt-err">部分沒讀到：${esc(w.error)}</span></td></tr>` : ''}`;
-  }).join('');
-  $('dtList').innerHTML = rows.map((x) => {
-    const w = x.row;
-    const head = `<div class="dt-ch"><b>${x.slot}</b><span class="u">${w ? hhmm(w.at) + ' 記錄' : x.state === 'todo' ? '待記錄' : '沒記到'}</span></div>`;
-    if (x.state !== 'ok') return `<li class="box dt-card dt-${x.state}">${head}${x.state === 'fail' ? `<p class="dt-err">${esc(w.error)}</p>` : ''}</li>`;
-    if (threads) return `<li class="box dt-card">${head}<dl><dt>${K('累計瀏覽')}Threads 工作階段瀏覽（今天累計）</dt><dd><b>${num(w.views)}</b>${x.inc == null ? '' : `<small>+${num(x.inc)}</small>`}</dd></dl>${sheetMark(x)}</li>`;
-    return `<li class="box dt-card">${head}<dl><dt>${K('累計瀏覽')}FB 工作階段瀏覽（今天累計）</dt><dd><b>${num(w.fbViews)}</b>${x.inc == null ? '' : `<small>+${num(x.inc)}</small>`}</dd>
-      <dt>${K('GA4整體')}近 30 分活躍使用者</dt><dd>${num(w.active)}</dd><dt>${K('臉書')}FB 招攬活躍使用者</dt><dd>${num(w.fbActive)}<small>${share(w)}</small></dd></dl>${sheetMark(x)}${copyBtn(x.slot)}</li>`;
-  }).join('');
+  renderTrack();
   if (!threads) $('dtSources').textContent = data.sources.join('、');
   $('dtSheetLink').hidden = !data.sheet;
   if (data.sheet) $('dtSheetLink').href = data.sheet.url;
@@ -119,9 +100,82 @@ function render() {
   $('dtSheetNone').hidden = !!data.sheet || D.admin;
 }
 
+const STATE_TAG = { ok: '', fail: '失敗', todo: '尚未到', load: '更新中', wait: '未取得', miss: '沒記到' };
+const untilText = (ms) => { const m = Math.max(1, Math.ceil(ms / 60_000)); return (m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分鐘`) + '後更新'; };
+const currentRow = (rows) => rows.findLast((x) => ['ok', 'fail', 'load', 'wait'].includes(x.state)) || rows.find((x) => x.state === 'todo') || rows.at(-1);
+const currentSet = () => (D.tab === 'threads' ? D.data?.threads : D.data);
+const currentRows = (now) => (D.tab === 'threads' ? threadsRows(D.data, now) : dutyRows(D.data, now));
+
+function cardHtml(x, { threads, last, next, now }) {
+  const w = x.row;
+  const cls = `dt-card dt-${x.state}${x === last ? ' dt-last' : ''}${x === next ? ' dt-next' : ''}`;
+  const tag = x.state === 'ok' ? `${x === last ? '最新・' : ''}${hhmm(w.at)} 記錄` : x === next ? '下一筆' : STATE_TAG[x.state];
+  const mid = (html) => `<div class="dt-mid">${html}</div>`;
+  let body;
+  if (x.state === 'ok') {
+    const views = threads ? w.views : w.fbViews;
+    const inc = x.inc == null ? '' : `<div class="dt-inc${x.inc < 0 ? ' is-down' : ''}">${x.inc < 0 ? '▼ −' : '▲ +'}${num(Math.abs(x.inc))}</div>`;
+    body = `<div>${K('累計瀏覽')}<div class="dt-big">${num(views)}</div>${inc}</div>`;
+    if (!threads) body += `<dl><dt>${K('GA4整體')}</dt><dd>${num(w.active)}</dd><dt>${K('臉書')}</dt><dd>${num(w.fbActive)}${w.fbActive == null ? '' : `<small>${share(w)}</small>`}</dd></dl>`;
+    if (!threads && w.error) body += `<p class="dt-err">部分沒讀到：${esc(w.error)}</p>`;
+    if (w.sheet && w.sheet !== 'ok' && D.data.sheet) body += `<p class="dt-err" title="${esc(w.sheet)}">試算表未寫入</p>`;
+    if (!threads) body += copyBtn(x.slot);
+  } else if (x.state === 'load') {
+    body = `<span class="sk dt-sk-s"></span><span class="sk dt-sk-b"></span><span class="sk"></span>${mid('<span class="dt-spin" aria-hidden="true"></span>正在載入流量…')}`;
+  } else if (x.state === 'todo') {
+    body = mid(`<span class="dt-big">—</span>${x === next ? untilText(x.due - now) : '等待更新'}`);
+  } else if (x.state === 'fail') {
+    body = mid(`<b>記錄失敗</b><span class="dt-err">${esc(w.error)}</span>${now - x.due < RETRY ? '<span>稍後自動再試</span>' : ''}`);
+  } else if (x.state === 'wait') {
+    body = mid('<b>還沒取得</b><span>稍後自動再查</span>');
+  } else {
+    body = mid('<b>沒記到</b><span>當時後端未執行或 GA4 未連結</span>');
+  }
+  return `<li class="${cls}" data-slot="${x.slot}"><div class="dt-ch"><b>${x.slot}</b><span class="dt-tag">${tag}</span></div>${body}</li>`;
+}
+
+const cardOf = (slot) => $('dtTrack').querySelector(`[data-slot="${slot}"]`);
+const inView = (el) => { const t = $('dtTrack'); return !!el && el.offsetLeft < t.scrollLeft + t.clientWidth && el.offsetLeft + el.offsetWidth > t.scrollLeft; };
+function scrollToSlot(slot, smooth) {
+  const t = $('dtTrack'), el = cardOf(slot);
+  if (!el) return;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  t.scrollTo({ left: el.offsetLeft - (t.clientWidth - el.offsetWidth) / 2, behavior: smooth && !calm ? 'smooth' : 'auto' });
+}
+
+// 只在內容有變時重畫：保留捲動位置與焦點，載入動畫不會每次重來
+function renderTrack(now = Date.now()) {
+  if (!D.data || !currentSet()) return;
+  const threads = D.tab === 'threads';
+  const rows = currentRows(now);
+  const ctx = { threads, now, last: rows.findLast((x) => x.state === 'ok'), next: D.data.day === D.data.today ? rows.find((x) => x.state === 'todo') : null };
+  const html = rows.map((x) => cardHtml(x, ctx)).join('');
+  const track = $('dtTrack');
+  const view = D.tab + ':' + D.data.day;
+  const cur = currentRow(rows).slot;
+  const follow = view === D.view && cur !== D.cur && inView(cardOf(D.cur));   // 使用者滑去看別處就不拉回來
+  if (html !== D.track) {
+    const x = track.scrollLeft, focused = document.activeElement?.closest?.('#dtTrack [data-dt-copy]')?.dataset.dtCopy;
+    track.innerHTML = html; D.track = html; track.scrollLeft = x;
+    if (focused) track.querySelector(`[data-dt-copy="${focused}"]`)?.focus({ preventScroll: true });
+  }
+  if (!track.clientWidth) return;   // 分頁還沒顯示：下次再定位
+  if (view !== D.view) scrollToSlot(cur, false); else if (follow) scrollToSlot(cur, true);
+  D.view = view; D.cur = cur;
+}
+
+function tick() {
+  if (document.hidden || !D.data) return;
+  const now = Date.now();
+  renderTrack(now);
+  const loading = dutyRows(D.data, now).some((x) => x.state === 'load') || (D.data.threads && threadsRows(D.data, now).some((x) => x.state === 'load'));
+  if (loading && now - D.fetchedAt >= LOAD_POLL) loadDuty();
+}
+
 export async function loadDuty() {
   if (D.pending) return D.pending;
   const day = D.day || '';
+  D.fetchedAt = Date.now();
   D.pending = (async () => {
     try { D.data = await tb.api.call('/fb/duty' + (day ? '?day=' + day : '')); D.day = D.data.day; D.error = ''; }
     catch (e) { D.error = (D.data ? '更新失敗，顯示上次資料。' : '') + ((e && e.message) || '讀取失敗'); }
@@ -144,6 +198,8 @@ function showDutyTab(tab) {
 export function setDutyActive(on) {
   D.on = on;
   $('tp-duty').hidden = !on;
+  clearInterval(D.timer);
+  if (on) D.timer = setInterval(tick, TICK);
   if (on) { render(); loadDuty(); }
 }
 
@@ -152,7 +208,7 @@ const goDay = (day) => { if (!day || (D.data && day > D.data.today)) return; D.d
 export function initDuty({ admin }) {
   D.admin = !!admin;
   enhanceDate($('dtDate'));
-  D.fbHead = $('dtHead').innerHTML; D.fbNote = $('dtNote').innerHTML; D.fbSlotHint = $('dtSlotHint').textContent; D.noteTab = 'fb';
+  D.fbNote = $('dtNote').innerHTML; D.fbSlotHint = $('dtSlotHint').textContent; D.noteTab = 'fb';
   $('dtTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-dt]'); if (b) showDutyTab(b.dataset.dt); });
   $('dtTabs').addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
@@ -178,8 +234,11 @@ export function initDuty({ admin }) {
     catch { b.textContent = '無法複製'; }
     setTimeout(() => { b.textContent = '複製數據'; }, 1500);
   };
-  $('dtRows').addEventListener('click', copyRow);
-  $('dtList').addEventListener('click', copyRow);
+  $('dtTrack').addEventListener('click', copyRow);
+  const step = (n) => $('dtTrack').scrollBy({ left: n * $('dtTrack').clientWidth * 0.6, behavior: 'smooth' });
+  $('dtLeft').addEventListener('click', () => step(-1));
+  $('dtRight').addEventListener('click', () => step(1));
+  $('dtNow').addEventListener('click', () => { if (D.data && currentSet()) scrollToSlot(currentRow(currentRows(Date.now())).slot, true); });
   $('dtSheetSet').addEventListener('click', () => { $('dtSheetForm').hidden = !$('dtSheetForm').hidden; if (!$('dtSheetForm').hidden) $('dtSheetUrl').focus(); });
   $('dtSheetForm').addEventListener('submit', async (e) => {
     e.preventDefault();

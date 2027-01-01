@@ -927,42 +927,42 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
   const { page, errors, st } = await newPage({ setup: (st) => { st.site = siteFixture(); } });
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url() || 'http://localhost').origin }).catch(() => {});
   await page.click('#tv-duty');
-  await page.waitForSelector('#dtRows tr');
+  await page.waitForSelector('#dtTrack li');
   assert.equal(await page.isVisible('#analyticsFilters'), false, '值班流量不用時間／來源篩選');
-  const first = await page.locator('#dtRows tr').nth(0).innerText();
+  const first = await page.locator('#dtTrack li').nth(0).innerText();
   assert.match(first, /08:00.*41,200.*9,830.*3,120.*32%/s);
-  assert.match(await page.locator('#dtRows tr').nth(1).innerText(), /10:00.*86,400.*\+45,200.*37%/s);
-  assert.match(await page.locator('#dtRows').innerText(), /記錄失敗：FB 招攬：GA4 回應錯誤/);
+  assert.match(await page.locator('#dtTrack li').nth(1).innerText(), /10:00.*86,400.*\+45,200.*37%/s);
+  assert.match(await page.locator('#dtTrack [data-slot="12:00"]').innerText(), /記錄失敗\s*FB 招攬：GA4 回應錯誤/);
   assert.match(await page.locator('#dtCards').innerText(), /86,400.*比 08:00 \+45,200/s, '最新一筆＝最後一筆成功的');
   assert.equal(await page.isVisible('#dtSheetSet'), true, '系統管理者可設定試算表');
   await page.click('#dtSheetSet');
   await page.fill('#dtSheetUrl', 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit');
   await page.click('#dtSheetForm button[type="submit"]');
   await page.waitForSelector('#dtSheetLink:not([hidden])');
-  assert.match(await page.locator('#dtRows tr').nth(1).innerText(), /試算表未寫入/, '設了試算表才標沒寫進去的');
+  assert.match(await page.locator('#dtTrack li').nth(1).innerText(), /試算表未寫入/, '設了試算表才標沒寫進去的');
   assert.equal(st.dutySheet, 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit');
   const text = await page.evaluate(async () => { const { dutyText, D } = await import('./duty.js'); return dutyText(D.data); });
   assert.match(text, /臉書流量\n08:00｜FB 瀏覽 41,200｜近 30 分活躍 9,830｜FB 招攬 3,120（32%）\n10:00｜FB 瀏覽 86,400（\+45,200）/);
-  assert.deepEqual(await page.locator('#tp-duty thead .dt-k').allInnerTexts(), ['累計瀏覽', 'GA4整體', '臉書'], '三個欄位上方的口語標籤');
-  assert.equal(await page.locator('#tp-duty thead .dt-k').first().evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).fontWeight].join()), 'rgb(0, 0, 0),700', '純黑粗體');
-  assert.equal(await page.locator('#dtRows [data-dt-copy]').count(), 2, '只有記到的時段可複製');
+  assert.deepEqual(await page.locator('#dtTrack li').nth(0).locator('.dt-k').allInnerTexts(), ['累計瀏覽', 'GA4整體', '臉書'], '卡片上的三個口語標籤');
+  assert.equal(await page.locator('#dtTrack .dt-k').first().evaluate((e) => [getComputedStyle(e).color, getComputedStyle(e).fontWeight].join()), 'rgb(0, 0, 0),700', '純黑粗體');
+  assert.equal(await page.locator('#dtTrack [data-dt-copy]').count(), 2, '只有記到的時段可複製');
   const rowCopy = await page.evaluate(async () => { const { rowText, D } = await import('./duty.js'); return rowText(D.data.rows[1]); });
   assert.equal(rowCopy, 'GA4整體14K / 臉書5.3K / 累計瀏覽8.6萬');
   assert.equal(await page.evaluate(async () => (await import('./duty.js')).rowText({ active: 27056, fbActive: null, fbViews: 164255 })),
     'GA4整體27K / 臉書K / 累計瀏覽16.4萬', '臉書沒值就留空');
-  await page.locator('#dtRows [data-dt-copy="10:00"]').click();
-  await page.waitForFunction(() => document.querySelector('#dtRows [data-dt-copy="10:00"]').textContent !== '複製數據');
+  await page.locator('#dtTrack [data-dt-copy="10:00"]').click();
+  await page.waitForFunction(() => document.querySelector('#dtTrack [data-dt-copy="10:00"]').textContent !== '複製數據');
   // Threads 子分頁：只有累計瀏覽與比上一筆，切回臉書照舊
   await page.click('#dt-tab-threads');
   assert.match(await page.locator('#dtTitle').innerText(), /^Threads流量｜/);
-  assert.equal(await page.locator('#dtRows tr').count(), 13);
-  assert.match(await page.locator('#dtRows tr').nth(1).innerText(), /10:00.*1,745.*\+933/s);
-  assert.equal(await page.locator('#dtRows [data-dt-copy]').count(), 0);
-  assert.equal(await page.locator('#dtHead th').count(), 3);
+  assert.equal(await page.locator('#dtTrack li').count(), 13);
+  assert.match(await page.locator('#dtTrack li').nth(1).innerText(), /10:00.*1,745.*\+933/s);
+  assert.equal(await page.locator('#dtTrack [data-dt-copy]').count(), 0);
+  assert.equal(await page.locator('#dtTrack dl').count(), 0, 'Threads 卡片只有累計瀏覽');
   assert.match(await page.evaluate(async () => { const { threadsText, D } = await import('./duty.js'); return threadsText(D.data); }), /Threads流量\n08:00｜Threads 累計瀏覽 812\n10:00｜Threads 累計瀏覽 1,745（\+933）/);
   await page.keyboard.press('ArrowLeft');
   assert.equal(await page.locator('#dt-tab-fb').getAttribute('aria-selected'), 'true');
-  assert.equal(await page.locator('#dtHead th').count(), 7);
+  assert.equal(await page.locator('#dtTrack dl').count(), 2);
   assert.match(await page.locator('#dtNote').innerText(), /m\.facebook\.com/);
   const clip = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
   if (clip != null) assert.equal(clip, rowCopy);
@@ -971,6 +971,30 @@ test('值班流量：分頁讀今天紀錄、增量與占比、失敗標示、�
   assert.equal(st.dutyDays.at(-1).length, 10, '前一天帶日期查詢');
   await page.click('#tv-site');
   assert.equal(await page.isVisible('#tp-duty'), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('值班流量時間軸：左過去右未來、到點顯示載入中並自動查到數字、逾時不再轉圈', async () => {
+  const at = Date.parse(new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) + 'T14:59:50+08:00');   // 替身的「今天」跟著實際日期
+  const { page, errors, st } = await newPage({ init: (p) => p.clock.install({ time: at }), setup: (st) => { st.site = siteFixture(); } });
+  await page.click('#tv-duty');
+  await page.waitForSelector('#dtTrack li');
+  const slot = page.locator('#dtTrack [data-slot="15:00"]');
+  assert.deepEqual(await page.locator('#dtTrack li').evaluateAll((els) => els.map((e) => e.dataset.slot)),
+    ['08:00', '10:00', '12:00', '14:00', '15:00', '16:00', '18:00', '20:00', '22:00', '23:00', '23:59']);
+  assert.match(await slot.innerText(), /下一筆[\s\S]*1 分鐘後更新/);
+  assert.equal(await page.locator('#dtTrack .dt-spin').count(), 0, '14:00 過了 30 分鐘以上：不轉圈');
+  assert.equal(await page.locator('#dtTrack').evaluate((e) => e.offsetHeight - e.clientHeight), 0, '沒有捲軸');
+  const before = st.dutyDays.length;
+  await page.clock.runFor(20_000);
+  assert.match(await slot.innerText(), /更新中[\s\S]*正在載入流量/);
+  assert.equal(await slot.locator('.dt-spin').count(), 1);
+  assert.ok(st.dutyDays.length > before, '載入中會自己再查');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'duty-loading.png'), animations: 'disabled' });
+  await page.clock.runFor(6 * 60_000);
+  assert.match(await slot.innerText(), /還沒取得/);
+  assert.equal(await page.locator('#dtTrack .dt-spin').count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
 });
