@@ -28,8 +28,9 @@
   // 貼圖列要顯示哪些：預設 7 張；管理員登入時 tool.js 另給通用版（-p）
   const shownStickers = () => (host.shownStickers ? host.shownStickers() : core().STICKERS);
   let stickersLoading = !!host.stickersReady;
-  // 貼圖按鈕的內容：網址還沒到先放骨架格
-  const stickerAttrs = s => (stickerSrc(s) || !stickersLoading ? { src: stickerSrc(s) } : { class: 'sk' });
+  // 貼圖按鈕的內容：網址還沒到先放骨架格（用透明圖佔位，沒有 src 的 <img> 會露出破圖圖示）
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const stickerAttrs = s => (stickerSrc(s) || !stickersLoading ? { src: stickerSrc(s) } : { src: BLANK, class: 'sk' });
   const stickerName = s => { const b = s.endsWith('-p') ? s.slice(0, -2) : s; return (STICKER_NAMES[b] || b) + (b !== s ? '（通用）' : ''); };
 
   // ---- 常數 --------------------------------------------------------------------------
@@ -279,7 +280,7 @@
         <span class="dz-tool-label">形狀</span>
         ${SHAPES.map(([k, n]) => `<button type="button" class="dz-tool" data-add="shape:${k}" title="加入${n}">${icon(k)}<span>${n}</span></button>`).join('')}
         <span class="dz-tool-label">貼圖</span>
-        ${shownStickers().map(s => `<button type="button" class="dz-tool dz-sticker" data-add="sticker:${s}" title="加入貼圖：${stickerName(s)}"><img ${stickerSrc(s) || !stickersLoading ? `src="${stickerSrc(s)}"` : 'class="sk"'} alt="${stickerName(s)}" data-s="${s}" draggable="false"></button>`).join('')}
+        ${shownStickers().map(s => `<button type="button" class="dz-tool dz-sticker" data-add="sticker:${s}" title="加入貼圖：${stickerName(s)}"><img ${stickerSrc(s) || !stickersLoading ? `src="${stickerSrc(s)}"` : `class="sk" src="${BLANK}"`} alt="${stickerName(s)}" data-s="${s}" draggable="false"></button>`).join('')}
         <span class="dz-tool-label">遮蓋</span>
         <button type="button" class="dz-tool" data-add="mosaic" title="加入馬賽克（打格子它底下的所有圖層）">${icon('mosaic')}<span>馬賽克</span></button>
         <input type="file" id="dzImgFile" accept="image/*" multiple hidden>
