@@ -128,7 +128,7 @@ export function initNas({ tb, addNasVideo, toast = () => {}, setPending = () => 
       if (done) meta.append(' ', el('span', '已加入列表', 'chip'));
       const lic = licenseState(item);
       const chip = el('span', '', 'chip ' + (lic.kind === 'ok' ? 'ok' : lic.kind === 'warn' ? 'warn' : ''));
-      chip.append(lic.kind === 'ok' ? '✓ ' : '', el('span', lic.text));
+      chip.append(lic.kind === 'ok' ? '✓ ' : '', el('span', lic.kind === 'ok' ? '偵測到授權文件' : lic.text));
       if (lic.kind === 'ok') chip.title = lic.text;
       const licLine = el('span', '', 'nas-meta');
       licLine.append(chip);
