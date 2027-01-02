@@ -178,6 +178,21 @@
   .dt-big { font-size:32px; } .dt-card dd { font-size:var(--fs-base); }   /* 窄螢幕卡片 256px，字級收一階才放得進正方形 */
 }
 
+/* 桌機卡片 216px（使用者 2027-01-02 選的尺寸）：字級與間距跟著收一階；手機維持原尺寸與 44px 按鈕 */
+@media (min-width:821px) {
+  .dt-track { --dt-size:216px; }
+  .dt-card { padding:var(--space-tight); line-height:1.3; }
+  .dt-ch { margin:calc(-1 * var(--space-tight)) calc(-1 * var(--space-tight)) 0; padding:var(--space-micro) var(--space-tight); }
+  .dt-ch b { font-size:var(--fs-lg); }
+  .dt-k { font-size:var(--fs-sm); }
+  .dt-big { font-size:32px; line-height:1.1; }
+  .dt-inc { font-size:var(--fs-sm); }
+  .dt-card dl { padding-top:var(--space-micro); gap:0 var(--space-micro); }
+  .dt-card dd { font-size:var(--fs-lg); }
+  .dt-card .dt-copy { min-height:32px; height:32px; }
+  .dt-mid { gap:var(--space-micro); }
+}
+
 /* 管道膠囊（社群各粉專／LINE 子類）與選取後的重點框 */
 .al-chip-slot { min-height:44px; }   /* 切到搜尋／直接時整列消失會讓下方跳動，固定保留高度 */
 .al-chip-slot:empty { min-height:0; }
