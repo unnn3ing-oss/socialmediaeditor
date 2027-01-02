@@ -106,9 +106,9 @@ function paintList(list, data, keep) {
     for (const s of h.slots) {
       const at = Date.parse(date + 'T' + s.m), it = drafts.get(at);
       const filled = s.items.filter(x => x.filled);
-      for (const x of filled) block.append(filledRow(s, x));
-      if (it) block.append(draftRow(s, it, filled.length > 0));
-      else if (!filled.length && s.inRange) {
+      // 排在這一分鐘的列（空格或預排）在前，非整格的稿照實際時間列在下面
+      if (it) block.append(draftRow(s, it, filled.some(x => x.t === s.m)));
+      else if (s.gap) {
         const row = el('div', 'rdb-row gap empty' + (s.past ? ' past' : ''));
         const text = el('span', 'rdb-tx', '空白');
         if (!disabled && at >= Date.now() + 10 * 60000 && s.m >= page.cfg.open && s.m <= page.cfg.close) {
@@ -121,6 +121,7 @@ function paintList(list, data, keep) {
         row.append(el('span', 'rdb-t', s.m), text);
         block.append(row);
       }
+      for (const x of filled) block.append(filledRow(s, x));
       if (s.isNow) {
         nowRow = el('div', 'rdb-now', '現在 ' + new Date().toTimeString().slice(0, 5));
         block.append(nowRow);

@@ -245,7 +245,7 @@ async function loadHints(acct, selectedDate) {
       const d = await tb.api.call('/rundown/day', { method: 'POST', body: { date, page: acct.rd } });
       if (!Array.isArray(d.rows)) throw Error('RD 格式不符');
       dates.set(date, { ...d, read: hm(Date.now()).slice(-5) });
-      for (const r of d.rows || []) if (isFilled(r.text)) { busy.add(Math.floor(new Date(`${date}T${r.t.padStart(5, '0')}`).getTime() / (5 * MIN)) * 5 * MIN); const a = cellId(r.text) || r.aid; if (a) aids.add(a); }
+      for (const r of d.rows || []) if (isFilled(r.text)) { busy.add(Date.parse(`${date}T${r.t.padStart(5, '0')}`)); const a = cellId(r.text) || r.aid; if (a) aids.add(a); }
     } catch { dates.set(date,null); rdFail = true; }
   }));
   try {
@@ -603,8 +603,7 @@ async function readDay(date, fresh = false) {
     if (!Array.isArray(d.rows)) throw Error('RD 格式不符');
     for (const at of busyRd) if (dateStr(at) === date) busyRd.delete(at);
     for (const row of d.rows || []) if (isFilled(row.text)) {
-      const at = Date.parse(date+'T'+row.t.padStart(5,'0'));
-      busyRd.add(Math.floor(at/(5*MIN))*5*MIN);
+      busyRd.add(Date.parse(date+'T'+row.t.padStart(5,'0')));
     }
     days.set(date,{...d,read:hm(Date.now()).slice(-5)});
     if (![...days.values()].includes(null)) $('rdNote').textContent = '';
