@@ -78,6 +78,7 @@ test('管理頁設定：各帳號各自的分類；停用的帳號抓不到也�
   const { env, req, nb } = await setup(t, [{ id: '444', short: '國際＋', rd: 'intl' }, { id: '555', short: '主粉', rd: 'news' }]);
   const cfg = { on: true, cats: ['local', 'world'], open: '09:00', close: '18:00', gap: 15, count: 3 };
   for (const bad of [{ ...cfg, cats: ['x'] }, { ...cfg, cats: [] }, { ...cfg, open: '18:00' }, { ...cfg, gap: 7 }]) assert.equal(nb.validConfig({ accounts: { 555: bad } }), null);
+  for (const gap of [5, 10]) assert.equal(nb.validConfig({ accounts: { 555: { ...cfg, gap } } })['555'].gap, gap);
   await nb.saveNewsConfig(env, nb.validConfig({ accounts: { 555: cfg, 444: { ...cfg, on: false } } }));
   const state = await nb.newsAdminState(env);
   assert.deepEqual(state.accounts.map((a) => [a.id, a.cfg.on]), [['444', false], ['555', true]]);

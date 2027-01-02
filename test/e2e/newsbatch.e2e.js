@@ -114,6 +114,18 @@ test('系統挑 5 則（不含影音與 RD 查到的），避開 RD 時段，送
   await ctx.close();
 });
 
+test('間隔可選 5 分：時間表每 5 分一則，照樣避開 RD 已占時段', async t => {
+  const { frame, ctx, errors } = await open();
+  t.after(() => ctx.close());
+  await ready(frame);
+  assert.deepEqual(await frame.locator('#gap option').evaluateAll((o) => o.map((x) => x.value)), ['5', '10', '15', '30', '45', '60']);
+  await frame.selectOption('#gap', '5');
+  assert.match(await frame.textContent('#sum'), /12\/30 10:30 → 12\/30 10:50/);
+  await frame.fill('#start', '2026-12-30T10:50'); await frame.locator('#start').dispatchEvent('change');
+  assert.match(await frame.textContent('#sum'), /12\/30 10:50 → 12\/30 11:15/, '11:00 已占用');
+  assert.deepEqual(errors, []);
+});
+
 test('失敗可重試（同一個 sendId）；別人排過的不送', async () => {
   const { frame, api, ctx } = await open({ failSecond: true, taken: '4000098' });
   await ready(frame);
