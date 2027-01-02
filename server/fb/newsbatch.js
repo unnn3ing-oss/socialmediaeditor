@@ -8,7 +8,7 @@ import { jobStatus } from './jobs.js';
 
 // 公司網站分類（網址第一段 → 中文名）
 export const CATS = { world: '國際', politics: '政治', local: '社會', life: '生活', entertainment: '娛樂', money: '財經', tech: '科技', health: '健康', china: '大陸', cars: '汽車', travel: '食尚', sports: '體育', esg: 'ESG' };
-const GAPS = [15, 30, 45, 60], COUNTS = [3, 5, 8];
+const GAPS = [5, 10, 15, 30, 45, 60], COUNTS = [3, 5, 8];
 const DEF_CFG = { on: false, cats: [], open: '08:00', close: '16:00', gap: 30, count: 5 };
 const ACCOUNT_RE = /^(th:)?\d{1,30}$/;
 const JOB_RE = /^th-\d{1,30}-[0-9a-f]{12}$/;

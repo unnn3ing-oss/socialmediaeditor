@@ -1417,7 +1417,7 @@ if (window.top !== window.self) {
       });
       var opts = nbEl('div', 'nb-opts'), open = nbEl('input', 'nb-open'), close = nbEl('input', 'nb-close');
       open.type = close.type = 'time'; open.step = close.step = 300; open.value = c.open; close.value = c.close; open.setAttribute('aria-label', a.short + '開始時間'); close.setAttribute('aria-label', a.short + '結束時間');
-      var gap = nbSelect([15, 30, 45, 60], c.gap, '分', a.short + '間隔'); gap.className = 'nb-gap';
+      var gap = nbSelect([5, 10, 15, 30, 45, 60], c.gap, '分', a.short + '間隔'); gap.className = 'nb-gap';
       var count = nbSelect([3, 5, 8], c.count, '則', a.short + '每次則數'); count.className = 'nb-count';
       opts.append('時段 ', open, '–', close, ' 間隔 ', gap, ' 每次 ', count);
       row.append(name, cats, opts); box.appendChild(row);

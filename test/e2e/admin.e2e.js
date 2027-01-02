@@ -2011,6 +2011,9 @@ test('新聞批次排程設定：帳號×分類，啟用沒選分類擋下，儲
   assert.equal(NB_SAVED, null);
   await th.locator('.nb-cats span', { hasText: '社會' }).click();
   await th.locator('.nb-gap').selectOption('60');
+  const [cats, opts] = [await th.locator('.nb-cats').boundingBox(), await th.locator('.nb-opts').boundingBox()];
+  assert.ok(opts.y >= cats.y + cats.height, '時間設定在分類下面那一列');
+  assert.ok(opts.height <= 40, '時間設定排成一行');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'admin-newsbatch.png') });
   await page.click('#nbSave');
   await page.waitForSelector('#nbMsg.good');
