@@ -3,6 +3,7 @@
 按任務搜尋相關版本或主題。下方保留原有進度與待辦，交接路徑以專案根目錄為準。
 
 ## 目前進度
+- **2027-01-02：值班流量桌機卡片縮小成 216px（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-dmanne`；只改網頁，外掛不動不升版）**：手機版不變。`fbreports`＋`rollnum` e2e 27／27（假後端）；實機、Safari 未驗。見[交接](2027-01-01-duty-timeline.md)。
 - **2027-01-02：改時間的日期、時間與確認鈕固定同一列（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-c2ek9o`；只改網頁，外掛不動不升版）**：排程發布已排程列表與影片發布「改時間發布」，窄欄時日期欄先縮；「改時間中」不跳行。卡片檢視最小欄寬 210→260px。`fbpost`＋`fbvideo` e2e、`npm test` 通過（假資料），實機、Safari 未驗。
 - **2027-01-02：RD 狀態非整格的稿不再蓋掉整格空格（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-df08v6`；只改網頁，外掛不動不升版）**：排程發布與新聞批次排程的 RD 狀態，:03／:07 的稿照實際時間列在兩格之間，:00／:05 沒有稿剛好排在那一分鐘就顯示空白並計入空檔。新聞批次排程「避開」同步改為只避開有稿的那一分鐘（10:03 有稿仍可能排 10:00，使用者已同意併入）。`npm test` 1579、`fbpost`／`fbpost-wide`／`newsbatch` e2e 133 通過（假資料），真實 RD 未驗。
 - **2027-01-02：Instagram 帳號可設定簡稱（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-dyr0g4`；網頁與後端有改，外掛不動不升版；無新資料表，存 `fb_settings` `ig_names`）**：管理頁「工具設定 → Instagram 帳號」（權限沿用「Threads／Instagram 帳號」）；粉專連結與 Instagram 授權的帳號都可改；影片發布勾選項目只顯示簡稱，留空維持「〇〇 IG」。`npm test` 1578、`admin.e2e`、`fbpost` 系列通過；`fbvideo.e2e` 6 項 IG 流程在併入前的 main 也失敗，原因查核中。真實 IG 帳號、正式後端未驗。
