@@ -3,6 +3,7 @@
 按任務搜尋相關版本或主題。下方保留原有進度與待辦，交接路徑以專案根目錄為準。
 
 ## 目前進度
+- **2027-01-02：已排程的 IG 影片可在「送出紀錄」改時間、取消（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-vfv0fy`；網頁與後端有改，外掛不動不升版；無資料表改動）**：發布前 10 秒起拒絕、改時間換掉原工作不重發；新時間限原上傳後 23 小時內，RD 不自動搬。`npm test` 1589、`fbvideo.e2e` 75 通過（假後端），真實 Instagram 未驗。見[交接](2027-01-02-ig-reschedule.md)。
 - **2027-01-02：RD 狀態的 Threads 分頁只顯示後台簡稱（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-dyr0g4`；只改網頁，外掛不動不升版）**：分頁名稱與勾選項目一致（`sdk/rdnames.js` 的 `rdTab`），不加「Threads」字樣或圖示；RD 寫入結果、預留清單等訊息仍寫「〇〇 Threads」。簡稱與粉專同名時分頁會同名。`npm test` 與 `fbpost` 系列 e2e 通過（模擬資料）；正式站未驗。
 - **2027-01-02：重新整理後左欄 RD 狀態分頁選錯修正（已併入 `main`，待部署 `toolbox-site`；分支 `claude/project-thread-qgk8wj`；只改網頁，外掛不動不升版）**：值班算到 Threads 帳號時，帳號清單晚到會讓分頁停在「新聞」；改為先顯示骨架、清單到了再讀，等待中自己點的分頁不蓋掉。`fbpost`／`fbpost-wide` e2e 132 通過（假後端）；`npm test` 1587／1588（`fb-trends` 輪詢 1 項整套跑失敗、單檔重跑 15／15 通過）；正式站未驗。
 - **2027-01-02：排程發布列表留言狀態固定一行（已併入 `main`，待部署 `toolbox-site`；分支 `claude/project-thread-v31gt0`；只改網頁，外掛不升版）**：改短說法（「第 1 則已留」「第 1 則失敗：權限不足」等），完整文字放滑鼠提示，手機只看得到短版。`npm test` 1588、`fbpost`／`sidepanel` e2e 185 通過（假後端）。見[交接](2027-01-02-comment-speed.md)。

@@ -1023,3 +1023,41 @@ for (const status of ['FINISHED', 'PUBLISHED']) {
     }
   });
 }
+
+test('送出紀錄改時間／取消：工作換成新時間、取消後不發；範圍外、快到時間、非排程中拒絕', async (t) => {
+  let published = 0;
+  const { env, headers } = await setup(t, { ...IGACCT,
+    'POST /9001/media': () => ({ id: '5551', uri: RU }), ['POST ' + new URL(RU).pathname]: () => ({ success: true }),
+    'GET /5551': () => ({ status_code: 'FINISHED' }), 'POST /9001/media_publish': () => { published++; return { id: '7001' }; },
+    'GET /7001': () => ({ permalink: 'https://www.instagram.com/reel/abc/' }) });
+  const at = nowSec() + 3600;
+  await call(env, headers, '/fb/ig/start', { ...START, at });
+  let r = await call(env, headers, '/fb/ig/chunk?u=' + UID + '&p=111&start=0', undefined, bytes(8));
+  assert.equal(r.body.data.jobs[0].state, 'scheduled', JSON.stringify(r.body));
+  const edit = (path, extra) => call(env, headers, '/fb/ig/' + path, { ref: UID, page: '111', ...extra });
+
+  r = await edit('reschedule', { at: nowSec() + 60 });
+  assert.equal(r.body.ok, false, '低於 5 分鐘');
+  r = await edit('reschedule', { at: nowSec() + 24 * 3600 });
+  assert.equal(r.body.ok, false, '超過 23 小時');
+  r = await edit('reschedule', { at: at + 600 });
+  assert.equal(r.body.data.jobs[0].at, at + 600, JSON.stringify(r.body));
+  let job = await tick(env, JID);
+  assert.equal(job.payload.at, at + 600);
+  assert.equal(published, 0, '還沒到新時間');
+
+  // 到點前 10 秒內：不能改也不能取消
+  const inst = env.FB_TIMER.instances.get('job:' + JID);
+  const stored = await inst.state.storage.get('job');
+  await inst.state.storage.put('job', { ...stored, payload: { ...stored.payload, at: nowSec() + 5 } });
+  r = await edit('unschedule');
+  assert.match(r.body.error, /已到發布時間/);
+  await inst.state.storage.put('job', stored);
+
+  r = await edit('unschedule');
+  assert.equal(r.body.data.jobs[0].state, 'canceled', JSON.stringify(r.body));
+  assert.equal((await inst.state.storage.get('job')).status, 'canceled');
+  assert.equal(published, 0);
+  r = await edit('reschedule', { at: at + 900 });
+  assert.equal(r.body.ok, false, '取消後不能改');
+});

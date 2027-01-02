@@ -21,6 +21,7 @@ import * as fx from '../../ui/fx.js';
 import { loadThAccounts, sendThreads, pollThreads, cancelThreads } from './threads.js';
 import { isIg, igWhy, loadIgPages, runIg, retryIg, igRetryable, pollIg, igBusy, uploadIgDraft, discardIgDraft, igJob, igJobs } from './ig.js';
 import { fbPostUrl } from '../../shell/notices.js';
+import { igSchedControls } from './igsched.js';
 import { newTiming, addChunk, chunkTimeout } from './timing.js';
 import { initCompanyYt } from './company-yt.js';
 import { initNas } from './nas-ui.js';
@@ -1324,7 +1325,7 @@ function logCard(list) {
   head.append(chev, txt, pills);
   // 展開內容
   const body = document.createElement('div'); body.className = 'log-body'; body.id = bodyId;
-  const tb = document.createElement('table'); tb.className = 'log-table';
+  const table = document.createElement('table'); table.className = 'log-table';
   const thead = document.createElement('thead'); const hr = document.createElement('tr');
   for (const t of ['粉專', '狀態', '發布時間', '貼文']) { const th = document.createElement('th'); th.scope = 'col'; th.textContent = t; hr.append(th); }
   thead.append(hr);
@@ -1347,19 +1348,33 @@ function logCard(list) {
     }
   }
   for (const j of list.filter((x) => x.kind === 'ig')) {
+    const sched = j.state === 'scheduled' && j.at * 1000 > Date.now()
+      ? igSchedControls({ tb, job: j, name: pageName(j.page), onDone: (next) => {
+        Object.assign(j, next, { page: j.page });
+        syncIgJob(j);
+        li.replaceWith(logCard(list));
+      } }) : null;
     row(pageName(j.page), j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : '') + (j.state === 'failed' ? failureTime(j.failedAt) : '') + (j.cover === 'done' ? '（封面已套用）' : j.cover === 'failed' ? '（封面未套用）' : ''), pubTime(j),
       j.state === 'published' && j.permalink ? igLink(j.permalink) : null);
+    if (sched) tbody.append(sched);
   }
   for (const j of list.filter((x) => x.kind === 'threads')) {
     row(j.pageName, j.state, (STATE_TEXT[j.state] || j.state) + (j.error ? '（' + j.error + '）' : ''), pubTime(j),
       j.state === 'published' && /^https:\/\/(www\.)?threads\.(com|net)\//.test(j.permalink || '') ? threadsLink(j.permalink) : null);
   }
-  tb.append(thead, tbody); body.append(tb);
+  table.append(thead, tbody); body.append(table);
   const set = (on) => { head.setAttribute('aria-expanded', String(on)); body.hidden = !on; li.classList.toggle('open', on); };
   set(logOpen.has(j0.uploadId));
   head.addEventListener('click', () => { const on = body.hidden; if (on) logOpen.add(j0.uploadId); else logOpen.delete(j0.uploadId); set(on); });
   li.append(head, body);
   return li;
+}
+// 送出紀錄改了時間或取消：同一頁編輯區的上傳狀態跟著更新
+function syncIgJob(j) {
+  for (const v of S.videos) {
+    const own = v.ig?.find((x) => x.uploadId === j.uploadId && x.igPage === j.igPage);
+    if (own) { Object.assign(own, j, { page: own.page }); drawIg(v); }
+  }
 }
 // 有貼文的狀態才給「開啟貼文」連結（另開分頁）；ID 格式不對不顯示
 function igLink(href) {

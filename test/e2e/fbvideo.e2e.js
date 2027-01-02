@@ -185,6 +185,13 @@ async function newPage(mode = 'admin', viewport = { width: 1280, height: 900 }, 
       return json({ jobs: [{ ...j, uploaded: j.size }], next: null });
     }
     if (p === '/fb/ig/status') { const id = url.searchParams.get('ids'); return json({ jobs: [...igJobs.values()].filter((j) => j.uploadId === id).map((j) => { if (j.state === 'processing') { j.state = 'published'; j.permalink = 'https://www.instagram.com/reel/abc/'; } return { ...j, uploaded: j.size }; }), next: null }); }
+    if (opts.igJobs && p === '/fb/ig/jobs') return json(opts.igJobs);
+    if (opts.igJobs && /^\/fb\/ig\/(un|re)schedule$/.test(p)) {
+      const b = JSON.parse(req.postData()); (api.igEdit ||= []).push([p.split('/').pop(), b]);
+      const j = opts.igJobs.find((x) => x.uploadId === b.ref && x.igPage === b.page);
+      Object.assign(j, p.endsWith('unschedule') ? { state: 'canceled' } : { at: b.at });
+      return json({ jobs: [j], next: null });
+    }
     if (p === '/fb/ig/jobs') return json([...igJobs.values()].map((j) => ({ ...j, uploaded: j.size })));
     if (p === '/rundown') {
       const b = JSON.parse(req.postData()); api.rundown.push(b);
@@ -1397,6 +1404,39 @@ test('送出紀錄：每支影片一張卡片預設收合＋狀態膠囊；點�
 });
 
 // ===== Instagram =====
+test('送出紀錄：排程中的 IG 可改時間（日期、時間、確認鈕同一列）與取消', async () => {
+  const at = Math.floor(Date.now() / 60000) * 60 + 2 * 3600;
+  const ref = 'c'.repeat(32);
+  const igJobs = [{ uploadId: ref, page: 'ig:111', igPage: '111', kind: 'ig', username: 'tvbs_news', name: 'Reels_夜市.mp4', size: 8 * 1048576, state: 'scheduled', at, error: '', permalink: '', created: Date.now(), sent: true }];
+  const { page, errors, api } = await newPage('admin', undefined, { jobs: [], ig: [{ page: '111', igId: '9001', username: 'tvbs_news' }], igJobs });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.click('#videoTabLog');
+  await page.click('#logReload');
+  await page.click('#logList .log-head');
+  assert.equal(await page.locator('.log-edit-row').isVisible(), false);
+  await page.getByRole('button', { name: '改時間', exact: true }).click();
+  const tops = await page.$$eval('.log-edit-row input, .log-edit-row .btn', (els) => els.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
+  assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, '同一列：' + tops);
+  if (SHOT) await page.screenshot({ path: SHOT + '/ig-resched-desktop.png' });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (SHOT) await page.screenshot({ path: SHOT + '/ig-resched-mobile.png' });
+  await page.setViewportSize(size);
+  const next = new Date((at + 1800) * 1000);
+  await page.locator('.log-edit .dt-time').fill(String(next.getHours()).padStart(2, '0') + String(next.getMinutes()).padStart(2, '0'));
+  await page.locator('.log-edit .dt-date').fill(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`);
+  await page.getByRole('button', { name: '確認改時間' }).click();
+  await page.waitForSelector('.log-edit-row', { state: 'hidden' });
+  assert.deepEqual(api.igEdit[0], ['reschedule', { ref, page: '111', at: at + 1800 }]);
+  await page.getByRole('button', { name: '取消排程' }).click();
+  await page.locator('dialog[open], [role=alertdialog]').getByRole('button', { name: '取消排程' }).click();
+  await page.waitForSelector('#logList .job.s-canceled');
+  assert.equal(api.igEdit[1][0], 'unschedule');
+  assert.equal(await page.getByRole('button', { name: '改時間', exact: true }).count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 const IGA = [{ page: '111', igId: '9001', username: 'tvbs_news' }, { page: '222', igId: '', username: '', error: '缺少 Instagram 權限' }];
 test('Instagram 合併協作：主帳號發布一則，勾選的其他帳號只受邀', async () => {
   const ig = [IGA[0], { page: '222', igId: '9002', username: 'tvbs_ent' }];
