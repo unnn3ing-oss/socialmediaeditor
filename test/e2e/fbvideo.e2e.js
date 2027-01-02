@@ -1917,7 +1917,12 @@ test('從 NAS 載入：未設定根目錄先引導，套用後讀資料夾，每
     await page.waitForSelector('#nasBody .nas-item');
     const rows = await page.locator('.nas-item').count();
     assert.equal(rows, 4);
-    assert.match(await page.locator('.nas-item').nth(0).textContent(), /影音授權：Threads／甲/);
+    assert.match(await page.locator('.nas-item').nth(0).textContent(), /偵測到授權文件/);
+    assert.doesNotMatch(await page.locator('.nas-item').nth(0).textContent(), /影音授權/, '清單不列授權內容');
+    assert.equal(await page.locator('.nas-item .chip.ok').nth(0).getAttribute('title'), '影音授權：Threads／甲');
+    // 長檔名撐不寬卡片，「加入列表」留在卡片內
+    await page.locator('.nas-name').nth(0).evaluate((n) => { n.textContent = 'x'.repeat(400); });
+    assert.ok(await page.evaluate(() => document.querySelector('#nasAdd').getBoundingClientRect().right <= document.querySelector('#tab-nas').getBoundingClientRect().right), '加入列表鈕超出卡片');
     assert.match(await page.locator('.nas-item').nth(1).textContent(), /沒有同名 \.txt/);
     assert.match(await page.locator('.nas-item').nth(3).textContent(), /對到多個 txt/);
     if (SHOT) await page.screenshot({ path: SHOT + '/nas-tab-desktop.png' });

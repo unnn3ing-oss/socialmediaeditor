@@ -20,7 +20,8 @@
 .nas-body .hint { margin: 0; }
 .nas-row { display: flex; align-items: flex-end; gap: var(--space-tight); }
 .nas-row .field { flex: 1 1 auto; }
-.nas-panel { display: grid; gap: var(--space-snug); max-inline-size: 760px; margin-inline: auto; }
+/* 欄寬固定跟著卡片：長授權、長檔名、長路徑不能把整張卡片撐寬，否則右側的「加入列表」會被裁掉 */
+.nas-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-snug); max-inline-size: 760px; margin-inline: auto; }
 .nas-panel .nas-folder { margin: 0; }
 .nas-actions { display: flex; align-items: center; gap: var(--space-tight); padding-block-start: var(--space-snug); border-block-start: 1px solid var(--line); }
 .nas-ctl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-snug); margin-block: var(--space-tight); }
