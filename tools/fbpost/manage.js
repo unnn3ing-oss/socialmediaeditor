@@ -1,6 +1,7 @@
 // 已排程／已發佈：進入自動讀目前粉專（每批 50 則、自動最多 2 批）、換粉專自動讀（同次開頁讀過的用記憶體，按刷新才重查）、分頁、列表／卡片；改時間、刪除
 import { rdLabel } from '../../sdk/rdnames.js';
 import { $, errText, commentState, say, confirmBox } from './util.js';
+import { createCommentWatch } from './cmwatch.js';
 import { typing, toMs, dateStr, timeStr, step, check, MAX_LEAD_MS } from './time.js';
 import { postKey } from './history.js';
 import * as fx from '../../ui/fx.js';
@@ -324,6 +325,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
     if (!rec) { b.disabled = true; b.title = NO_REC; b.setAttribute('aria-description', NO_REC); }
     return b;
   }
+  let watch = null;   // 已發佈列表的留言狀態追蹤（下面建立）
   // 重新留言：只在留言失敗累計 ≥2 次或已失敗時出現；成功後改成「重新留言中」，不重查臉書
   function retryBtn(it, li, page, hintId) {
     const c = it.comment;
@@ -333,8 +335,9 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       try {
         await tb.api.call('/fb/comment/retry', { method: 'POST', body: { postId: it.id, page } });
         it.retrying = true;
+        if (watch) watch.reset(it.id);
         const sp = li.querySelector('.cm'); sp.textContent = '留言：重新留言中'; sp.classList.remove('cm-bad'); sp.classList.add('cm-line');
-        b.remove(); say(hintId, '已要求重新留言，稍後按「刷新」看結果');
+        b.remove(); say(hintId, hintId === 'pubHint' ? '已要求重新留言，結果會自動更新' : '已要求重新留言，稍後按「刷新」看結果');
       } catch (e) { fx.fail(b, '重新留言'); say(hintId, errText(e), true); }
     });
     b.title = '馬上再試一次留言（已留過的不會重複）';
@@ -517,6 +520,24 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
       li.insertBefore(acts, li.querySelector('.when'));
       return li;
     }
+  });
+
+  // 已發佈：留言還沒好的列自己追狀態，只換那一列的字與「重新留言」鈕（不重畫整個列表）
+  function paintComment(it) {
+    const li = $('pubList').querySelector(`li[data-id="${it.id}"]`); if (!li) return;
+    const old = li.querySelector('.cm'); if (old) old.replaceWith(commentSpan(it.retrying ? { status: 'retrying' } : it.comment));
+    const acts = li.querySelector('.acts'), was = acts.querySelector('.act-retry'), want = !!(it.comment && it.comment.alert) && !it.retrying;
+    if (want && !was) acts.prepend(retryBtn(it, li, $('pubPage').value, 'pubHint'));
+    else if (!want && was && was.getAttribute('aria-busy') !== 'true') was.remove();
+  }
+  watch = createCommentWatch({
+    api: tb.api,
+    items: () => {
+      if (!isShown() || $('pubList').closest('[hidden]')) return [];
+      const on = new Set([...$('pubList').querySelectorAll('li[data-id]')].map((li) => li.dataset.id));
+      return ((pub.entry() || {}).items || []).filter((it) => on.has(it.id));
+    },
+    paint: paintComment
   });
 
   // 畫面開著時，時間到了的排程每分鐘拿掉（不重查臉書）

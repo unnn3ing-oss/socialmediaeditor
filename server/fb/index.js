@@ -18,7 +18,7 @@ import { R2_KEY, streamCandidate, videoOpts, saveVideoOpts, validVideoOpts, stre
 import { ensureStaff } from '../core/staff.js';
 import { listBackgrounds, findBackground } from './bgpresets.js';
 import { adminState as bgAdminState, parseImport as bgParseImport, importDiff as bgImportDiff, importApply as bgImportApply, updateOne as bgUpdate, setRandom as bgSetRandom, deleteOne as bgDelete, fetchBatch as bgFetchBatch, readImage as bgReadImage, ID_RE as BG_ID_RE, MAX_NAME as BG_MAX_NAME } from './bgstore.js';
-import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk } from './manage.js';
+import { pageToken, listScheduled, listPublished, reschedule, removePost, timeOk, commentState } from './manage.js';
 import { dropLists } from './listcache.js';
 import { retryTimer, timerStatus } from './timer.js';
 import { postSource } from './source.js';
@@ -124,6 +124,14 @@ route('GET', /^\/fb\/published$/, async (request, env) => {
   // 臉書翻頁游標長度不固定（可能超過 500 字）：放寬到 4000，只收游標會用到的字元
   if (!token || after.length > 4000 || !/^[A-Za-z0-9_\-=%]*$/.test(after)) return fail(request, env, 'bad_request');
   return ok(request, env, await listPublished(env, page, token, after, q.get('fresh') === '1'));
+}, 'view');
+// 列表開著時追留言狀態（只問計時器，不打臉書）
+route('GET', /^\/fb\/comment\/states$/, async (request, env) => {
+  const ids = (new URL(request.url).searchParams.get('ids') || '').split(',');
+  if (ids.length > 25 || !ids.every((id) => /^\d{1,30}(?:_\d{1,30})?$/.test(id))) return fail(request, env, 'bad_request');
+  // 暫時問不到的不回（前端保留原狀、下次再問），不能當成「沒有留言」
+  const states = await Promise.all(ids.map(async (id) => { const out = {}; const c = await commentState(env, id, null, out); return out.failed ? null : [id, c]; }));
+  return ok(request, env, { states: Object.fromEntries(states.filter(Boolean)) });
 }, 'view');
 route('POST', /^\/fb\/posts\/(\d{1,30}(?:_\d{1,30})?)\/(reschedule|cancel|delete)$/, async (request, env, ctx, m, me) => {
   const body = await readJsonBody(request, 4096);

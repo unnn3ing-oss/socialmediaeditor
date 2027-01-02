@@ -23,15 +23,19 @@ export const timerStatus = (env, postId, sync = null) => callTimer(env, postId, 
 export const retryTimer = (env, postId, pageId, by = null) => callTimer(env, postId, 'retry', { pageId: String(pageId), ...(by ? { by: { uid: String(by.uid || '').slice(0, 20), name: String(by.name || '').slice(0, 30) } } : {}) });
 
 
-const FIRST_DELAY = 60;                    // 排定時間後 60 秒第一次檢查
+const FIRST_DELAY = 10;                    // 排定時間後 10 秒第一次留言（2027-01-02 起；原 60 秒）
+const VIDEO_DELAY = 60;                    // 影片要等臉書處理：照舊 60 秒（多文確認同）
+// 排定時間後這段時間內「貼文找不到／讀不到」多半只是臉書還沒發完：10 秒後再試，不算嘗試次數、不判定已刪除
+const EARLY_SEC = 60;
+const delayOf = (rec) => (rec.kind === 'video' ? VIDEO_DELAY : FIRST_DELAY);
 // 一般錯誤的重試間隔（秒）：到點、+30、+60、+120（第 4 次失敗＝2 分鐘，提醒）、+360（第 5 次，最後）
 const RETRY = [30, 30, 60, 240];
 const MAX_ATTEMPTS = 5;
 const MAX_RETIMES = 20;                    // 到點還沒發布的追蹤次數上限
 const MAX_RETIMES_VIDEO = 60;
 // 貼文還沒發布（臉書延遲發布、或讀不到狀態）的等待（2026-12-01）：不算留言失敗
-//   前 NY_FAST 次每 NY_FAST_SEC 秒（約 2 分鐘）不提醒；之後提醒「貼文尚未發布，發布後會補留言」，每 NY_SLOW_SEC 秒，到 NY_MAX 次（約 20 分鐘）標「貼文遲遲未發布」
-export const NY_FAST = 12, NY_FAST_SEC = 10, NY_SLOW_SEC = 60, NY_MAX = 30;
+//   前 NY_FAST 次每 NY_FAST_SEC 秒（約 3 分鐘）不提醒；之後提醒「貼文尚未發布，發布後會補留言」，每 NY_SLOW_SEC 秒，到 NY_MAX 次（約 20 分鐘）標「貼文遲遲未發布」
+export const NY_FAST = 17, NY_FAST_SEC = 10, NY_SLOW_SEC = 60, NY_MAX = 35;   // 第一次留言提早 50 秒，快速重試多 5 次：提醒與放棄的時間點和以前一樣
 const SCHED_PAGES = 2;                     // 找新排程時間：讀 /{page}/scheduled_posts 每頁 50、最多 2 頁
 export const NY_WAIT = '貼文尚未發布，發布後會補留言';
 export const NY_LATE = '貼文遲遲未發布';              // 影片：臉書處理長影片可能超過 20 分鐘，放寬到約 1 小時
@@ -45,7 +49,7 @@ export const MAX_ITEMS = 4;                 // 一則貼文最多 4 則留言（
 // rec：{ pageId, postId, at（貼文發布時間，秒）, published, retimes, kind?（'video'＝影片物件）,
 //        items: [{ message, offset（距發布幾分鐘）, status: pending|posting|done|failed|canceled, attempts, commentId?, error? }] }
 // 每則的到點時間＝at＋60 秒＋offset 分鐘；到點的依序留，沒到的排下一個鬧鐘。
-const dueOf = (rec, it) => (rec.at + (rec.immediateExtras && it.offset === 0 ? 0 : FIRST_DELAY) + it.offset * 60) * 1000;
+const dueOf = (rec, it) => (rec.at + (rec.immediateExtras && it.offset === 0 ? 0 : it.unsure ? Math.max(delayOf(rec), EARLY_SEC) : delayOf(rec)) + it.offset * 60) * 1000;
 const open = (it) => it.status === 'pending' || it.status === 'posting';
 // 臉書限流是確定沒送出、過一陣子就會好：隔 15、30、60 分鐘各再試一次（不佔一般失敗次數），還是限流才標失敗
 const LIMIT_RETRY = [900, 1800, 3600];
@@ -61,7 +65,7 @@ const CROSS_TRIES = CROSS_RETRY.length + 1;
 const crossOf = (rec) => (Array.isArray(rec.cross) ? rec.cross : []);
 const waitingCross = (rec) => rec.crossSource && !rec.crossSource.confirmed && crossOf(rec).some(open);
 const crossDue = (rec, c) => {
-  const due = Math.max((rec.at + FIRST_DELAY) * 1000, c.next || 0);
+  const due = Math.max((rec.at + VIDEO_DELAY) * 1000, c.next || 0);
   const watch = rec.crossSource;
   return watch && !watch.confirmed ? Math.min(watch.until, Math.max(due, watch.next || 0)) : due;
 };
@@ -279,7 +283,7 @@ export class FbCommentTimer {
     const now = nowSec(), k = stuckOf(rec), stuck = !anyOpen(rec) && (k.notYet >= 0 || k.gone);
     if (b.published === true) {
       rec.published = true;
-      if (rec.at > now - FIRST_DELAY) rec.at = now - FIRST_DELAY;
+      if (rec.at > now - delayOf(rec)) rec.at = now - delayOf(rec);
     } else {
       const at = Number(b.at);
       if (!Number.isInteger(at) || at <= now || (at === rec.at && !stuck)) return;
@@ -350,10 +354,12 @@ export class FbCommentTimer {
         return this.waitPost(rec, it, null);
       }
     }
+    const early = scheduled && Date.now() < (rec.at + EARLY_SEC) * 1000;
     let post;
     try {
       post = await graph(this.env, 'GET', '/' + rec.postId, { fields: scheduled ? 'is_published,scheduled_publish_time' : 'id' }, page.token);
     } catch (err) {
+      if (early) return this.soon(rec);
       if (isPostGone(err)) return this.gone(rec);
       if (listErr) return this.waitPost(rec, it, isReadDenied(listErr) ? listErr : null, true);
       it.missing = true;
@@ -364,9 +370,16 @@ export class FbCommentTimer {
       if (await this.followTime(rec, toSec(post.scheduled_publish_time))) return;
       return this.waitPost(rec, it, null);
     }
+    if (early) return this.soon(rec);
     if (scheduled) rec.published = true;
     delete it.notYet; delete it.nyWait; delete it.missing;
     return this.retry(rec, it, e, step);
+  }
+
+  // 剛到排定時間：稍後再試（留言狀態在呼叫端已改回 pending）
+  async soon(rec) {
+    await this.state.storage.put('rec', rec);
+    return this.schedule(rec, Date.now() + NY_FAST_SEC * 1000);
   }
 
   // 等貼文發布：不加嘗試次數；前約 2 分鐘每 10 秒，之後每 60 秒並提醒；到上限標「貼文遲遲未發布」（列表校正可救回）
@@ -490,7 +503,7 @@ export class FbCommentTimer {
         const fbAt = toSec(post.scheduled_publish_time);
         if (fbAt && fbAt !== rec.at) rec.at = fbAt;
         await s.put('rec', rec);
-        return this.schedule(rec, Date.now() + FIRST_DELAY * 1000);
+        return this.schedule(rec, Date.now() + VIDEO_DELAY * 1000);
       }
       rec.published = true;
       await s.put('rec', rec);
@@ -577,7 +590,7 @@ export class FbCommentTimer {
     const now = Date.now();
     const futureSchedule = Number.isSafeInteger(scheduled) && scheduled * 1000 > now;
     if (watch.mode === 'scheduled' && futureSchedule) Object.assign(watch, { at: scheduled, until: (scheduled + CROSS_WATCH_SEC.scheduled) * 1000 });
-    watch.next = Math.max(now + CROSS_POLL_SEC[watch.mode] * 1000, futureSchedule ? (scheduled + FIRST_DELAY) * 1000 : 0);
+    watch.next = Math.max(now + CROSS_POLL_SEC[watch.mode] * 1000, futureSchedule ? (scheduled + VIDEO_DELAY) * 1000 : 0);
     watch.error = error ? String(error.message || error).slice(0, 130) : '';
     await this.state.storage.put('rec', rec);
   }

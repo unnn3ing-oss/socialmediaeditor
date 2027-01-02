@@ -33,7 +33,7 @@ const NOT_YET = () => Response.json({ error: { code: 100, error_subcode: 33, mes
 const SCHED = (list) => () => ({ data: list.map(([id, at]) => ({ id, scheduled_publish_time: at })) });
 const NO_SCHED = SCHED([]);
 // 等貼文發布到上限（NY_MAX 次）
-const waitAll = async (obj, n = 30) => { for (let i = 0; i < n; i++) await obj.alarm(); };
+const waitAll = async (obj, n = 35) => { for (let i = 0; i < n; i++) await obj.alarm(); };
 const comments = (f) => f.calls.filter((c) => c.method === 'POST' && /\/comments$/.test(c.path));
 // 留言都結束後：鬧鐘改排 14 天後清除
 const DAY = 86400 * 1000;
@@ -42,13 +42,40 @@ async function assertPurge(state) {
   assert.ok(a > Date.now() + 14 * DAY - 60000 && a <= Date.now() + 14 * DAY, '應排 14 天後清除，實際 ' + a);
 }
 
-test('arm：鬧鐘＝排定時間＋60 秒', async (t) => {
+test('arm：鬧鐘＝排定時間＋10 秒', async (t) => {
   const { state, post } = await mk(t, {});
   const at = nowSec() + 3600;
   assert.equal((await post('arm', REC(at))).ok, true);
-  assert.equal(await state.storage.getAlarm(), (at + 60) * 1000);
+  assert.equal(await state.storage.getAlarm(), (at + 10) * 1000);
   assert.equal((await post('status')).status, 'pending');
 });
+
+test('影片留言仍是排定時間＋60 秒', async (t) => {
+  const { state, post } = await mk(t, {});
+  const at = nowSec() + 3600;
+  await post('arm', { ...REC(at), kind: 'video', items: [{ message: '一', offset: 0 }] });
+  assert.equal(await state.storage.getAlarm(), (at + 60) * 1000);
+});
+
+test('可能已留上的那則（recheck）仍等 60 秒才查，避免重複留言', async (t) => {
+  const { state, post } = await mk(t, {});
+  const at = nowSec() + 3600;
+  await post('arm', { ...REC(at), items: [{ message: '一', offset: 0, recheck: true }] });
+  assert.equal(await state.storage.getAlarm(), (at + 60) * 1000);
+});
+
+// 提早到 10 秒才第一次留：臉書可能還沒發完，這段時間不能誤判刪除、也不能吃掉重試次數
+for (const [name, read] of [['貼文讀到 404', () => gErr(100, 404, 'does not exist')], ['清單沒有、貼文已發布但留言找不到', () => ({ id: '111_5', is_published: true })]]) {
+  test('排定時間剛到（60 秒內）' + name + ' → 10 秒後再試，不取消、不算次數', async (t) => {
+    const { state, obj, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': read });
+    await post('arm', REC(nowSec() - 12));
+    await obj.alarm();
+    const s = await post('status');
+    assert.equal(s.status, 'pending'); assert.equal(s.items[0].status, 'pending'); assert.equal(s.items[0].attempts, 0); assert.equal(s.alert, null);
+    const a = await state.storage.getAlarm();
+    assert.ok(a > Date.now() + 9000 && a <= Date.now() + 10000, '10 秒後再試');
+  });
+}
 
 test('立即貼文的零延遲留言立即到點，依原順序發送', async (t) => {
   const { f, state, obj, post } = await mk(t, { 'POST /111_5/comments': () => ({ id: 'C9' }) });
@@ -57,7 +84,7 @@ test('立即貼文的零延遲留言立即到點，依原順序發送', async (t
   assert.equal(await state.storage.getAlarm(), at * 1000);
   await obj.alarm();
   assert.deepEqual(comments(f).map(call => call.body.message), ['二', '三']);
-  assert.equal(await state.storage.getAlarm(), (at + 360) * 1000);
+  assert.equal(await state.storage.getAlarm(), (at + 310) * 1000);
 });
 
 test('到點已發布 → 留言一次、done', async (t) => {
@@ -83,7 +110,7 @@ test('先留言；臉書回 100-33 才從已排程清單找新時間，時間變
   const s = await post('status');
   assert.equal(s.status, 'pending'); assert.equal(s.at, newAt); assert.equal(s.retimes, 1);
   assert.equal(s.items[0].attempts, 0); assert.equal(s.alert, null);
-  assert.equal(await state.storage.getAlarm(), (newAt + 60) * 1000);
+  assert.equal(await state.storage.getAlarm(), (newAt + 10) * 1000);
   assert.equal(comments(f).length, 1, '先試留一次');
   assert.ok(!f.calls.some((c) => c.method === 'GET' && c.path === '/111_5'), '清單找得到就不直接讀貼文');
 });
@@ -97,7 +124,7 @@ test('已排程清單在第 2 頁才找到；最多讀 2 頁', async (t) => {
   assert.equal(f.calls.filter((c) => c.path === '/111/scheduled_posts').length, 2);
 });
 
-test('已排程清單時間相同（臉書延遲發布）：每 10 秒再試、約 2 分鐘不提醒不算失敗；之後提醒「貼文尚未發布…」每 60 秒；發布後留上就撤', async (t) => {
+test('已排程清單時間相同（臉書延遲發布）：每 10 秒再試、約 3 分鐘不提醒不算失敗；之後提醒「貼文尚未發布…」每 60 秒；發布後留上就撤', async (t) => {
   const at = nowSec() - 60;
   let pub = false;
   const { f, state, obj, post } = await mk(t, { 'POST /111_5/comments': () => (pub ? { id: 'C1' } : NOT_YET()), 'GET /111/scheduled_posts': () => (pub ? { data: [] } : { data: [{ id: '111_5', scheduled_publish_time: at }] }) });
@@ -107,8 +134,8 @@ test('已排程清單時間相同（臉書延遲發布）：每 10 秒再試、�
   assert.equal(s.items[0].attempts, 0); assert.equal(s.alert, null); assert.equal(s.status, 'pending');
   let a = await state.storage.getAlarm();
   assert.ok(a > Date.now() + 9000 && a <= Date.now() + 10000, '10 秒後再試');
-  for (let i = 1; i < 12; i++) await obj.alarm();
-  assert.equal((await post('status')).alert, null, '2 分鐘內不提醒');
+  for (let i = 1; i < 17; i++) await obj.alarm();
+  assert.equal((await post('status')).alert, null, '快速重試期間不提醒');
   await obj.alarm();
   s = await post('status');
   assert.equal(s.alert.error, '貼文尚未發布，發布後會補留言'); assert.equal(s.alert.notYet, true); assert.equal(s.alert.failed, false);
@@ -119,7 +146,7 @@ test('已排程清單時間相同（臉書延遲發布）：每 10 秒再試、�
   await obj.alarm();
   s = await post('status');
   assert.equal(s.status, 'done'); assert.equal(s.alert, null);
-  assert.equal(comments(f).length, 14);
+  assert.equal(comments(f).length, 19);
 });
 
 test('臉書時間是 ISO 字串也能比對', async (t) => {
@@ -202,7 +229,7 @@ test('cancel 後觸發不呼叫臉書；retime 只在 pending 有效', async (t)
   await post('arm', REC(nowSec() + 3600));
   const at2 = nowSec() + 9000;
   assert.equal((await post('retime', { at: at2 })).ok, true);
-  assert.equal(await state.storage.getAlarm(), (at2 + 60) * 1000);
+  assert.equal(await state.storage.getAlarm(), (at2 + 10) * 1000);
   await post('cancel');
   await assertPurge(state);
   const n = f.calls.length;
@@ -251,7 +278,7 @@ test('取消和留言請求競速：晚到的失敗回應不重建通知或重�
 test('清單沒有、直接讀也還沒發布（沒給新時間）：等待到上限（約 20 分鐘）才標「貼文遲遲未發布」', async (t) => {
   const { obj, state, post } = await mk(t, { 'POST /111_5/comments': NOT_YET, 'GET /111/scheduled_posts': NO_SCHED, 'GET /111_5': () => ({ is_published: false }) });
   await post('arm', REC(nowSec() - 60));
-  await waitAll(obj, 29);
+  await waitAll(obj, 34);
   let s = await post('status');
   assert.equal(s.status, 'pending'); assert.equal(s.alert.error, '貼文尚未發布，發布後會補留言');
   await obj.alarm();
@@ -314,12 +341,12 @@ test('多則留言：到點的依序留，沒到的排下一個鬧鐘；全部�
   });
   const at = nowSec() - 120;                        // 第 1 則已到點；第 2 則在 at+60+300
   await post('arm', MULTI(at));
-  assert.equal(await state.storage.getAlarm(), (at + 60) * 1000);
+  assert.equal(await state.storage.getAlarm(), (at + 10) * 1000);
   await obj.alarm();
   let s = await post('status');
   assert.deepEqual(s.items.map((x) => x.status), ['done', 'pending', 'pending']);
   assert.equal(s.status, 'pending', '還有沒留的');
-  assert.equal(await state.storage.getAlarm(), (at + 60 + 300) * 1000);
+  assert.equal(await state.storage.getAlarm(), (at + 10 + 300) * 1000);
   assert.deepEqual(comments(f).map((c) => c.body.message), ['看更多\nhttps://x']);
   // 時間快轉：全部到點
   const rec = await state.storage.get('rec'); rec.at = nowSec() - 2000; await state.storage.put('rec', rec);
@@ -364,7 +391,7 @@ test('多則留言：改時間後全部跟著平移', async (t) => {
   await post('arm', MULTI(at));
   await post('retime', { at: at2 });
   assert.equal((await post('status')).at, at2);
-  assert.equal(await state.storage.getAlarm(), (at2 + 60) * 1000);
+  assert.equal(await state.storage.getAlarm(), (at2 + 10) * 1000);
 });
 
 test('arm 驗證：最多 4 則（含警語）、offset 不可倒退', async (t) => {
@@ -575,7 +602,7 @@ test('同一貼文重新 arm：清除排程取消，回到等待留言', async (
   await post('cancel');
   const at = nowSec() + 7200;
   await post('arm', REC(at));
-  assert.equal(await state.storage.getAlarm(), (at + 60) * 1000);
+  assert.equal(await state.storage.getAlarm(), (at + 10) * 1000);
   assert.equal((await state.storage.get('rec')).purgeAt, undefined);
 });
 
@@ -955,7 +982,7 @@ test('清單讀取被拒：背景等待不通知；到上限保留管理員權�
   const { obj, post, env } = await mkEnvTimer(t, { 'POST /111_5/comments': () => (ok ? { id: 'C1' } : NOT_YET()), 'GET /111/scheduled_posts': deny, 'GET /111_5': deny }, { SYS_STAFF_ID: 'SYS1' });
   await post('arm', { ...REC(nowSec() - 60), pageName: '新聞', title: '標題甲', by: 'A1' });
   const msgs = () => { try { return env.DB.raw.prepare('SELECT m.body, m.recall, t.uid FROM staff_msgs m JOIN staff_msg_to t ON t.msg_id = m.id').all(); } catch { return []; } };
-  await waitAll(obj, 12);
+  await waitAll(obj, 17);
   assert.equal(msgs().length, 0, '等待中不發系統通知');
   assert.equal(notices(env).length, 0);
   await obj.alarm();
@@ -984,7 +1011,7 @@ test('列表校正（已排程）：100-33 失敗的貼文，列表看到新時�
   assert.deepEqual(s.items.map((x) => x.status), ['pending', 'pending', 'pending']);
   assert.equal(s.at, newAt); assert.equal(s.alert, null); assert.equal(s.items[0].attempts, 0);
   assert.equal(notices(env).length, 0, '通知撤掉');
-  assert.equal(await state.storage.getAlarm(), (newAt + 60) * 1000);
+  assert.equal(await state.storage.getAlarm(), (newAt + 10) * 1000);
 });
 
 test('列表校正（已排程）：時間相同且還在等 → 不動次數；時間不同（改早）→ 跟著改', async (t) => {
@@ -998,7 +1025,7 @@ test('列表校正（已排程）：時間相同且還在等 → 不動次數；
   assert.equal(s.items[0].attempts, 2, '同時間不歸零（才不會蓋掉提醒）');
   const early = nowSec() + 600;
   s = await post('status', { sync: { at: early } });
-  assert.equal(s.at, early); assert.equal(await state.storage.getAlarm(), (early + 60) * 1000);
+  assert.equal(s.at, early); assert.equal(await state.storage.getAlarm(), (early + 10) * 1000);
   void obj;
 });
 

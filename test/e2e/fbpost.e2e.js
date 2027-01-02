@@ -57,6 +57,7 @@ async function newPage(mode, viewport = { width: 1280, height: 900 }, opts = {})
     if (p === '/fb/scheduled' && opts.sched) return json(opts.sched);
     if (p === '/fb/scheduled') return json([{ id: '111_7', message: '排好的貼文'.repeat(20), at: soon, picture: 'data:image/png;base64,' + fakeAsset().toString('base64'), comment: 'pending' }]);
     if (p === '/staff/me/notices' && opts.notices) { api.noticeCalls = (api.noticeCalls || 0) + 1; return json(typeof opts.notices === 'function' ? opts.notices() : opts.notices); }
+    if (p === '/fb/comment/states' && opts.states) { api.stateQs = [...(api.stateQs || []), u.searchParams.get('ids')]; return json({ states: opts.states(api.stateQs.length) }); }
     if (p === '/fb/published') api.pubPages = [...(api.pubPages || []), u.searchParams.get('page')];
     if (p === '/fb/comment/retry') { api.retries.push(JSON.parse(req.postData() || '{}')); return opts.retryFail ? json({ ok: false, code: 'bad_request', error: '沒有失敗的留言' }, 400) : json({ ok: true }); }
     if (p === '/fb/published' && opts.pubFn) return json(opts.pubFn(u));
@@ -654,6 +655,29 @@ test('已排程列表的留言狀態顯示中文', async () => {
   const txt = await page.locator('#fbpostApp').textContent();
   assert.match(txt, /留言：等待補留言/);
   assert.doesNotMatch(txt, /pending/);
+  await page.close();
+});
+
+test('已發佈列表：留言狀態自己更新（等待 → 第 1 則已留 → 已留言），不重讀列表', async () => {
+  const now = Date.now();
+  const row = (n, msg, comment) => ({ id: '111_' + n, message: msg, time: new Date(now - n * 60000).toISOString(), picture: 'data:image/png;base64,' + fakeAsset().toString('base64'), url: 'https://www.facebook.com/111/posts/' + n, kind: 'photo', comment });
+  const pub = [row(1, '【範例貼文】剛發出、只有一則留言', 'pending'), row(2, '【範例貼文】第 2 則設定 30 分鐘後', 'pending'), row(3, '【範例貼文】留言都完成', 'done')];
+  const { page, errors, api } = await newPage('admin', undefined, { pub, states: (n) => ({ '111_1': n < 2 ? 'pending' : 'done', '111_2': { status: 'pending', first: true } }) });
+  await page.goto(srv.url + 'tools/fbpost/index.html');
+  await page.locator('#fbpostApp').waitFor({ state: 'visible' });
+  await page.click('[data-tab="pub"]');
+  const cm = (n) => page.locator(`#pubList li[data-id="111_${n}"] .cm`);
+  await cm(1).waitFor();
+  assert.equal(await cm(1).textContent(), '．留言：等待補留言');
+  const lists = api.pubPages.length;
+  await page.waitForFunction(() => document.querySelector('#pubList li[data-id="111_2"] .cm').textContent.includes('第 1 則已留'), null, { timeout: 9000 });
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'comment-state-1.png') });
+  await page.waitForFunction(() => document.querySelector('#pubList li[data-id="111_1"] .cm').textContent.includes('已留言'), null, { timeout: 9000 });
+  assert.equal(await cm(2).textContent(), '．留言：第 1 則已留，後面的等待中');
+  assert.equal(api.stateQs[0], '111_1,111_2', '只問還在等的');
+  assert.equal(api.pubPages.length, lists, '不重讀列表');
+  if (SHOT) await page.screenshot({ path: path.join(SHOT, 'comment-state-2.png') });
+  assert.deepEqual(errors, []);
   await page.close();
 });
 
