@@ -234,13 +234,15 @@ const booted = (ok) => { $('bootSk').hidden = true; if (!ok) $('offMain').hidden
     if (rdBoard || !wide.isWide()) return;
     rdBoard = true;
     const { createRdBoard } = await import('./rdboard.js');
-    rdBoard = createRdBoard({ tb, root: $('rdBoardBody'), badge: $('rdRailBadge'), targets: () => targets, mode: () => composer?.mode(),
-      // 值班社群的 RD 區段：臉書粉專優先，其次 Threads 帳號；都沒有區段＝新聞
-      defaultPage: () => {
-        const rdOf = (id) => (currentPages.find((p) => p.id === id) || thRaw.find((a) => 'th:' + a.id === id) || {}).rd;
-        const all = duty.allIds();
-        return [...duty.ids(), ...all.filter((id) => !duty.ids().includes(id))].map(rdOf).find(Boolean) || 'news';
-      } });
+    // 值班社群的 RD 區段：臉書粉專優先，其次 Threads 帳號；都沒有區段＝新聞
+    const rdOf = (id) => (currentPages.find((p) => p.id === id) || thRaw.find((a) => 'th:' + a.id === id) || {}).rd;
+    const defaultPage = () => {
+      const all = duty.allIds();
+      return [...duty.ids(), ...all.filter((id) => !duty.ids().includes(id))].map(rdOf).find(Boolean) || 'news';
+    };
+    // 臉書粉專沒有區段、值班又有 Threads：要等 Threads 帳號清單到了才知道區段
+    const wait = !duty.ids().some(rdOf) && duty.hasThreads() ? thLoad() : null;
+    rdBoard = createRdBoard({ tb, root: $('rdBoardBody'), badge: $('rdRailBadge'), targets: () => targets, mode: () => composer?.mode(), defaultPage, wait });
     manage.setRdBoard(rdBoard);
   };
   wide.onChange((on) => { if (on) ensureRdBoard(); });
