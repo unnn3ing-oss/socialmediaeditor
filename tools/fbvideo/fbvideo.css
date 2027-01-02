@@ -390,7 +390,12 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .up-msg.bad, .up-list li.bad { color: var(--bad-text, #b42318); }
 .up-list { list-style: none; margin: 4px 0 0; padding: 0; color: var(--muted); }
 .up-list li { padding: 1px 0; overflow-wrap: anywhere; }
-.up-retime { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; color: var(--text); }
+.up-retime { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; margin: 4px 0 8px; color: var(--text); }
+/* 改時間發布：日期、時間、按鈕固定一列（窄欄時日期欄先縮） */
+.up-retime .pg-dt { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
+.ed .up-retime .pg-dt input.dt-date { flex: 0 1 auto; min-width: 0; inline-size: 7.4em; padding-inline: 2px; }
+.ed .up-retime .pg-dt input.dt-time { flex: none; inline-size: 3.8em; padding-inline: 4px; }
+.up-retime .btn { flex: none; white-space: nowrap; padding-inline: 8px; }
 .vq-err { display: block; font-size: 12px; color: var(--bad-text, #b42318); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 還沒選粉專：自動展開選擇區時的提示 */

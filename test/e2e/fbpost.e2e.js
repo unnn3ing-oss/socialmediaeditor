@@ -990,27 +990,50 @@ test('改時間：有文章 ID 且粉專有 RD 區段 → RD 跟著搬；RD 沒�
   assert.equal(b.api.rdMoves, undefined);
 });
 
-for (const [width, side] of [[360, false], [390, false], [360, true]]) test(`改時間 ${width}px${side ? ' 外掛側邊欄' : ''}：日期、時間與確認鈕同一列（確認鈕在時間右邊）`, async () => {
-  const { page, errors } = await newPage('admin', { width, height: 800 });
-  if (side) await page.route('**/tools/fbpost/index.html', async (r) => {
+// 改時間列在各種窄欄都要一行：手機、外掛側邊欄、桌面寬版右欄（預設寬與拖到最窄 280px）、桌面彈窗版的橫條與卡片
+for (const v of [
+  { name: '360', width: 360 }, { name: '390', width: 390 }, { name: '360-side', width: 360, side: true }, { name: '330-side', width: 330, side: true },
+  { name: '1440-wide', width: 1440 }, { name: '1920-wide', width: 1920 }, { name: '1440-wide-min', width: 1440, colR: 280 },
+  { name: '1280-list', width: 1280, noWide: true }, { name: '1280-card', width: 1280, noWide: true, card: true }, { name: '900-card', width: 900, noWide: true, card: true },
+]) test(`改時間 ${v.name}：日期、時間與確認鈕同一列，送出中也不跳行`, async () => {
+  const { page, errors } = await newPage('admin', { width: v.width, height: 900 }, { noWide: v.noWide });
+  if (v.side) await page.route('**/tools/fbpost/index.html', async (r) => {
     const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace('<html lang="zh-Hant-TW">', '<html lang="zh-Hant-TW" class="is-side">') });
+  });
+  if (v.colR) await page.addInitScript((r) => localStorage.setItem('tbx.fbpost.colw', JSON.stringify({ r })), v.colR);
+  let release; const held = new Promise((ok) => { release = ok; });
+  await page.route(API_BASE + '/fb/posts/*/reschedule', async (r) => {
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS });
+    await held; return r.fulfill({ headers: CORS, json: { ok: true, data: {} } });
   });
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.waitForSelector('#schedList li .act-time');
+  if (v.card) await page.evaluate(() => { document.getElementById('listCard').dataset.view = 'card'; });
   await page.click('#schedList li .act-time');
-  const b = await page.$$eval('#schedList li .edit :is(.ed-date, .ed-time, .btn)', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), h: r.height, l: r.left, r: r.right, w: r.width }; }));   // 日期、時間、確認鈕（日期旁另有日曆鈕）
-  assert.ok(Math.abs((b[0].t + b[0].h / 2) - (b[1].t + b[1].h / 2)) <= 3, '日期與時間同一列');
-  assert.ok(Math.abs((b[2].t + b[2].h / 2) - (b[1].t + b[1].h / 2)) <= 3 && b[2].l >= b[1].r - 1, '確認鈕在時間右邊同一列');
-  assert.ok(b[0].w <= 170, '日期不用那麼寬：' + b[0].w);
-  assert.ok(b[2].r <= width, '確認鈕不超出畫面');
-  assert.ok(Math.abs(b[0].h - b[1].h) <= 1, '日期與時間同高：' + b[0].h + '／' + b[1].h);
-  assert.ok(b[1].w >= 56 && b[0].w >= 96, '兩格不被擠扁：' + JSON.stringify(b));
-  assert.ok(b[1].r <= width, '不超出畫面');
-  if (SHOT) await page.screenshot({ path: path.join(SHOT, `fbpost-resched-${width}${side ? '-side' : ''}.png`), clip: { x: 0, y: 0, width, height: 520 } });
+  await page.evaluate(() => document.fonts.ready);   // 網頁字型換上前後字寬不同，等定案再量
+  const measure = () => page.$eval('#schedList li .edit:not([hidden])', (ed) => {
+    const box = (e) => { const r = e.getBoundingClientRect(); return { mid: r.top + r.height / 2, h: r.height, l: r.left, r: r.right, w: r.width }; };
+    const [d, t, b] = ed.querySelectorAll('.ed-date, .ed-time, .btn');
+    const fits = (i) => { const c = document.createElement('canvas').getContext('2d'), s = getComputedStyle(i); c.font = `${s.fontSize} ${s.fontFamily}`; return i.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - c.measureText(i.value).width; };
+    return { d: box(d), t: box(t), b: box(b), edit: box(ed), spareD: fits(d), spareT: fits(t), btnCut: b.scrollWidth - b.clientWidth, li: box(ed.closest('li')) };
+  });
+  const oneLine = (m, label) => {
+    const info = `${label} ${JSON.stringify(m)}`;
+    assert.ok(Math.abs(m.d.mid - m.t.mid) <= 3 && Math.abs(m.b.mid - m.t.mid) <= 3 && m.b.l >= m.t.r - 1, '三者同一列：' + info);
+    assert.ok(m.b.r <= m.li.r + 0.5, '不超出卡片：' + info);
+    assert.ok(m.spareD >= 0 && m.spareT >= 0 && m.btnCut <= 0, '文字完整不被切：' + info);
+    assert.ok(Math.abs(m.d.h - m.t.h) <= 1, '日期與時間同高：' + info);
+  };
+  const shot = async (state) => { if (SHOT) await page.locator('#schedList li').first().screenshot({ path: path.join(SHOT, `fbpost-resched-${v.name}-${state}.png`) }); };
+  const before = await measure(); await shot('open'); oneLine(before, '展開');
+  await page.click('#schedList li >> text=確認改時間');
+  await page.waitForSelector('#schedList li .edit .btn.fx-busy');
+  const busy = await measure(); await shot('busy'); oneLine(busy, '送出中');
+  assert.ok(Math.abs(busy.d.mid - before.d.mid) <= 1 && Math.abs(busy.d.w - before.d.w) <= 1 && Math.abs(busy.edit.h - before.edit.h) <= 1, '切換時不跳動：' + JSON.stringify([before, busy]));
+  release();
   assert.deepEqual(errors, []);
   await page.close();
 });
-
 test('U7：換粉專自動讀一次、切回不重查；改時間、取消成功只更新該列、不重查', async () => {
   const { page, errors, fbCalls, api } = await newPage('admin');
   await page.goto(srv.url + 'tools/fbpost/index.html');
