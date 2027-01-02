@@ -20,7 +20,7 @@ import { graph, GraphError, isRateLimit, isTokenError } from './graph.js';
 import { listPages, pageTokens, FbSetupError } from './pages.js';
 import { forProfile, profileId, tokenProfile, DEFAULT_PROFILE } from './tokenstore.js';
 import { rows as fbRows, ruploadPart, ruploadError, validUploadId, errText } from './video.js';
-import { registerJob, armJob, cancelJob, jobStatus } from './jobs.js';
+import { registerJob, armJob, cancelJob, editJob, jobStatus } from './jobs.js';
 import { putPublic, dropPublic } from '../core/pubimg.js';
 import { streamCandidate } from './videostream.js';
 import { fullVideo, videoUrl, dropVideo, keepChunk } from '../core/pubvideo.js';
@@ -714,6 +714,27 @@ export async function cancelIg(env, ref, page = null, me) {
   await dropVideoIfDone(env, ref);
   return { jobs: (await rows(env, ref)).map(view), next: null };
 }
+// 送出紀錄：已排程、還沒發出的 IG 改時間（at＝秒）或取消（at＝null）。
+//   一律經 jobs.js 的 edit：發布前 10 秒起不接受，不會「畫面說取消、其實已發出」，改時間也換掉舊世代、不會發兩次
+export async function editScheduledIg(env, ref, page, at, me) {
+  const r = (await rows(env, ref, page))[0];
+  if (!r) return { error: 'not_found' };
+  if (!mayUseDraft(r, me)) return { error: 'forbidden' };
+  if (r.state !== 'scheduled') return { error: 'bad_request', message: '這支 Instagram 影片已經發布、取消或不是排程中，請按「刷新」確認。' };
+  if (at !== null) {
+    if (!igTimeOk(at)) return { error: 'fb_bad_time', message: IG_TIME_MESSAGE };
+    if (at > Math.floor(r.created / 1000) + IG_MAX_LEAD) return { error: 'fb_bad_time', message: '超過這支影片在 Instagram 可保留的期限（上傳後 23 小時內），請取消後重新上傳。' };
+  }
+  const done = await editJob(env, jobId(r), at === null ? { cancel: true } : { at: nowSec() + 10, pubAt: at });
+  if (!done?.ok) return { error: 'bad_request', message: done?.error || 'Instagram 排程修改失敗。' };
+  if (at === null) {
+    await dropCover(env, r);
+    await upd(env, r, { state: 'canceled', error: '' });
+    await dropVideoIfDone(env, ref);
+  } else await upd(env, r, { at, error: '' });
+  await audit(env, me.who, at === null ? 'ig_cancel' : 'ig_reschedule', r.page, r.container, at === null ? '' : 'at=' + at);
+  return { jobs: [view(r)], next: null };
+}
 export async function listIgJobs(env) {
   await ensure(env);
   try { await env.DB.prepare('DELETE FROM fb_ig_jobs WHERE updated < ?').bind(Date.now() - KEEP_DAYS * 86400000).run(); } catch { /* 靜默 */ }
@@ -779,6 +800,14 @@ export function registerIg(route) {
     const b = await body(request, 4096);
     if (!b || !validUploadId(b.ref) || (b.page !== undefined && !/^\d{1,30}$/.test(String(b.page)))) return fail(request, env, 'bad_request');
     return out(request, env, await cancelIg(env, b.ref, b.page === undefined ? null : String(b.page), me));
+  }), 'vpost');
+  route('POST', /^\/fb\/ig\/(reschedule|unschedule)$/, guarded(async (request, env, ctx, m, me) => {
+    const b = await body(request, 4096);
+    const cancel = m[1] === 'unschedule';
+    if (!b || !validUploadId(b.ref) || !/^\d{1,30}$/.test(String(b.page || '')) || (!cancel && !Number.isInteger(b.at))) {
+      return fail(request, env, 'bad_request');
+    }
+    return out(request, env, await editScheduledIg(env, b.ref, String(b.page), cancel ? null : b.at, me));
   }), 'vpost');
   route('GET', /^\/fb\/ig\/jobs$/, guarded(async (request, env) => ok(request, env, await listIgJobs(env))), 'vview');
 }

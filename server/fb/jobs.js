@@ -65,11 +65,14 @@ export async function jobFetch(state, action, body) {
   if (action === 'job-detail') return Response.json(job ? { ok: true, status: job.status, payload: job.payload } : { ok: true, status: 'none' });
   if (action === 'job-edit') {
     if (!job || ended(job)) return Response.json({ ok: false, error: '這則排程已經發布、刪除或不存在' });
-    if (Date.now() >= (job.payload?.pubAt ?? job.at) * 1000 - EDIT_LOCK * 1000) return Response.json({ ok: false, error: '已到發布時間，不能再改' });
+    // IG 影片的發布時間在 payload.at（job.at 是開始輪詢的時間）
+    const ig = job.kind === 'ig';
+    const publishAt = ig ? job.payload?.at ?? job.at : job.payload?.pubAt ?? job.at;
+    if (Date.now() >= publishAt * 1000 - EDIT_LOCK * 1000) return Response.json({ ok: false, error: '已到發布時間，不能再改' });
     if (body.cancel) { job.status = 'canceled'; await s.put('job', job); await s.setAlarm(Date.now() + JOB_PURGE); }
     else {
       // 換新世代：正在跑的那一輪不能發布、收尾也不覆蓋
-      Object.assign(job, { at: Number(body.at), payload: { ...job.payload, pubAt: Number(body.pubAt) }, state: {}, tries: 0, status: 'pending', gen: crypto.randomUUID() });
+      Object.assign(job, { at: Number(body.at), payload: { ...job.payload, [ig ? 'at' : 'pubAt']: Number(body.pubAt) }, state: {}, tries: 0, status: 'pending', gen: crypto.randomUUID() });
       delete job.error;
       await s.put('job', job);
       await s.setAlarm(Math.max(Date.now(), job.at * 1000));

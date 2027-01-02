@@ -274,6 +274,17 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .log-table td:nth-child(3), .log-table td:nth-child(4) { white-space: nowrap; }
 .log-table tr:last-child td { border-bottom: 0; }
 @media (max-width: 560px) { .log-head { flex-wrap: wrap; } .log-pills { max-width: none; width: 100%; justify-content: flex-start; padding-left: 19px; } .log-body { padding-left: 6px; } }
+.log-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.log-when { margin-right: 4px; font-weight: 600; white-space: nowrap; }
+.log-edit .log-acts + div:not([hidden]) { margin-top: 8px; }
+.log-acts .btn, .log-edit .btn { white-space: nowrap; }
+.log-edit-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; }
+.log-edit .pg-dt { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
+.log-edit .pg-dt input.dt-date { flex: 0 1 auto; min-width: 0; inline-size: 8.5em; }
+.log-edit .pg-dt input.dt-time { flex: none; inline-size: 4.5em; }
+.log-edit .pg-dt input { min-block-size: 32px; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: inherit; }
+.log-edit .btn { flex: none; }
+.log-edit .hint { margin: 6px 0 0; }
 .log-open { display: inline-flex; align-items: center; padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--accent); font-size: 13px; line-height: 1.4; font-weight: 600; text-decoration: none; white-space: nowrap; vertical-align: baseline; }
 .log-open:hover { border-color: var(--accent); background: var(--accent-soft); }
 .log-open:focus-visible { outline: 2px solid var(--accent, #155eef); outline-offset: 2px; }
