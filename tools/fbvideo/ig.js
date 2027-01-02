@@ -34,10 +34,12 @@ export async function loadIgPages(tb, pages) {
     const d = await tb.api.call('/fb/ig/accounts');
     const list = [], problems = [];
     for (const a of d || []) {
-      if (a.direct) { list.push({ id: IG_PREFIX + a.page, short: a.name + ' IG', page: a.page, igId: a.igId, username: a.username, ig: true }); continue; }
+      // name＝勾選項目顯示的字（管理頁「Instagram 帳號」的簡稱，沒設定＝短名）；short 帶「 IG」給訊息、紀錄分辨平台
+      const row = (base) => ({ id: IG_PREFIX + a.page, short: (a.label || base) + ' IG', name: a.label || base + ' IG', page: a.page, igId: a.igId, username: a.username, ig: true });
+      if (a.direct) { list.push(row(a.name)); continue; }
       const p = pages.find((x) => x.id === a.page);
       if (!p) continue;
-      if (a.igId) list.push({ id: IG_PREFIX + a.page, short: p.short + ' IG', page: a.page, igId: a.igId, username: a.username, ig: true });
+      if (a.igId) list.push(row(p.short));
       else if (a.error) problems.push(`${p.short}：${a.error}`);
     }
     return { list, problems };

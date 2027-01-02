@@ -124,13 +124,14 @@ button.pill::after { content: ''; position: absolute; inset: -8px 0; }
 .pill-ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-text); }
 .pill-warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
 
-/* 骨架 */
-@keyframes sk-shimmer { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
+/* 骨架：寬而淡、略斜的亮帶，2 秒掃過一次。background-size 200% 配 100%→-100% 剛好走一個週期，接縫看不出來。
+   另有幾處自帶樣式的骨架（ui/fx.css、linepush、pattern、fbvideo、ytdl、admin），改速度或明暗要一起改 */
+@keyframes sk-shimmer { from { background-position: 100% 0 } to { background-position: -100% 0 } }
 .sk {
   display: inline-block; border-radius: 4px;
-  background: linear-gradient(90deg, var(--fill) 25%, #fff 50%, var(--fill) 75%);
+  background: linear-gradient(105deg, var(--fill) 30%, #f8fafd 50%, var(--fill) 70%);
   background-size: 200% 100%;
-  animation: sk-shimmer 1.5s infinite;
+  animation: sk-shimmer 2s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .sk { animation: none; }

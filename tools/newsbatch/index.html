@@ -24,6 +24,18 @@
   <h1 id="offTitle"></h1><p id="offText"></p>
   <button type="button" class="btn btn-primary" id="offBtn" hidden></button>
 </section>
+<div id="boot" role="status" aria-label="載入中">
+  <div class="head-row"><span class="sk" style="width:132px;height:24px"></span><span class="sk" style="width:148px;height:32px"></span><span class="grow"></span><span class="sk" style="width:96px;height:32px"></span></div>
+  <div class="desk">
+    <div class="sk-rd"><span class="sk" style="width:100%;height:32px"></span><span class="sk" style="width:100%;height:36px"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span></div>
+    <div class="sk-main">
+      <div class="sk-channels"><span class="sk"></span><span class="sk"></span></div>
+      <div class="bar"><span class="sk" style="width:120px;height:32px"></span><span class="sk" style="width:88px;height:32px"></span><span class="sk" style="width:240px;height:32px"></span><span class="sk" style="width:200px;height:20px"></span></div>
+      <div class="scroll"><ul><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li><li><span class="sk sk-pic"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></li></ul></div>
+    </div>
+  </div>
+  <div class="foot"><span class="sk" style="width:180px;height:20px"></span><span class="grow"></span><span class="sk" style="width:96px;height:32px"></span><span class="sk" style="width:104px;height:36px"></span></div>
+</div>
 <div id="app" hidden>
   <header class="head-row">
     <h1>新聞批次排程</h1>
@@ -41,7 +53,7 @@
       <button type="button" class="mini" id="pick">重新挑稿</button>
       <span class="chip" id="window"></span>
       <label class="inline">起始 <input type="datetime-local" id="start" step="300"></label>
-      <label class="inline">間隔 <select id="gap"><option value="15">15 分</option><option value="30" selected>30 分</option><option value="45">45 分</option><option value="60">60 分</option></select></label>
+      <label class="inline">間隔 <select id="gap"><option value="5">5 分</option><option value="10">10 分</option><option value="15">15 分</option><option value="30" selected>30 分</option><option value="45">45 分</option><option value="60">60 分</option></select></label>
       <label class="inline"><input type="checkbox" id="avoid" checked>避開 RD 已占時段</label>
       <label class="inline"><input type="checkbox" id="rd" checked>寫入 RD</label>
       <label class="inline"><input type="checkbox" id="hideVideo" checked>隱藏「影音／」</label>

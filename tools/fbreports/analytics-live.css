@@ -134,28 +134,49 @@
 .dt-nav { display:flex; align-items:center; gap:var(--space-tight); }
 .dt-nav input, .dt-sheet input { min-height:32px; padding-inline:var(--space-tight); border:1px solid var(--line-strong); border-radius:var(--radius-control); background:var(--surface); color:var(--text); font:inherit; }
 .dt-src .st-sc { background:var(--surface); } .dt-src .c-all { background:var(--accent-soft); }
-#tp-duty th small, #tp-duty td small { display:block; font-weight:400; }
-.dt-todo td, .dt-miss td { color:var(--muted); }
-.dt-last td { background:var(--accent-soft); }
-.dt-note td { padding-top:0; }
 .dt-err { color:var(--bad-text); font-size:var(--fs-xs); }
 .dt-sheet { display:grid; gap:var(--space-micro); margin-bottom:var(--space-snug); font-size:var(--fs-sm); }
 .dt-sheet-row { display:flex; gap:var(--space-tight); } .dt-sheet-row input { flex:1; min-width:0; }
-.dt-list { display:none; list-style:none; margin:0; padding:0; gap:var(--space-tight); }
-.dt-card { padding:var(--space-snug); }
-.dt-ch { display:flex; justify-content:space-between; gap:var(--space-tight); }
-.dt-card dl { display:grid; grid-template-columns:1fr auto; gap:var(--space-micro) var(--space-snug); margin:var(--space-tight) 0 0; font-size:var(--fs-sm); }
-.dt-card dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+.dt-arrows { display:inline-flex; gap:var(--space-micro); }
+/* 時間軸：左過去、右未來；捲軸由 ui/scrollfade 換成左右淡出 */
+.dt-track { --dt-size:288px; position:relative; display:flex; align-items:flex-start; gap:var(--space-snug); list-style:none; margin:0; padding:var(--space-micro) 0 var(--space-snug); scroll-snap-type:x proximity; }
+/* 前後留白半個可視寬度：最早、最晚的時段也能停在正中間 */
+.dt-track::before, .dt-track::after { content:''; flex:0 0 max(0px, calc(50% - var(--dt-size) / 2 - var(--space-snug))); }
+.dt-card { flex:0 0 var(--dt-size); min-width:0; aspect-ratio:1; scroll-snap-align:center; display:flex; flex-direction:column; gap:var(--space-micro); padding:var(--space-snug); border:1px solid var(--line); border-radius:var(--radius-card); background:var(--surface); overflow:clip; }   /* clip：內容放不下時卡片長高，不裁字 */
+/* 時間列做成色帶：最新與載入中藍底，下一筆淡藍 */
+.dt-ch { display:flex; justify-content:space-between; align-items:baseline; gap:var(--space-tight); margin:calc(-1 * var(--space-snug)) calc(-1 * var(--space-snug)) 0; padding:var(--space-tight) var(--space-snug); background:var(--fill); }
+.dt-ch b { font-size:var(--fs-xl); font-variant-numeric:tabular-nums; }
+.dt-tag { font-size:var(--fs-xs); color:var(--muted); white-space:nowrap; }
+.dt-big { display:block; font-size:40px; font-weight:800; line-height:1.15; font-variant-numeric:tabular-nums; }
+.dt-inc { font-size:var(--fs-base); font-weight:700; color:var(--bad-text); font-variant-numeric:tabular-nums; } .dt-inc.is-down { color:var(--ok-text); }   /* 升＝紅、降＝綠，同 .as-up／.as-down */
+.dt-card dl { display:grid; grid-template-columns:1fr auto; align-items:baseline; gap:var(--space-micro); margin:0; padding-top:var(--space-tight); border-top:1px solid var(--line); font-size:var(--fs-sm); }
+.dt-card dd { margin:0; text-align:right; font-size:var(--fs-xl); font-weight:700; font-variant-numeric:tabular-nums; }
 .dt-card dd small { margin-inline-start:var(--space-tight); color:var(--muted); }
-.dt-card.dt-todo, .dt-card.dt-miss { color:var(--muted); }
+.dt-card p { margin:0; overflow-wrap:anywhere; }
+.dt-mid { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--space-tight); text-align:center; font-size:var(--fs-sm); overflow-wrap:anywhere; }
+.dt-card.dt-last { border:2px solid var(--accent); box-shadow:var(--shadow-lift); }
+.dt-last .dt-ch, .dt-load .dt-ch { background:var(--accent); color:var(--surface); }
+.dt-last .dt-tag, .dt-load .dt-tag { color:var(--surface); font-weight:700; }
+.dt-card.dt-todo, .dt-card.dt-miss, .dt-card.dt-wait { border-style:dashed; background:var(--stage); color:var(--muted); }
+.dt-card.dt-next { border-color:var(--accent); }
+.dt-next .dt-ch { background:var(--accent-soft); color:var(--accent-strong); }
+.dt-card.dt-load { border:2px solid var(--accent); }
+.dt-card.dt-fail { border-color:var(--bad-line); background:var(--bad-bg); }
+.dt-card .sk { display:block; flex:none; height:16px; } .dt-card .dt-sk-s { width:55%; } .dt-card .dt-sk-b { width:75%; height:32px; }
+.dt-spin { width:28px; height:28px; border-radius:50%; border:3px solid var(--accent-soft); border-top-color:var(--accent); animation:dt-spin .8s linear infinite; }
+@keyframes dt-spin { to { transform:rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .dt-spin { animation:none; } }
+/* 值班流量欄位上方的口語標籤：使用者指定純黑粗體（Token 例外，見 docs/handoff/2026-12-08-duty-traffic.md） */
+.dt-k { display:block; color:#000; font-weight:700; }
+.dt-card .dt-copy { margin-top:auto; width:100%; flex:none; min-height:44px; }
 @media(max-width:820px) {
-  .dt-desk { display:none; } .dt-list { display:grid; }
+  .dt-arrows { display:none; } .dt-track { --dt-size:min(280px, 100vw - 104px); } #dtNow { min-height:44px; }
   .dt-tabs button { min-height:44px; }
   .dt-nav { flex-wrap:wrap; } .dt-nav .btn, .dt-nav input, #dtCopy, .dt-sheet :is(input, button) { min-height:44px; }
 }
-/* 值班流量欄位上方的口語標籤：使用者指定純黑粗體（Token 例外，見 docs/handoff/2026-12-08-duty-traffic.md） */
-.dt-k { display:block; color:#000; font-weight:700; }
-.dt-card .dt-copy { margin-top:var(--space-tight); width:100%; min-height:44px; }
+@media(max-width:374px) {
+  .dt-big { font-size:32px; } .dt-card dd { font-size:var(--fs-base); }   /* 窄螢幕卡片 256px，字級收一階才放得進正方形 */
+}
 
 /* 管道膠囊（社群各粉專／LINE 子類）與選取後的重點框 */
 .al-chip-slot { min-height:44px; }   /* 切到搜尋／直接時整列消失會讓下方跳動，固定保留高度 */

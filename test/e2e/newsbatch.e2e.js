@@ -69,7 +69,23 @@ async function open(opts = {}) {
   const errors = []; o.page.on('pageerror', (e) => errors.push(String(e)));
   return { ...o, ctx, api, errors };
 }
-const ready = (frame) => frame.waitForFunction(() => { const b = document.getElementById('send'); return b && !b.disabled; });
+const sendable = (frame) => frame.waitForFunction(() => { const b = document.getElementById('send'); return b && !b.disabled; });
+const loaded = (frame) => frame.waitForFunction(() => document.getElementById('boot').hidden && !document.getElementById('app').inert && !document.getElementById('pick').disabled);
+// 進頁面不預先勾選：沒有勾選時按一次「開始挑稿」
+const ready = async (frame) => { await loaded(frame); if (!(await frame.locator('#list li.on').count())) await frame.click('#pick'); await sendable(frame); };
+
+test('進頁面不預先勾選；過時快訊去前綴；重複膠囊縮短', async t => {
+  const items = NEWS.map((x, i) => ({ ...x, cat: 'world', title: i === 0 ? '快訊／' + x.title : x.title, at: i === 0 ? NOW.getTime() - 3 * 3600000 : x.at }));
+  const { frame, ctx, errors } = await open({ news: { accounts: ACCOUNTS.slice(0, 1), cats: { world: '國際' }, account: '444', items } });
+  t.after(()=>ctx.close());
+  await loaded(frame);
+  assert.equal(await frame.locator('#list li.on').count(), 0);
+  assert.equal(await frame.isDisabled('#send'), true);
+  assert.equal(await frame.textContent('#pick'), '開始挑稿');
+  assert.equal(await frame.textContent('#list [data-aid="4000100"] .card-head'), TITLES[0]);
+  await frame.locator('#list .chip', { hasText: /^可能已發佈$/ }).waitFor();
+  assert.deepEqual(errors, []);
+});
 
 test('系統挑 5 則（不含影音與 RD 查到的），避開 RD 時段，送出內容與 RD 正確', async () => {
   const { page, frame, api, ctx, errors } = await open();
@@ -88,7 +104,7 @@ test('系統挑 5 則（不含影音與 RD 查到的），避開 RD 時段，送
   const body = api.posts[0];
   assert.match(body, /name="sendId"\r\n\r\nap-4000100-444-1/);
   assert.match(body, /name="link"\r\n\r\nhttps:\/\/news\.tvbs\.com\.tw\/world\/4000100/);
-  assert.match(body, /name="message"\r\n\r\n【看更多新聞內容】\r?\n【川普跨年派對門票破8萬】\r?\n（圖／路透社）\r?\n#美國/);
+  assert.match(body, /name="message"\r\n\r\n【川普跨年派對門票破8萬】\r?\n（圖／路透社）\r?\n#美國/);
   assert.equal((body.match(/name="image"; filename=/g) || []).length, 1);
   assert.equal(JSON.parse(/name="targets"\r\n\r\n([^\r]*)/.exec(body)[1])[0].at, Date.parse('2026-12-30T10:30:00+08:00') / 1000);
   assert.deepEqual(api.rundown.map((e) => e.time), ['10:30', '11:30', '12:00', '12:30', '13:00'], '11:00 已占用');
@@ -96,6 +112,18 @@ test('系統挑 5 則（不含影音與 RD 查到的），避開 RD 時段，送
   assert.deepEqual(api.results.map((r) => r.status), Array(5).fill('scheduled'));
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('間隔可選 5 分：時間表每 5 分一則，照樣避開 RD 已占時段', async t => {
+  const { frame, ctx, errors } = await open();
+  t.after(() => ctx.close());
+  await ready(frame);
+  assert.deepEqual(await frame.locator('#gap option').evaluateAll((o) => o.map((x) => x.value)), ['5', '10', '15', '30', '45', '60']);
+  await frame.selectOption('#gap', '5');
+  assert.match(await frame.textContent('#sum'), /12\/30 10:30 → 12\/30 10:50/);
+  await frame.fill('#start', '2026-12-30T10:50'); await frame.locator('#start').dispatchEvent('change');
+  assert.match(await frame.textContent('#sum'), /12\/30 10:50 → 12\/30 11:15/, '11:00 已占用');
+  assert.deepEqual(errors, []);
 });
 
 test('失敗可重試（同一個 sendId）；別人排過的不送', async () => {
@@ -243,7 +271,7 @@ test('切到 Threads 帳號：套用該帳號時段間隔則數，走 Threads �
   await frame.click('#tbxCfYes');
   await frame.waitForFunction(() => document.getElementById('sum').textContent === '3 則已排程');
   assert.match(api.posts[0], /name="account"\r\n\r\n111\r\n/);
-  assert.match(api.posts[0], /name="text"\r\n\r\n【看更多新聞內容】/);
+  assert.match(api.posts[0], /name="text"\r\n\r\n【川普/);
   assert.match(api.posts[0], /name="sendId"/);
   assert.deepEqual(api.results.map((r) => [r.page, r.postId]), Array(3).fill(['th:111', 'th-111-0123456789ab']));
   assert.equal(api.rundown.length, 0);

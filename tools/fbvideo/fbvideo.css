@@ -340,13 +340,47 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .tok-warn{margin:0 0 12px;padding:10px 14px;border-radius:12px;background:#fffaeb;border:1px solid #fedf89;color:#93370d;font-weight:600;font-size:14px}
 .tok-warn.bad{background:#fef3f2;border-color:#fecdca;color:#b42318}
 
-/* 開啟時的骨架（#bootSk）：版面接近列表頁，載完直接換成真的畫面 */
+/* 開啟時的骨架（#bootSk）：沿用真實頁面的版面類別（.fv-head／.fv-grid／.fv-foot），尺寸跟著斷點與嵌入樣式走 */
 .boot .grow { flex: 1; }
-.boot-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .boot .sk { display: block; flex: none; }
-.boot-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; }
-.boot-col { display: grid; gap: 12px; align-content: start; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
-@media (max-width: 820px) { .boot-grid { grid-template-columns: minmax(0, 1fr); } }
+.boot .sk-conn { width: 83px; height: 29px; border-radius: 999px; }
+.boot .sk-tabs { width: 476px; max-width: 100%; height: 48px; border-radius: 18px; }
+.boot .sk-side { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 10px; }
+.boot .sk-sum { display: flex; align-items: center; min-height: 20px; }
+.boot .sk-btn { width: 86px; height: 36px; border-radius: 10px; }
+.boot .drop-hint { display: flex; justify-content: center; align-items: center; block-size: 45px; box-sizing: border-box; }
+.boot .sk-folder { display: flex; align-items: center; height: 24px; margin: 20px 0; }
+.boot .sk-main { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 47.5px 0; }
+.boot .sk-line2 { display: none; }
+.boot .fv-foot .sk-text { display: block; height: 4px; }
+.boot .sk-bell { position: absolute; right: 16px; top: -34px; width: 32px; height: 32px; border-radius: 999px; }
+.boot .sk-rd { display: flex; align-items: center; gap: 10px; }
+.boot .sk-send { width: 236px; height: 44px; border-radius: var(--radius-control); }
+/* 排程發布中欄依目前模式換版型（app.js 寫入 data-mode）；沒寫＝發佈列表 */
+.boot .sk-yt, .boot .sk-nas, .boot .sk-log { display: none; }
+.boot[data-mode]:not([data-mode=new]) .sk-new { display: none; }
+.boot[data-mode=youtube] .sk-yt, .boot[data-mode=shorts] .sk-yt, .boot[data-mode=nas] .sk-nas, .boot[data-mode=log] .sk-log { display: block; }
+.boot[data-mode=youtube] .sk-head, .boot[data-mode=shorts] .sk-head, .boot[data-mode=nas] .sk-tabs { display: none; }
+.boot .sk-yt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 22px; }
+.boot .sk-select { width: 256px; max-width: 100%; height: 48px; border-radius: var(--radius-control); }
+.boot .sk-reload { width: 99px; height: 44px; border-radius: var(--radius-control); }
+.boot .sk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.boot .sk-nas > * + * { margin-top: 12px; }
+.in-post .boot .sk-title { display: none; }
+.in-post .boot .sk-tabs { width: 98px; height: 44px; }
+.up-compact .boot .sk-yt .sk-conn { display: none; }
+.in-post:not(.up-compact) .boot .sk-yt-bar .sk-select { flex: 1 1 120px; width: auto; }
+@media (max-width: 820px) {
+  .boot .sk-tabs { width: 397px; height: 54px; }
+  .boot .sk-btn { height: 36px; }
+  .boot .sk-msg, .boot .drop-hint { display: none; }
+  .boot .sk-folder { margin-top: 24px; }
+}
+@media (max-width: 560px) { .boot .sk-line2 { display: block; } }
+@media (min-width: 561px) and (max-width: 820px) {
+  .up-compact .boot .side-head .sk-sum { flex: 1 0 100%; }
+  .up-compact .boot .side-head .sk-btn { flex: 1; }
+}
 
 /* 每支影片自己的上傳狀態（編輯區） */
 .up-box { border: 1px solid var(--line, #e3e8ef); border-radius: 12px; padding: 8px 12px; margin: 0 0 12px; font-size: 13px; background: #f8fafc; }
@@ -372,7 +406,7 @@ main.off { min-height: 100vh; min-height: 100dvh; display: flex; align-items: ce
 .vq-item.fx-gone { overflow: hidden; height: 0 !important; opacity: 0; padding-top: 0; padding-bottom: 0; margin-bottom: 0; border-width: 0;
   transition: height .25s ease, opacity .2s ease, padding .25s ease, margin .25s ease; }
 @media (max-width: 820px) { .vq-item.fx-gone { height: auto !important; flex-basis: 0; min-width: 0; padding: 0; transition: flex-basis .25s ease, opacity .2s ease, padding .25s ease; } }
-.vq-thumb.fx-sk { background: linear-gradient(90deg, #2a3038 25%, #3a414b 50%, #2a3038 75%); background-size: 200% 100%; animation: fx-shim 1.2s linear infinite; }
+.vq-thumb.fx-sk { background: linear-gradient(105deg, #2a3038 30%, #343b45 50%, #2a3038 70%); background-size: 200% 100%; animation: fx-shim 2s linear infinite; }
 .vq-bar i { transition: width .4s ease; }
 @media (prefers-reduced-motion: reduce) {
   .vq-rm, .vq-item.fx-enter, .vq-item.fx-gone, .vq-thumb.fx-sk, .vq-bar i { animation: none !important; transition: none !important; }

@@ -7,7 +7,9 @@ import { charWidth } from '../../sdk/news-rules.js';
 import { askConfirm } from '../../ui/confirm.js';
 import { isFilled, articleId as cellId } from '../fbpost/rdgrid.js';
 import { dateStr } from '../fbpost/time.js';
-import { schedule, autoPick, composeMessage, titleProblems, isVideoTitle, inWindow, threadsLen, TH_TEXT_MAX, DEF_WINDOW, LINE_MAX } from './plan.js';
+import { stripLead } from '../fbpost/util.js';
+import { avatar, labelled } from './identity.js';
+import { schedule, autoPick, wrapTitle, dropStaleBreaking, composeMessage, titleProblems, isVideoTitle, inWindow, threadsLen, TH_TEXT_MAX, DEF_WINDOW, LINE_MAX } from './plan.js';
 import { syncTitleLine, titleCheck } from '../fbpost/title.js';
 import { createTitleEditor } from '../fbpost/titleedit.js';
 import { createComments } from '../fbpost/comments.js';
@@ -51,7 +53,7 @@ function need(it) {
 function pump() {
   while (running < 3 && queue.length) {
     const { it, done } = queue.shift(); running++;
-    loadArticle(tb, it.url).then((art) => { it.art = art; it.heading ??= art.title; it.error = ''; }, (e) => { it.error = errText(e); })
+    loadArticle(tb, it.url).then((art) => { it.art = art; it.error = ''; }, (e) => { it.error = errText(e); })
       .finally(() => { running--; it.loading = null; done(); if (items.includes(it)) {
           paintCard(it);
           if (filter === 'check') draw();
@@ -62,11 +64,14 @@ function pump() {
 }
 const watcher = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) { const it = e.target.item; if (it && !it.error) need(it); watcher.unobserve(e.target); } }, { rootMargin: '200px' });
 
-const heading = (it) => it.heading ?? it.title;
-const message = (it) => it.msg ?? composeMessage({ title: heading(it), caption: it.art?.textCard ? '' : it.art?.caption, tags: it.art?.tags });   // 文字圖沒有照片，不帶圖說
+// 沒手改過標題時，每次依目前時間重算（快訊過 2 小時自動拿掉）
+const heading = (it) => it.heading ?? wrapTitle(dropStaleBreaking(it.art?.title ?? it.rawTitle, it.publishedAt));
+const message = (it) => (it.msg != null ? (it.heading == null && dropStaleBreaking(it.rawTitle, it.publishedAt) !== it.rawTitle ? it.msg.replace(/【快訊[／/]/, '【') : it.msg) : composeMessage({ title: heading(it), caption: it.art?.textCard ? '' : it.art?.caption, tags: it.art?.tags }));   // 文字圖沒有照片，不帶圖說
+// 實際送出的貼文內容：小編文沒填時，第一行的空行拿掉
+const posted = (it) => stripLead(message(it));
 const problems = (it) => (it.error ? ['文章讀取失敗'] : !it.art ? ['讀取中'] : [...titleProblems(heading(it), it.ack),
   ...(it.art.textCard ? (logoOk ? [] : ['公司 Logo 沒載入']) : ribbonOk[it.art.frame] ? [] : ['公司框沒載入']),
-  ...(page?.platform === 'th' && threadsLen(message(it)) > TH_TEXT_MAX ? [`超過 Threads ${TH_TEXT_MAX} 字`] : []),
+  ...(page?.platform === 'th' && threadsLen(posted(it)) > TH_TEXT_MAX ? [`超過 Threads ${TH_TEXT_MAX} 字`] : []),
   ...(page?.platform === 'fb' && commentsOf(it).comments.some((c) => !c.message) ? ['有空白的留言'] : [])]);
 // 第 2、3 則留言與警語（排程發布同一個元件的 state）→ 送出用的格式；Threads 沒有留言
 const commentsOf = (it) => ({
@@ -91,27 +96,31 @@ function paintCard(it) {
   if (!it.canvas || !it.art) return;
   const c = work.getContext('2d');
   compose(renderer, c, it.art, heading(it));
+  it.canvas.classList.remove('sk');
   it.canvas.getContext('2d').drawImage(work, 0, 0, it.canvas.width, it.canvas.height);
 }
 
 function mini(box, text, fn) { const b = document.createElement('button'); b.type = 'button'; b.className = 'mini'; b.textContent = text; b.onclick = (e) => { e.stopPropagation(); fn(); }; box.append(b); }
-function chip(box, text, cls = '') { const s = document.createElement('span'); s.className = 'chip ' + cls; s.textContent = text; box.append(s); }
+function chip(box, text, cls = '', tip = '') { const s = document.createElement('span'); s.className = 'chip ' + cls; s.textContent = text; if (tip) s.title = tip; box.append(s); }
 function drawStatus(it, times = plan()) {
+  it.title = dropStaleBreaking(it.rawTitle, it.publishedAt);
   const li = it.li;
   if (!li) return;
+  const head = li.querySelector('.card-head');
+  if (head.textContent !== it.title) { head.textContent = it.title; paintCard(it); }
   const n = picked.indexOf(it);
   li.className = (n >= 0 ? 'on ' : '') + (locked(it) ? 'done' : '');
   const cb = li.querySelector('input'); cb.checked = n >= 0; cb.disabled = locked(it) || sending;
   li.querySelector('.pick span').textContent = n >= 0 ? `第 ${n + 1} 則` : '';
   const meta = li.querySelector('.meta'); meta.textContent = '';
-  meta.append(hm(it.publishedAt) + ' 發布');
+  meta.append(hm(it.publishedAt) + ' 上稿');
   if (page && page.cfg.cats.length > 1) chip(meta, cats[it.cat] || it.cat);
   const rec = it.record?.status;
   if (rec === 'scheduled' && !it.state) chip(meta, '本工具已排過', 'ok');
   if (rec === 'unknown') chip(meta, '結果不明，請到已排程確認', 'bad');
   if (rec === 'claimed') chip(meta, '有人正在送出', 'warn');
   if (rec === 'deleted') chip(meta, '排過但已取消', 'warn');
-  if (it.inRd) chip(meta, 'RD／已排程查到，可能重複', 'warn');
+  if (it.inRd) chip(meta, '可能已發佈', 'warn', 'RD 或已排程清單查到同一篇');
   if (it.error) chip(meta, it.error, 'bad');
   const others = accounts.filter(a => a.id !== page?.id && queued(a.id).some(x=>x.aid === it.aid));
   if (others.length) chip(meta, '另排於 ' + others.map(a=>a.short).join('、'), 'ok');
@@ -149,7 +158,7 @@ function drawList() {
   const list = visible();
   for (const it of list.slice(0, shown)) {
     const li = document.createElement('li'); li.tabIndex = 0; li.item = it; li.setAttribute('aria-label', '預覽與修改：' + it.title); li.dataset.aid = it.aid;
-    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 540; it.canvas = canvas; it.li = li;
+    const canvas = document.createElement('canvas'); canvas.width = canvas.height = 540; it.canvas = canvas; it.li = li; canvas.className = 'sk';
     const pick = document.createElement('label'); pick.className = 'pick'; pick.onclick = (e) => e.stopPropagation();
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', '勾選 ' + it.title);
     cb.onchange = () => { if (cb.checked) { picked.push(it); need(it); } else picked = picked.filter((x) => x !== it); draw(); };
@@ -188,7 +197,7 @@ function drawEdit() {
     titleEd?.end();
     cmFor = cur;
     $('leadBubbleHead').textContent = page.short;
-    $('leadAvatar').textContent = [...page.short][0] || '粉';
+    $('leadAvatar').replaceChildren(avatar(page, false));
     comments.load(cur.comments);
   }
   $('cmtBox').hidden = page.platform === 'th';
@@ -199,7 +208,7 @@ function drawEdit() {
   $('titleHint').className = cur.error || !check.ok ? 'bad' : '';
   $('titleHint').textContent = cur.error ? cur.error : !ready ? '文章讀取中…' : check.text.replace('（仍可送出）', '（要勾確認才能送出）');
   $('ackRow').hidden = !over || !ready; $('ack').checked = cur.ack;
-  const length = page.platform === 'th' ? threadsLen(message(cur)) : [...message(cur)].length;
+  const length = page.platform === 'th' ? threadsLen(posted(cur)) : [...posted(cur)].length;
   $('msgCount').textContent = page.platform === 'th' ? `${length}／${TH_TEXT_MAX} 字` : `${length} 字`;
   $('msgCount').className = page.platform === 'th' && length > TH_TEXT_MAX ? 'bad' : '';
   renderEditor(lock, ready);
@@ -255,11 +264,11 @@ async function loadHints(acct, selectedDate) {
   return { busy, aids, dates, note: !acct.rd ? '這個帳號沒設 RD 區段：不避讓、不寫入' : rdFail ? 'RD 讀不到：避讓與重複提示不完整' : '' };
 }
 
-async function refresh(fresh, id = page?.id) {
+async function refresh(fresh, id = page?.id, early = null) {
   remember();
   let saved = sessions.get(id);
   const q = (id ? '&account=' + encodeURIComponent(id) : '') + (fresh ? '&fresh=1' : '') + extraQuery(saved?.picked || []);
-  const d = await tb.api.call('/fb/news?v=2' + q);
+  const d = await (early || tb.api.call('/fb/news?v=2' + q));
   accounts = d.accounts; cats = d.cats;
   const next = accounts.find((a) => a.id === d.account) || null;
   if (!next) saved = null;
@@ -300,7 +309,7 @@ async function refresh(fresh, id = page?.id) {
   if (page) { const h = await loadHints(page, $('start').value.slice(0,10)); days = h.dates; busyRd = h.busy; aids = h.aids; $('rdNote').textContent = h.note; }
   const old = new Map(items.map((x) => [x.aid, x]));
   items = d.items.map((x) => {
-    const prev = old.get(x.aid) || { aid: x.aid, url: x.url, title: x.title, cat: x.cat, publishedAt: x.at, cmtLead: '', comments: null, msg: null, ack: false };
+    const prev = old.get(x.aid) || { aid: x.aid, url: x.url, title: x.title, rawTitle: x.title, cat: x.cat, publishedAt: x.at, cmtLead: '', comments: null, msg: null, ack: false };
     old.delete(x.aid);
     if (fresh && prev.art?.textCard && !prev.art.image && prev.state !== 'scheduled') prev.art = null;   // 重新抓取時主圖再試一次
     return Object.assign(prev, { record: x.record, inRd: aids.has(x.aid) && prev.state !== 'scheduled' });
@@ -333,7 +342,8 @@ async function load(fresh, id) {
     if (page) $('account').value = page.id;
     return;
   } finally { $('app').inert = false; loadingList = false; }
-  if (switched) pickAuto(); else draw();
+  if (switched) cur = null;
+  draw();
 }
 function pickAuto() {
   if (sending || !page) return;
@@ -358,7 +368,7 @@ async function run(list, times) {
       let out;
       try {
         const image = await composeFile(renderer, it.art, heading(it));
-        out = await sendOne(tb, { aid: it.aid, url: it.url, title: titleRows(heading(it)).lines.join(' ').trim(), slugTitle: heading(it), kind: it.art.textCard ? 'textimg' : 'template', message: message(it), at: it.at, image, ...commentsOf(it) }, { page, writeRd: $('rd').checked });
+        out = await sendOne(tb, { aid: it.aid, url: it.url, title: titleRows(heading(it)).lines.join(' ').trim(), slugTitle: heading(it), kind: it.art.textCard ? 'textimg' : 'template', message: posted(it), at: it.at, image, ...commentsOf(it) }, { page, writeRd: $('rd').checked });
       } catch (e) { out = { status: 'failed', note: errText(e) }; }
       Object.assign(it, { state: out.status, note: out.note });
       if (out.writtenRow) {
@@ -433,13 +443,13 @@ $('reload').onclick = () => load(true);
 $('account').onchange = (e) => load(false, e.target.value);
 $('send').onclick = async () => {
   const list = pending(), times = plan();
-  const lines = list.map((it) => `${hm(times.get(it).at)}${busyRd.has(times.get(it).at) ? '（RD 衝突）' : ''}　${titleRows(heading(it)).lines.join(' ')}${it.inRd ? '（可能重複）' : ''}${it.art.textCard ? '（文字圖）' : ''}${page.platform === 'fb' && commentsOf(it).comments.length ? `（另 ${commentsOf(it).comments.length} 則留言）` : ''}${page.platform === 'fb' && commentsOf(it).warn ? '（警語留言）' : ''}\n${message(it)}\n`);
+  const lines = list.map((it) => `${hm(times.get(it).at)}${busyRd.has(times.get(it).at) ? '（RD 衝突）' : ''}　${titleRows(heading(it)).lines.join(' ')}${it.inRd ? '（可能已發佈）' : ''}${it.art.textCard ? '（文字圖）' : ''}${page.platform === 'fb' && commentsOf(it).comments.length ? `（另 ${commentsOf(it).comments.length} 則留言）` : ''}${page.platform === 'fb' && commentsOf(it).warn ? '（警語留言）' : ''}\n${posted(it)}\n`);
   if (await askConfirm({ title: `排程 ${list.length} 則到 ${accountName(page)}？`, message: (page.rd && $('rd').checked ? '同步寫入 RD' : '不寫入 RD') + '\n' + lines.join('\n'), okText: '確認排程' })) run(list, times);
 };
 
 // ---- 啟動 ----
 function off(title, text, btn, onClick) {
-  $('app').hidden = true; $('off').hidden = false;
+  $('boot').hidden = true; $('app').hidden = true; $('off').hidden = false;
   $('offTitle').textContent = title; $('offText').textContent = text;
   $('offBtn').hidden = !btn; if (btn) { $('offBtn').textContent = btn; $('offBtn').onclick = onClick; }
 }
@@ -448,6 +458,7 @@ function off(title, text, btn, onClick) {
   try { st = await tb.api.call('/auth/status'); } catch (e) { if (!e?.code || /^http_5/.test(e.code)) { off('連不上伺服器', '請稍後再試。', '重新檢查', () => location.reload()); return; } }
   if (!st?.company) { off('需要登入', '用員工編號登入後就能使用。', '登入', () => tb.company.login()); try { window.parent.tbxShell?.onCompany((c) => { if (c?.unlocked) location.reload(); }); } catch { /* 單獨開啟 */ } return; }
   $('start').max = inputValue(Date.now() + MAX_AHEAD);
+  const early = tb.api.call('/fb/news?v=2'); early.catch(() => {});   // 新聞清單和公司素材同時抓
   const assets = await loadComposeAssets(tb);
   renderer = createRenderer(assets);
   await renderer.ready;
@@ -457,11 +468,12 @@ function off(title, text, btn, onClick) {
   logoOk = !!(await loadImg(assets.logo));
   assetProblem = !assets.fontLoaded ? '公司標題字型沒載入，不能送出：' + (assets.fontError || '') : '';
   $('app').inert = true; $('app').hidden = false;
-  try { await refresh(false); } catch (e) {
+  try { await refresh(false, undefined, early); } catch (e) {
     off('新聞批次排程 無法使用', errText(e) + (e?.detail?.reason ? `（${e.detail.reason}）` : ''), '重新檢查', () => location.reload());
     return;
   }
-  pickAuto();
+  draw();   // 進頁面不預先勾選，按「開始挑稿」或自己勾
+  $('boot').hidden = true;
   $('app').inert = false;
 })();
 
@@ -493,7 +505,7 @@ $('togglePick').onclick = () => {
 };
 $('accept').onclick = closeDrawer;
 function renderEditor(lock, ready) {
-  $('editName').textContent = page.short + '・編輯';
+  $('editName').replaceChildren(labelled(page, page.short + '・編輯'));
   $('togglePick').textContent = picked.includes(cur) ? '移出排程' : '排入此篇';
   $('togglePick').disabled = lock || locked(cur);
   $('accept').disabled = !ready || lock || !!problems(cur).length;
@@ -521,7 +533,7 @@ function renderEditor(lock, ready) {
   $('destinations').append(title);
   for (const a of accounts.filter(x=>x.id !== page.id)) {
     const existing = queued(a.id).find(x=>x.aid === cur.aid);
-    button($('destinations'), (existing ? '✓ ' : '＋ ') + a.short, async () => {
+    const dest = button($('destinations'), (existing ? '✓ ' : '＋ ') + a.short, async () => {
       if (!existing) return transfer([cur],[a]);
       if (await askConfirm({ title:'移出 ' + accountName(a) + ' 的待排清單？', message: existing.title, okText:'移出待排' })) {
         const dest = sessions.get(a.id);
@@ -529,6 +541,7 @@ function renderEditor(lock, ready) {
         draw();
       }
     }, !!existing);
+    dest.prepend(avatar(a));
   }
 }
 
@@ -536,7 +549,7 @@ function renderDesk(times) {
   const disabled = sending || loadingList || rdReading;
   const channelScroll = $('channels').scrollLeft;
   $('channels').replaceChildren();
-  $('activeName').textContent = page ? accountName(page) : '';
+  $('activeName').replaceChildren(...(page ? [labelled(page, accountName(page))] : []));
   for (const a of accounts) {
     const b = button($('channels'), a.short + '　' + queued(a.id).length + ' 則', () => {
       if (page?.id !== a.id) load(false,a.id);
@@ -544,10 +557,7 @@ function renderDesk(times) {
     b.disabled = disabled;
     const sub = document.createElement('small');
     sub.textContent = (a.platform === 'th' ? 'Threads' : 'Facebook') + ' ・ ' + a.cfg.cats.map(x=>cats[x]||x).join('、');
-    const avatar = document.createElement('span');
-    avatar.className = 'avatar';
-    avatar.textContent = [...a.short][0] || '社';
-    b.prepend(avatar);
+    b.prepend(avatar(a));
     b.append(sub);
   }
   $('channels').scrollLeft = channelScroll;
@@ -570,6 +580,7 @@ function renderDesk(times) {
   for (const [id,label,n] of [['all','全部',items.filter(x=>!$('hideVideo').checked || !isVideoTitle(x.title) || picked.includes(x)).length],['selected','已選',list.length],['check','待確認',list.filter(x=>problems(x).length).length]]) {
     button($('filters'),label+' '+n,()=>{filter=id;shown=PAGE_SIZE;drawList();draw();},filter===id);
   }
+  $('pick').textContent = list.length ? '重新挑稿' : '開始挑稿';
   $('share').disabled = disabled || !list.length || accounts.length<2 || list.some(x=>!x.art);
   $('share').textContent = '批次分轉（' + list.length + '）';
   $('overview').disabled = disabled;
@@ -621,8 +632,8 @@ function extraQuery(list) {
   return list.length ? '&include=' + list.map(it=>it.aid).join(',') : '';
 }
 function copyDraft(it) {
-  const {aid,url,title,cat,publishedAt,cmtLead,msg,heading,ack,art} = it;
-  return {aid,url,title,cat,publishedAt,cmtLead,comments:it.comments && structuredClone(it.comments),msg,heading,ack,shared:true,art:{...art,view:{...art.view}}};
+  const {aid,url,title,rawTitle,cat,publishedAt,cmtLead,msg,heading,ack,art} = it;
+  return {aid,url,title,rawTitle,cat,publishedAt,cmtLead,comments:it.comments && structuredClone(it.comments),msg,heading,ack,shared:true,art:{...art,view:{...art.view}}};
 }
 async function transfer(list,targets) {
   if (sending || loadingList || rdReading || !list.length || !targets.length) return;
@@ -688,7 +699,7 @@ $('share').onclick = () => {
       if (input.checked) targets.add(a); else targets.delete(a);
       apply.disabled = !targets.size;
     };
-    label.append(input, accountName(a)+' ・ 已選重複 '+queued(a.id).filter(x=>picked.some(y=>y.aid===x.aid)).length+' 則');
+    label.append(input, avatar(a), accountName(a)+' ・ 已選重複 '+queued(a.id).filter(x=>picked.some(y=>y.aid===x.aid)).length+' 則');
     dialog.append(label);
   }
   button(dialog,'取消',()=>dialog.close());
@@ -701,7 +712,7 @@ $('overview').onclick = () => {
   dialog.append(new Set(all.map(x=>x.aid)).size+' 則新聞，共 '+all.length+' 篇待排貼文');
   for (const a of accounts) {
     const p = document.createElement('p'), list = queued(a.id);
-    button(p,accountName(a)+' ・ '+list.length+' 則',()=>{dialog.close();if(a.id!==page?.id) load(false,a.id);});
+    button(p,accountName(a)+' ・ '+list.length+' 則',()=>{dialog.close();if(a.id!==page?.id) load(false,a.id);}).prepend(avatar(a));
     p.append(list.map(x=>x.title).join('、'));
     dialog.append(p);
   }

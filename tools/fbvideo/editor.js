@@ -164,7 +164,7 @@ export function createEditor(v, ctx) {
     const main = picked.some((p) => p.id === preferredMain) ? preferredMain : picked[0]?.id;
     if (active) {
       if (Array.from(igMain.options).map((o) => o.value).join() !== picked.map((p) => p.id).join()) {
-        igMain.replaceChildren(...picked.map((p) => new Option(p.short + (p.username ? ' @' + p.username : ''), p.id)));
+        igMain.replaceChildren(...picked.map((p) => new Option((p.name || p.short) + (p.username ? ' @' + p.username : ''), p.id)));
       }
       igMain.value = main;
       const guests = picked.filter((p) => p.id !== main);
@@ -215,7 +215,7 @@ export function createEditor(v, ctx) {
       if (p.ig) li.classList.add('pg-ig');
       const lab = document.createElement('label'); lab.className = 'pg-nm';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.page = p.id;
-      lab.append(cb, document.createTextNode(p.short));
+      lab.append(cb, document.createTextNode(p.name || p.short));
       const open = document.createElement('button');
       open.type = 'button'; open.className = 'pg-open'; open.hidden = true;
 

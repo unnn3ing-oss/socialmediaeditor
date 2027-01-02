@@ -9,9 +9,26 @@ export function initVideoModes() {
   const box = $('postModes'), logBtn = $('videoLogBtn');   // 桌面：送出紀錄放在切換鈕同一列最右邊（手機仍用影片工具裡那顆）
   let active = false, lastVideo = 'youtube', inLog = false;
 
-  // 一次只展開一組：另一組收成一顆鈕（手機維持整列橫滑、兩組都展開）
+  // 送出紀錄：擠的時候只寫兩個字，完整名稱留在 aria-label／提示
+  function logLabel(short) {
+    const full = inLog ? '返回列表' : '送出紀錄';
+    logBtn.textContent = short ? (inLog ? '返回' : '紀錄') : full;
+    logBtn.title = full;
+    logBtn.setAttribute('aria-label', full);
+  }
+  // 這一列放得下就兩組都展開；差一點先收緊間距（is-tight），還是放不下才把沒在用的那組收成一顆鈕
+  // （手機維持整列橫滑、兩組都展開）。每次都從完全展開量起；同步量完，畫面不會閃
   function fit() {
-    box.classList.toggle('is-compact', !mobile.matches);
+    const over = () => box.scrollWidth > box.clientWidth + 1;
+    const set = (tight, compact) => {
+      box.classList.toggle('is-tight', tight);
+      box.classList.toggle('is-compact', compact);
+      logLabel(tight);
+    };
+    set(false, false);
+    if (mobile.matches || !over()) return;
+    set(true, false);
+    if (over()) set(false, true);
   }
 
   function paint(mode) {
@@ -19,7 +36,6 @@ export function initVideoModes() {
     frame.hidden = !active;
     if (active && mode && mode !== 'log') lastVideo = mode;
     logBtn.hidden = !active || mobile.matches;
-    logBtn.textContent = inLog ? '返回列表' : '送出紀錄';
     fit();
     for (const button of $('modeSeg').querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(!active && button.classList.contains('is-on')));

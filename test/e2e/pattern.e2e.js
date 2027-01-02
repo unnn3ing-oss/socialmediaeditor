@@ -747,3 +747,12 @@ test('全部清除：不跳確認框，先清、出現「復原」；按復原�
   assert.equal(await frame.inputValue('.batch-item-block textarea'), '新的標題');
   await page.close();
 });
+
+test('有密碼：貼圖與字型下載慢時介面先能用，貼圖到齊後貼圖列出現', async () => {
+  const delays = { 'font-whz-heavy': 4000 };
+  for (const s of ['smile', 'shock', 'cry', 'angry', 'kiss', 'laugh', 'meh']) delays['tbao-' + s] = 4000;
+  const { frame } = await openTool(browser, srv.url, 'pattern', { company: true, delays });
+  await frame.waitForSelector('.batch-item-block', { timeout: 3000 });
+  assert.equal(await frame.locator('.fx-sticker-tile').count(), 0);
+  await frame.waitForFunction(() => document.querySelectorAll('.fx-sticker-tile').length === 7, null, { timeout: 10000 });
+});
