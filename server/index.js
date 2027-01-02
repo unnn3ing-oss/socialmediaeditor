@@ -20,6 +20,7 @@ import { blockAiBot } from './core/aibots.js';
 import { handlePublic, cleanupPublic } from './core/pubimg.js';
 import { handlePubVideo, cleanupVideo } from './core/pubvideo.js';
 import { adminThreads, threadsCron, handleThreadsCallback } from './fb/threads.js';
+import { adminIgNames } from './fb/ig.js';
 import { adminIgLogin, iglCron, handleIgLoginCallback } from './fb/iglogin.js';
 import { sweep, SWEEP_CRON, viewsQuiet } from './fb/sweep.js';
 import { dutyTick, threadsTick, threadsEarlyDue } from './fb/duty.js';
@@ -42,7 +43,7 @@ async function dailyOnce(env, now) {
   } catch { return true; }   // 記不了就照跑（清理本身可重複執行）
 }
 
-adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminPostlogSwitch, adminSelfReg, adminThreads, adminIgLogin, adminGa4, adminLinepush);
+adminExtras.push(adminLogs, adminGuard, adminFb, adminStaff, adminMsgs, adminSiteVis, adminPostlogSwitch, adminSelfReg, adminThreads, adminIgLogin, adminIgNames, adminGa4, adminLinepush);
 
 const TOOL_PREFIX = /^\/t\/([a-z][a-z0-9-]{1,30})(\/.*)?$/;
 

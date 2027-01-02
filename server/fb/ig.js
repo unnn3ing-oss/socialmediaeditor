@@ -25,6 +25,7 @@ import { putPublic, dropPublic } from '../core/pubimg.js';
 import { streamCandidate } from './videostream.js';
 import { fullVideo, videoUrl, dropVideo, keepChunk } from '../core/pubvideo.js';
 import { listAccounts as listDirect, getAccount as getDirect } from './iglogin.js';
+import { readIgNames, validIgNames, saveIgNames } from './ignames.js';
 
 export const IG_CHUNK = 16 * 1024 * 1024;          // 一段最多 16MB（使用者指定；每次請求短、記憶體少、失敗重傳量小）
 export const IG_MAX_SIZE = 300 * 1024 * 1024;      // 文件：Reels 檔案上限 300MB
@@ -107,7 +108,31 @@ export async function listAccounts(env) {
     if (a.via !== 'unified' || !a.show || a.broken || linked.has(a.id)) continue;
     list.push({ page: a.id, igId: a.id, username: a.username, name: a.short || a.id, direct: true });
   }
-  return list;
+  const names = await readIgNames(env);   // label＝管理頁設定的簡稱（沒設定就不帶）
+  return list.map((x) => (names[x.igId] ? { ...x, label: names[x.igId] } : x));
+}
+
+// 管理頁 /admin/ig/settings：看得到、可發布的 IG 帳號各自的簡稱
+export async function adminIgNames(request, env, path) {
+  if (path !== '/admin/ig/settings') return null;
+  if (request.method !== 'GET' && request.method !== 'POST') return null;
+  if (request.method === 'POST') {
+    const buf = await readBody(request, 65536);
+    let body = null;
+    try { body = buf && JSON.parse(new TextDecoder().decode(buf)); } catch { /* 格式不對 */ }
+    const list = validIgNames(body);
+    if (!list) return fail(request, env, 'bad_request', '簡稱最多 20 個字。');
+    await saveIgNames(env, list);
+  }
+  const pid = await profileId(env);
+  const pages = new Map((await listPages(forProfile(env, pid))).map((p) => [p.id, p.short]));
+  const seen = new Set(), accounts = [];
+  for (const a of await listAccounts(env)) {
+    if (!a.igId || seen.has(a.igId)) continue;
+    seen.add(a.igId);
+    accounts.push({ id: a.igId, username: a.username, page: a.direct ? '' : pages.get(a.page) || '', short: a.label || '' });
+  }
+  return ok(request, env, { accounts });
 }
 
 export async function adminPageList(env) {
