@@ -51,11 +51,12 @@ export function buildGrid(rows, { now, date, range, step = 5 } = {}) {
     const slots = [];
     let gaps = 0, count = 0;
     for (let min = h * 60; min < h * 60 + 60; min += step) {
-      const items = bySlot.get(min) || [];
+      const items = (bySlot.get(min) || []).slice().sort((a, b) => a.t.localeCompare(b.t));
       const filled = items.some((x) => x.filled);
       const inRange = inRangeMin(min);
       const past = min + step <= nowMin;
-      const gap = inRange && !filled;
+      // 空格只看「剛好排在這一分鐘」：:03 的稿照實際時間列在 :00 空格下面，不吃掉 :00
+      const gap = inRange && !items.some((x) => x.filled && x.t === fmtMin(min));
       if (gap && !past) { gaps++; gapsAhead++; if (nextGap == null) nextGap = fmtMin(min); }
       count += items.filter((x) => x.filled).length;
       slots.push({ m: fmtMin(min), min, items, filled, gap, past, inRange, isNow: isToday && min <= nowMin && nowMin < min + step });

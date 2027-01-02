@@ -120,3 +120,12 @@ test('pickQ2359：標記與預留格（舊版後端回傳）也不列', async ()
   assert.deepEqual(r.groups.map((g) => g.items.map((i) => i.text)), [['Reels/甲']]);
   assert.equal(r.count, 1);
 });
+
+test('非整格的稿不吃掉整格空格：:03／:07 有稿時 :00／:05 仍是空檔，排在整格那一分鐘才算占用', async () => {
+  const g = await grid([{ t: '11:07', text: '乙' }, { t: '11:03', text: '甲' }, { t: '11:10', text: '丙' }, { t: '11:12', text: '丁' }]);
+  assert.deepEqual(['11:00', '11:05', '11:10'].map((m) => slotOf(g, m).gap), [true, true, false]);
+  assert.deepEqual(slotOf(g, '11:10').items.map((i) => i.t), ['11:10', '11:12']);
+  const h = g.hours.find((x) => x.h === 11);
+  assert.equal(h.gaps, 11);
+  assert.equal(h.count, 4);
+});

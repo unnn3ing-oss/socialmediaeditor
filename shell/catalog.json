@@ -79,7 +79,7 @@
       },
       "icon": "tools/fbpost/icon.svg",
       "thumb": "tools/fbpost/thumb.svg",
-      "entry": "tools/fbpost/index.html?v=c2db551e01"
+      "entry": "tools/fbpost/index.html?v=2f06cdb513"
     },
     {
       "id": "newsbatch",
@@ -94,7 +94,7 @@
       },
       "icon": "tools/newsbatch/icon.svg",
       "thumb": "tools/newsbatch/thumb.svg",
-      "entry": "tools/newsbatch/index.html?v=521fc9354d"
+      "entry": "tools/newsbatch/index.html?v=026ec1a717"
     },
     {
       "id": "fbvideo",
@@ -109,7 +109,7 @@
       },
       "icon": "tools/fbvideo/icon.svg",
       "thumb": "tools/fbvideo/thumb.svg",
-      "entry": "tools/fbvideo/index.html?v=c89d481e52"
+      "entry": "tools/fbvideo/index.html?v=1363f89d10"
     },
     {
       "id": "fbreports",

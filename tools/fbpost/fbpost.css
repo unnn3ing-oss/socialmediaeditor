@@ -45,7 +45,7 @@
 .list .when { font-size: 14px; color: var(--text); text-align: right; white-space: nowrap; }
 .list .acts { display: flex; gap: var(--space-tight); align-items: center; }
 .list .btn-del { color: var(--bad-text); }
-.list .edit { grid-column: 2 / -1; display: flex; gap: var(--space-tight); flex-wrap: wrap; align-items: center; padding-top: var(--space-tight); }
+.list .edit { grid-column: 2 / -1; display: flex; gap: 6px; flex-wrap: nowrap; align-items: center; padding-top: var(--space-tight); }
 /* 已發佈預覽：點一下轉半透明，出現開新分頁圖示，按圖示才打開 */
 .pv { position: relative; width: 64px; height: 64px; }
 .pv-arm { display: block; width: 64px; height: 64px; padding: 0; border: 0; background: none; border-radius: 6px; cursor: pointer; }
@@ -55,11 +55,14 @@
 .pv.armed .thumb, .pv.armed .noimg { opacity: .5; }
 .pv-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .list .edit input { width: auto !important; max-width: 100%; }
-/* 改時間：日期＋時間兩格（時間約 5 字寬）；上下內距歸零，高度只看各尺寸的 min-height，兩格與按鈕同高 */
+/* 改時間：日期＋時間＋確認鈕固定一列（窄欄時日期欄先縮，字不切）；上下內距歸零，高度只看各尺寸的 min-height，兩格與按鈕同高 */
 .list .edit input:is(.ed-date, .ed-time) { padding-block: 0; }
-.list .edit .ed-date { width: 9.5em !important; }
-.list .edit .btn { white-space: nowrap; }
-.list .edit .ed-time { width: 6em !important; text-align: center; font-variant-numeric: tabular-nums; }
+.list .edit .ed-date { flex: 0 1 auto; min-width: 0; width: 7.4em !important; padding-inline: 2px; }
+.list .edit .ed-time { flex: none; width: 3.8em !important; padding-inline: 4px; text-align: center; font-variant-numeric: tabular-nums; }
+/* 確認鈕：寬度固定容得下五個字，換成「改時間中」＋轉圈時不變寬、前兩格不跳動 */
+.list .edit .btn { flex: none; white-space: nowrap; min-width: calc(5em + 20px); padding-inline: 8px; }
+.list .edit .btn.fx-busy { gap: var(--space-micro); }
+.list .edit .btn .fx-spin { width: 12px; height: 12px; }
 #msg[aria-invalid='true'], #link[aria-invalid='true'] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
 .list .edit .ed-time[aria-invalid] { border-color: #d92d20; box-shadow: 0 0 0 1px #d92d20; }
 .dlg { border: 1px solid var(--line); border-radius: var(--radius-dialog); padding: var(--space-comfortable); max-width: min(380px, calc(100vw - 32px)); }
@@ -316,10 +319,6 @@ body.no-scroll { overflow: hidden; }
   .tp-row input { flex: 1 1 120px !important; }
   .bar { gap: var(--space-tight); }
   .bar select { max-width: 100%; }
-  .list .edit .ed-date { flex: 1 1 0; min-width: 0; }
-  .list .edit .ed-date { width: auto !important; padding-inline: 8px; }
-  .list .edit .ed-time { flex: 0 0 4.2em; width: 4.2em !important; padding-inline: 2px; }
-  .list .edit .btn { flex: 0 0 auto; white-space: nowrap; padding-inline: 8px; }
   .dlg, .done-dlg { max-width: calc(100vw - 24px); }
   .timepop { max-width: calc(100vw - 16px); }
   .rd { flex-wrap: wrap; }
@@ -559,7 +558,7 @@ body.no-scroll { overflow: hidden; }
 @media (min-width: 821px) and (hover: hover) and (pointer: fine) { .pager .btn, .more-btn { height: 30px; min-height: 30px; padding: 0 var(--space-snug); font-size: 14px; } }
 
 /* 卡片：同一份 DOM，只換版面。大縮圖在上、內容與按鈕在下 */
-#listCard[data-view=card] .list:not([aria-busy=true]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--space-default); }
+#listCard[data-view=card] .list:not([aria-busy=true]) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--space-default); }
 #listCard[data-view=card] .list:not([aria-busy=true]) li {
   display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden;
   border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface);
@@ -573,7 +572,7 @@ body.no-scroll { overflow: hidden; }
 #listCard[data-view=card] .list .when-m { display: none; }
 #listCard[data-view=card] .list .acts { flex-wrap: wrap; padding: var(--space-snug) var(--space-snug) var(--space-snug); margin-top: auto; }
 #listCard[data-view=card] .list .acts .btn { flex: 1 1 auto; white-space: nowrap; }
-#listCard[data-view=card] .list .edit { padding: 0 var(--space-snug) var(--space-snug); }
+#listCard[data-view=card] .list .edit { padding: 0 var(--space-tight) var(--space-snug); }
 #listCard[data-view=card] .list .body { order: 1; }
 #listCard[data-view=card] .list .when { order: 2; }
 #listCard[data-view=card] .list .acts { order: 3; }

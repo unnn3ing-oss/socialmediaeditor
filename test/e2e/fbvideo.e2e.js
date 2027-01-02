@@ -856,8 +856,8 @@ test('還沒送出就上傳中斷：重新上傳沿用原工作、從中斷處�
   await page.close();
 });
 
-test('傳完才發現排程太近：列內改時間就發布，不重傳', async () => {
-  const { page, errors, api } = await newPage('admin', undefined, { tooLate: true });
+for (const width of [1280, 390, 360]) test(`傳完才發現排程太近：列內改時間就發布，不重傳（${width}px，日期、時間、按鈕同一列）`, async () => {
+  const { page, errors, api } = await newPage('admin', { width, height: 900 }, { tooLate: true });
   try {
     await page.waitForSelector('#app:not([hidden])');
     await page.setInputFiles('#fileIn', file('橫式.mp4'));
@@ -871,7 +871,9 @@ test('傳完才發現排程太近：列內改時間就發布，不重傳', async
     await box.locator('input').first().fill(ymd);
     await box.locator('input').nth(1).fill('10:30');
     await box.locator('input').nth(1).blur();
-    if (process.env.SHOT) await page.locator(ED + ' .up-box').screenshot({ path: process.env.SHOT });
+    const row = await box.evaluate((el) => [...el.querySelectorAll('input, button')].map((e) => { const r = e.getBoundingClientRect(); return { mid: r.top + r.height / 2, r: r.right, cut: e.scrollWidth - e.clientWidth, max: el.getBoundingClientRect().right }; }));
+    assert.ok(row.every((x) => Math.abs(x.mid - row[0].mid) <= 3 && x.r <= x.max + 0.5 && x.cut <= 0), '同一列且不被切：' + JSON.stringify(row));
+    if (process.env.SHOT) await box.screenshot({ path: process.env.SHOT.replace('.png', `-${width}.png`) });
     await box.getByRole('button', { name: '改時間發布' }).click();
     await page.waitForSelector(ED + ' .up-list:has-text("已排程")');
     assert.equal(api.retime.length, 1);
