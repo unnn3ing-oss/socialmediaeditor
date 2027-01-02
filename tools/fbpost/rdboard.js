@@ -18,7 +18,8 @@ const pad = (n) => String(n).padStart(2, '0');
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
 // targets：中欄粉專膠囊（排這裡用）；defaultPage()：預設 RD 區段（值班主要粉專的 RD 區段）
-export function createRdBoard({ tb, root, badge, targets = () => null, defaultPage = () => 'news', mode = () => undefined }) {
+// wait：預設區段要等某份資料（Threads 帳號清單）才算得出來時傳 Promise；等的期間顯示骨架、分頁可先自己點
+export function createRdBoard({ tb, root, badge, targets = () => null, defaultPage = () => 'news', mode = () => undefined, wait = null }) {
   const st = { page: null, day: dateStr(Date.now()), data: null, err: null, loading: false, seq: 0, openPast: false, at: 0, triedAt: 0, ids: new Map(), q: null, qErr: '', qSeq: 0, qScrolled: false };
   root.innerHTML = '';
   // 標頭
@@ -264,6 +265,7 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   }
 
   async function load(fresh = false) {
+    if (!st.page) return;   // 還在等預設區段
     loadQ(fresh);
     const seq = ++st.seq;
     st.loading = true; st.err = null;
@@ -324,13 +326,14 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
   // 每分鐘重畫（現在時間線、過去的格子），不重讀
   setInterval(() => { if (st.data && !document.hidden) { paint(); paintQ(); } }, 60000);
 
-  st.page = PAGES.includes(defaultPage()) ? defaultPage() : 'news';
-  load();
+  const follow = () => setPage(PAGES.includes(defaultPage()) ? defaultPage() : 'news');
+  // 等到之前使用者已經自己點了分頁，就照使用者的，不蓋掉
+  if (wait) { paintHead(); skeleton(); paintQ(); wait.then(() => { if (!st.page) follow(); }); } else follow();
 
   return {
     reload: (fresh = true) => load(fresh),
     // 值班改了：切到值班社群的 RD 區段，沒有對應的回主粉（新聞）
-    follow: () => setPage(PAGES.includes(defaultPage()) ? defaultPage() : 'news'),
+    follow,
     // 對帳：某天某 RD 區段讀過的文章 ID；沒讀過回 null
     idsFor: (date, page) => st.ids.get(`${date}|${page}`) || null,
     current: () => ({ date: st.day, page: st.page }),

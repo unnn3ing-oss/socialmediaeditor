@@ -24,7 +24,7 @@ async function open(viewport, opts = {}) {
     const [day, time] = opts.clock.split('T');
     await page.addInitScript((shift) => localStorage.setItem('tbx.fbpost.duty', JSON.stringify({ shift, pages: [] })),
       day + (time < '14:30:00' ? '-am' : '-pm'));
-  } else await presetDuty(page, []);
+  } else await presetDuty(page, opts.duty || []);
   if (opts.mode) await page.addInitScript((m) => { try { localStorage.setItem('tbx.fbpost.wideMode', m); } catch {} }, opts.mode);
   if (opts.side) await page.route('**/tools/fbpost/index.html', async (r) => {
     const res = await r.fetch();
@@ -39,6 +39,7 @@ async function open(viewport, opts = {}) {
     if (p === '/auth/status') return json({ company: true, exp: soon, admin: true });
     if (p === '/fb/me') return json(opts.me || { admin: true });
     if (p === '/fb/pages') return json(PAGES);
+    if (p === '/fb/threads/accounts' && opts.threads) { await opts.threadsGate; return json(opts.threads); }
     if (p === '/fb/access') return json({ mode: 'admin' });
     if (p === '/rundown/day') { (opts.rdCalls || []).push(req.postDataJSON()); return opts.rd ? json(opts.rd) : r.fulfill({ status: 502, headers: CORS, json: { ok: false, code: 'rundown_noread', error: 'RD 讀取尚未設定' } }); }
     if (p === '/rundown/q2359') { (opts.qCalls || []).push(req.postDataJSON()); return opts.q ? json({ blocks: opts.q }) : r.fulfill({ status: 502, headers: CORS, json: { ok: false, code: 'rundown_noread', error: '2359 清單尚未啟用' } }); }
@@ -382,4 +383,50 @@ test('外掛側邊欄：新增發文標題列的空白有小 Claude；網頁版�
   const w = await open({ width: 1280, height: 800 }, { me: { perms: ['view'] } });
   assert.equal(await w.page.locator('.bd-rig').count(), 0, '網頁版不放');
   await w.page.close();
+});
+
+// 重新整理後左欄 RD 的分頁要跟值班：Threads 帳號清單比左欄晚到時，以前會停在「新聞」
+const TH = [{ id: 't1', short: '新聞脆', name: '新聞脆', order: 1, rd: 'threads' }];
+const rdTab = (page) => page.evaluate(() => document.querySelector('.rdb-seg button.on')?.dataset.page || '');
+const gate = () => { let release; const wait = new Promise((r) => { release = r; }); return { wait, release }; };
+
+test('左欄 RD：值班只有 Threads、帳號清單晚到 → 分頁與內容都是 Threads，不先讀新聞', async () => {
+  const rdCalls = [], g = gate();
+  const { page, errors } = await open({ width: 1920, height: 1000 }, { duty: ['th:t1'], threads: TH, threadsGate: g.wait, rdCalls, rd: { rows: [] } });
+  await page.waitForSelector('.rdb-seg button');
+  await page.waitForTimeout(300);
+  assert.equal(rdCalls.length, 0, '還不知道值班的區段，先不讀');
+  assert.equal(await page.locator('#rdBoardBody .sk').count() > 0, true, '先顯示骨架');
+  g.release();
+  await page.waitForFunction(() => document.querySelector('.rdb-seg button.on')?.dataset.page === 'threads');
+  await page.waitForSelector('#rdBoardBody .rdb-hour, #rdBoardBody .rdb-fold');
+  assert.deepEqual(rdCalls.map((c) => c.page), ['threads']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('左欄 RD：帳號清單還沒到就自己點了分頁，後到的資料不蓋掉', async () => {
+  const rdCalls = [], g = gate();
+  const { page, errors } = await open({ width: 1920, height: 1000 }, { duty: ['th:t1'], threads: TH, threadsGate: g.wait, rdCalls, rd: { rows: [] } });
+  await page.click('.rdb-seg button[data-page="ent"]');
+  assert.equal(await rdTab(page), 'ent');
+  g.release();
+  await page.waitForFunction(() => /Threads/.test(document.getElementById('dutyBtn').textContent));
+  await page.waitForTimeout(300);
+  assert.equal(await rdTab(page), 'ent');
+  assert.deepEqual(rdCalls.map((c) => c.page), ['ent']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('左欄 RD：值班有臉書區段時不等 Threads 帳號清單', async () => {
+  const rdCalls = [], g = gate();
+  const { page, errors } = await open({ width: 1920, height: 1000 }, { duty: ['222', 'th:t1'], threads: TH, threadsGate: g.wait, rdCalls, rd: { rows: [] } });
+  await page.waitForSelector('#rdBoardBody .rdb-hour, #rdBoardBody .rdb-fold');
+  assert.equal(await rdTab(page), 'ent');
+  g.release();
+  await page.waitForTimeout(300);
+  assert.deepEqual(rdCalls.map((c) => c.page), ['ent']);
+  assert.deepEqual(errors, []);
+  await page.close();
 });
