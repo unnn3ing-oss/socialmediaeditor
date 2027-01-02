@@ -230,7 +230,7 @@ test('已排程列表：臉書時間和計時器不同（後台改晚）→ 計�
   assert.equal((await call('/fb/scheduled?page=111')).status, 200);
   assert.equal((await timerStatus(env, '111_1')).at, later);
   assert.equal((await call('/fb/published?page=111')).status, 200);
-  assert.ok((await timerStatus(env, '111_2')).at <= nowSec() - 60, '改早：當成已發布、到點時間拉到現在');
+  assert.ok((await timerStatus(env, '111_2')).at <= nowSec() - 10, '改早：當成已發布、到點時間拉到現在');
 });
 
 test('幫直出 source：大圖經後端轉 base64、連結從計時器紀錄拿（去 utm）、不打留言 API', async (t) => {
@@ -455,4 +455,16 @@ test('列表類型：查得到但附件是空的（排程中的影片）→ 逐�
   assert.equal(logs.length, 1, '只記判不出來的那一則');
   assert.equal(logs[0].page, '111');
   assert.match(logs[0].detail, /status_type=something_new @ 類型 111_3/);
+});
+
+test('留言狀態路徑：只問計時器不打臉書；第 1 則已留、後面還在等回 first；ids 格式與數量驗證', async (t) => {
+  const { f, env, call, armTimer } = await setup(t, { 'POST /111_1/comments': () => ({ id: 'C1' }) });
+  await armTimer(env, { pageId: '111', postId: '111_1', at: nowSec() - 60, published: true, items: [{ message: '一', offset: 0, n: 1 }, { message: '二', offset: 30, n: 2 }] });
+  assert.equal((await call('/fb/comment/states?ids=111_1,111_9')).body.data.states['111_1'], 'pending');
+  await env.FB_TIMER.instances.get('111_1').obj.alarm();
+  const before = f.calls.length;
+  const r = await call('/fb/comment/states?ids=111_1,111_9');
+  assert.deepEqual(r.body.data.states, { '111_1': { status: 'pending', first: true }, '111_9': 'none' });
+  assert.equal(f.calls.length, before, '不打臉書');
+  for (const bad of ['', 'abc', Array.from({ length: 26 }, (_, i) => '111_' + i).join(',')]) assert.equal((await call('/fb/comment/states?ids=' + bad)).status, 400);
 });

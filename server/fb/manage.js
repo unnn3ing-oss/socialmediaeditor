@@ -20,7 +20,7 @@ export async function pageToken(env, pageId) {
 // 文章 ID（給排程發布左欄 RD 對帳）：第 1 則留言的文章網址最後一段數字
 const AID_RE = /https?:\/\/[^\s]*?\/(\d{5,})(?:[?#/\s]|$)/;
 export const aidOf = (d) => { const m = d && Array.isArray(d.items) && d.items[0] && AID_RE.exec(String(d.items[0].message || '')); return m ? m[1] : null; };
-async function commentState(env, id, sync = null, out = null) {
+export async function commentState(env, id, sync = null, out = null) {
   if (!env.FB_TIMER) return 'none';
   try {
     const d = await timerStatus(env, id, sync);
@@ -28,10 +28,13 @@ async function commentState(env, id, sync = null, out = null) {
     // 失敗累計 ≥2 次或已失敗：回物件（前端紅字＋「重新留言」）；其他照舊回狀態字串
     if (d && d.alert) return { status: d.status || 'pending', alert: true, seq: d.alert.seq, error: d.alert.error, failed: d.alert.failed };
     // 第 1 則留言移除預覽（實驗功能）結果：tried｜failed
-    const h = d && Array.isArray(d.items) ? d.items.find((x) => x && x.np && x.preview) : null;
-    if (h) return { status: (d && d.status) || 'none', preview: h.preview };
+    const list = d && Array.isArray(d.items) ? d.items : [];
+    const h = list.find((x) => x && x.np && x.preview);
+    // 第 1 則（含連結）已留、後面的還在等：畫面不要只寫「等待補留言」
+    const first = d && d.status === 'pending' && list.some((x, i) => x && (x.n || i + 1) === 1 && x.status === 'done');
+    if (h || first) return { status: (d && d.status) || 'none', ...(h ? { preview: h.preview } : {}), ...(first ? { first: true } : {}) };
     return (d && d.status) || 'none';
-  } catch { return 'none'; }
+  } catch { if (out) out.failed = true; return 'none'; }
 }
 
 const nextOf = (d) => (d.paging && d.paging.next && d.paging.cursors ? d.paging.cursors.after || null : null);

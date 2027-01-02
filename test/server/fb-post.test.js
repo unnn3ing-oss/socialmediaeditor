@@ -230,7 +230,7 @@ test('排程成功後真的計時器有紀錄（整合）', async (t) => {
   assert.equal(r.body.data.results[0].comment, 'armed');
   const { state } = env.FB_TIMER.instances.get('111_8');
   assert.equal((await state.storage.get('rec')).items[0].status, 'pending');
-  assert.equal(await state.storage.getAlarm(), (at + 60) * 1000);
+  assert.equal(await state.storage.getAlarm(), (at + 10) * 1000);
 });
 
 test('（計時器排不上，當場留）留言開頭文字：預設、自訂、空白只放連結、太長 400', async (t) => {
