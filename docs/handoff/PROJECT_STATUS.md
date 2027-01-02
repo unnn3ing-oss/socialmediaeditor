@@ -3,6 +3,7 @@
 按任務搜尋相關版本或主題。下方保留原有進度與待辦，交接路徑以專案根目錄為準。
 
 ## 目前進度
+- **2027-01-02：RD 狀態非整格的稿不再蓋掉整格空格（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-df08v6`；只改網頁，外掛不動不升版）**：排程發布與新聞批次排程的 RD 狀態，:03／:07 的稿照實際時間列在兩格之間，:00／:05 沒有稿剛好排在那一分鐘就顯示空白並計入空檔。新聞批次排程「避開」同步改為只避開有稿的那一分鐘（10:03 有稿仍可能排 10:00，使用者已同意併入）。`npm test` 1579、`fbpost`／`fbpost-wide`／`newsbatch` e2e 133 通過（假資料），真實 RD 未驗。
 - **2027-01-02：Instagram 帳號可設定簡稱（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-dyr0g4`；網頁與後端有改，外掛不動不升版；無新資料表，存 `fb_settings` `ig_names`）**：管理頁「工具設定 → Instagram 帳號」（權限沿用「Threads／Instagram 帳號」）；粉專連結與 Instagram 授權的帳號都可改；影片發布勾選項目只顯示簡稱，留空維持「〇〇 IG」。`npm test` 1578、`admin.e2e`、`fbpost` 系列通過；`fbvideo.e2e` 6 項 IG 流程在併入前的 main 也失敗，原因查核中。真實 IG 帳號、正式後端未驗。
 - **2027-01-02：新聞批次排程間隔可選 5／10 分、後台帳號設定改上下兩列（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-6arneo`；外掛不動不升版；無資料表改動，後端有改）**：間隔 5、10、15、30、45、60 分；後台上列帳號與分類、下列時段／間隔／則數。`npm test`、`newsbatch.e2e`、`admin.e2e` 新聞批次通過（假後端）。
 - **2027-01-02：排程發布 Threads 勾選項目只顯示後台簡稱（已併入 main，待部署 `toolbox-site`；分支 `claude/project-thread-dyr0g4`；只改網頁，外掛不動不升版）**：發布膠囊與值班粉專視窗的 Threads 帳號只顯示管理頁「Threads 帳號」的簡稱，不加「Threads」字樣或平台圖示（使用者決定）；送出結果、「已排程」選單、發文紀錄仍寫「〇〇 Threads」。**注意**：簡稱與粉專同名時兩顆勾選鈕會一樣，需在管理頁改簡稱區分。`npm test` 與排程發布、新聞批次排程 e2e 通過（模擬資料）；正式站、外掛側邊欄、實機未驗。

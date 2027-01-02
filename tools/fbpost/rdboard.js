@@ -208,8 +208,8 @@ export function createRdBoard({ tb, root, badge, targets = () => null, defaultPa
       for (const s of h.slots) {
         if (s.isNow) { nowEl = el('div', 'rdb-now', '現在 ' + new Date().toTimeString().slice(0, 5)); }
         const items = s.items.filter((i) => i.filled);   // 預留格（/文字/）不列，那格算空檔
-        if (!items.length) { if (s.inRange) block.append(row(s, null)); }
-        else for (const it of items) block.append(row(s, it));
+        if (s.gap) block.append(row(s, null));
+        for (const it of items) block.append(row(s, it));
         if (s.isNow && nowEl) block.append(nowEl);
       }
     }
