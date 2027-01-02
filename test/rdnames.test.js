@@ -12,6 +12,7 @@ test('區段名稱＝指到該區段的粉專簡稱；沒指定用預設；值�
   N.setRdThreads([{ id: '9', short: '頭條', rd: 'threads' }]);
   assert.equal(changed, 2);
   assert.deepEqual(['news', 'ent', 'shaokang', 'threads', 'x'].map(N.rdLabel), ['頭條', '追星', '少康粉', '頭條 Threads', 'x']);
+  assert.deepEqual(['news', 'threads', 'x'].map(N.rdTab), ['頭條', '頭條', ''], '分頁名稱不加 Threads');
   const list = [{ short: '頭條', rd: 'news' }, { short: '舊聞新聞', rd: '' }];
   assert.equal(N.isNewsPage(list[0], list), true, '改名後仍是新聞');
   assert.equal(N.isNewsPage(list[1], list), false, '有設定 RD 區段時不看名稱');
