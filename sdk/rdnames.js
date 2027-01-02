@@ -10,11 +10,15 @@ export function setRdPages(list) { pages = byOrder(list); emit(); }
 export function setRdThreads(list) { threads = byOrder(list); emit(); }
 export function onRdNames(fn) { subs.add(fn); return () => subs.delete(fn); }
 
-// 後台指到這個區段的粉專簡稱；沒指定回空字串
+// 分頁、勾選這類選項用的名稱：只有後台簡稱（Threads 帳號也不加「Threads」，和勾選項目一致）；沒指定回空字串
+export function rdTab(code) {
+  const a = (code === 'threads' ? threads : pages).find((x) => x.rd === code);
+  return (a && a.short) || '';
+}
+// 訊息、紀錄用：Threads 帳號帶「 Threads」才分得出平台
 export function rdShort(code) {
-  if (code === 'threads') { const a = threads.find((x) => x.rd === code); return a && a.short ? `${a.short} Threads` : ''; }
-  const p = pages.find((x) => x.rd === code);
-  return (p && p.short) || '';
+  const name = rdTab(code);
+  return name && code === 'threads' ? `${name} Threads` : name;
 }
 export function rdLabel(code) { return rdShort(code) || FALLBACK[code] || code || ''; }
 // 「新聞」粉專：看 RD 區段（改名不影響）；後台沒有任何粉專設主粉區段時，才退回比對名稱

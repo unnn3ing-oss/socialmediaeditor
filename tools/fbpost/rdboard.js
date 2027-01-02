@@ -1,4 +1,4 @@
-import { rdShort, onRdNames } from '../../sdk/rdnames.js';
+import { rdTab, onRdNames } from '../../sdk/rdnames.js';
 import { articleId, slugOf, rdText, rdNeedsId } from './slug.js';
 // 寬版左欄「RD 狀態」：讀 RD 某天某粉專區段，每 5 分鐘一列，空檔留空列（2026-12-04）
 // 資料：POST /rundown/day → { rows:[{t,text}], range:{from,to} }；規則在 rdgrid.js（純函式）
@@ -12,7 +12,7 @@ import * as fx from '../../ui/fx.js';
 const PAGES = ['news', 'shaokang', 'ent', 'intl', 'threads'];
 // 分頁列很窄：後台沒指定粉專時用短名
 const SHORT = { news: '主粉', shaokang: '少康', ent: '娛樂', intl: '國際', threads: '脆' };
-const tabName = (id) => rdShort(id) || SHORT[id];
+const tabName = (id) => rdTab(id) || SHORT[id];
 const AUTO_MS = 5 * 60000;
 const pad = (n) => String(n).padStart(2, '0');
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
