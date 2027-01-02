@@ -673,13 +673,40 @@ test('已發佈列表：留言狀態自己更新（等待 → 第 1 則已留 �
   await page.waitForFunction(() => document.querySelector('#pubList li[data-id="111_2"] .cm').textContent.includes('第 1 則已留'), null, { timeout: 9000 });
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'comment-state-1.png') });
   await page.waitForFunction(() => document.querySelector('#pubList li[data-id="111_1"] .cm').textContent.includes('已留言'), null, { timeout: 9000 });
-  assert.equal(await cm(2).textContent(), '．留言：第 1 則已留，後面的等待中');
+  assert.equal(await cm(2).textContent(), '．留言：第 1 則已留');
   assert.equal(api.stateQs[0], '111_1,111_2', '只問還在等的');
   assert.equal(api.pubPages.length, lists, '不重讀列表');
   if (SHOT) await page.screenshot({ path: path.join(SHOT, 'comment-state-2.png') });
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+// 留言狀態每一種都要排在同一行（2027-01-02 使用者指定）
+const REASONS = ['前一則失敗，未留', '找不到粉專權杖', '貼文遲遲未發布', '貼文尚未發布，發布後會補留言', '找不到貼文（可能已刪除）', '可能已留上，請到臉書確認', '臉書限流', '權杖失效', '權限不足', '找不到貼文或欄位', '臉書暫時無法服務', '留言沒有成功'];
+const STATES = [
+  ...['done', 'queued', 'armed', 'retry', 'pending', 'failed', 'canceled'],
+  { status: 'pending', first: true }, { status: 'pending', first: true, preview: 'failed' }, { status: 'done', preview: 'tried' },
+  ...REASONS.map((error) => ({ status: 'failed', alert: true, failed: true, seq: 1, error })),
+  ...REASONS.map((error) => ({ status: 'pending', alert: true, failed: false, seq: 2, error }))
+];
+for (const [name, viewport] of [['桌機', { width: 1280, height: 900 }], ['寬 1100', { width: 1100, height: 900 }], ['手機 360', { width: 360, height: 780 }], ['窄 320', { width: 320, height: 700 }]]) {
+  test(`留言狀態不換行（${name}）`, async () => {
+    const pub = STATES.map((comment, i) => ({ id: '111_' + (i + 1), message: '貼文', time: new Date().toISOString(), picture: null, url: 'https://www.facebook.com/111/posts/1', kind: 'photo', comment }));
+    const { page, errors } = await newPage('admin', viewport, { pub, states: () => ({}) });
+    await page.goto(srv.url + 'tools/fbpost/index.html');
+    await page.locator('#fbpostApp').waitFor({ state: 'visible' });
+    await page.click('[data-tab="pub"]');
+    await page.locator('#pubList li .cm').first().waitFor();
+    const bad = await page.$$eval('#pubList li .cm', (els) => els.map((el) => {
+      const box = el.closest('.meta').getBoundingClientRect(), r = el.getBoundingClientRect();
+      return { text: el.textContent, lines: el.getClientRects().length, tall: r.height > 30, over: Math.round(r.right - box.right) };
+    }).filter((x) => x.lines > 1 || x.tall || x.over > 0));
+    assert.deepEqual(bad, []);
+    if (SHOT) await page.locator('#pubList').screenshot({ path: path.join(SHOT, 'one-line-' + viewport.width + '.png') });
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+}
 
 test('第 2、3 則留言：新增、選活動留言帶入可改、距上一則、最多 3 則、刪除重新編號、送出', async () => {
   const { page, api } = await newPage('admin', undefined, { noWide: true });
@@ -1730,8 +1757,8 @@ test('留言失敗：紅字＋「重新留言」；按下送出 postId／page，
   await page.click('#pubReload');
   await page.waitForFunction(() => /共 3 則/.test(document.getElementById('pubHint').textContent));
   const rows = page.locator('#pubList > li');
-  assert.match(await rows.nth(0).locator('.cm').textContent(), /留言失敗（第 1 則：\(#32\) page rate limit）/);
-  assert.match(await rows.nth(1).locator('.cm').textContent(), /留言重試中（第 2 則：temporary）/);
+  assert.match(await rows.nth(0).locator('.cm').textContent(), /^第 1 則失敗：\(#32\) page rate limit$/);
+  assert.match(await rows.nth(1).locator('.cm').textContent(), /^第 2 則重試：temporary$/);
   const red = await rows.nth(0).locator('.cm').evaluate((el) => getComputedStyle(el).color);
   assert.equal(red, 'rgb(217, 45, 32)');
   assert.equal(await rows.nth(0).locator('.act-retry').count(), 1);
@@ -2359,8 +2386,8 @@ test('已排程／已發佈列表：第 1 則留言移除預覽結果接在留�
   await page.goto(srv.url + 'tools/fbpost/index.html');
   await page.click('#tabs [data-tab=pub]');
   await page.waitForSelector('#tab-pub li[data-id="111_6"]');
-  assert.match(await page.textContent('#tab-pub li[data-id="111_5"] .cm'), /已留言．第 1 則已試移除預覽/);
-  assert.match(await page.textContent('#tab-pub li[data-id="111_6"] .cm'), /第 1 則移除預覽失敗/);
+  assert.match(await page.textContent('#tab-pub li[data-id="111_5"] .cm'), /已留言（試移預覽）/);
+  assert.match(await page.textContent('#tab-pub li[data-id="111_6"] .cm'), /移預覽失敗/);
   await page.close();
 });
 

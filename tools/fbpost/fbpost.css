@@ -38,7 +38,7 @@
 .list .body { min-width: 0; }
 .list .msg { font-size: 15px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list .meta { display: flex; flex-wrap: wrap; gap: 0 var(--space-tight); margin-top: var(--space-micro); color: var(--muted); font-size: 13px; }
-.list .meta .cm { margin-left: -6px; }   /* 接在「相片．粉專」後面，用 ．連接 */
+.list .meta .cm { margin-left: -6px; white-space: nowrap; }   /* 接在「相片．粉專」後面，用 ．連接 */
 .list .meta .cm-bad, .list .meta .cm-line { flex-basis: 100%; margin-left: 0; }
 .list .meta .cm-bad { color: #d92d20; font-weight: 600; }
 .list .when-m { display: none; }
