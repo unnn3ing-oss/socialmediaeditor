@@ -160,9 +160,13 @@ const DATA = {
   'DELETE /admin/iglogin/accounts/17841424759427268': () => { IL.posts.push({ k: 'del' }); IL.accounts = []; return { accounts: [] }; },
   'GET /admin/threads/settings': () => ({ accounts: TH.accounts }),
   'POST /admin/threads/settings': (b) => { TH.posts.push({ k: 'settings', b }); TH.accounts = TH.accounts.map((a) => ({ ...a, ...b.accounts.find((x) => x.id === a.id) })); return { accounts: TH.accounts }; },
+  'GET /admin/ig/settings': () => ({ accounts: IGN.accounts }),
+  'POST /admin/ig/settings': (b) => { IGN.posts.push(b); IGN.accounts = IGN.accounts.map((a) => ({ ...a, ...b.accounts.find((x) => x.id === a.id) })); return { accounts: IGN.accounts }; },
   'GET /admin/rundown': { configured: true },
   'POST /admin/rundown/ping': { title: 'FB RUNDOWN(2026)', sheets: ['2026/11'] },
 };
+
+const IGN = { posts: [], accounts: [{ id: '9001', username: 'demo_news', page: '新聞', short: '' }, { id: '777', username: 'demo_wealth', page: '', short: '財經' }] };
 
 // 授權名單的假後端：記錄收到的 body／query，回整份最新狀態
 const SF = { bodies: [], audit: [], withCode: false };
@@ -1462,7 +1466,7 @@ test('左側分類手風琴：目前分類展開、游標移上展開並往下�
   assert.equal(await page.isVisible('#vsCard'), true);
   assert.equal(await page.isVisible('#psCard'), false);
   assert.equal(await page.getAttribute('#sub-post-video', 'aria-selected'), 'true');
-  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['活動留言', '警語', '文字背景', '檔名與標籤', '粉專設定', '新聞批次排程', 'Threads 帳號', 'LINE 推播', '趨勢偵測']);
+  assert.deepEqual(await page.$$eval('#subs-post button', (b) => b.filter((x) => !x.hidden).map((x) => x.textContent)), ['活動留言', '警語', '文字背景', '檔名與標籤', '粉專設定', '新聞批次排程', 'Threads 帳號', 'Instagram 帳號', 'LINE 推播', '趨勢偵測']);
   assert.deepEqual(await page.$$eval('#subs-post button.grp', (b) => b.map((x) => x.textContent)), ['檔名與標籤', '粉專設定', 'LINE 推播']);
   // 目前分類一直展開，標出目前功能
   assert.equal(await page.isVisible('#side-post'), true);
@@ -2022,4 +2026,18 @@ test('新聞批次排程設定：帳號×分類，啟用沒選分類擋下，儲
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
   assert.deepEqual(calls.filter((c) => typeof c === 'string'), []);
   await page.context().close();
+});
+
+test('Instagram 帳號簡稱：列出帳號、預設名當提示、儲存送出', async () => {
+  const { page, calls } = await open({ width: 1280, height: 900 }, '#post/igacct');
+  await login(page);
+  await page.waitForSelector('#igRows .ig-short');
+  assert.deepEqual(await page.$$eval('#igRows .ig-short', (l) => l.map((i) => [i.value, i.placeholder])), [['', '新聞 IG'], ['財經', 'demo_wealth IG']]);
+  await page.fill('#igRows .ig-short >> nth=0', '新聞IG');
+  await page.click('#igSave');
+  await page.waitForFunction(() => document.getElementById('igMsg').textContent === '已儲存');
+  assert.deepEqual(IGN.posts.at(-1), { accounts: [{ id: '9001', short: '新聞IG' }, { id: '777', short: '財經' }] });
+  if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'ig-admin.png') });
+  assert.deepEqual(calls.filter((c) => typeof c === 'string'), []);
+  await page.close();
 });

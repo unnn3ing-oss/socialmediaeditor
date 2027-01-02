@@ -2333,3 +2333,17 @@ for (const verifyDraft of ['uploaded', 'published']) test('IG 預傳確認五次
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+test('Instagram 簡稱：勾選項目只顯示後台簡稱，沒設定的維持「〇〇 IG」', async () => {
+  const ig = [{ page: '111', igId: '9001', username: 'tvbs_news', label: '新聞IG脆' }, { page: '222', igId: '9002', username: 'tvbs_ent' }];
+  const { page, errors } = await newPage('admin', undefined, { ig });
+  await page.waitForSelector('#app:not([hidden])');
+  await page.setInputFiles('#fileIn', file('Reels_簡稱.mp4', 'tall'));
+  await page.waitForSelector(ED + ' input[data-page="ig:222"]');
+  const names = await page.$$eval(ED + ' li.pg-ig .pg-nm', (l) => l.map((x) => x.textContent.trim()));
+  assert.equal(names[0], '新聞IG脆');
+  assert.match(names[1], / IG$/);
+  if (process.env.SHOT_DIR) { await page.check(ED + ' input[data-page="ig:111"]'); await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'ig-video.png') }); }
+  assert.deepEqual(errors, []);
+  await page.close();
+});

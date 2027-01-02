@@ -599,7 +599,7 @@ if (window.top !== window.self) {
     if (can('trend')) jobs.push(trLoad());
     if (can('bg')) jobs.push(bgLoad());
     if (can('webhook')) jobs.push(whLoad());
-    if (can('thacct')) jobs.push(thLoad());
+    if (can('thacct')) jobs.push(thLoad(), igLoad());
     if (can('thconn')) jobs.push(tcLoad(), ilLoad());
     if (can('ga4conn')) jobs.push(gaLoad());
     if (can('guard')) jobs.push(gdLoad());
@@ -854,6 +854,43 @@ if (window.top !== window.self) {
       else say($('thMsg'), res.error || '儲存失敗。', 'err');
     }).catch(function () { say($('thMsg'), '連不上後端，請稍後再試。', 'err'); })
       .then(function () { fxEnd($('thSave'), $('thMsg'), '已儲存'); });
+  };
+  // ---- Instagram 帳號（/admin/ig/settings）：簡稱 ----
+  var igItems = [];
+  function igRender() {
+    var box = $('igRows'); box.textContent = '';
+    igItems.forEach(function (it, i) {
+      var card = document.createElement('div'); card.className = 'pg-card';
+      var head = document.createElement('div'); head.className = 'pg-head';
+      var no = document.createElement('span'); no.className = 'pg-no'; no.textContent = String(i + 1); head.appendChild(no);
+      var nm = document.createElement('span'); nm.className = 'pg-name'; nm.textContent = '@' + (it.username || it.id) + (it.page ? '（粉專：' + it.page + '）' : '（Instagram 授權）'); head.appendChild(nm);
+      card.appendChild(head);
+      var grid = document.createElement('div'); grid.className = 'pg-grid';
+      var l = document.createElement('label'); l.appendChild(document.createTextNode('簡稱'));
+      var inp = document.createElement('input'); inp.type = 'text'; inp.className = 'ig-short'; inp.value = it.short || ''; inp.maxLength = 20;
+      inp.placeholder = it.page ? it.page + ' IG' : it.username + ' IG';
+      inp.setAttribute('aria-label', '@' + it.username + ' 簡稱'); l.appendChild(inp); grid.appendChild(l);
+      card.appendChild(grid); box.appendChild(card);
+    });
+    $('igSave').hidden = !igItems.length;
+  }
+  function igLoad() {
+    say($('igMsg'), '讀取中');
+    return api('/admin/ig/settings').then(function (res) {
+      if (!res.ok) { if (res.code === 'unauthorized') return expired(); throw new Error(res.error); }
+      igItems = res.data.accounts; igRender();
+      say($('igMsg'), igItems.length ? '' : '沒有可用的 Instagram 帳號（粉專未連結 IG，也還沒有 Instagram 授權帳號）。', igItems.length ? '' : 'err');
+    }).catch(function (e) { say($('igMsg'), '讀取失敗：' + (e && e.message || ''), 'err'); });
+  }
+  $('igSave').onclick = function () {
+    var body = { accounts: igItems.map(function (it, i) { return { id: it.id, short: $('igRows').children[i].querySelector('.ig-short').value.trim() }; }) };
+    fxStart($('igSave'), '儲存中'); say($('igMsg'), '儲存中');
+    api('/admin/ig/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (res) {
+      if (res.ok) { igItems = res.data.accounts; igRender(); say($('igMsg'), '已儲存', 'good'); }
+      else if (res.code === 'unauthorized') expired();
+      else say($('igMsg'), res.error || '儲存失敗。', 'err');
+    }).catch(function () { say($('igMsg'), '連不上後端，請稍後再試。', 'err'); })
+      .then(function () { fxEnd($('igSave'), $('igMsg'), '已儲存'); });
   };
   // ---- Threads 連線（/admin/threads/conn｜app｜auth｜accounts/:id）----
   function tcShow(d) {
@@ -1880,7 +1917,7 @@ if (window.top !== window.self) {
     sw_access: '發布工具開關', sw_postlog: '發文紀錄開關', sw_selfreg: '自行註冊設定', sw_vis: '未登入隱藏工具', sw_dash: '後台首頁項目', sw_labs: '實驗功能',
     tok_group_add: '新增權杖組', tok_group_edit: '修改權杖組', tok_group_use: '切換使用中權杖組', tok_group_del: '刪除權杖組', tok_save: '儲存臉書權杖', tok_clear: '清除臉書權杖',
     app_save: '儲存 App 密鑰', app_clear: '清除 App 密鑰', link_start: '開始授權帳號', link_remove: '移除授權帳號',
-    set_pages: '修改粉專設定', set_newsbatch: '修改新聞批次排程', set_presets: '修改活動留言', set_warnings: '修改警語', set_video: '修改檔名與標籤', set_trend: '修改趨勢偵測', set_linepush: '修改 LINE 推播設定', set_threads: '修改 Threads 帳號', set_bg: '修改文字背景', set_guard: '修改守門規則', set_rundown: '修改 Rundown 檢查時段',
+    set_pages: '修改粉專設定', set_newsbatch: '修改新聞批次排程', set_presets: '修改活動留言', set_warnings: '修改警語', set_video: '修改檔名與標籤', set_trend: '修改趨勢偵測', set_linepush: '修改 LINE 推播設定', set_threads: '修改 Threads 帳號', set_ig: '修改 Instagram 帳號', set_bg: '修改文字背景', set_guard: '修改守門規則', set_rundown: '修改 Rundown 檢查時段',
     asset_put: '上傳素材', asset_del: '刪除素材' };
   function sfEl(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function sfCall(path, method, body, msgEl, done) {
@@ -2460,7 +2497,7 @@ if (window.top !== window.self) {
   // 第 4 欄＝群組（同一分類裡依功能分群，群組之間畫細直線；2026-12-04 依功能排序）
   var SUBS = {
     post: [['presets', '活動留言', 'psCard', 1], ['warnings', '警語', 'wnCard', 1], ['bg', '文字背景', 'bgCard', 1], ['video', '檔名與標籤', 'vsCard', 2],
-      ['pages', '粉專設定', 'pgCard', 3], ['newsbatch', '新聞批次排程', 'nbCard', 3], ['thacct', 'Threads 帳號', 'thCard', 3], ['linepush', 'LINE 推播', 'lpCard', 4], ['trend', '趨勢偵測', 'trCard', 4]],
+      ['pages', '粉專設定', 'pgCard', 3], ['newsbatch', '新聞批次排程', 'nbCard', 3], ['thacct', 'Threads 帳號', 'thCard', 3], ['igacct', 'Instagram 帳號', 'igCard', 3], ['linepush', 'LINE 推播', 'lpCard', 4], ['trend', '趨勢偵測', 'trCard', 4]],
     guard: [['log', '隱藏紀錄', 'gdLogCard', 1], ['set', '守門規則', 'gdCard', 1]],
     people: [['staff', '員工帳號', 'sfCard', 1], ['online', '目前在線', 'olCard', 1], ['msg', '發送通知', 'msCard', 1]],
     conn: [['fb', '臉書狀態', 'fsCard', 1], ['usage', '臉書用量', 'usCard', 1], ['rd', 'Rundown 連線', 'rdCard', 1]],
@@ -2701,6 +2738,7 @@ if (window.top !== window.self) {
     'post/video': '影片設定 影片 reels 上傳 hashtag 發文設定',
     'post/pages': '粉專 page 縮寫 utm',
     'post/thacct': 'threads 帳號 縮寫 utm 發文',
+    'post/igacct': 'instagram ig 帳號 簡稱 名稱',
     'post/linepush': 'line 推播 super8',
     'post/trend': '趨勢設定 採樣 倍數 門檻',
     'guard/log': '留言管理 紀錄 洗版',

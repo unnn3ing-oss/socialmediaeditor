@@ -18,7 +18,7 @@ export const CARDS = [
   { key: 'linepush', name: 'LINE 推播設定' },
   { key: 'bg', name: '文字背景' },
   { key: 'trend', name: '趨勢偵測' },
-  { key: 'thacct', name: 'Threads 帳號' },
+  { key: 'thacct', name: 'Threads／Instagram 帳號' },
   { key: 'staff', name: '員工帳號' },
   { key: 'groups', name: '權限組', sensitive: true },
   { key: 'dashcfg', name: '後台首頁項目', sensitive: true },

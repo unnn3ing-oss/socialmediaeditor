@@ -33,6 +33,7 @@ const RULES = [
   ['POST', /^\/admin\/fb\/trend$/, 'set_trend', null, ['on']],
   ['POST', /^\/admin\/linepush\/settings$/, 'set_linepush'],
   ['POST', /^\/admin\/threads\/settings$/, 'set_threads'],
+  ['POST', /^\/admin\/ig\/settings$/, 'set_ig'],
   ['POST', /^\/admin\/fb\/backgrounds(\/random|\/\d+)?$/, 'set_bg'],
   ['DELETE', /^\/admin\/fb\/backgrounds\/(\d+)$/, 'set_bg', (m) => m[1]],
   ['POST', /^\/admin\/fb\/guard$/, 'set_guard'],
