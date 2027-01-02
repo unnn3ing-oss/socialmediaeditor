@@ -1,6 +1,6 @@
 // 已排程／已發佈：進入自動讀目前粉專（每批 50 則、自動最多 2 批）、換粉專自動讀（同次開頁讀過的用記憶體，按刷新才重查）、分頁、列表／卡片；改時間、刪除
 import { rdLabel } from '../../sdk/rdnames.js';
-import { $, errText, commentState, say, confirmBox } from './util.js';
+import { $, errText, commentState, commentFull, say, confirmBox } from './util.js';
 import { createCommentWatch } from './cmwatch.js';
 import { typing, toMs, dateStr, timeStr, step, check, MAX_LEAD_MS } from './time.js';
 import { postKey } from './history.js';
@@ -55,6 +55,7 @@ function commentSpan(c) {
   const t = commentState(c);
   const bad = !!(c && c.alert);
   if (t) sp.textContent = bad ? t : '．' + t;   // 紅字自己一行，不接「．」
+  const full = commentFull(c); if (full !== t) sp.title = full;
   sp.classList.toggle('cm-bad', bad); sp.classList.toggle('cm-line', !!(c && c.status === 'retrying'));
   return sp;
 }
@@ -336,7 +337,7 @@ export function createManage({ tb, history = null, onResend = null, onDirect = n
         await tb.api.call('/fb/comment/retry', { method: 'POST', body: { postId: it.id, page } });
         it.retrying = true;
         if (watch) watch.reset(it.id);
-        const sp = li.querySelector('.cm'); sp.textContent = '留言：重新留言中'; sp.classList.remove('cm-bad'); sp.classList.add('cm-line');
+        const sp = li.querySelector('.cm'); sp.textContent = '留言：重新留言中'; sp.removeAttribute('title'); sp.classList.remove('cm-bad'); sp.classList.add('cm-line');
         b.remove(); say(hintId, hintId === 'pubHint' ? '已要求重新留言，結果會自動更新' : '已要求重新留言，稍後按「刷新」看結果');
       } catch (e) { fx.fail(b, '重新留言'); say(hintId, errText(e), true); }
     });

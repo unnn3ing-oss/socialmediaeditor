@@ -15,7 +15,12 @@ export const COMMENT = { done: '已留言', queued: '幾秒內自動留言', arm
 export const postWait = (error) => /^貼文(尚未|還沒|遲遲未)發布/.test(String(error || ''));
 // 即時狀態／清單的一行：「粉專｜第 N 則留言失敗：原因」或「粉專｜貼文尚未發布，發布後會補留言」
 export const alertLine = (x) => (postWait(x.error) ? `${x.pageName}｜${x.error}` : `${x.pageName}｜第 ${x.seq} 則留言${x.failed ? '失敗' : '重試中'}${x.error ? '：' + x.error : ''}`);
-export const commentState = (c) => {
+// 列表上的短說法（2027-01-02 使用者指定：留言狀態不換行）；完整說法 commentFull 放滑鼠提示
+const SHORT = {
+  '前一則失敗，未留': '前一則失敗', '找不到粉專權杖': '缺粉專權杖', '找不到貼文（可能已刪除）': '貼文可能已刪', '可能已留上，請到臉書確認': '請到臉書確認',
+  '找不到貼文或欄位': '找不到貼文', '臉書暫時無法服務': '臉書忙碌', '留言沒有成功': '沒有成功'
+};
+export const commentFull = (c) => {
   if (!c) return '';
   if (typeof c === 'string') return '留言：' + (COMMENT[c] || c);
   // 失敗提醒（後端 alert）：第 N 則失敗／重試中，附原因
@@ -24,6 +29,14 @@ export const commentState = (c) => {
   const hid = c.preview === 'tried' ? '．第 1 則已試移除預覽' : c.preview === 'failed' ? '．第 1 則移除預覽失敗' : '';
   if (c.first) return '留言：第 1 則已留，後面的等待中' + hid;
   return '留言：' + (COMMENT[c.status] || c.status || '') + (c.error ? '（' + c.error + '）' : '') + hid;
+};
+export const commentState = (c) => {
+  if (!c || typeof c === 'string') return commentFull(c);
+  if (c.alert && postWait(c.error)) return '留言：' + (c.error.startsWith('貼文尚未') ? '貼文尚未發布' : '貼文未發布');
+  if (c.alert) return '第 ' + c.seq + ' 則' + (c.failed ? '失敗' : '重試') + (c.error ? '：' + (SHORT[c.error] || c.error) : '');
+  const base = c.first ? '第 1 則已留' : COMMENT[c.status] || c.status || '';
+  const hid = c.preview === 'tried' ? '（試移預覽）' : c.preview === 'failed' ? '（移預覽失敗）' : '';
+  return '留言：' + base + (c.first ? '' : hid);   // 第 1 則已留那行放不下移除預覽結果，看滑鼠提示
 };
 
 export function say(id, text, bad) { $(id).textContent = text; $(id).classList.toggle('bad', !!bad); }
